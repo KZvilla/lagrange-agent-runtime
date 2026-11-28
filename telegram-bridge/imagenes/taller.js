@@ -566,7 +566,7 @@ export function crearTaller({
   const abierta = (s, config) => {
     const r = { ok: true, sesion: s.id, url: base(config), nombre: `Lagrange: ${s.etiqueta}`, grafo: s.grafo, aviso: s.aviso || null, disposicion: disposicionDe(s, config), prefijo: `lagrange-taller/${s.id}/img`, conWorkflow: false };
     const w = workflowDeSesion(s);
-    if (w) { r.conWorkflow = true; r.workflow = w; }
+    if (w) { r.conWorkflow = true; r.workflow = w; } else if (s.conWorkflow) s.conWorkflow = false; // borrado o corrupto: estado deja de decirlo
     if (s.sinGuardar) r.sinGuardar = true;
     return r;
   };
@@ -968,7 +968,7 @@ export function crearTaller({
       enCurso: s.enCurso || [], grafo: s.grafo, imagenes: Object.values(s.imagenes).sort((a, b) => (a.creada < b.creada ? 1 : -1)).map(fila),
       disposicion: disposicionDe(s, config),
       // FEAT-219 — Si tiene workflow (el workflow se pide aparte, con GET /taller/<sesion>/workflow).
-      conWorkflow: Boolean(s.conWorkflow)
+      conWorkflow: Boolean(s.conWorkflow) && fs.existsSync(rutaWorkflow(s.id))
     };
   }
 
@@ -1422,6 +1422,7 @@ export function crearTaller({
     if (!p.ok) return p;
     const nombre = nombreDePlantilla(c.nombre);
     if (!nombre) return no(400, 'nombre', 'El nombre tiene que tener de 1 a 80 caracteres.');
+    if (Buffer.byteLength(textoDePropia({ ...p.o, nombre })) > TP) return no(413, 'grande', `La plantilla pasaría los ${mbDe(TP)} MB: no se renombró.`);
     escribirPropia(p.pid, { ...p.o, nombre });
     return { ok: true, id: `propia:${p.pid}`, nombre };
   }
@@ -1438,8 +1439,10 @@ export function crearTaller({
     const workflow = o.workflow !== undefined && workflowLib.formaDeWorkflow(o.workflow).ok ? o.workflow : null;
     const disposicion = validada(o.disposicion);
     const origen = origenValido(o.origen);
+    const copia = { nombre, grafo: o.grafo, ...(workflow ? { workflow } : {}), ...(disposicion ? { disposicion } : {}), creada: ahora().toISOString(), ...(origen ? { origen } : {}) };
+    if (Buffer.byteLength(textoDePropia(copia)) > TP) return no(413, 'grande', `La copia pasaría los ${mbDe(TP)} MB: no se duplicó.`);
     const id = id16();
-    escribirPropia(id, { nombre, grafo: o.grafo, ...(workflow ? { workflow } : {}), ...(disposicion ? { disposicion } : {}), creada: ahora().toISOString(), ...(origen ? { origen } : {}) });
+    escribirPropia(id, copia);
     biblio.con((b) => {
       const vieja = b.items[`propia:${p.pid}`];
       if (!vieja || !vieja.carpeta) return { ok: false };
@@ -1511,7 +1514,7 @@ export function crearTaller({
     try { const bytes = await leerHasta(r, TOPE_LISTA_BYTES); v = bytes ? JSON.parse(bytes.toString('utf8')) : null; } catch {}
     if (!Array.isArray(v)) return no(503, 'sin-comfy', 'ComfyUI no dio la lista de sus workflows.');
     const lista = v.filter((f) => esObjeto(f) && workflowLib.rutaWorkflowValida(f.path))
-      .map((f) => ({ path: f.path, size: Number.isFinite(f.size) ? f.size : null, modified: Number.isFinite(f.modified) ? f.modified : 0 }));
+      .map((f) => ({ path: f.path, size: Number.isFinite(f.size) ? f.size : null, modified: Number.isFinite(f.modified) && f.modified > 0 && f.modified <= 8.64e15 ? f.modified : 0 }));
     return { ok: true, lista };
   }
 

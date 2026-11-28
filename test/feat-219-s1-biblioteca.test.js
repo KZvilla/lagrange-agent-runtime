@@ -78,7 +78,7 @@ function comfyFalso() {
     if (u.pathname === '/api/userdata') {
       if (c.listaStatus) return resp(c.listaStatus, 'error');
       if (c.sinCarpeta) return resp(404, 'Directory not found');
-      return resp(200, [...c.workflows.entries()].map(([p, t], i) => ({ path: p, size: Buffer.byteLength(t), modified: 1795874897000 + i * 1000, created: 1795874897000 })));
+      return resp(200, [...c.workflows.entries()].map(([p, t], i) => ({ path: p, size: Buffer.byteLength(t), modified: c.modificado !== undefined ? c.modificado : 1795874897000 + i * 1000, created: 1795874897000 })));
     }
     if (u.pathname.startsWith('/api/userdata/')) {
       const ruta = decodeURIComponent(u.pathname.slice('/api/userdata/'.length));
@@ -243,6 +243,10 @@ async function main() {
     const f = l.workflows.find((x) => x.ruta === 'sub/otro.json');
     check('la lista: id, nombre, carpetaComfy, tamaño, fecha y lo de la biblioteca', l.ok && l.workflows.length === 2 && f.id === 'comfyui:sub/otro.json' && f.nombre === 'otro' && f.carpetaComfy === 'sub' && f.tamano > 0 && /^2026-/.test(f.modificado) && f.usos === 0 && f.carpeta === null && f.ultima === null);
     check('ordenada por fecha, la más nueva primero', l.workflows[0].ruta === 'sub/otro.json');
+    comfy.modificado = 1e20;
+    const raro = await t.listarWorkflows();
+    check('un modified fuera de rango: sin fecha, no 500', raro.ok && raro.workflows.every((x) => x.modificado === null));
+    delete comfy.modificado;
     comfy.workflows.set('../fuera.json', '{}');
     check('una ruta que no vale no aparece', !(await t.listarWorkflows()).workflows.some((x) => x.ruta.includes('..')));
     comfy.workflows.delete('../fuera.json');
@@ -318,6 +322,9 @@ async function main() {
     check('también con el subfolder de Windows (lagrange-taller\\s-…)', t.estado(a.sesion).imagenes.length === 2);
     const r = await t.abrir({ alma: 'alya', ventana, reabrir: a.sesion });
     check('reabrir trae el workflow otra vez', r.ok && r.conWorkflow === true && r.workflow.nodes.length === WF.nodes.length);
+    fs.renameSync(path.join(dirS, 'workflow.json'), path.join(dirS, 'workflow.aparte'));
+    check('sin workflow.json, estado no dice conWorkflow', t.estado(a.sesion).conWorkflow === false);
+    fs.renameSync(path.join(dirS, 'workflow.aparte'), path.join(dirS, 'workflow.json'));
     // Se borra con la sesión.
     const s = t._sesiones.get(a.sesion);
     s.abierta = false; s.ultimaSenal = 0;
@@ -334,7 +341,7 @@ async function main() {
     check('un .json API dentro de workflows/ abre como flujo propio, con el prefijo', api.ok && api.conWorkflow === false && Object.values(api.grafo).some((n) => n.class_type === 'SaveImage' && n.inputs.filename_prefix === `lagrange-taller/${api.sesion}/img`));
     check('y suma usos a su entrada', leerBiblio().items['comfyui:api.json'].usos === 1);
     const antes = proceso.comprobados;
-    for (const [nombre, w] of [['con ..', { comfyui: '../x.json' }], ['con un segmento vacío', { comfyui: 'a//b.json' }], ['con :', { comfyui: 'a:b.json' }], ['con .', { comfyui: './a.json' }], ['las dos', { comfyui: 'a.json', contenido: WF, nombre: 'x', formato: 'ui' }], ['ninguna', { nombre: 'x' }], ['formato raro', { contenido: WF, nombre: 'x', formato: 'xml' }], ['un UI que no vale', { contenido: { nodes: [] }, nombre: 'x', formato: 'ui' }], ['sin nombre', { contenido: WF, nombre: '  ', formato: 'ui' }]]) {
+    for (const [nombre, w] of [['con ..', { comfyui: '../x.json' }], ['con un segmento vacío', { comfyui: 'a//b.json' }], ['con :', { comfyui: 'a:b.json' }], ['con .', { comfyui: './a.json' }], ['a/../b', { comfyui: 'a/../b.json' }], ['con barra invertida', { comfyui: 'a\\b.json' }], ['absoluta', { comfyui: '/a.json' }], ['sin .json', { comfyui: 'a.txt' }], ['las dos', { comfyui: 'a.json', contenido: WF, nombre: 'x', formato: 'ui' }], ['ninguna', { nombre: 'x' }], ['formato raro', { contenido: WF, nombre: 'x', formato: 'xml' }], ['un UI que no vale', { contenido: { nodes: [] }, nombre: 'x', formato: 'ui' }], ['sin nombre', { contenido: WF, nombre: '  ', formato: 'ui' }]]) {
       const r = await t.abrir({ alma: 'alya', ventana, workflow: w });
       check(`${nombre}: 400 workflow`, r.status === 400 && r.motivo === 'workflow');
     }
@@ -476,6 +483,15 @@ async function main() {
     const antesChica = fs.readdirSync(path.join(dirTaller, 'plantillas')).length;
     const c = chica.guardarPlantilla({ nombre: 'No entra', grafo: relleno(61 * 1024) });
     check('una que ni sin workflow ni disposición entra: 413 grande, sin escribir', c.status === 413 && c.motivo === 'grande' && fs.readdirSync(path.join(dirTaller, 'plantillas')).length === antesChica);
+    // La más grande que entra, a menos de 4 bytes del tope: «(copia)» suma 8.
+    let justa = { ok: false };
+    for (let n = 60 * 1024; !justa.ok && n > 50 * 1024; n -= 4) justa = chica.guardarPlantilla({ nombre: 'J', grafo: relleno(n) });
+    const textoJusta = fs.readFileSync(path.join(dirTaller, 'plantillas', `${justa.id.slice(7)}.json`), 'utf8');
+    const rj = chica.renombrarPlantilla({ id: justa.id, nombre: 'J'.repeat(80) });
+    check('renombrar a un nombre que la pasa del tope: 413 grande, sin tocar el archivo', justa.ok && rj.status === 413 && rj.motivo === 'grande' && fs.readFileSync(path.join(dirTaller, 'plantillas', `${justa.id.slice(7)}.json`), 'utf8') === textoJusta);
+    const antesDup = fs.readdirSync(path.join(dirTaller, 'plantillas')).length;
+    const dj = chica.duplicarPlantilla({ id: justa.id });
+    check('duplicar una que con «(copia)» pasa el tope: 413 grande, sin escribir', dj.status === 413 && dj.motivo === 'grande' && fs.readdirSync(path.join(dirTaller, 'plantillas')).length === antesDup);
     chica.parar();
     const { t } = armar();
     check('el tope de verdad es 5 MB', TOPE_PROPIA === 5 * 1024 * 1024);
