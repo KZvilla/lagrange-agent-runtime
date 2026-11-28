@@ -58,7 +58,7 @@ const resp = (status, cuerpo) => {
 
 /** Un ComfyUI falso: historial, cola, subidas, `/view` y la API `userdata` con `workflows/`. */
 function comfyFalso() {
-  const c = { subidos: new Map(), historia: {}, archivos: new Map(), workflows: new Map(), posts: [], pedidos: [], caido: false, sinCarpeta: false, listaStatus: null, postStatus: null, n: 0 };
+  const c = { subidos: new Map(), historia: {}, archivos: new Map(), workflows: new Map(), posts: [], pedidos: [], caido: false, sinCarpeta: false, listaStatus: null, postStatus: null, leerStatus: null, cortarCuerpo: false, cortarPost: false, n: 0 };
   c.fetch = async (url, op = {}) => {
     const u = new URL(url);
     c.pedidos.push(`${op.method || 'GET'} ${u.pathname}${u.search}`);
@@ -84,8 +84,13 @@ function comfyFalso() {
       const ruta = decodeURIComponent(u.pathname.slice('/api/userdata/'.length));
       if (!ruta.startsWith('workflows/')) return resp(403, '');
       const p = ruta.slice('workflows/'.length);
-      if ((op.method || 'GET') === 'GET') return c.workflows.has(p) ? resp(200, c.workflows.get(p)) : resp(404, '');
+      if ((op.method || 'GET') === 'GET') {
+        if (c.leerStatus) return resp(c.leerStatus, '');
+        if (c.cortarCuerpo && c.workflows.has(p)) return { ok: true, status: 200, body: null, arrayBuffer: async () => { throw new TypeError('terminated'); } };
+        return c.workflows.has(p) ? resp(200, c.workflows.get(p)) : resp(404, '');
+      }
       c.posts.push({ ruta: p, overwrite: u.searchParams.get('overwrite'), bytes: Buffer.byteLength(op.body) });
+      if (c.cortarPost) { c.workflows.set(p, op.body); throw Object.assign(new TypeError('fetch failed'), { cause: { code: 'ECONNRESET' } }); }
       if (c.postStatus) return resp(c.postStatus, '');
       if (c.workflows.has(p) && u.searchParams.get('overwrite') === 'false') return resp(409, 'File already exists');
       c.workflows.set(p, op.body);
@@ -185,6 +190,12 @@ async function main() {
     const dr = W.disposicionDeWorkflow(raro);
     check('un tipo de 300 y una posición NaN se saltean, el zoom se acota, sin dar null', dr && !dr.nodos[String(raro.nodes[0].id)] && !dr.nodos[String(raro.nodes[1].id)] && dr.vista.zoom === 10 && Object.keys(dr.nodos).length === WF.nodes.length - 2);
     check('un color que no es #hex se limpia y el título pierde el salto', dr.nodos[String(raro.nodes[2].id)].color === undefined && dr.grupos[0].titulo === 'dos líneas');
+    const nulos = clonar(WF);
+    nulos.nodes[0].pos = [null, null];
+    nulos.nodes[1].size = [true, '10'];
+    nulos.groups[0].bounding = [null, 0, 10, 10];
+    const dn = W.disposicionDeWorkflow(nulos);
+    check('una posición null, un tamaño booleano o una caja con null se saltean (no pasan a 0)', dn && !dn.nodos[String(nulos.nodes[0].id)] && !dn.nodos[String(nulos.nodes[1].id)] && !dn.grupos);
     const muchos = { nodes: Array.from({ length: 301 }, (_, i) => ({ id: i, type: 'X', pos: [i, 0], size: [10, 10] })), links: [] };
     check('más de 300 nodos: null', W.disposicionDeWorkflow(muchos) === null);
   });
@@ -326,6 +337,21 @@ async function main() {
     check('y nada de eso levantó ni miró ComfyUI', proceso.comprobados === antes && proceso.levantados === 0);
     const no = await t.abrir({ alma: 'alya', ventana, workflow: { comfyui: 'no-esta.json' } });
     check('uno que ya no está: 400 workflow', no.status === 400 && /ya no está/.test(no.mensaje));
+    comfy.leerStatus = 403;
+    const prohibido = await t.abrir({ alma: 'alya', ventana, workflow: { comfyui: 'api.json' } });
+    check('un 403 de ComfyUI: 400 workflow', prohibido.status === 400 && prohibido.motivo === 'workflow');
+    comfy.leerStatus = null;
+    comfy.cortarCuerpo = true;
+    const cortado = await t.abrir({ alma: 'alya', ventana, workflow: { comfyui: 'api.json' } });
+    check('un corte leyendo el workflow: 503 sin-comfy (no un 500)', cortado.status === 503 && cortado.motivo === 'sin-comfy');
+    comfy.cortarCuerpo = false;
+    const mudo = clonar(WF);
+    mudo.nodes.find((n) => n.type === 'SaveImage').mode = 2;
+    const am = await t.abrir({ alma: 'alya', ventana, workflow: { contenido: mudo, nombre: 'mudo', formato: 'ui' } });
+    check('un workflow con su SaveImage silenciado: sinGuardar', am.ok && am.sinGuardar === true);
+    const enSub = { '12:9': { class_type: 'SaveImage', inputs: { images: ['12:8', 0] } }, '12:8': { class_type: 'EmptyImage', inputs: {} } };
+    const as = await t.abrir({ alma: 'alya', ventana, workflow: { contenido: enSub, nombre: 'en subgrafo', formato: 'api' } });
+    check('un API con el SaveImage en un subgrafo: lo prefija y no dice sinGuardar', as.ok && as.sinGuardar === undefined && as.grafo['12:9'].inputs.filename_prefix === `lagrange-taller/${as.sesion}/img`);
     const grande = clonar(WF);
     grande.nodes.push({ id: 900, type: 'Note', widgets_values: ['x'.repeat(2.2 * 1024 * 1024)] });
     comfy.workflows.set('grande.json', JSON.stringify(grande));
@@ -392,7 +418,10 @@ async function main() {
     check('un workflow corrupto en el archivo: abre sin él, con aviso', ac.ok && ac.conWorkflow === false && /sin su workflow guardado/.test(ac.aviso));
     // Un workflow que no vale al guardar.
     const mal = t.guardarPlantilla({ nombre: 'Mal', grafo, workflow: { nodes: [] } });
-    check('al guardar, un workflow que no vale: se guarda sin él', mal.ok && mal.sinWorkflow === true && /se guardó sin él/.test(mal.motivoWorkflow));
+    check('al guardar, un workflow que no vale: se guarda sin él, con su motivo en motivo y en motivoWorkflow', mal.ok && mal.sinWorkflow === true && /se guardó sin él/.test(mal.motivoWorkflow) && mal.motivo === mal.motivoWorkflow && mal.sinDisposicion === undefined);
+    const ad = await t.abrir({ alma: 'alya', ventana, plantilla: g.id });
+    check('guardarle una disposición mantiene el orden del archivo', t.guardarDisposicion(ad.sesion, { disposicion: { nodos: { 3: { tipo: 'KSampler', pos: [1, 2], tam: [300, 200] } } } }).ok && JSON.stringify(Object.keys(JSON.parse(fs.readFileSync(archivo, 'utf8')))) === JSON.stringify(['nombre', 'grafo', 'workflow', 'disposicion', 'creada', 'origen']));
+    check('la caché de la lista guarda solo lo derivado (sin grafo ni workflow)', t.plantillas().ok && t._cacheFilas.size > 0 && [...t._cacheFilas.values()].every((c) => !('grafo' in c.fila) && !('workflow' in c.fila) && JSON.stringify(c).length < 20000));
     // Una derivada de más de 300 nodos.
     const muchos = clonar(WF);
     for (let i = 0; i < 300; i++) muchos.nodes.push({ id: 1000 + i, type: 'Note', pos: [i, 0], size: [10, 10], widgets_values: [''] });
@@ -437,8 +466,12 @@ async function main() {
     const { t: chica } = armar({ topes: { propia: 60 * 1024 } });
     const a = chica.guardarPlantilla({ nombre: 'Chica', grafo: relleno(20 * 1024), workflow: wfRelleno(30 * 1024), disposicion: disp });
     check('con un tope chico: se saca primero el workflow', a.ok && a.sinWorkflow === true && /pasaría los/.test(a.motivoWorkflow) && !a.sinDisposicion);
-    const b = chica.guardarPlantilla({ nombre: 'Más chica', grafo: relleno(59 * 1024), workflow: wfRelleno(10 * 1024), disposicion: disp });
+    const b = chica.guardarPlantilla({ nombre: 'Más chica', grafo: relleno(57 * 1024), workflow: wfRelleno(10 * 1024), disposicion: { nodos: Object.fromEntries(Array.from({ length: 30 }, (_, i) => [String(i + 1), { tipo: 'KSampler', pos: [i, 0], tam: [300, 200] }])) } });
     check('y después la disposición', b.ok && b.sinWorkflow === true && b.sinDisposicion === true);
+    check('lo que se guardó con el tope chico se sigue leyendo', chica.plantillas().plantillas.some((p) => p.id === a.id) && chica.plantillas().plantillas.some((p) => p.id === b.id));
+    const antesChica = fs.readdirSync(path.join(dirTaller, 'plantillas')).length;
+    const c = chica.guardarPlantilla({ nombre: 'No entra', grafo: relleno(61 * 1024) });
+    check('una que ni sin workflow ni disposición entra: 413 grande, sin escribir', c.status === 413 && c.motivo === 'grande' && fs.readdirSync(path.join(dirTaller, 'plantillas')).length === antesChica);
     chica.parar();
     const { t } = armar();
     check('el tope de verdad es 5 MB', TOPE_PROPIA === 5 * 1024 * 1024);
@@ -486,6 +519,12 @@ async function main() {
     const u = leerBiblio().items['plugin:nueva'].ultima;
     check(':quedar pone la última', q.ok && u.alma === 'alya' && u.tareaId === q.tareaId && u.n === 1);
     check('y la lista la trae', t.plantillas().plantillas.find((x) => x.id === 'plugin:nueva').ultima.tareaId === q.tareaId);
+    const p = t.guardarPlantilla({ nombre: 'Para quedar', grafo: NUEVA });
+    const ap = await t.abrir({ alma: 'alya', ventana, plantilla: p.id });
+    comfy.correr('p-9b', { 9: { class_type: 'SaveImage', inputs: { filename_prefix: `lagrange-taller/${ap.sesion}/img` } } }, [{ filename: 'w.png', subfolder: `lagrange-taller/${ap.sesion}` }]);
+    await t._vuelta();
+    const qp = await t.quedar(ap.sesion, t.estado(ap.sesion).imagenes[0].id, { alma: 'alya' });
+    check('usos y ultima de una propia', qp.ok && leerBiblio().items[p.id].usos === 1 && leerBiblio().items[p.id].ultima.tareaId === qp.tareaId);
     t.parar();
   });
 
@@ -519,6 +558,9 @@ async function main() {
     check('las carpetas: sin ids repetidos, nombres repetidos, ids malos ni nombres largos; hasta 50', f.biblioteca.carpetas.length === 50 && f.biblioteca.carpetas[0].id === 'c-00000001' && !f.biblioteca.carpetas.some((c) => c.nombre === 'una' || c.id === 'mal'));
     check('una carpeta que no existe pasa a «Sin carpeta», usos de texto se normalizan, usada y ultima que no valen quedan en null', nueva.carpeta === null && nueva.usos === 7 && nueva.usada === null && nueva.ultima === null);
     check('usos que no son número: 0', f.plantillas.find((x) => x.id === 'plugin:variacion').usos === 0);
+    fs.writeFileSync(path.join(dirTaller, 'biblioteca.json'), '{"v":1,"carpetas":[],"items":{"plugin:nueva":{"usos":[7],"usada":"2026-11-28T10:00:00-03:00"},"plugin:variacion":{"usos":true}}}');
+    const f2 = t.plantillas().plantillas;
+    check('usos como array o booleano: 0; una fecha con su zona horaria vale', f2.find((x) => x.id === 'plugin:nueva').usos === 0 && f2.find((x) => x.id === 'plugin:nueva').usada === '2026-11-28T10:00:00-03:00' && f2.find((x) => x.id === 'plugin:variacion').usos === 0);
     check('una clave reservada no ensucia el prototipo', ({}).usos === undefined && !Object.hasOwn(Object.prototype, 'usos'));
     fs.writeFileSync(path.join(dirTaller, 'biblioteca.json'), '{"v":1,"carpetas":{"no":"lista"},"items":{}}');
     check('carpetas que no es lista: vacía', t.plantillas().biblioteca.carpetas.length === 0);
@@ -558,6 +600,10 @@ async function main() {
     const r = t.renombrarPlantilla({ id: g.id, nombre: '  Renombrada  ' });
     check('renombrar: recortado', r.ok && r.nombre === 'Renombrada' && t.plantillas().plantillas.find((p) => p.id === g.id).nombre === 'Renombrada');
     check('renombrar a «   »: 400 nombre', t.renombrarPlantilla({ id: g.id, nombre: '   ' }).motivo === 'nombre');
+    t.plantillas();
+    t.renombrarPlantilla({ id: g.id, nombre: 'Renombrado' });
+    check('renombrar a un nombre del mismo largo: la lista lo ve enseguida', t.plantillas().plantillas.find((p) => p.id === g.id).nombre === 'Renombrado');
+    t.renombrarPlantilla({ id: g.id, nombre: 'Renombrada' });
     check('renombrar una que no está: 404; una del plugin: 400', t.renombrarPlantilla({ id: 'propia:0000000000000000', nombre: 'x' }).status === 404 && t.renombrarPlantilla({ id: 'plugin:nueva', nombre: 'x' }).status === 400);
     const c = t.carpeta({ accion: 'crear', nombre: 'Mía' });
     t.mover({ clave: g.id, carpeta: c.id });
@@ -591,6 +637,13 @@ async function main() {
     const posts = comfy.posts.length;
     const ya = await t.exportarSesion(n.sesion, { nombre: 'FARO.json', workflow: wf });
     check('a uno que existe (sin distinguir mayúsculas): 409 ya-existe antes de subir', ya.status === 409 && ya.motivo === 'ya-existe' && comfy.posts.length === posts);
+    const fj = await t.exportarSesion(n.sesion, { nombre: 'faro2.json', workflow: wf });
+    check('exportar «faro2.json» no queda .json.json', fj.ok && comfy.workflows.has('faro2.json') && !comfy.workflows.has('faro2.json.json'));
+    comfy.cortarPost = true;
+    const corte = await t.exportarSesion(n.sesion, { nombre: 'cortado', workflow: wf });
+    const corteR = await t.exportarSesion(n.sesion, { nombre: 'cortado', workflow: wf, reemplazar: true });
+    check('un corte al exportar con la lista que lo muestra: ya-existe (también con reemplazar)', corte.motivo === 'ya-existe' && corteR.motivo === 'ya-existe');
+    comfy.cortarPost = false;
     const re = await t.exportarSesion(n.sesion, { nombre: 'faro', workflow: wf, reemplazar: true });
     check('reemplazar: overwrite=true', re.ok && comfy.posts.at(-1).overwrite === 'true');
     comfy.postStatus = 409;
@@ -622,6 +675,21 @@ async function main() {
     const ep = await t.exportarPlantilla({ id: con.id, nombre: 'desde la biblioteca' });
     check('una propia con workflow, sin abrirla', ep.ok && comfy.workflows.has('desde la biblioteca.json'));
     t.parar();
+  });
+
+  await group('s.biblioteca se valida al cargar sesion.json', async () => {
+    cfg = config();
+    const { t } = armar();
+    const a = await t.abrir({ alma: 'alya', ventana, plantilla: 'plugin:nueva' });
+    const b = await t.abrir({ alma: 'alya', ventana, plantilla: 'plugin:variacion', base: poner() });
+    t.parar();
+    for (const [s, valor] of [[a.sesion, 'otra:cosa'], [b.sesion, 'comfyui:../x.json']]) {
+      const archivo = path.join(dirTaller, 'sesiones', s, 'sesion.json');
+      fs.writeFileSync(archivo, JSON.stringify({ ...JSON.parse(fs.readFileSync(archivo, 'utf8')), biblioteca: valor }));
+    }
+    const { t: t2 } = armar();
+    check('una clave que no vale queda en null', t2._sesiones.get(a.sesion).biblioteca === null && t2._sesiones.get(b.sesion).biblioteca === null);
+    t2.parar();
   });
 
   // ------------------------------------------------------------- capacidad

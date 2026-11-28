@@ -25,7 +25,7 @@ const TOPE_ARCHIVO = 1024 * 1024;
 const CONTROLES = /[\u0000-\u001f\u007f-\u009f]/;
 const RE_CARPETA = /^c-[0-9a-f]{8}$/;
 const RE_PLANTILLA = /^(plugin:(nueva|variacion|retoque|edicion|retoque-a-mano)|propia:[a-z0-9]{16})$/;
-const RE_ISO = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d+)?Z$/;
+const RE_ISO = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d+)?(Z|[+-]\d{2}:\d{2})$/;
 
 const esObjeto = (v) => Boolean(v) && typeof v === 'object' && !Array.isArray(v);
 
@@ -74,7 +74,8 @@ export function crearBiblioteca({ dir, log = () => {}, refValida }) {
     for (const [k, it] of Object.entries(esObjeto(o.items) ? o.items : {})) {
       if (cuantos >= TOPE_ITEMS) break;
       if (!claveValida(k) || !esObjeto(it)) continue;
-      const usos = Number(it.usos);
+      // `usos`: un número o un texto decimal (un array o un booleano no cuentan).
+      const usos = typeof it.usos === 'number' || (typeof it.usos === 'string' && /^\d+(\.\d+)?$/.test(it.usos.trim())) ? Number(it.usos) : 0;
       b.items[k] = {
         carpeta: typeof it.carpeta === 'string' && ids.has(it.carpeta) ? it.carpeta : null,
         usos: Number.isFinite(usos) && usos > 0 ? Math.floor(usos) : 0,

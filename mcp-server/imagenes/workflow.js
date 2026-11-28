@@ -91,7 +91,8 @@ const cargadoresDeWorkflow = (w) => nivelSuperior(w).filter((n) => /LoadImage/.t
 const guardadoresDeWorkflow = (w) => nivelSuperior(w).filter((n) => n.type === 'SaveImage' && activo(n)).map((n) => String(n.id));
 
 const acotar = (v, min, max) => Math.min(max, Math.max(min, v));
-const parFinito = (v) => (Array.isArray(v) && v.length >= 2 && finito(Number(v[0])) && finito(Number(v[1])) ? [Number(v[0]), Number(v[1])] : null);
+// Solo números de verdad: un null, un booleano o un texto no son una posición (se saltea el nodo o el grupo).
+const parFinito = (v) => (Array.isArray(v) && v.length >= 2 && finito(v[0]) && finito(v[1]) ? [v[0], v[1]] : null);
 /** Un título de una línea: los controles pasan a espacio y se recorta a 200. */
 const unaLinea = (v) => (typeof v === 'string' ? v.replace(/[\u0000-\u001f\u007f-\u009f]+/g, ' ').trim().slice(0, 200) : '');
 
@@ -119,8 +120,8 @@ function disposicionDeWorkflow(w) {
   }
   const grupos = [];
   for (const g of Array.isArray(w.groups) ? w.groups : []) {
-    if (!esObjeto(g) || !Array.isArray(g.bounding) || g.bounding.length !== 4 || !g.bounding.every((x) => finito(Number(x)))) continue;
-    const b = g.bounding.map(Number);
+    if (!esObjeto(g) || !Array.isArray(g.bounding) || g.bounding.length !== 4 || !g.bounding.every(finito)) continue;
+    const b = g.bounding;
     const grupo = { titulo: unaLinea(g.title), caja: [acotar(b[0], -LIMITE_POS, LIMITE_POS), acotar(b[1], -LIMITE_POS, LIMITE_POS), acotar(b[2], 0, LIMITE_TAM), acotar(b[3], 0, LIMITE_TAM)] };
     if (typeof g.color === 'string' && RE_COLOR.test(g.color)) grupo.color = g.color;
     if (finito(g.font_size)) grupo.letra = Math.round(acotar(g.font_size, 8, 200));

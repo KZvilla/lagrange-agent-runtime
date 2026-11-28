@@ -518,8 +518,8 @@ export function crearTaller({
   /** ¿Formato UI (con `nodes`) o API (nodos con `class_type`)? `'ui'`, `'api'` o `null`. */
   const formatoDe = (o) => (!esObjeto(o) ? null : Array.isArray(o.nodes) ? 'ui' : Object.values(o).some((n) => esObjeto(n) && typeof n.class_type === 'string') ? 'api' : null);
 
-  /** ¿Un grafo en formato API guarda con un `SaveImage` de nivel superior? */
-  const guardaGrafo = (g) => Object.entries(g).some(([id, n]) => !id.includes(':') && esObjeto(n) && n.class_type === 'SaveImage');
+  /** ¿Un grafo en formato API guarda con un `SaveImage`? La misma regla que `prefijar`, que los prefija a todos. */
+  const guardaGrafo = (g) => Object.values(g).some((n) => esObjeto(n) && n.class_type === 'SaveImage');
 
   /**
    * FEAT-219 — Lo que se abre con la forma `workflow` (§3.1): uno de `workflows/` de ComfyUI (leído con tope, después de
@@ -538,7 +538,8 @@ export function crearTaller({
       try { r = await pedir(config, `/api/userdata/${encodeURIComponent(`workflows/${wf.comfyui}`)}`); } catch { return no(503, 'sin-comfy', 'ComfyUI no respondió.'); }
       if (r.status === 403 || r.status === 404) return no(400, 'workflow', 'Ese workflow ya no está en ComfyUI.');
       if (!r.ok) return no(503, 'sin-comfy', `ComfyUI respondió ${r.status}.`);
-      const bytes = await leerHasta(r, TOPE_WORKFLOW_LEIDO);
+      let bytes;
+      try { bytes = await leerHasta(r, TOPE_WORKFLOW_LEIDO); } catch { return no(503, 'sin-comfy', 'ComfyUI no respondió.'); }
       // Pasado el tope no se parsea.
       if (bytes === null) return no(400, 'workflow', 'Ese workflow pesa más de 2 MB.');
       try { contenido = JSON.parse(bytes.toString('utf8')); } catch { contenido = null; }
@@ -1123,8 +1124,20 @@ export function crearTaller({
   /** Escribe una propia (y suelta lo que se derivó de ella). */
   function escribirPropia(pid, o) {
     fs.mkdirSync(dirPlantillas, { recursive: true });
-    archivos.escribirAtomico(rutaPropia(pid), `${JSON.stringify(o)}\n`);
+    archivos.escribirAtomico(rutaPropia(pid), textoDePropia(o));
     cacheDisposicionPropia.delete(pid);
+    cacheFilas.delete(pid);
+  }
+  /**
+   * El texto de una propia con sus campos en el orden de §4.2 (`nombre, grafo, workflow?, disposicion?, creada, origen?`), y
+   * lo demás que traiga (de otra versión) al final.
+   */
+  function textoDePropia(o) {
+    const orden = ['nombre', 'grafo', 'workflow', 'disposicion', 'creada', 'origen'];
+    const salida = {};
+    for (const k of orden) if (o[k] !== undefined) salida[k] = o[k];
+    for (const [k, v] of Object.entries(o)) if (!orden.includes(k) && v !== undefined) salida[k] = v;
+    return `${JSON.stringify(salida)}\n`;
   }
   /** El archivo de la del usuario para una clave `plugin:` o `flujo:`. */
   const archivoDisposicion = (clave) => path.join(dirDisposiciones, `${crypto.createHash('sha1').update(clave).digest('hex').slice(0, 16)}.json`);
@@ -1188,10 +1201,9 @@ export function crearTaller({
       const o = leerPropia(pid);
       if (!o) return no(404, 'no-existe', 'Esa plantilla ya no está.');
       // El archivo nunca pasa el tope con que se lee: si no, la plantilla dejaría de verse y no se podría deshacer.
-      const texto = `${JSON.stringify({ ...o, disposicion: v.disposicion })}\n`;
-      if (Buffer.byteLength(texto) > TP) return no(413, 'grande', `Con esa disposición, la plantilla pasaría los ${mbDe(TP)} MB: no se guardó.`);
-      archivos.escribirAtomico(rutaPropia(pid), texto);
-      cacheDisposicionPropia.delete(pid);
+      const nuevo = { ...o, disposicion: v.disposicion };
+      if (Buffer.byteLength(textoDePropia(nuevo)) > TP) return no(413, 'grande', `Con esa disposición, la plantilla pasaría los ${mbDe(TP)} MB: no se guardó.`);
+      escribirPropia(pid, nuevo);
       return { ok: true, clave: r.clave };
     }
     const ruta = archivoDisposicion(r.clave);
@@ -1353,18 +1365,25 @@ export function crearTaller({
     const id = id16();
     const creada = ahora().toISOString();
     // En este orden y cada campo solo si existe (las aserciones de orden de FEAT-217 siguen valiendo).
-    const armarTexto = () => `${JSON.stringify({ nombre, grafo, ...(workflow ? { workflow } : {}), ...(disposicion ? { disposicion } : {}), creada, ...(origen ? { origen } : {}) })}\n`;
+    const armarTexto = () => textoDePropia({ nombre, grafo, ...(workflow ? { workflow } : {}), ...(disposicion ? { disposicion } : {}), creada, ...(origen ? { origen } : {}) });
     let texto = armarTexto();
     // El archivo nunca pasa el tope con que se lee: primero se saca el workflow y después la disposición (el grafo va hasta
     // 2 MB, por formaDeGrafo).
     if (workflow && Buffer.byteLength(texto) > TP) { workflow = null; sinWorkflow = `la plantilla con su workflow pasaría los ${mbDe(TP)} MB`; texto = armarTexto(); }
     if (disposicion && Buffer.byteLength(texto) > TP) { disposicion = null; sinDisposicion = `la plantilla con su disposición pasaría los ${mbDe(TP)} MB`; texto = armarTexto(); }
+    // Una que ni así entra no se escribe: quedaría en disco sin que se pueda leer.
+    if (Buffer.byteLength(texto) > TP) return no(413, 'grande', `La plantilla pasaría los ${mbDe(TP)} MB: no se guardó.`);
     fs.mkdirSync(dirPlantillas, { recursive: true });
     archivos.escribirAtomico(path.join(dirPlantillas, `${id}.json`), texto);
+    // `motivo` es el de la disposición (como en FEAT-217) o, si solo faltó el workflow, el del workflow; cada uno va además
+    // en su propio campo.
+    const motivoDisposicion = sinDisposicion ? `La disposición no vale (${sinDisposicion}): se guardó sin ella.` : null;
+    const motivoWorkflow = sinWorkflow ? `El workflow no vale (${sinWorkflow}): se guardó sin él.` : null;
     return {
       ok: true, id: `propia:${id}`,
-      ...(sinDisposicion ? { sinDisposicion: true, motivo: `La disposición no vale (${sinDisposicion}): se guardó sin ella.` } : {}),
-      ...(sinWorkflow ? { sinWorkflow: true, motivoWorkflow: `El workflow no vale (${sinWorkflow}): se guardó sin él.` } : {})
+      ...(motivoDisposicion || motivoWorkflow ? { motivo: motivoDisposicion || motivoWorkflow } : {}),
+      ...(sinDisposicion ? { sinDisposicion: true, motivoDisposicion } : {}),
+      ...(sinWorkflow ? { sinWorkflow: true, motivoWorkflow } : {})
     };
   }
 
@@ -1550,8 +1569,9 @@ export function crearTaller({
     try {
       r = await pedir(config, `/api/userdata/${encodeURIComponent(`workflows/${n.archivo}`)}?overwrite=${reemplazar ? 'true' : 'false'}`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: cuerpo });
     } catch {
-      // Un corte: si la lista lo muestra, ya está (o se creó en el medio).
-      return (await existe()) && !reemplazar ? yaExiste() : no(503, 'sin-comfy', 'ComfyUI no respondió al exportar.');
+      // Un corte: si la lista lo muestra, ya está (o se creó en el medio). También con `reemplazar`: no se sabe si es el
+      // nuestro, y la barra vuelve a preguntar.
+      return (await existe()) ? yaExiste() : no(503, 'sin-comfy', 'ComfyUI no respondió al exportar.');
     }
     if (r.status === 409) return yaExiste();
     if (r.status === 400) return no(400, 'nombre', 'ComfyUI no aceptó ese nombre.');
@@ -1687,6 +1707,6 @@ export function crearTaller({
     abrir, sigue, estado, bytes, quedar, descartar, cerrar, plantillas, listarPlantillas, guardarPlantilla, borrarPlantilla, guardarDisposicion, borrarDisposicion, preparar, fallo, preparadoDe, fotosEnUso, abiertas, barrer, parar,
     // FEAT-219 — La biblioteca y los workflows de ComfyUI.
     renombrarPlantilla, duplicarPlantilla, carpeta, mover, listarWorkflows, exportarPlantilla, exportarSesion, workflowDeLaSesion,
-    _vuelta: vuelta, _sesiones: sesiones
+    _vuelta: vuelta, _sesiones: sesiones, _cacheFilas: cacheFilas
   };
 }
