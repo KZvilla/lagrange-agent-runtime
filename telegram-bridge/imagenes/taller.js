@@ -17,6 +17,7 @@ import path from 'node:path';
 import { createRequire } from 'node:module';
 import { armarPedido, subirBase, TOPE_BYTES, leerHasta, medidasDe, tipoDe, extDe } from './comfyui.js';
 import { camposDeImagen } from '../imagenes-cola.js';
+import { crearBiblioteca, claveValida as claveDeBiblioteca, nombreDeCarpeta, TOPE_CARPETAS, TOPE_ITEMS } from './biblioteca.js';
 
 const require = createRequire(import.meta.url);
 // Perezosos: importar bot.js no carga la config del MCP (BE-176).
@@ -32,6 +33,8 @@ const almasRutas = perezoso('../../mcp-server/almas/rutas.js');
 const archivos = perezoso('../../mcp-server/almas/archivos.js');
 // FEAT-217 — La disposición de los nodos: la forma, los topes y la clave de cada flujo.
 const disposicionLib = perezoso('../../mcp-server/imagenes/disposicion.js');
+// FEAT-219 — El workflow de ComfyUI en formato UI (la forma, lo que se lee de él, el prefijo y las rutas de `workflows/`).
+const workflowLib = perezoso('../../mcp-server/imagenes/workflow.js');
 
 export const RE_SESION = /^s-[a-z0-9]{16}$/;
 export const RE_VENTANA = /^v-[a-z0-9]{16}$/;
@@ -58,10 +61,18 @@ const DISCO_VIEJO_MS = 60 * 1000;
 const ESPERA_LEVANTAR_MS = 120 * 1000;
 const PEDIDO_MS = 30 * 1000;
 const TOPE_FALLOS = 200;
-// FEAT-217 — Hasta 200 disposiciones de plantillas del plugin y flujos propios; una plantilla propia se lee hasta 2,5 MB
-// (el tope del cuerpo con que se guarda).
+// FEAT-217 — Hasta 200 disposiciones de plantillas del plugin y flujos propios.
 export const TOPE_DISPOSICIONES = 200;
-const TOPE_PROPIA = Math.round(2.5 * 1024 * 1024);
+// FEAT-219 — Una plantilla propia se lee hasta 5 MB: su grafo (2 MB), su workflow (2 MB) y su disposición (256 KB) entran con
+// margen. En los tests se inyecta otro (`crearTaller({ topes: { propia } })`).
+export const TOPE_PROPIA = 5 * 1024 * 1024;
+// FEAT-219 — El workflow de una sesión y el que se lee de ComfyUI: 2 MB y un margen por el sobre. La lista de `workflows/`
+// muestra hasta 500.
+const TOPE_WORKFLOW_LEIDO = 2 * 1024 * 1024 + 64 * 1024;
+export const TOPE_LISTA_WORKFLOWS = 500;
+const TOPE_LISTA_BYTES = 8 * 1024 * 1024;
+/** «2,5», «5»: un tamaño en MB como lo dicen los mensajes. */
+const mbDe = (b) => String(Math.round((b / (1024 * 1024)) * 10) / 10).replace('.', ',');
 
 const esObjeto = (v) => Boolean(v) && typeof v === 'object' && !Array.isArray(v);
 const id16 = () => crypto.randomBytes(8).toString('hex');
@@ -96,6 +107,12 @@ function cargadoresDe(grafo) {
   }
   return salida;
 }
+
+/**
+ * FEAT-219 — Los `LoadImage` de nivel superior de un grafo en formato API: los de un subgrafo tienen ids `<nodo>:<id>` (S0),
+ * y los silenciados o puenteados ya no están en el formato API.
+ */
+const cargadoresDeNivelSuperior = (grafo) => cargadoresDe(grafo).filter(([id]) => !String(id).includes(':'));
 
 /** La semilla si hay una sola (en los samplers del grafo), o `null`. */
 function semillaDe(grafo) {
@@ -192,13 +209,16 @@ function leerJsonSeguro(ruta) {
  */
 export function crearTaller({
   leerConfig, proceso = null, dirAdjuntos = () => null, cola = null, alCambiar = () => {}, publicar = () => {}, fetchImpl = (...a) => globalThis.fetch(...a),
-  log = () => {}, env = process.env, ahora = () => new Date(), dir = dirTaller(env), catalogoDe = (url) => catalogos.enCache(url), pedirCatalogo = null, tiempos = {}
+  log = () => {}, env = process.env, ahora = () => new Date(), dir = dirTaller(env), catalogoDe = (url) => catalogos.enCache(url), pedirCatalogo = null, tiempos = {}, topes = {}
 }) {
   const T = { vuelta: 2000, senal: SENAL_MS, uso: USO_MS, levantar: ESPERA_LEVANTAR_MS, disco: DISCO_MS, catalogo: TOPE_CATALOGO_MS, ...tiempos };
   const dirSesiones = path.join(dir, 'sesiones');
   const dirPlantillas = path.join(dir, 'plantillas');
   const dirPreparados = path.join(dir, 'preparados');
   const dirDisposiciones = path.join(dir, 'disposiciones');
+  const TP = Number.isInteger(topes.propia) && topes.propia > 0 ? topes.propia : TOPE_PROPIA;
+  // FEAT-219 — Las carpetas, los usos y la última imagen de cada entrada de la biblioteca.
+  const biblio = crearBiblioteca({ dir, log, refValida: (o) => refValida(o) });
   const sesiones = new Map();
   const fallos = new Map();
   const rutaFallos = path.join(dir, 'preparados', 'fallos.json');
@@ -228,6 +248,20 @@ export function crearTaller({
     fs.mkdirSync(dirDe(s.id), { recursive: true });
     archivos.escribirAtomico(path.join(dirDe(s.id), 'sesion.json'), `${JSON.stringify(s)}\n`);
   }
+  /**
+   * FEAT-219 — El workflow de una sesión (§3.4): `workflow.json` dentro de su carpeta, escrito una vez al abrir. Así el
+   * `rmSync` de `barrer` lo borra con ella, y `sesion.json` (que se reescribe en cada `:sigue`) no lo lleva.
+   */
+  const rutaWorkflow = (id) => path.join(dirDe(id), 'workflow.json');
+  function escribirWorkflow(id, w) {
+    fs.mkdirSync(dirDe(id), { recursive: true });
+    archivos.escribirAtomico(rutaWorkflow(id), `${JSON.stringify(w)}\n`);
+  }
+  function workflowDeSesion(s) {
+    const w = s && s.conWorkflow ? disposicionLib.leerJsonHasta(rutaWorkflow(s.id), TOPE_WORKFLOW_LEIDO) : null;
+    return w && workflowLib.formaDeWorkflow(w).ok ? w : null;
+  }
+
   /** Un archivo de la sesión, por su nombre local (generado por nosotros), solo si queda adentro de su carpeta. */
   function rutaLocal(s, nombre) {
     if (typeof nombre !== 'string' || !RE_LOCAL.test(nombre) && !/^g-[a-z0-9]{16}\.json$/.test(nombre)) return null;
@@ -244,7 +278,9 @@ export function crearTaller({
     for (const id of nombres) {
       if (!RE_SESION.test(id) && !RE_VENTANA.test(id)) continue;
       const s = leerJsonSeguro(path.join(dirDe(id), 'sesion.json'));
-      if (s && s.id === id && esObjeto(s.imagenes) && RE_VENTANA.test(String(s.ventana))) sesiones.set(id, { ...s, clave: disposicionLib.validarClave(s.clave), modelo: modeloValido(s.modelo), modeloAuto: s.modeloAuto === true, enCurso: [] });
+      if (s && s.id === id && esObjeto(s.imagenes) && RE_VENTANA.test(String(s.ventana))) sesiones.set(id, { ...s, clave: disposicionLib.validarClave(s.clave), modelo: modeloValido(s.modelo), modeloAuto: s.modeloAuto === true,
+        // FEAT-219 — La clave de la biblioteca (el id de la fila, no `clave`), y si tiene workflow aparte.
+        biblioteca: claveDeBiblioteca(s.biblioteca) ? s.biblioteca : null, conWorkflow: s.conWorkflow === true, sinGuardar: s.sinGuardar === true, enCurso: [] });
     }
   }
 
@@ -425,13 +461,17 @@ export function crearTaller({
     if (m) {
       const o = leerPropia(m[1]);
       if (!o || !esObjeto(o.grafo) || !flujosLib.formaDeGrafo(o.grafo).ok) return no(404, 'no-existe', 'Esa plantilla ya no está.');
-      // Si tiene un LoadImage, la lista dice `conBase`: sin base no se abre (cargaría lo que haya quedado en `input`).
-      if (c.base === undefined && cargadoresDe(o.grafo).length) return no(400, 'base', 'Esta plantilla parte de una imagen: falta base.');
+      // FEAT-219 — Con su workflow guardado abre igual que se guardó. Uno que no vale (editado a mano, de otra versión) se deja.
+      const conWf = o.workflow !== undefined && workflowLib.formaDeWorkflow(o.workflow).ok;
+      const aviso = o.workflow !== undefined && !conWf ? 'La plantilla abrió sin su workflow guardado: no se pudo leer.' : null;
+      // Sin workflow, si tiene un LoadImage la lista dice `conBase`: sin base no se abre (cargaría lo que haya quedado en
+      // `input`). Con workflow la base es opcional: el LoadImage queda con su imagen, que es parte del flujo (§3.2).
+      if (!conWf && c.base === undefined && cargadoresDe(o.grafo).length) return no(400, 'base', 'Esta plantilla parte de una imagen: falta base.');
       let b = { ok: true, ruta: null, num: null };
       if (c.base !== undefined) b = conBase();
       if (!b.ok) return b;
       // Una plantilla propia puede cargar cualquier cosa: lo que sale de ella cuenta como de afuera.
-      return { ok: true, grafo: o.grafo, baseEnPropia: b.ruta, externoBase: true, origen: { tipo: 'plantilla', plantilla: id, num: b.num }, caso: null, etiqueta: String(o.nombre || 'plantilla').slice(0, 80), aviso: null, clave: `propia:${m[1]}` };
+      return { ok: true, grafo: o.grafo, baseEnPropia: b.ruta, baseNivelSuperior: conWf, workflow: conWf ? o.workflow : null, externoBase: true, origen: { tipo: 'plantilla', plantilla: id, num: b.num }, caso: null, etiqueta: String(o.nombre || 'plantilla').slice(0, 80), aviso, clave: `propia:${m[1]}` };
     }
     return no(400, 'plantilla', 'No es una plantilla.');
   }
@@ -458,10 +498,77 @@ export function crearTaller({
       modelo: typeof pr.modelo === 'string' ? pr.modelo : null, modeloAuto: pr.modeloAuto === true };
   }
 
+  /**
+   * FEAT-219 — La forma del pedido `workflow` (§3.1), con las comprobaciones baratas: antes de levantar ComfyUI.
+   * `{ ok, comfyui }` o `{ ok, contenido, nombre, formato }`, o un error.
+   */
+  function pedidoDeWorkflow(w) {
+    if (!esObjeto(w)) return no(400, 'workflow', 'El workflow tiene que ser { comfyui } o { contenido, nombre, formato }.');
+    const hay = ['comfyui', 'contenido'].filter((k) => w[k] !== undefined);
+    if (hay.length !== 1) return no(400, 'workflow', 'Va comfyui o contenido, uno solo.');
+    if (w.comfyui !== undefined) return workflowLib.rutaWorkflowValida(w.comfyui) ? { ok: true, comfyui: w.comfyui } : no(400, 'workflow', 'Esa ruta de workflows no vale.');
+    const nombre = typeof w.nombre === 'string' ? w.nombre.trim() : '';
+    if (!nombre || nombre.length > 80 || CONTROLES.test(nombre)) return no(400, 'workflow', 'El nombre tiene que tener de 1 a 80 caracteres.');
+    if (!['ui', 'api'].includes(w.formato)) return no(400, 'workflow', 'formato tiene que ser ui o api.');
+    const f = w.formato === 'ui' ? workflowLib.formaDeWorkflow(w.contenido) : flujosLib.formaDeGrafo(w.contenido);
+    if (!f.ok) return no(400, 'workflow', `Ese archivo no es un workflow de ComfyUI: ${String(f.motivo || '').slice(0, 200)}`);
+    return { ok: true, contenido: w.contenido, nombre, formato: w.formato };
+  }
+
+  /** ¿Formato UI (con `nodes`) o API (nodos con `class_type`)? `'ui'`, `'api'` o `null`. */
+  const formatoDe = (o) => (!esObjeto(o) ? null : Array.isArray(o.nodes) ? 'ui' : Object.values(o).some((n) => esObjeto(n) && typeof n.class_type === 'string') ? 'api' : null);
+
+  /** ¿Un grafo en formato API guarda con un `SaveImage` de nivel superior? */
+  const guardaGrafo = (g) => Object.entries(g).some(([id, n]) => !id.includes(':') && esObjeto(n) && n.class_type === 'SaveImage');
+
+  /**
+   * FEAT-219 — Lo que se abre con la forma `workflow` (§3.1): uno de `workflows/` de ComfyUI (leído con tope, después de
+   * levantarlo) o uno suelto. El formato UI va aparte (`workflowUI`, la sesión queda con `grafo: null`); el API abre como un
+   * flujo propio.
+   */
+  async function armarWorkflow(wf, config, catalogo) {
+    let { contenido, formato, nombre } = wf;
+    let de = 'archivo';
+    let biblioteca = null;
+    if (wf.comfyui !== undefined) {
+      de = 'comfyui';
+      biblioteca = `comfyui:${wf.comfyui}`;
+      nombre = workflowLib.nombreDeRuta(wf.comfyui).slice(0, 80) || 'workflow';
+      let r;
+      try { r = await pedir(config, `/api/userdata/${encodeURIComponent(`workflows/${wf.comfyui}`)}`); } catch { return no(503, 'sin-comfy', 'ComfyUI no respondió.'); }
+      if (r.status === 403 || r.status === 404) return no(400, 'workflow', 'Ese workflow ya no está en ComfyUI.');
+      if (!r.ok) return no(503, 'sin-comfy', `ComfyUI respondió ${r.status}.`);
+      const bytes = await leerHasta(r, TOPE_WORKFLOW_LEIDO);
+      // Pasado el tope no se parsea.
+      if (bytes === null) return no(400, 'workflow', 'Ese workflow pesa más de 2 MB.');
+      try { contenido = JSON.parse(bytes.toString('utf8')); } catch { contenido = null; }
+      formato = formatoDe(contenido);
+      if (!formato) return no(400, 'workflow', 'Ese archivo no es un workflow de ComfyUI.');
+      const f = formato === 'ui' ? workflowLib.formaDeWorkflow(contenido) : flujosLib.formaDeGrafo(contenido);
+      if (!f.ok) return no(400, 'workflow', `Ese workflow no se puede abrir: ${String(f.motivo || '').slice(0, 200)}`);
+    }
+    // Los nodos que faltan: con catálogo; sin él no se afirma nada.
+    const tipos = formato === 'ui' ? workflowLib.tiposDeWorkflow(contenido) : [...new Set(Object.values(contenido).filter(esObjeto).map((n) => String(n.class_type)))];
+    const faltan = catalogo ? tipos.filter((t) => !catalogo.nodos.has(t)).map((t) => t.slice(0, 60)) : [];
+    const aviso = faltan.length ? `Faltan nodos de ComfyUI: ${faltan.slice(0, 8).join(', ')}${faltan.length > 8 ? '…' : ''}.` : null;
+    const comun = { ok: true, externoBase: true, origen: { tipo: 'workflow', de, nombre }, caso: null, etiqueta: nombre, aviso, clave: null, biblioteca };
+    if (formato === 'ui') return { ...comun, workflowUI: contenido, sinGuardar: !workflowLib.guardadoresDeWorkflow(contenido).length };
+    return { ...comun, grafo: contenido, archivos: [], sinGuardar: !guardaGrafo(contenido) };
+  }
+
   const vivas = () => [...sesiones.values()].filter((s) => RE_SESION.test(s.id) && s.abierta);
 
-  /** La respuesta de `:abrir`. */
-  const abierta = (s, config) => ({ ok: true, sesion: s.id, url: base(config), nombre: `Lagrange: ${s.etiqueta}`, grafo: s.grafo, aviso: s.aviso || null, disposicion: disposicionDe(s, config) });
+  /**
+   * La respuesta de `:abrir`. FEAT-219 — Suma el prefijo de las salidas de la sesión (la terminal lo pone en los `SaveImage`
+   * de un workflow) y, si tiene workflow, el workflow: solo acá, no en `estado`.
+   */
+  const abierta = (s, config) => {
+    const r = { ok: true, sesion: s.id, url: base(config), nombre: `Lagrange: ${s.etiqueta}`, grafo: s.grafo, aviso: s.aviso || null, disposicion: disposicionDe(s, config), prefijo: `lagrange-taller/${s.id}/img`, conWorkflow: false };
+    const w = workflowDeSesion(s);
+    if (w) { r.conWorkflow = true; r.workflow = w; }
+    if (s.sinGuardar) r.sinGuardar = true;
+    return r;
+  };
 
   /** Hasta 4 abiertas: la que se abre cierra la más vieja sin actividad. */
   function aplicarTope(nueva) {
@@ -488,8 +595,8 @@ export function crearTaller({
     if (!esObjeto(c)) return no(400, 'cuerpo', 'Falta el pedido.');
     if (!RE_VENTANA.test(String(c.ventana || ''))) return no(400, 'ventana', 'Falta la ventana (v- y 16 letras o números).');
     if (c.idCliente !== undefined && !RE_ID_CLIENTE.test(String(c.idCliente))) return no(400, 'idCliente', 'idCliente inválido.');
-    const formas = ['desde', 'plantilla', 'preparado', 'reabrir'].filter((k) => c[k] !== undefined);
-    if (formas.length !== 1) return no(400, 'forma', 'Va una de desde, plantilla, preparado o reabrir.');
+    const formas = ['desde', 'plantilla', 'preparado', 'reabrir', 'workflow'].filter((k) => c[k] !== undefined);
+    if (formas.length !== 1) return no(400, 'forma', 'Va una de desde, plantilla, preparado, workflow o reabrir.');
     if (c.reabrir !== undefined) {
       if (!RE_SESION.test(String(c.reabrir))) return no(400, 'reabrir', 'No es una sesión.');
       const s = sesiones.get(c.reabrir);
@@ -509,6 +616,9 @@ export function crearTaller({
     if (c.base !== undefined && !refValida(c.base)) return no(400, 'referencia', 'La imagen tiene que ser { alma, tareaId, n, intento }.');
     if (c.plantilla !== undefined && !RE_PLANTILLA.test(String(c.plantilla))) return no(400, 'plantilla', 'No es una plantilla.');
     if (c.preparado !== undefined && !RE_PREPARADO.test(String(c.preparado))) return no(400, 'preparado', 'No es un preparado.');
+    // FEAT-219 — La forma del workflow también se valida antes de levantar ComfyUI.
+    const wf = c.workflow !== undefined ? pedidoDeWorkflow(c.workflow) : null;
+    if (wf && !wf.ok) return wf;
     if (c.idCliente) {
       const ya = [...sesiones.values()].find((s) => s.idCliente === c.idCliente && RE_SESION.test(s.id));
       if (ya) return abierta(ya, config);
@@ -524,7 +634,8 @@ export function crearTaller({
     const listo = await asegurarComfy(config);
     if (!listo.ok) return listo;
     // Recién levantado, ComfyUI olvidó el catálogo: se pide otra vez.
-    const a = armar(c, config, await catalogoVigente(config.comfyui.url));
+    const cat = await catalogoVigente(config.comfyui.url);
+    const a = wf ? await armarWorkflow(wf, config, cat) : armar(c, config, cat);
     if (!a.ok) return a;
     // 6 — Con `mirar` apagado no se pregunta el historial. Si no se pudo leer, no se sabe qué había: no se abre.
     const vistos = config.taller.mirar === false ? [] : await idsDelHistorial(config, 200);
@@ -537,13 +648,17 @@ export function crearTaller({
       if (a.datos) {
         if (a.base) { a.datos.foto = await subirBase({ json, foto: a.base }); subidos.push(a.datos.foto); }
         grafo = flujosLib.aplicarMarcadores(titular(a.armado, a.mascara), a.datos);
+      } else if (a.workflowUI) {
+        // FEAT-219 — Un workflow en formato UI: lo convierte ComfyUI en la página. Sin grafo no hay qué prefijar ni subir.
+        grafo = null;
       } else {
         grafo = clon(a.grafo);
         for (const f of a.archivos || []) { const nuevo = await subirBase({ json, foto: f.ruta }); subidos.push(nuevo); renombrar(grafo, f.orig, nuevo); }
         if (a.baseEnPropia) {
           const nombre = await subirBase({ json, foto: a.baseEnPropia });
           subidos.push(nombre);
-          const primero = cargadoresDe(grafo)[0];
+          // FEAT-219 — En una propia con workflow, solo un LoadImage de nivel superior (uno de un subgrafo no se ve al cargar).
+          const primero = (a.baseNivelSuperior ? cargadoresDeNivelSuperior : cargadoresDe)(grafo)[0];
           if (primero) grafo[primero[0]].inputs.image = nombre;
         }
       }
@@ -551,7 +666,7 @@ export function crearTaller({
       log(`[taller] no se pudo subir la base: ${String(err.message).slice(0, 200)}`);
       return no(503, 'sin-comfy', 'ComfyUI no aceptó la imagen de base.');
     }
-    prefijar(grafo, id);
+    if (grafo) prefijar(grafo, id);
     const nodosBase = cargadoresDe(grafo).filter(([, nombre]) => subidos.includes(nombre)).map(([nodo]) => nodo);
     const s = {
       id, alma: c.alma, ventana: c.ventana, idCliente: c.idCliente || null, origen: a.origen, caso: a.caso, etiqueta: a.etiqueta, aviso: a.aviso || (a.armado && usaMarcador(a.armado, 'zona') && !(a.datos && a.datos.zona) ? 'Escribí qué parte retocar en el nodo «Zona a retocar»: sin eso, la máscara sale vacía o al azar.' : null),
@@ -559,13 +674,19 @@ export function crearTaller({
       preparado: c.preparado !== undefined ? String(c.preparado) : null, clave: disposicionLib.validarClave(a.clave),
       // FEAT-218 — Con qué modelo se armó (`null` en una propia: su grafo trae su loader), y si lo eligió el refinador.
       modelo: modeloValido(a.modelo), modeloAuto: a.modeloAuto === true,
-      grafo, subidos, nodosBase, externoBase: Boolean(a.externoBase), baseRuta: a.base || a.baseEnPropia || null, imagenes: {}, entradas: {}, salidas: [], enCurso: []
+      grafo, subidos, nodosBase, externoBase: Boolean(a.externoBase), baseRuta: a.base || a.baseEnPropia || null, imagenes: {}, entradas: {}, salidas: [], enCurso: [],
+      // FEAT-219 — La fila de la biblioteca de la que salió (`plugin:<caso>`, `propia:<id>` o `comfyui:<ruta>`), y su workflow.
+      biblioteca: a.biblioteca !== undefined ? a.biblioteca : c.plantilla !== undefined ? String(c.plantilla) : null,
+      conWorkflow: Boolean(a.workflowUI || a.workflow), sinGuardar: a.sinGuardar === true
     };
+    if (a.workflowUI || a.workflow) escribirWorkflow(id, a.workflowUI || a.workflow);
     sesiones.set(id, s);
     aplicarTope(s);
     guardar(s);
     arrancarMirada();
     anotarUso(config, true);
+    // FEAT-219 — Los usos, recién con la sesión creada (y sin un await en el medio).
+    if (s.biblioteca) biblio.con((b) => { const it = biblio.itemSiCabe(b, s.biblioteca); if (!it) return { ok: false }; it.usos++; it.usada = ahora().toISOString(); return { ok: true }; });
     return abierta(s, config);
   }
 
@@ -844,7 +965,9 @@ export function crearTaller({
     return {
       ok: true, sesion: s.id, alma: s.alma, origen: s.origen, aviso: s.aviso || null, abierta: Boolean(s.abierta), mirando: Boolean(reloj) && config.taller.mirar !== false, sinComfy,
       enCurso: s.enCurso || [], grafo: s.grafo, imagenes: Object.values(s.imagenes).sort((a, b) => (a.creada < b.creada ? 1 : -1)).map(fila),
-      disposicion: disposicionDe(s, config)
+      disposicion: disposicionDe(s, config),
+      // FEAT-219 — Si tiene workflow (el workflow se pide aparte, con GET /taller/<sesion>/workflow).
+      conWorkflow: Boolean(s.conWorkflow)
     };
   }
 
@@ -928,6 +1051,8 @@ export function crearTaller({
     try { fs.rmSync(rutaLocal(s, img.archivo), { force: true }); } catch {}
     guardar(s);
     publicar('salud', 'taller.imagen', { sesion: s.id, id: img.id, estado: 'quedada' });
+    // FEAT-219 — La última que se quedó de esa entrada de la biblioteca. Un error al escribirla no cambia la respuesta.
+    if (s.biblioteca) biblio.con((b) => { const it = biblio.itemSiCabe(b, s.biblioteca); if (!it) return { ok: false }; it.ultima = { alma, tareaId, n: 1, intento: 1 }; return { ok: true }; });
     return { ok: true, alma, tareaId, n: 1, intento: 1, num };
   }
 
@@ -972,8 +1097,35 @@ export function crearTaller({
 
   // ---------------------------------------------------------------- FEAT-217 — La disposición de los nodos.
   const rutaPropia = (id) => path.join(dirPlantillas, `${id}.json`);
-  /** Una plantilla propia, leída con tope (`statSync` antes de leer); `null` si no está o pesa más de 2,5 MB. */
-  const leerPropia = (id) => (RE_PROPIA.test(String(id)) ? disposicionLib.leerJsonHasta(rutaPropia(id), TOPE_PROPIA) : null);
+  /** Una plantilla propia, leída con tope (`statSync` antes de leer); `null` si no está o pesa más de 5 MB (FEAT-219). */
+  const leerPropia = (id) => (RE_PROPIA.test(String(id)) ? disposicionLib.leerJsonHasta(rutaPropia(id), TP) : null);
+
+  /**
+   * FEAT-219 — Lo que se deriva de una propia para su disposición: la del usuario y la de su workflow, en memoria por su
+   * `mtime` y tamaño (hasta 20). `estado` la pide en cada pedido de la barra: así no se releen y parsean varios MB cada vez.
+   */
+  const cacheDisposicionPropia = new Map();
+  function disposicionesDePropia(pid) {
+    let st = null;
+    try { st = fs.statSync(rutaPropia(pid)); } catch {}
+    if (!st || !st.isFile()) { cacheDisposicionPropia.delete(pid); return null; }
+    const c = cacheDisposicionPropia.get(pid);
+    if (c && c.mtimeMs === st.mtimeMs && c.size === st.size) return c;
+    const o = leerPropia(pid);
+    if (!o) return null;
+    const conWf = o.workflow !== undefined && workflowLib.formaDeWorkflow(o.workflow).ok;
+    const nuevo = { mtimeMs: st.mtimeMs, size: st.size, usuario: validada(o.disposicion), delWorkflow: conWf ? workflowLib.disposicionDeWorkflow(o.workflow) : null };
+    cacheDisposicionPropia.delete(pid);
+    cacheDisposicionPropia.set(pid, nuevo);
+    while (cacheDisposicionPropia.size > 20) cacheDisposicionPropia.delete(cacheDisposicionPropia.keys().next().value);
+    return nuevo;
+  }
+  /** Escribe una propia (y suelta lo que se derivó de ella). */
+  function escribirPropia(pid, o) {
+    fs.mkdirSync(dirPlantillas, { recursive: true });
+    archivos.escribirAtomico(rutaPropia(pid), `${JSON.stringify(o)}\n`);
+    cacheDisposicionPropia.delete(pid);
+  }
   /** El archivo de la del usuario para una clave `plugin:` o `flujo:`. */
   const archivoDisposicion = (clave) => path.join(dirDisposiciones, `${crypto.createHash('sha1').update(clave).digest('hex').slice(0, 16)}.json`);
   /** Una disposición ya validada, o `null` si no está o no vale. */
@@ -981,7 +1133,7 @@ export function crearTaller({
 
   /** La del usuario para una clave: dentro de su plantilla propia o en `disposiciones/`. Una que no vale cuenta como que no está. */
   function deUsuario(clave) {
-    if (clave.startsWith('propia:')) { const o = leerPropia(clave.slice(7)); return o ? validada(o.disposicion) : null; }
+    if (clave.startsWith('propia:')) { const d = disposicionesDePropia(clave.slice(7)); return d ? d.usuario : null; }
     const o = disposicionLib.leerJsonHasta(archivoDisposicion(clave), disposicionLib.TOPE_ARCHIVO);
     return o && o.clave === clave ? validada(o.disposicion) : null;
   }
@@ -990,15 +1142,25 @@ export function crearTaller({
   const delPluginSegun = (clave, config) => (clave && clave.startsWith('plugin:') && config.taller.disposicion_plugin !== false ? disposicionLib.delPlugin(clave) : null);
 
   /**
-   * La disposición de una sesión: `{ clave, guardada, deUsuario, delPlugin }`. `guardada` es la que se aplica (la del usuario y, si
-   * no hay, la del plugin); con la casilla apagada, nunca es la del plugin. La usan `:abrir`, el estado y `:disposicion-borrar`.
+   * La disposición de una sesión: `{ clave, guardada, deUsuario, delPlugin, base }`. `guardada` es la que se aplica (la del
+   * usuario y, si no hay, la de base); con la casilla apagada, nunca es la del plugin. La usan `:abrir`, el estado y
+   * `:disposicion-borrar`.
+   *
+   * FEAT-219 — `base` dice de quién es `delPlugin`: `'plugin'`, `'workflow'` (la que trae el workflow de una propia, que es del
+   * usuario y no depende de la casilla) o `null`.
    */
   function disposicionDe(s, config) {
     const clave = disposicionLib.validarClave(s && s.clave);
-    if (!clave) return { clave: null, guardada: null, deUsuario: false, delPlugin: null };
+    if (!clave) return { clave: null, guardada: null, deUsuario: false, delPlugin: null, base: null };
+    if (clave.startsWith('propia:')) {
+      const d = disposicionesDePropia(clave.slice(7));
+      const usuario = d ? d.usuario : null;
+      const delWf = d ? d.delWorkflow : null;
+      return { clave, guardada: usuario || delWf, deUsuario: Boolean(usuario), delPlugin: delWf, base: delWf ? 'workflow' : null };
+    }
     const usuario = deUsuario(clave);
     const plugin = delPluginSegun(clave, config);
-    return { clave, guardada: usuario || plugin, deUsuario: Boolean(usuario), delPlugin: plugin };
+    return { clave, guardada: usuario || plugin, deUsuario: Boolean(usuario), delPlugin: plugin, base: plugin ? 'plugin' : null };
   }
 
   /** Lo que dice cada fila del plugin de la lista de plantillas. */
@@ -1027,8 +1189,9 @@ export function crearTaller({
       if (!o) return no(404, 'no-existe', 'Esa plantilla ya no está.');
       // El archivo nunca pasa el tope con que se lee: si no, la plantilla dejaría de verse y no se podría deshacer.
       const texto = `${JSON.stringify({ ...o, disposicion: v.disposicion })}\n`;
-      if (Buffer.byteLength(texto) > TOPE_PROPIA) return no(413, 'grande', 'Con esa disposición, la plantilla pasaría los 2,5 MB: no se guardó.');
+      if (Buffer.byteLength(texto) > TP) return no(413, 'grande', `Con esa disposición, la plantilla pasaría los ${mbDe(TP)} MB: no se guardó.`);
       archivos.escribirAtomico(rutaPropia(pid), texto);
+      cacheDisposicionPropia.delete(pid);
       return { ok: true, clave: r.clave };
     }
     const ruta = archivoDisposicion(r.clave);
@@ -1054,12 +1217,13 @@ export function crearTaller({
       if (!o) return no(404, 'no-existe', 'Esa plantilla ya no está.');
       if (Object.hasOwn(o, 'disposicion')) {
         const { disposicion: _fuera, ...resto } = o;
-        archivos.escribirAtomico(rutaPropia(pid), `${JSON.stringify(resto)}\n`);
+        escribirPropia(pid, resto);
       }
     } else {
       try { fs.rmSync(archivoDisposicion(r.clave), { force: true }); } catch {}
     }
-    return { ok: true, borrada, delPlugin: disposicionDe(r.s, leerConfig()).delPlugin };
+    const d = disposicionDe(r.s, leerConfig());
+    return { ok: true, borrada, delPlugin: d.delPlugin, base: d.base };
   }
 
   // ---------------------------------------------------------------- Plantillas.
@@ -1076,10 +1240,47 @@ export function crearTaller({
     return { ...fila, disponible: true };
   }
 
-  /** ¿El grafo nombra un modelo que ComfyUI no tiene? (los loaders conocidos). */
-  function modelosQueFaltan(grafo, catalogo) {
+  /** Los modelos que nombra un grafo en los loaders conocidos: `[[lista del catálogo, archivo]]`. */
+  function cargasDe(grafo) {
     const de = { CheckpointLoaderSimple: [['ckpt_name', 'checkpoints']], UNETLoader: [['unet_name', 'unets']], DualCLIPLoader: [['clip_name1', 'clips'], ['clip_name2', 'clips']], VAELoader: [['vae_name', 'vaes']] };
-    return Object.values(grafo).some((n) => esObjeto(n) && esObjeto(n.inputs) && (de[n.class_type] || []).some(([k, lista]) => typeof n.inputs[k] === 'string' && !perfilesLib.enLista(catalogo[lista], n.inputs[k])));
+    const salida = [];
+    for (const n of Object.values(grafo)) {
+      if (!esObjeto(n) || !esObjeto(n.inputs)) continue;
+      for (const [k, lista] of de[n.class_type] || []) if (typeof n.inputs[k] === 'string') salida.push([lista, n.inputs[k]]);
+    }
+    return salida;
+  }
+  /** ¿Alguno de esos modelos no lo tiene ComfyUI? */
+  const faltaModelo = (cargas, catalogo) => cargas.some(([lista, archivo]) => !perfilesLib.enLista(catalogo[lista], archivo));
+
+  /** FEAT-219 — Un `origen` de propia: `{ tipo: 'comfyui' | 'archivo', nombre }` de 1 a 80 sin controles, o `null`. */
+  const origenValido = (o) => (esObjeto(o) && ['comfyui', 'archivo'].includes(o.tipo) && typeof o.nombre === 'string' && o.nombre.length >= 1 && o.nombre.length <= 80 && !CONTROLES.test(o.nombre) ? { tipo: o.tipo, nombre: o.nombre } : null);
+
+  /**
+   * FEAT-219 — Lo que dice la lista de una propia, derivado de su archivo y en memoria por su nombre, `mtime` y tamaño:
+   * nunca el archivo parseado (200 propias de 5 MB no quedan en memoria).
+   */
+  const cacheFilas = new Map();
+  function derivadoDePropia(pid) {
+    let st = null;
+    try { st = fs.statSync(rutaPropia(pid)); } catch {}
+    if (!st || !st.isFile()) { cacheFilas.delete(pid); return null; }
+    const c = cacheFilas.get(pid);
+    if (c && c.mtimeMs === st.mtimeMs && c.size === st.size) return c.fila;
+    const o = leerPropia(pid);
+    if (!o || !esObjeto(o.grafo)) { cacheFilas.delete(pid); return null; }
+    const conWorkflow = o.workflow !== undefined && workflowLib.formaDeWorkflow(o.workflow).ok;
+    // `baseImagen` y `conBase` salen del mismo helper, para que no se contradigan (§3.2).
+    const cargadores = (conWorkflow ? cargadoresDeNivelSuperior : cargadoresDe)(o.grafo);
+    const fila = {
+      nombre: String(o.nombre || '').slice(0, 80), creada: typeof o.creada === 'string' ? o.creada : null,
+      clases: [...new Set(Object.values(o.grafo).filter(esObjeto).map((n) => n.class_type))], cargas: cargasDe(o.grafo),
+      conBase: cargadores.length > 0, baseImagen: !cargadores.length ? 'no' : conWorkflow ? 'opcional' : 'requerida',
+      conWorkflow, origen: origenValido(o.origen), conDisposicion: validada(o.disposicion) !== null,
+      conDisposicionWorkflow: conWorkflow && workflowLib.disposicionDeWorkflow(o.workflow) !== null
+    };
+    cacheFilas.set(pid, { mtimeMs: st.mtimeMs, size: st.size, fila });
+    return fila;
   }
 
   /** 2.25.1 — La lista de la galería («Taller…»): con el catálogo de la caché o, si no está, pedido. */
@@ -1092,31 +1293,36 @@ export function crearTaller({
     const ap = activo(); if (ap) return ap;
     const config = leerConfig();
     const catalogo = conCatalogo !== undefined ? conCatalogo : catalogoDe(config.comfyui.url);
+    // FEAT-219 — Cada fila suma lo de la biblioteca: su carpeta, sus usos, cuándo se usó y la última que se quedó.
+    const b = biblio.leer();
     const lista = CASOS.map((caso) => {
       const est = casosLib.estadoComfyui(config, caso, catalogo);
       return {
         id: `plugin:${caso}`, nombre: NOMBRE_CASO[caso].replace(/^./, (x) => x.toUpperCase()), caso, perfil: est.perfil ? est.perfil.id : null, modelo: est.modelo || null,
-        conBase: caso !== 'nueva', disponible: Boolean(catalogo) && est.puede, motivo: !catalogo ? 'ComfyUI no respondió' : est.puede ? null : est.motivo,
-        ...marcasDeFila(disposicionLib.claveDeResuelto(est.resuelto), config)
+        conBase: caso !== 'nueva', baseImagen: caso !== 'nueva' ? 'requerida' : 'no', disponible: Boolean(catalogo) && est.puede, motivo: !catalogo ? 'ComfyUI no respondió' : est.puede ? null : est.motivo,
+        ...marcasDeFila(disposicionLib.claveDeResuelto(est.resuelto), config), ...biblio.datosDe(b, `plugin:${caso}`)
       };
     });
-    lista.push(filaRetoqueAMano(config, catalogo));
+    lista.push({ ...filaRetoqueAMano(config, catalogo), baseImagen: 'requerida', ...biblio.datosDe(b, 'plugin:retoque-a-mano') });
     let nombres = [];
     try { nombres = fs.readdirSync(dirPlantillas); } catch {}
+    const vistas = new Set();
     for (const f of nombres) {
       const m = /^([a-z0-9]{16})\.json$/.exec(f);
-      const o = m ? leerPropia(m[1]) : null;
-      if (!o || !esObjeto(o.grafo)) continue;
-      const clases = Object.values(o.grafo).filter(esObjeto).map((n) => n.class_type);
-      const faltan = catalogo ? clases.filter((cl) => !catalogo.nodos.has(cl)) : [];
-      const faltaModelo = catalogo ? modelosQueFaltan(o.grafo, catalogo) : false;
+      const d = m ? derivadoDePropia(m[1]) : null;
+      if (!d) continue;
+      vistas.add(m[1]);
+      const faltan = catalogo ? d.clases.filter((cl) => !catalogo.nodos.has(cl)) : [];
+      const sinModelo = catalogo ? faltaModelo(d.cargas, catalogo) : false;
       lista.push({
-        id: `propia:${m[1]}`, nombre: String(o.nombre || '').slice(0, 80), caso: null, perfil: null, modelo: null, conBase: cargadoresDe(o.grafo).length > 0,
-        disponible: Boolean(catalogo) && !faltan.length && !faltaModelo, motivo: !catalogo ? 'ComfyUI no respondió' : faltan.length ? 'faltan nodos de ComfyUI' : faltaModelo ? 'falta el modelo' : null, creada: typeof o.creada === 'string' ? o.creada : null,
-        conDisposicion: validada(o.disposicion) !== null
+        id: `propia:${m[1]}`, nombre: d.nombre, caso: null, perfil: null, modelo: null, conBase: d.conBase, baseImagen: d.baseImagen,
+        disponible: Boolean(catalogo) && !faltan.length && !sinModelo, motivo: !catalogo ? 'ComfyUI no respondió' : faltan.length ? 'faltan nodos de ComfyUI' : sinModelo ? 'falta el modelo' : null, creada: d.creada,
+        conDisposicion: d.conDisposicion, conWorkflow: d.conWorkflow, conDisposicionWorkflow: d.conDisposicionWorkflow, ...(d.origen ? { origen: d.origen } : {}),
+        ...biblio.datosDe(b, `propia:${m[1]}`)
       });
     }
-    return { ok: true, plantillas: lista };
+    for (const k of [...cacheFilas.keys()]) if (!vistas.has(k)) cacheFilas.delete(k);
+    return { ok: true, plantillas: lista, biblioteca: { carpetas: b.carpetas } };
   }
 
   function guardarPlantilla(c = {}) {
@@ -1126,9 +1332,7 @@ export function crearTaller({
     if (!nombre || nombre.length > 80 || CONTROLES.test(nombre)) return no(400, 'nombre', 'El nombre tiene que tener de 1 a 80 caracteres.');
     const forma = flujosLib.formaDeGrafo(c.grafo);
     if (!forma.ok) return no(400, 'grafo', forma.motivo);
-    let cuantas = 0;
-    try { cuantas = fs.readdirSync(dirPlantillas).filter((f) => /^[a-z0-9]{16}\.json$/.test(f)).length; } catch {}
-    if (cuantas >= TOPE_PLANTILLAS) return no(409, 'tope', `Ya hay ${TOPE_PLANTILLAS} plantillas: borrá alguna.`);
+    if (cuantasPropias() >= TOPE_PLANTILLAS) return no(409, 'tope', `Ya hay ${TOPE_PLANTILLAS} plantillas: borrá alguna.`);
     // FEAT-217 — «Siempre» no depende de un tope visual: si la disposición no vale, la plantilla se guarda sin ella.
     let disposicion = null;
     let sinDisposicion = null;
@@ -1136,17 +1340,32 @@ export function crearTaller({
       const v = disposicionLib.validarDisposicion(c.disposicion);
       if (v.ok) disposicion = v.disposicion; else sinDisposicion = `${v.campo} ${v.motivo}`;
     }
+    // FEAT-219 — El workflow entero (formato UI): si no vale, se guarda sin él. El prefijo del taller no queda guardado (§4.2).
+    let workflow = null;
+    let sinWorkflow = null;
+    if (c.workflow !== undefined && c.workflow !== null) {
+      const f = workflowLib.formaDeWorkflow(c.workflow);
+      if (f.ok) workflow = workflowLib.sinPrefijoEnWorkflow(c.workflow); else sinWorkflow = String(f.motivo || 'no vale').replace(/\.$/, '');
+    }
+    // Un origen que no vale se descarta: la plantilla se guarda igual.
+    const origen = origenValido(c.origen);
+    const grafo = workflowLib.sinPrefijoEnGrafo(c.grafo);
     const id = id16();
     const creada = ahora().toISOString();
-    let texto = `${JSON.stringify({ nombre, grafo: c.grafo, ...(disposicion ? { disposicion } : {}), creada })}\n`;
-    // El archivo nunca pasa el tope con que se lee (el grafo ya va hasta 2 MB, por formaDeGrafo).
-    if (disposicion && Buffer.byteLength(texto) > TOPE_PROPIA) {
-      sinDisposicion = 'la plantilla con su disposición pasaría los 2,5 MB';
-      texto = `${JSON.stringify({ nombre, grafo: c.grafo, creada })}\n`;
-    }
+    // En este orden y cada campo solo si existe (las aserciones de orden de FEAT-217 siguen valiendo).
+    const armarTexto = () => `${JSON.stringify({ nombre, grafo, ...(workflow ? { workflow } : {}), ...(disposicion ? { disposicion } : {}), creada, ...(origen ? { origen } : {}) })}\n`;
+    let texto = armarTexto();
+    // El archivo nunca pasa el tope con que se lee: primero se saca el workflow y después la disposición (el grafo va hasta
+    // 2 MB, por formaDeGrafo).
+    if (workflow && Buffer.byteLength(texto) > TP) { workflow = null; sinWorkflow = `la plantilla con su workflow pasaría los ${mbDe(TP)} MB`; texto = armarTexto(); }
+    if (disposicion && Buffer.byteLength(texto) > TP) { disposicion = null; sinDisposicion = `la plantilla con su disposición pasaría los ${mbDe(TP)} MB`; texto = armarTexto(); }
     fs.mkdirSync(dirPlantillas, { recursive: true });
     archivos.escribirAtomico(path.join(dirPlantillas, `${id}.json`), texto);
-    return { ok: true, id: `propia:${id}`, ...(sinDisposicion ? { sinDisposicion: true, motivo: `La disposición no vale (${sinDisposicion}): se guardó sin ella.` } : {}) };
+    return {
+      ok: true, id: `propia:${id}`,
+      ...(sinDisposicion ? { sinDisposicion: true, motivo: `La disposición no vale (${sinDisposicion}): se guardó sin ella.` } : {}),
+      ...(sinWorkflow ? { sinWorkflow: true, motivoWorkflow: `El workflow no vale (${sinWorkflow}): se guardó sin él.` } : {})
+    };
   }
 
   function borrarPlantilla(c = {}) {
@@ -1156,7 +1375,219 @@ export function crearTaller({
     const ruta = path.join(dirPlantillas, `${m[1]}.json`);
     if (!fs.existsSync(ruta)) return no(404, 'no-existe', 'Esa plantilla ya no está.');
     fs.rmSync(ruta, { force: true });
+    cacheDisposicionPropia.delete(m[1]);
+    cacheFilas.delete(m[1]);
+    // FEAT-219 — Y su entrada de la biblioteca.
+    biblio.con((b) => { if (!b.items[`propia:${m[1]}`]) return { ok: false }; delete b.items[`propia:${m[1]}`]; return { ok: true }; });
     return { ok: true };
+  }
+
+  // ---------------------------------------------------------------- FEAT-219 — La biblioteca.
+  function cuantasPropias() {
+    try { return fs.readdirSync(dirPlantillas).filter((f) => /^[a-z0-9]{16}\.json$/.test(f)).length; } catch { return 0; }
+  }
+  /** Una propia por su id de la lista (`propia:<id16>`): `{ ok, pid, o }` o un error. */
+  function propiaDe(id) {
+    const m = /^propia:([a-z0-9]{16})$/.exec(String(id || ''));
+    if (!m) return no(400, 'id', 'No es una plantilla propia.');
+    const o = leerPropia(m[1]);
+    return o && esObjeto(o.grafo) ? { ok: true, pid: m[1], o } : no(404, 'no-existe', 'Esa plantilla ya no está.');
+  }
+  const nombreDePlantilla = (n) => { const t = typeof n === 'string' ? n.trim() : ''; return t && t.length <= 80 && !CONTROLES.test(t) ? t : null; };
+
+  /** `POST /taller/plantillas:renombrar` con `{ id, nombre }`, solo propias. */
+  function renombrarPlantilla(c = {}) {
+    const ap = activo(); if (ap) return ap;
+    if (!esObjeto(c)) return no(400, 'cuerpo', 'Falta el pedido.');
+    const p = propiaDe(c.id);
+    if (!p.ok) return p;
+    const nombre = nombreDePlantilla(c.nombre);
+    if (!nombre) return no(400, 'nombre', 'El nombre tiene que tener de 1 a 80 caracteres.');
+    escribirPropia(p.pid, { ...p.o, nombre });
+    return { ok: true, id: `propia:${p.pid}`, nombre };
+  }
+
+  /** `POST /taller/plantillas:duplicar` con `{ id }`, solo propias: «<nombre> (copia)», en su misma carpeta y sin usos. */
+  function duplicarPlantilla(c = {}) {
+    const ap = activo(); if (ap) return ap;
+    if (!esObjeto(c)) return no(400, 'cuerpo', 'Falta el pedido.');
+    const p = propiaDe(c.id);
+    if (!p.ok) return p;
+    if (cuantasPropias() >= TOPE_PLANTILLAS) return no(409, 'tope', `Ya hay ${TOPE_PLANTILLAS} plantillas: borrá alguna.`);
+    const o = p.o;
+    const nombre = `${String(o.nombre || 'plantilla').slice(0, 80)} (copia)`.slice(0, 80).trim();
+    const workflow = o.workflow !== undefined && workflowLib.formaDeWorkflow(o.workflow).ok ? o.workflow : null;
+    const disposicion = validada(o.disposicion);
+    const origen = origenValido(o.origen);
+    const id = id16();
+    escribirPropia(id, { nombre, grafo: o.grafo, ...(workflow ? { workflow } : {}), ...(disposicion ? { disposicion } : {}), creada: ahora().toISOString(), ...(origen ? { origen } : {}) });
+    biblio.con((b) => {
+      const vieja = b.items[`propia:${p.pid}`];
+      if (!vieja || !vieja.carpeta) return { ok: false };
+      const it = biblio.itemSiCabe(b, `propia:${id}`);
+      if (!it) return { ok: false };
+      it.carpeta = vieja.carpeta;
+      return { ok: true };
+    });
+    return { ok: true, id: `propia:${id}`, nombre };
+  }
+
+  /** `POST /taller/biblioteca:carpeta` con `{ accion: 'crear' | 'renombrar' | 'borrar', id?, nombre? }`. */
+  function carpeta(c = {}) {
+    const ap = activo(); if (ap) return ap;
+    if (!esObjeto(c) || !['crear', 'renombrar', 'borrar'].includes(c.accion)) return no(400, 'accion', 'accion tiene que ser crear, renombrar o borrar.');
+    return biblio.con((b) => {
+      if (c.accion === 'borrar') {
+        const i = b.carpetas.findIndex((x) => x.id === c.id);
+        if (i < 0) return no(404, 'no-existe', 'Esa carpeta ya no está.');
+        b.carpetas.splice(i, 1);
+        // Sus entradas pasan a «Sin carpeta».
+        for (const it of Object.values(b.items)) if (it.carpeta === c.id) it.carpeta = null;
+        return { ok: true, carpetas: b.carpetas };
+      }
+      const nombre = nombreDeCarpeta(c.nombre);
+      if (!nombre) return no(400, 'nombre', 'El nombre de la carpeta tiene que tener de 1 a 40 caracteres.');
+      const k = c.accion === 'renombrar' ? b.carpetas.find((x) => x.id === c.id) : null;
+      if (c.accion === 'renombrar' && !k) return no(404, 'no-existe', 'Esa carpeta ya no está.');
+      if (b.carpetas.some((x) => x !== k && x.nombre.toLowerCase() === nombre.toLowerCase())) return no(409, 'repetida', 'Ya hay una carpeta con ese nombre.');
+      if (k) { k.nombre = nombre; return { ok: true, id: k.id, carpetas: b.carpetas }; }
+      if (b.carpetas.length >= TOPE_CARPETAS) return no(409, 'tope', `Ya hay ${TOPE_CARPETAS} carpetas: borrá alguna.`);
+      const id = biblio.nuevaCarpeta();
+      b.carpetas.push({ id, nombre });
+      return { ok: true, id, carpetas: b.carpetas };
+    }, { critico: true });
+  }
+
+  /**
+   * `POST /taller/biblioteca:mover` con `{ clave, carpeta }` (`carpeta: null` es «Sin carpeta»). Solo para claves que existen:
+   * una del plugin, una propia cuyo archivo está, o un workflow que salió en la última lista de ComfyUI.
+   */
+  function mover(c = {}) {
+    const ap = activo(); if (ap) return ap;
+    if (!esObjeto(c) || !claveDeBiblioteca(c.clave)) return no(400, 'clave', 'No es una entrada de la biblioteca.');
+    if (c.carpeta !== null && typeof c.carpeta !== 'string') return no(400, 'carpeta', 'carpeta tiene que ser el id de una carpeta o null.');
+    const existe = c.clave.startsWith('plugin:') || (c.clave.startsWith('propia:') ? fs.existsSync(rutaPropia(c.clave.slice(7))) : listaComfy.has(c.clave));
+    if (!existe) return no(404, 'no-existe', 'Esa entrada ya no está.');
+    return biblio.con((b) => {
+      if (c.carpeta !== null && !b.carpetas.some((x) => x.id === c.carpeta)) return no(404, 'no-existe', 'Esa carpeta ya no está.');
+      const it = biblio.itemSiCabe(b, c.clave);
+      if (!it) return no(409, 'tope', `La biblioteca ya recuerda ${TOPE_ITEMS} entradas.`);
+      it.carpeta = c.carpeta;
+      return { ok: true };
+    }, { critico: true });
+  }
+
+  /** Los workflows que salieron en la última lista de ComfyUI (para `mover`). */
+  let listaComfy = new Set();
+
+  /** La lista de `workflows/` de ComfyUI: `{ ok, lista: [{ path, size, modified }], sinCarpeta? }` o 503 `sin-comfy`. */
+  async function listaDeUserdata(config) {
+    const apagado = () => no(503, 'sin-comfy', 'ComfyUI está apagado: sus workflows no se ven.');
+    let r;
+    try { r = await pedir(config, '/api/userdata?dir=workflows&recurse=true&full_info=true'); } catch { return apagado(); }
+    // Sin `workflows/` todavía (uno recién instalado): 404 «Directory not found».
+    if (r.status === 404) return { ok: true, lista: [], sinCarpeta: true };
+    if (!r.ok) return apagado();
+    let v = null;
+    try { const bytes = await leerHasta(r, TOPE_LISTA_BYTES); v = bytes ? JSON.parse(bytes.toString('utf8')) : null; } catch {}
+    if (!Array.isArray(v)) return no(503, 'sin-comfy', 'ComfyUI no dio la lista de sus workflows.');
+    const lista = v.filter((f) => esObjeto(f) && workflowLib.rutaWorkflowValida(f.path))
+      .map((f) => ({ path: f.path, size: Number.isFinite(f.size) ? f.size : null, modified: Number.isFinite(f.modified) ? f.modified : 0 }));
+    return { ok: true, lista };
+  }
+
+  /**
+   * `GET /taller/workflows`: los de `workflows/` de ComfyUI, en vivo y sin copiarlos. No levanta ComfyUI. Ordenados por
+   * fecha, hasta 500 (`truncada` si había más). Las entradas `comfyui:` de la biblioteca cuyo archivo ya no está se podan
+   * solo con una lista que salió bien y entera.
+   */
+  async function listarWorkflows() {
+    const ap = activo(); if (ap) return ap;
+    const config = leerConfig();
+    if (!esLoopbackDe(config)) return no(409, 'no-loopback', 'ComfyUI tiene que estar en esta máquina.');
+    const l = await listaDeUserdata(config);
+    if (!l.ok) return l;
+    const todas = l.lista.slice().sort((x, y) => y.modified - x.modified);
+    const truncada = todas.length > TOPE_LISTA_WORKFLOWS;
+    const vistas = todas.slice(0, TOPE_LISTA_WORKFLOWS);
+    listaComfy = new Set(vistas.map((f) => `comfyui:${f.path}`));
+    if (!truncada && !l.sinCarpeta) {
+      biblio.con((b) => {
+        const fuera = Object.keys(b.items).filter((k) => k.startsWith('comfyui:') && !listaComfy.has(k));
+        for (const k of fuera) delete b.items[k];
+        return fuera.length ? { ok: true } : { ok: false };
+      });
+    }
+    const b = biblio.leer();
+    const workflows = vistas.map((f) => {
+      const i = f.path.lastIndexOf('/');
+      return {
+        id: `comfyui:${f.path}`, ruta: f.path, nombre: workflowLib.nombreDeRuta(f.path).slice(0, 80), carpetaComfy: i < 0 ? '' : f.path.slice(0, i),
+        tamano: f.size, modificado: f.modified > 0 ? new Date(f.modified).toISOString() : null, ...biblio.datosDe(b, `comfyui:${f.path}`)
+      };
+    });
+    return { ok: true, workflows, truncada };
+  }
+
+  /**
+   * Exporta un workflow a `workflows/` de ComfyUI (§5): nunca pisa sin `reemplazar`. Mira primero la lista (así un nombre
+   * que ya está no sube 2 MB para recibir el 409) y después escribe con `overwrite=false`.
+   */
+  async function exportarWorkflow(config, nombre, workflow, reemplazar) {
+    if (!esLoopbackDe(config)) return no(409, 'no-loopback', 'ComfyUI tiene que estar en esta máquina.');
+    if (reemplazar !== undefined && typeof reemplazar !== 'boolean') return no(400, 'reemplazar', 'reemplazar tiene que ser true o false.');
+    const n = workflowLib.nombreDeExportacion(nombre);
+    if (!n.ok) return no(400, 'nombre', n.motivo);
+    const yaExiste = () => no(409, 'ya-existe', `Ya hay un workflow «${n.archivo.replace(/\.json$/i, '')}» en ComfyUI.`);
+    const existe = async () => { const l = await listaDeUserdata(config); return l.ok ? l.lista.some((f) => f.path.toLowerCase() === n.archivo.toLowerCase()) : null; };
+    if (!reemplazar) {
+      const e = await existe();
+      if (e === null) return no(503, 'sin-comfy', 'ComfyUI está apagado: no se puede exportar.');
+      if (e) return yaExiste();
+    }
+    const cuerpo = JSON.stringify(workflowLib.sinPrefijoEnWorkflow(workflow));
+    let r;
+    try {
+      r = await pedir(config, `/api/userdata/${encodeURIComponent(`workflows/${n.archivo}`)}?overwrite=${reemplazar ? 'true' : 'false'}`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: cuerpo });
+    } catch {
+      // Un corte: si la lista lo muestra, ya está (o se creó en el medio).
+      return (await existe()) && !reemplazar ? yaExiste() : no(503, 'sin-comfy', 'ComfyUI no respondió al exportar.');
+    }
+    if (r.status === 409) return yaExiste();
+    if (r.status === 400) return no(400, 'nombre', 'ComfyUI no aceptó ese nombre.');
+    if (!r.ok) return no(503, 'sin-comfy', `ComfyUI respondió ${r.status} al exportar.`);
+    return { ok: true, nombre: n.archivo.replace(/\.json$/i, ''), ruta: n.archivo };
+  }
+
+  /** `POST /taller/plantillas:exportar` con `{ id, nombre, reemplazar? }`: una propia con su workflow, sin abrirla. */
+  async function exportarPlantilla(c = {}) {
+    const ap = activo(); if (ap) return ap;
+    if (!esObjeto(c)) return no(400, 'cuerpo', 'Falta el pedido.');
+    const p = propiaDe(c.id);
+    if (!p.ok) return p;
+    if (p.o.workflow === undefined || !workflowLib.formaDeWorkflow(p.o.workflow).ok) return no(409, 'sin-workflow', 'Esta plantilla no tiene su workflow guardado: abrila y exportala desde la barra.');
+    return exportarWorkflow(leerConfig(), c.nombre, p.o.workflow, c.reemplazar);
+  }
+
+  /** `POST /taller/<sesion>:exportar` con `{ nombre, workflow, reemplazar? }`: la página, como está. */
+  async function exportarSesion(id, c = {}) {
+    const ap = activo(); if (ap) return ap;
+    if (!RE_SESION.test(String(id))) return no(400, 'sesion', 'No es una sesión.');
+    if (!sesiones.get(id)) return no(404, 'no-existe', 'Esa sesión no está.');
+    if (!esObjeto(c)) return no(400, 'cuerpo', 'Falta el pedido.');
+    const f = workflowLib.formaDeWorkflow(c.workflow);
+    if (!f.ok) return no(400, 'workflow', f.motivo);
+    return exportarWorkflow(leerConfig(), c.nombre, c.workflow, c.reemplazar);
+  }
+
+  /** `GET /taller/<sesion>/workflow`: el workflow de esa sesión (para «Volver al original»), o 404. */
+  function workflowDeLaSesion(id) {
+    const ap = activo(); if (ap) return ap;
+    if (!RE_SESION.test(String(id))) return no(400, 'sesion', 'No es una sesión.');
+    const s = sesiones.get(id);
+    if (!s) return no(404, 'no-existe', 'Esa sesión no está.');
+    const w = workflowDeSesion(s);
+    return w ? { ok: true, workflow: w } : no(404, 'sin-workflow', 'Esa sesión no tiene workflow.');
   }
 
   // ---------------------------------------------------------------- «Que lo prepare el alma».
@@ -1254,6 +1685,8 @@ export function crearTaller({
 
   return {
     abrir, sigue, estado, bytes, quedar, descartar, cerrar, plantillas, listarPlantillas, guardarPlantilla, borrarPlantilla, guardarDisposicion, borrarDisposicion, preparar, fallo, preparadoDe, fotosEnUso, abiertas, barrer, parar,
+    // FEAT-219 — La biblioteca y los workflows de ComfyUI.
+    renombrarPlantilla, duplicarPlantilla, carpeta, mover, listarWorkflows, exportarPlantilla, exportarSesion, workflowDeLaSesion,
     _vuelta: vuelta, _sesiones: sesiones
   };
 }

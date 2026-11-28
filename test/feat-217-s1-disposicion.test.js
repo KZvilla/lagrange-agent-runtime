@@ -312,8 +312,8 @@ async function main() {
     fs.rmSync(archivo, { force: true });
     check('borrada la plantilla: guardar y borrar dan 404', t.guardarDisposicion(a.sesion, { disposicion: mia }).status === 404 && t.borrarDisposicion(a.sesion).status === 404);
     const pesada = t.guardarPlantilla({ nombre: 'Pesada', grafo });
-    fs.writeFileSync(path.join(dirTaller, 'plantillas', `${pesada.id.slice(7)}.json`), JSON.stringify({ nombre: 'Pesada', grafo, relleno: 'x'.repeat(Math.round(2.6 * 1024 * 1024)) }));
-    check('una plantilla propia de más de 2,5 MB no se lee', !t.plantillas().plantillas.some((p) => p.id === pesada.id) && (await t.abrir({ alma: 'alya', ventana, plantilla: pesada.id })).status === 404);
+    fs.writeFileSync(path.join(dirTaller, 'plantillas', `${pesada.id.slice(7)}.json`), JSON.stringify({ nombre: 'Pesada', grafo, relleno: 'x'.repeat(Math.round(5.1 * 1024 * 1024)) }));
+    check('una plantilla propia de más de 5 MB no se lee (FEAT-219: el tope pasó de 2,5 a 5 MB)', !t.plantillas().plantillas.some((p) => p.id === pesada.id) && (await t.abrir({ alma: 'alya', ventana, plantilla: pesada.id })).status === 404);
     t.parar();
   });
 
