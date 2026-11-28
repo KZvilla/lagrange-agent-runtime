@@ -21,8 +21,10 @@ import { guardarAjustesV2, caracterVozV2, efectosVozV2, probarVozV2 } from './aj
 const RE_ID = /^[a-z0-9][a-z0-9._-]{0,63}$/;
 const RE_ID_TURNO = /^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/;
 const TOPE_FOTO_CUERPO = 14 * 1024 * 1024;
-// FEAT-214 — Un grafo de hasta 2 MB, con su sobre.
+// FEAT-214 — Un grafo de hasta 2 MB, con su sobre. FEAT-219 — También un workflow de hasta 2 MB (`:abrir` suelto y `:exportar`).
 const TOPE_GRAFO_CUERPO = Math.round(2.5 * 1024 * 1024);
+// FEAT-219 — Guardar como plantilla: el grafo y el workflow, de hasta 2 MB cada uno, con la disposición y su sobre.
+export const TOPE_PLANTILLA_CUERPO = Math.round(5.5 * 1024 * 1024);
 // FEAT-217 — Una disposición de hasta 256 KB, con su sobre: el tope por defecto (64 KB) cortaría disposiciones válidas.
 export const TOPE_DISPOSICION_CUERPO = 300 * 1024;
 const error = (codigo, texto) => ({ codigo, ok: false, error: texto });
@@ -271,11 +273,22 @@ export function rutasMutacionV2({ nucleo, cola, ctx, chatTerminal, registro, ide
       return r.ok ? r : { ...error(r.codigo, r.motivo), campo: r.campo };
     } },
     // ---------------------------------------------------------------- FEAT-214 — El taller.
-    { metodo: 'POST', patron: /^\/api\/v2\/taller:abrir$/, fn: ({ cuerpo }) => deTaller((tl) => tl.abrir(cuerpo)) },
+    // FEAT-219 — `:abrir` con un workflow suelto lleva hasta 2 MB.
+    { metodo: 'POST', topeCuerpo: TOPE_GRAFO_CUERPO, patron: /^\/api\/v2\/taller:abrir$/, fn: ({ cuerpo }) => deTaller((tl) => tl.abrir(cuerpo)) },
     { metodo: 'GET', patron: /^\/api\/v2\/taller\/plantillas\/?$/, fn: () => deTaller((tl) => (typeof tl.listarPlantillas === 'function' ? tl.listarPlantillas() : tl.plantillas())) },
-    { metodo: 'POST', topeCuerpo: TOPE_GRAFO_CUERPO, patron: /^\/api\/v2\/taller\/plantillas\/?$/, fn: ({ cuerpo }) => deTaller((tl) => tl.guardarPlantilla(cuerpo)) },
+    { metodo: 'POST', topeCuerpo: TOPE_PLANTILLA_CUERPO, patron: /^\/api\/v2\/taller\/plantillas\/?$/, fn: ({ cuerpo }) => deTaller((tl) => tl.guardarPlantilla(cuerpo)) },
     { metodo: 'POST', patron: /^\/api\/v2\/taller\/plantillas:borrar$/, fn: ({ cuerpo }) => deTaller((tl) => tl.borrarPlantilla(cuerpo)) },
+    // FEAT-219 — La biblioteca. Van antes que las de sesión (`GET /taller/<x>` y `<x>:…` las taparían), y las de sesión nuevas
+    // se acotan a `s-<16>`: `([^/:]+):exportar` también coincidiría con `plantillas:exportar`.
+    { metodo: 'POST', patron: /^\/api\/v2\/taller\/plantillas:renombrar$/, fn: ({ cuerpo }) => deTaller((tl) => tl.renombrarPlantilla(cuerpo)) },
+    { metodo: 'POST', patron: /^\/api\/v2\/taller\/plantillas:duplicar$/, fn: ({ cuerpo }) => deTaller((tl) => tl.duplicarPlantilla(cuerpo)) },
+    { metodo: 'POST', patron: /^\/api\/v2\/taller\/plantillas:exportar$/, fn: ({ cuerpo }) => deTaller((tl) => tl.exportarPlantilla(cuerpo)) },
+    { metodo: 'POST', patron: /^\/api\/v2\/taller\/biblioteca:carpeta$/, fn: ({ cuerpo }) => deTaller((tl) => tl.carpeta(cuerpo)) },
+    { metodo: 'POST', patron: /^\/api\/v2\/taller\/biblioteca:mover$/, fn: ({ cuerpo }) => deTaller((tl) => tl.mover(cuerpo)) },
+    { metodo: 'GET', patron: /^\/api\/v2\/taller\/workflows\/?$/, fn: () => deTaller((tl) => tl.listarWorkflows()) },
     { metodo: 'GET', patron: /^\/api\/v2\/taller\/preparados\/?$/, fn: ({ url }) => deTaller((tl) => tl.preparadoDe(url.searchParams.get('tareaId'))) },
+    { metodo: 'POST', topeCuerpo: TOPE_GRAFO_CUERPO, patron: /^\/api\/v2\/taller\/(s-[a-z0-9]{16}):exportar$/, fn: ({ p, cuerpo }) => deTaller((tl) => tl.exportarSesion(p[0], cuerpo)) },
+    { metodo: 'GET', patron: /^\/api\/v2\/taller\/(s-[a-z0-9]{16})\/workflow$/, fn: ({ p }) => deTaller((tl) => tl.workflowDeLaSesion(p[0])) },
     { metodo: 'GET', patron: /^\/api\/v2\/taller\/([^/:]+)\/?$/, fn: ({ p }) => deTaller((tl) => tl.estado(p[0])) },
     { metodo: 'GET', patron: /^\/api\/v2\/taller\/([^/:]+)\/([^/:]+)$/, fn: ({ p }) => deTaller((tl) => { const res = tl.bytes(p[0], p[1]); return res.ok ? { binario: res.bytes, tipo: res.tipo } : res; }) },
     { metodo: 'POST', patron: /^\/api\/v2\/taller\/([^/:]+):sigue$/, fn: ({ p, cuerpo }) => deTaller((tl) => tl.sigue(p[0], cuerpo)) },

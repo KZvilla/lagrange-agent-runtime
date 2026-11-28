@@ -136,6 +136,10 @@
             "taller": {
               "type": "boolean",
               "description": "FEAT-214 — true si este daemon tiene el taller (POST /taller:abrir y lo demás). Un nodo, false."
+            },
+            "tallerBiblioteca": {
+              "type": "boolean",
+              "description": "FEAT-219 — true si el taller tiene su biblioteca: GET /taller/workflows, la forma workflow de :abrir, las propias con workflow, renombrar, duplicar, carpetas y exportar a ComfyUI. Un nodo, false."
             }
           }
         },

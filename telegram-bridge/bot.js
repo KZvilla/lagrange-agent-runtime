@@ -6359,8 +6359,8 @@ export function capacidadesV2({ eventLoop = false, secretos = false, leerConfig 
     capacidades: { voz: true, fotos: true, claudeRemoto: true, secretos, salud: { eventLoop }, motores: [], daemonLog: true, telegramChats: true, vozFragmentos: true, imagenes: imagenesDisponibles(leerConfig),
       // FEAT-213 — La galería y el proceso de ComfyUI son de este daemon; un nodo no tiene almas propias.
       galeria: rolDaemon !== 'nodo', versiones: rolDaemon !== 'nodo', comfyuiProceso: rolDaemon !== 'nodo' && process.platform === 'win32',
-      // FEAT-214 — El taller.
-      taller: rolDaemon !== 'nodo' },
+      // FEAT-214 — El taller. FEAT-219 — Su biblioteca: plantillas y workflows de ComfyUI, exportar e importar.
+      taller: rolDaemon !== 'nodo', tallerBiblioteca: rolDaemon !== 'nodo' },
     limites: { borrador: 8192, texto: registroTareas.TOPE_TEXTO, fotoBytes: TOPE_ARCHIVO_BYTES }
   };
 }
