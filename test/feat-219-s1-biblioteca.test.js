@@ -72,7 +72,7 @@ function comfyFalso() {
     if (u.pathname === '/history') return resp(200, c.historia);
     if (u.pathname === '/queue') return resp(200, { queue_running: [], queue_pending: [] });
     if (u.pathname === '/view') {
-      const b = c.archivos.get(`${u.searchParams.get('type')}/${u.searchParams.get('subfolder') || ''}/${u.searchParams.get('filename')}`);
+      const b = c.archivos.get(`${u.searchParams.get('type')}/${(u.searchParams.get('subfolder') || '').replace(/\\/g, '/')}/${u.searchParams.get('filename')}`);
       return b ? { ok: true, status: 200, body: null, arrayBuffer: async () => b } : resp(404, '');
     }
     if (u.pathname === '/api/userdata') {
@@ -102,7 +102,7 @@ function comfyFalso() {
   c.correr = (pid, grafo, salidas, clientId = 'web-1') => {
     const outputs = {};
     for (const s of salidas) {
-      c.archivos.set(`output/${s.subfolder}/${s.filename}`, png());
+      c.archivos.set(`output/${s.subfolder.replace(/\\/g, '/')}/${s.filename}`, png());
       (outputs[s.nodo || '9'] ||= { images: [] }).images.push({ filename: s.filename, subfolder: s.subfolder, type: 'output' });
     }
     c.historia[pid] = { prompt: [c.n++, pid, grafo, { client_id: clientId }, ['9']], outputs, status: { status_str: 'success', completed: true, messages: [] } };
@@ -312,6 +312,10 @@ async function main() {
     comfy.correr('p-1', { 9: { class_type: 'SaveImage', inputs: { filename_prefix: a.prefijo } } }, [{ filename: 'img_00001_.png', subfolder: `lagrange-taller/${a.sesion}` }]);
     await t._vuelta();
     check('una salida con el prefijo va a la tira de la sesión', t.estado(a.sesion).imagenes.length === 1);
+    // S0 con GPU: en Windows el historial trae el subfolder con barra invertida.
+    comfy.correr('p-2', { 9: { class_type: 'SaveImage', inputs: { filename_prefix: a.prefijo } } }, [{ filename: 'img_00002_.png', subfolder: `lagrange-taller\\${a.sesion}` }]);
+    await t._vuelta();
+    check('también con el subfolder de Windows (lagrange-taller\\s-…)', t.estado(a.sesion).imagenes.length === 2);
     const r = await t.abrir({ alma: 'alya', ventana, reabrir: a.sesion });
     check('reabrir trae el workflow otra vez', r.ok && r.conWorkflow === true && r.workflow.nodes.length === WF.nodes.length);
     // Se borra con la sesión.
