@@ -276,11 +276,14 @@ function comfyuiV2(c) {
     // FEAT-218 — `modelo_automatico` es también la señal de que el plugin conoce lo nuevo (Desktop muestra los controles).
     modelo_automatico: c.modelo_automatico !== false, candidatos, hires_de: Object.fromEntries(hiresDe), hires_modelo_de: Object.fromEntries(hiresModeloDe),
     mascara: ['florence2', 'sam2', 'no'].includes(c.mascara) ? c.mascara : 'florence2', retoque: ['crop-stitch', 'fill', 'no'].includes(c.retoque) ? c.retoque : 'crop-stitch',
-    chequeo_zona: c.chequeo_zona !== false, loras_activos: c.loras_activos !== false, arranque: arranqueV2(c.arranque),
+    // FEAT-220 — `loras_palabras` es también la señal de que el plugin conoce la palabra clave (Desktop muestra el campo).
+    chequeo_zona: c.chequeo_zona !== false, loras_activos: c.loras_activos !== false, loras_palabras: c.loras_palabras !== false, arranque: arranqueV2(c.arranque),
     loras: (Array.isArray(c.loras) ? c.loras : []).filter((l) => esObjeto(l) && texto(l.archivo, 200) && texto(l.clave, 30)).slice(0, 20).map((l) => ({
       archivo: l.archivo, clave: l.clave, familias: (Array.isArray(l.familias) ? l.familias : []).filter((f) => FAMILIAS_IMAGEN.includes(f)), fuerza: numero(l.fuerza), activo: l.activo === true,
       // FEAT-218 — Con qué modelos va (sin la clave: con todos).
-      ...(Array.isArray(l.modelos) && l.modelos.length ? { modelos: l.modelos.filter((m) => texto(m, 200)).slice(0, 10) } : {})
+      ...(Array.isArray(l.modelos) && l.modelos.length ? { modelos: l.modelos.filter((m) => texto(m, 200)).slice(0, 10) } : {}),
+      // FEAT-220 — La palabra clave, si tiene.
+      ...(texto(l.palabra, 120) ? { palabra: l.palabra } : {})
     }))
   };
 }

@@ -73,11 +73,13 @@ export { TOPE_BYTES, leerHasta, medidasDe, tipoDe, extDe };
  * FEAT-214 — Los datos de los marcadores de un pedido: lo del perfil (muestreo y carga) y lo del pedido. La semilla, la que
  * viene o una al azar.
  */
-export function datosDe({ caso = 'nueva', modelo, perfil, prompt = '', negativo = '', ancho, alto, semilla, fuerza = null, zona = '', instruccion = '', catalogo = null, marcadores = [], seguro = false, hiresEscala = null, hiresModelo = '' }) {
+export function datosDe({ caso = 'nueva', modelo, perfil, prompt = '', negativo = '', ancho, alto, semilla, fuerza = null, zona = '', instruccion = '', catalogo = null, marcadores = [], seguro = false, hiresEscala = null, hiresModelo = '', palabras = [], alAgregar = () => {} }) {
   const seed = Number.isInteger(semilla) ? semilla : crypto.randomInt(0, 2 ** 31);
   const m = perfil.muestreo;
   // FEAT-216 — El prefijo y el negativo fijo del perfil, y el modo seguro: sin etiquetas repetidas.
-  const final = perfilesLib.componerPrompt(perfil, { prompt, negativo, seguro });
+  // FEAT-220 — Y las palabras clave de las LoRAs, en el positivo que usa el flujo: en una edición, la instrucción.
+  const final = perfilesLib.componerPrompt(perfil, { prompt, negativo, seguro, palabras: caso === 'edicion' ? [] : palabras });
+  if (caso !== 'edicion') alAgregar(final.agregadas || 0);
   const datos = {
     prompt: final.prompt, negativo: final.negativo, semilla: seed, ancho, alto, pasos: m.pasos, cfg: m.cfg, guia: m.guia, sampler: m.sampler, scheduler: m.scheduler, fuerza: caso === 'retoque' ? m.fuerzaRetoque : caso === 'variacion' && Number.isFinite(fuerza) ? fuerza : m.fuerza,
     ...casosLib.comoLosLista(casosLib.valoresDeCarga(modelo, perfil), catalogo)
@@ -97,9 +99,11 @@ export function datosDe({ caso = 'nueva', modelo, perfil, prompt = '', negativo 
   datos.hires_alto = Math.round(((Number(alto) || 0) * datos.hires_escala) / 8) * 8;
   if (caso === 'retoque') datos.zona = zona;
   if (caso === 'edicion') {
-    datos.instruccion = perfilesLib.componerPrompt(perfil, { prompt: instruccion, negativo, seguro }).prompt;
+    const ins = perfilesLib.componerPrompt(perfil, { prompt: instruccion, negativo, seguro, palabras });
+    datos.instruccion = ins.prompt;
+    alAgregar(ins.agregadas || 0);
     // Un flujo de edición que solo tiene {{prompt}} recibe la instrucción ahí.
-    if (!marcadores.includes('instruccion')) datos.prompt = perfilesLib.componerPrompt(perfil, { prompt: instruccion, negativo, seguro }).prompt;
+    if (!marcadores.includes('instruccion')) datos.prompt = ins.prompt;
   }
   return datos;
 }
@@ -162,34 +166,38 @@ export function armarPedido({ seccion, caso = 'nueva', modelo, perfil, pedido = 
       hiresEscala = null;
     } else if (hiresEscala < escala) log(`[imagenes] Hires a ${hiresEscala}× (no ${escala}×): la imagen no pasa de 4 MP.`);
   }
-  const datos = datosDe({ ...pedido, caso: plantilla ? 'variacion' : caso, modelo, perfil, catalogo, marcadores: resuelto.marcadores, seguro: perfilesLib.seguroActivo(seccion, perfil), hiresEscala, hiresModelo });
-  // Un LoRA que ya no está en ComfyUI se saltea (solo con un catálogo válido se sabe).
+  // Un LoRA que ya no está en ComfyUI se saltea (solo con un catálogo válido se sabe). FEAT-220 — Antes de los datos (y
+  // después del hires, que puede cambiar los huecos): solo las que quedan ponen su palabra clave.
   const usadas = [];
   for (const l of loras.slice(0, resuelto.huecos.length)) {
     const archivo = catalogo ? perfilesLib.enLista(catalogo.loras, l.archivo) : l.archivo;
     if (!archivo) { log(`[imagenes] El LoRA "${l.clave}" no está en ComfyUI; se saltea.`); continue; }
     usadas.push({ ...l, archivo });
   }
+  const seguro = perfilesLib.seguroActivo(seccion, perfil);
+  const palabras = casosLib.palabrasDe(usadas, perfil, seguro, !(seccion.comfyui && seccion.comfyui.loras_palabras === false));
+  let agregadas = 0;
+  const datos = datosDe({ ...pedido, caso: plantilla ? 'variacion' : caso, modelo, perfil, catalogo, marcadores: resuelto.marcadores, seguro, hiresEscala, hiresModelo, palabras, alAgregar: (n) => { agregadas += n; } });
   usadas.forEach((l, i) => { datos[`lora_${i + 1}`] = l.archivo; datos[`lora_${i + 1}_fuerza`] = l.fuerza; });
   const armado = flujosLib.puentear(resuelto.flujo, resuelto.huecos, usadas.length);
   const usaFoto = plantilla ? true : caso !== 'nueva';
   const falta = flujosLib.marcadorFaltante(armado, usaFoto ? { ...datos, foto: 'x' } : datos);
   if (falta) return { ok: false, codigo: 'flujo-marcador', extra: { marcador: falta } };
-  return { ok: true, resuelto, datos, armado, usadas, hires };
+  return { ok: true, resuelto, datos, armado, usadas, hires, palabras: agregadas };
 }
 
 /**
  * La línea de `daemon.log` de una imagen lista: el caso, el perfil, el modelo, el tamaño, cómo fue la segunda pasada y el
  * flujo. Sin el prompt (el log no lleva lo que pidió el usuario).
  */
-export function lineaDeImagen({ caso, perfil, modelo, resuelto, datos, hires, pedida, real, loras = 0, segundos = 0 }) {
+export function lineaDeImagen({ caso, perfil, modelo, resuelto, datos, hires, pedida, real, loras = 0, palabras = 0, segundos = 0 }) {
   const tam = (m) => `${m.ancho}×${m.alto}`;
   const segunda = resuelto.propio ? 'flujo propio'
     : hires === 'modelo' ? `hires con modelo ${datos.hires_modelo} ×${datos.hires_escala} desde ${tam(pedida)}`
       : hires === 'latente' ? `hires por latente ×${datos.hires_escala} (${datos.hires_metodo}) desde ${tam(pedida)}`
         : 'sin hires';
   const flujo = resuelto.propio ? sinRutas(String(resuelto.nombre || 'propio')) : resuelto.nombre;
-  return `[imagenes] Lista (${caso}): perfil ${perfil.id}, modelo ${sinRutas(String(modelo))}, ${tam(real)}, ${segunda}, flujo ${flujo}${loras ? `, ${loras} LoRA` : ''}, ${Math.round(segundos)} s.`;
+  return `[imagenes] Lista (${caso}): perfil ${perfil.id}, modelo ${sinRutas(String(modelo))}, ${tam(real)}, ${segunda}, flujo ${flujo}${loras ? `, ${loras} LoRA` : ''}${palabras ? `, ${palabras} ${palabras === 1 ? 'palabra' : 'palabras'}` : ''}, ${Math.round(segundos)} s.`;
 }
 
 /** FEAT-214 — Sube una foto al `input` de ComfyUI con un nombre al azar. El nombre como lo usa un `LoadImage`. */
@@ -367,7 +375,7 @@ export function crearComfyui({ config: seccion, resolverFlujo = (s, p, c, o) => 
       fs.writeFileSync(ruta, bytes);
       // Un retoque o una edición conservan el tamaño de la foto: las medidas son las del archivo, no las pedidas.
       const real = medidasDe(bytes) || { ancho, alto };
-      log(lineaDeImagen({ caso, perfil, modelo, resuelto, datos, hires: a.hires, pedida: { ancho, alto }, real, loras: usadas.length, segundos: (ahora() - inicio) / 1000 }));
+      log(lineaDeImagen({ caso, perfil, modelo, resuelto, datos, hires: a.hires, pedida: { ancho, alto }, real, loras: usadas.length, palabras: a.palabras, segundos: (ahora() - inicio) / 1000 }));
       return { ok: true, ruta, tipo, ancho: real.ancho, alto: real.alto, semilla: seed, proveedor: 'comfyui', modelo, fotoIgnorada: false, loras: usadas.map((l) => ({ clave: l.clave, fuerza: l.fuerza })), ...(sinChequeoZona ? { sinChequeoZona: true } : {}) };
     } catch (err) {
       // Cortado a mitad de un pedido: si ya estaba en la cola de ComfyUI, se corta ahí también.
