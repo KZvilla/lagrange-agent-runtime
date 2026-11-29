@@ -297,6 +297,20 @@ function clavesDe(texto) {
   return salida.filter(Boolean);
 }
 
+/** FEAT-220 — La palabra clave de una LoRA: hasta 120, en una línea, sin `{{`/`}}`, con al menos una etiqueta con letra o dígito. */
+const MAX_PALABRA = 120;
+const CONTROLES_PALABRA = /[\u0000-\u001f\u007f-\u009f]/;
+/** `null` si vale (una vez recortada), o el motivo. Los controles se miran antes de recortar: tampoco valen en los bordes. */
+function formaDePalabra(v) {
+  if (typeof v !== 'string') return 'tiene que ser un texto';
+  if (CONTROLES_PALABRA.test(v)) return 'no puede tener saltos de línea ni caracteres de control';
+  const t = v.trim();
+  if (!t || t.length > MAX_PALABRA) return `tiene que tener de 1 a ${MAX_PALABRA} caracteres`;
+  if (t.includes('{{') || t.includes('}}')) return 'no puede tener {{ ni }}';
+  if (!clavesDe(t).some((k) => /[\p{L}\p{N}]/u.test(k))) return 'tiene que tener al menos una etiqueta';
+  return null;
+}
+
 /** El texto sin las etiquetas de la lista `quitar` (también las de un grupo, de los dos lados). */
 function quitarEtiquetas(texto, quitar) {
   const lista = new Set(clavesDe(quitar));
@@ -350,16 +364,22 @@ function seguroActivo(imagenes, p) {
  * El prompt y el negativo que van a ComfyUI: el prefijo y el negativo fijo del perfil, y con el modo seguro sus etiquetas
  * (y sin las de rating que escribió el refinador), todo sin repetidos. Sin modo seguro no se agrega ni se saca nada de él.
  */
-function componerPrompt(p, { prompt = '', negativo = '', seguro = false } = {}) {
+function componerPrompt(p, { prompt = '', negativo = '', seguro = false, palabras = [] } = {}) {
   const q = p && p.prompt ? p.prompt : {};
   const s = seguro && q.seguro ? q.seguro : null;
   const positivo = s ? quitarEtiquetas(prompt, s.quitar) : prompt;
   // Del negativo del refinador también salen las de rating (y la segura: negar «general» sería pedir lo contrario); el
   // modo seguro pone las suyas.
   const neg = s ? quitarEtiquetas(negativo, unirEtiquetas(s.quitar, s.positivo)) : negativo;
+  // FEAT-220 — Las palabras clave de las LoRAs (ya filtradas por `casos.palabrasDe`), sin las que ya están: gana la del
+  // usuario, con su peso. Van después del prefijo y del modo seguro, antes del prompt.
+  const lista = Array.isArray(palabras) ? palabras.filter((x) => typeof x === 'string' && x.trim()) : [];
+  const nuevas = lista.length ? quitarEtiquetas(unirEtiquetas(...lista), unirEtiquetas(q.prefijo, s ? s.positivo : '', positivo)) : '';
   return {
-    prompt: q.prefijo || s ? unirEtiquetas(q.prefijo, s ? s.positivo : '', positivo) : String(prompt || ''),
-    negativo: q.negativo === 'no' ? '' : q.negativoFijo || s ? unirEtiquetas(q.negativoFijo, s ? s.negativo : '', neg) : String(negativo || '')
+    prompt: q.prefijo || s || lista.length ? unirEtiquetas(q.prefijo, s ? s.positivo : '', nuevas, positivo) : String(prompt || ''),
+    negativo: q.negativo === 'no' ? '' : q.negativoFijo || s ? unirEtiquetas(q.negativoFijo, s ? s.negativo : '', neg) : String(negativo || ''),
+    // Cuántas etiquetas de palabras entraron (para el log). Solo con palabras: sin ellas, la forma de siempre.
+    ...(lista.length ? { agregadas: nuevas ? clavesDe(nuevas).length : 0 } : {})
   };
 }
 
@@ -428,6 +448,6 @@ function perfilDe(imagenes, modelo, catalogo = null, { cargaSugerida = null } = 
 module.exports = {
   FAMILIAS, CARGA_DE_FAMILIA, CASOS, PROPORCIONES, ESTILOS, NEGATIVOS, RESERVADAS, RE_ID, MAX_PROPIOS, PERFILES,
   formaDeArchivo, validarPerfil, perfil, perfilesEfectivos, perfilDePartida, idPorNombre, enLista, cargasEnCatalogo, pareceUnet, perfilDe,
-  MAX_FIJO, MAX_SEGURO, claveEtiqueta, etiquetasDe, unirEtiquetas, quitarEtiquetas, seguroActivo, componerPrompt, sinFijas,
+  MAX_FIJO, MAX_SEGURO, claveEtiqueta, etiquetasDe, unirEtiquetas, quitarEtiquetas, clavesDe, seguroActivo, componerPrompt, sinFijas, MAX_PALABRA, formaDePalabra,
   HIRES_ESCALA, HIRES_FUERZA, hiresActivo, hiresDe, mismoArchivo, METODOS_LATENTE, METODO_LATENTE, hiresModeloDe
 };

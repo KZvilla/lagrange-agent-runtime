@@ -84,7 +84,33 @@ function loraVaCon(l, modelo) {
 function lorasDe(imagenes, familia, modelo = null) {
   const c = imagenes.comfyui;
   if (c.loras_activos === false || !Array.isArray(c.loras)) return [];
-  return c.loras.filter((l) => l.activo && l.familias.includes(familia) && loraVaCon(l, modelo)).map((l) => ({ clave: l.clave, archivo: l.archivo, fuerza: l.fuerza }));
+  // FEAT-220 — Con su palabra clave, solo si tiene (sin la clave si no: la proyección de la consigna no cambia).
+  return c.loras.filter((l) => l.activo && l.familias.includes(familia) && loraVaCon(l, modelo)).map((l) => conPalabra({ clave: l.clave, archivo: l.archivo, fuerza: l.fuerza }, l.palabra));
+}
+
+/** FEAT-220 — `lora` con `palabra` si vale (`formaDePalabra`: también la de un preparado editado a mano); sin la clave si no. */
+function conPalabra(lora, palabra) {
+  return perfiles.formaDePalabra(palabra) === null ? { ...lora, palabra: palabra.trim() } : lora;
+}
+
+/**
+ * FEAT-220 — Las palabras clave que entran al prompt con estas LoRAs: ninguna con `activas === false`; si no, la de cada
+ * una, sin las etiquetas que el modo seguro saca y, en un perfil sin pesos (Flux, Kontext), sin pesos. Sin las vacías.
+ */
+function palabrasDe(loras, perfil, seguro = false, activas = true) {
+  if (activas === false || !Array.isArray(loras)) return [];
+  const q = perfil && perfil.prompt ? perfil.prompt : {};
+  const s = seguro && q.seguro ? q.seguro : null;
+  const salida = [];
+  for (const l of loras) {
+    if (!l || perfiles.formaDePalabra(l.palabra) !== null) continue;
+    // Sin pesos también por etiqueta: `(a:1.2, b:1.3)` deja `a, b`, no `a:1.2, b`.
+    let t = q.pesos === false ? perfiles.etiquetasDe(sinPesos(l.palabra)).map((e) => e.replace(/\s*:\s*-?(?:\d+(?:\.\d+)?|\.\d+)\s*$/, '')).join(', ') : l.palabra;
+    if (s) t = perfiles.quitarEtiquetas(t, s.quitar);
+    t = perfiles.unirEtiquetas(t);
+    if (t && perfiles.clavesDe(t).some((k) => /[\p{L}\p{N}]/u.test(k))) salida.push(t);
+  }
+  return salida;
 }
 
 /** El tope del prompt de un caso: si el primero que puede es agy, como mucho 900. Nunca `null`. */
@@ -260,5 +286,5 @@ function recortarParaAgy(prompt) {
 module.exports = {
   CASOS, PROPORCIONES, CAMBIOS, fuerzaDeCambio, BAJADA, DECLARA, NO_IMPLEMENTADOS, TOPE_AGY, MAX_NEGATIVO, MAX_ZONA, MAX_INSTRUCCION,
   declara, modeloDeCaso, valoresDeCarga, comoLosLista, lorasDe, topeDelPrompt, estadoComfyui, disponiblesDe, estaDisponible, bajarCaso, sinPesos, ajustarAlCaso, recortarParaAgy,
-  MAX_CANDIDATOS, usaModeloPrincipal, loraVaCon, claveDeModelo, candidatosDe
+  MAX_CANDIDATOS, usaModeloPrincipal, loraVaCon, claveDeModelo, candidatosDe, conPalabra, palabrasDe
 };

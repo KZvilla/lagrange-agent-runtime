@@ -441,6 +441,53 @@ async function main() {
     cfg = config();
   });
 
+  // FEAT-220 — La palabra clave de cada LoRA en el taller: abrir una imagen, un preparado (viejo y nuevo) y una plantilla.
+  await group('FEAT-220: la palabra clave en el taller', async () => {
+    const dos = (extra = {}) => config({}, { loras: [
+      { archivo: 'acuarela.safetensors', clave: 'acuarela', familias: ['sdxl'], fuerza: 0.8, activo: true, palabra: 'watercolor_style' },
+      { archivo: 'tinta.safetensors', clave: 'tinta', familias: ['sdxl'], fuerza: 0.6, activo: true }
+    ], ...extra });
+    const textos = (g) => Object.values(g).filter((n) => n.class_type === 'CLIPTextEncode').map((n) => String(n.inputs.text));
+    cfg = dos();
+    let x = armar({ sinCatalogo: true });
+    const d = await x.t.abrir({ alma: 'alya', ventana, desde: poner({ caso: 'nueva', lorasUsadas: [{ clave: 'acuarela', fuerza: 0.8 }, { clave: 'tinta', fuerza: 0.6 }] }).ref });
+    check('abrir una imagen: la palabra de la que tiene, al principio; la otra no pone nada', d.ok && textos(d.grafo).some((t) => t === 'watercolor_style, a lighthouse'), JSON.stringify(d.ok && textos(d.grafo)));
+    x.t.parar();
+    cfg = dos({ loras_palabras: false });
+    x = armar({ sinCatalogo: true });
+    const apagada = await x.t.abrir({ alma: 'alya', ventana, desde: poner({ caso: 'nueva', lorasUsadas: [{ clave: 'acuarela', fuerza: 0.8 }] }).ref });
+    check('con loras_palabras: false, el prompt queda como estaba', apagada.ok && textos(apagada.grafo).includes('a lighthouse') && !JSON.stringify(apagada.grafo).includes('watercolor_style'));
+    x.t.parar();
+    // Un preparado de antes de 2.28.0 (sus LoRAs sin palabra): la de ahora, por clave y archivo; una que ya no está, sigue sin palabra.
+    cfg = dos();
+    x = armar({ sinCatalogo: true });
+    const tp = tareas.crear({ carril: 'alma', origen: 'web', sujeto: { tipo: 'alma', clave: 'alya' }, pedido: 'hola' });
+    const viejas = [{ clave: 'acuarela', archivo: 'acuarela.safetensors', fuerza: 0.8 }, { clave: 'borrada', archivo: 'borrada.safetensors', fuerza: 0.5, palabra: 'old_word' }, { clave: 'otra', archivo: 'otra.safetensors', fuerza: 0.4 }];
+    const pr = x.t.preparar({ tareaId: tp.id, n: 1, clave: 'alya', caso: 'nueva', casoPedido: 'nueva', perfil: 'sdxl', modelo: MODELO, prompt: 'a red fox', negativo: '', proporcion: '1:1', ancho: 1024, alto: 1024, zona: '', instruccion: '', loras: viejas, cambio: null, fuerza: null, semilla: null, base: null, externo: false, hilo: null });
+    const ap = await x.t.abrir({ alma: 'alya', ventana, preparado: pr.id });
+    const tx = ap.ok ? textos(ap.grafo) : [];
+    check('un preparado viejo toma la palabra vigente; la LoRA que ya no está sigue, con la palabra que guardó', ap.ok && tx.some((t) => t === 'watercolor_style, old_word, a red fox') && JSON.stringify(ap.grafo).includes('borrada.safetensors'), JSON.stringify(tx));
+    check('una que ya no está y no trae palabra: sigue en el grafo, sin palabra', ap.ok && JSON.stringify(ap.grafo).includes('otra.safetensors'));
+    x.t.parar();
+    // Un preparado que guardó otra palabra: gana la de los ajustes.
+    x = armar({ sinCatalogo: true });
+    const tp2 = tareas.crear({ carril: 'alma', origen: 'web', sujeto: { tipo: 'alma', clave: 'alya' }, pedido: 'hola' });
+    const pr2 = x.t.preparar({ tareaId: tp2.id, n: 1, clave: 'alya', caso: 'nueva', casoPedido: 'nueva', perfil: 'sdxl', modelo: MODELO, prompt: 'a red fox', negativo: '', proporcion: '1:1', ancho: 1024, alto: 1024, zona: '', instruccion: '', loras: [{ clave: 'acuarela', archivo: 'acuarela.safetensors', fuerza: 0.8, palabra: 'vieja_palabra' }], cambio: null, fuerza: null, semilla: null, base: null, externo: false, hilo: null });
+    const ap2 = await x.t.abrir({ alma: 'alya', ventana, preparado: pr2.id });
+    check('un preparado con otra palabra guardada: gana la vigente', ap2.ok && textos(ap2.grafo).includes('watercolor_style, a red fox') && !JSON.stringify(ap2.grafo).includes('vieja_palabra'));
+    x.t.parar();
+    // La plantilla plugin:nueva carga las LoRAs de la familia: su prompt arranca con sus palabras.
+    cfg = config({}, { loras: [
+      { archivo: 'acuarela.safetensors', clave: 'acuarela', familias: ['sdxl'], fuerza: 0.8, activo: true, palabra: 'watercolor_style' },
+      { archivo: 'acuarela.safetensors', clave: 'acuarela dos', familias: ['sdxl'], fuerza: 0.4, activo: true, palabra: 'ink_lines, soft' }
+    ] });
+    x = armar();
+    const pl = await x.t.abrir({ alma: 'alya', ventana, plantilla: 'plugin:nueva' });
+    check('la plantilla plugin:nueva con dos LoRAs: las dos palabras en el widget', pl.ok && textos(pl.grafo).includes('watercolor_style, ink_lines, soft'), JSON.stringify(pl.ok ? textos(pl.grafo) : pl));
+    x.t.parar();
+    cfg = config();
+  });
+
   // FEAT-218 — El modelo que eligió el refinador, del preparado hasta quedar.
   await group('Un preparado con modeloAuto, hasta quedar', async () => {
     const x = armar();

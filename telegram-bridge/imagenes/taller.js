@@ -335,8 +335,22 @@ export function crearTaller({
       if (!l) return null;
       // FEAT-218 — Una LoRA que ya no va con este modelo se saltea.
       if (!casosLib.loraVaCon(l, modelo)) { log(`[taller] El LoRA "${l.clave}" no va con ${String(modelo).slice(0, 80)}; se saltea.`); return null; }
-      return { clave: l.clave, archivo: l.archivo, fuerza: Number.isFinite(u.fuerza) ? u.fuerza : l.fuerza };
+      // FEAT-220 — Con su palabra clave de ahora.
+      return casosLib.conPalabra({ clave: l.clave, archivo: l.archivo, fuerza: Number.isFinite(u.fuerza) ? u.fuerza : l.fuerza }, l.palabra);
     }).filter(Boolean);
+  }
+
+  /**
+   * FEAT-220 — Los LoRAs de un preparado con la palabra clave de ahora: la de la LoRA de los ajustes con la misma clave y
+   * archivo, si está; si no, la que guardó el preparado (o ninguna). Ninguna LoRA se saltea acá.
+   */
+  function lorasDelPreparado(config, loras) {
+    const todos = Array.isArray(config.comfyui.loras) ? config.comfyui.loras : [];
+    return (Array.isArray(loras) ? loras : []).filter((l) => l && typeof l === 'object').map((l) => {
+      const vigente = todos.find((x) => x && x.clave === l.clave && perfilesLib.mismoArchivo(x.archivo, l.archivo));
+      const { palabra: guardada, ...resto } = l;
+      return casosLib.conPalabra(resto, vigente ? vigente.palabra : guardada);
+    });
   }
 
   // ---------------------------------------------------------------- ComfyUI.
@@ -489,7 +503,7 @@ export function crearTaller({
       baseRuta = f.ruta;
     }
     const p = armarPedido({
-      seccion: config, caso: pr.caso, modelo: pr.modelo, perfil, catalogo, log, loras: Array.isArray(pr.loras) ? pr.loras : [],
+      seccion: config, caso: pr.caso, modelo: pr.modelo, perfil, catalogo, log, loras: lorasDelPreparado(config, pr.loras),
       pedido: { prompt: pr.prompt || '', negativo: pr.negativo || '', ancho: pr.ancho, alto: pr.alto, semilla: Number.isInteger(pr.semilla) ? pr.semilla : undefined, fuerza: pr.fuerza ?? null, zona: pr.zona || '', instruccion: pr.instruccion || '' }
     });
     if (!p.ok) return no(409, 'sin-flujo', 'No se pudo armar el flujo del preparado.');

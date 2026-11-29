@@ -97,7 +97,8 @@ function defectos() {
       url: URL_COMFYUI, modelo: MODELO_POR_DEFECTO, modelo_edicion: null, modelo_retoque: null, perfil_de: {}, seguro_de: {}, flujos: {},
       // FEAT-218 — Elegir el modelo según el pedido (solo actúa con 2 o más candidatos) y la segunda pasada por perfil.
       modelo_automatico: true, candidatos: [], hires_de: {}, hires_modelo_de: {},
-      mascara: 'florence2', retoque: 'crop-stitch', chequeo_zona: true, loras: [], loras_activos: true,
+      // FEAT-220 — `loras_palabras`: poner en el prompt la palabra clave de cada LoRA que entra.
+      mascara: 'florence2', retoque: 'crop-stitch', chequeo_zona: true, loras: [], loras_activos: true, loras_palabras: true,
       tiempo_s: RANGOS.tiempo_s.defecto, liberar_gpu: true,
       arranque: { carpeta: null, automatico: true, apagar_min: RANGOS.apagar_min.defecto, espera_s: RANGOS.espera_s.defecto, flags: [] }
     },
@@ -118,6 +119,8 @@ function texto(v) {
 }
 
 const RE_CLAVE_LORA = /^[\p{L}\p{N}][\p{L}\p{N} _.-]{0,29}$/u;
+// FEAT-220 — La palabra clave de una LoRA: la regla vive en perfiles.js (la usan también casos.js y el taller).
+const { MAX_PALABRA, formaDePalabra } = perfiles;
 const reservada = (k) => perfiles.RESERVADAS.includes(k);
 const conClave = (o, k, v) => Object.fromEntries([...Object.entries(esObjeto(o) ? o : {}).filter(([x]) => x !== k), [k, v]]);
 const sinClave = (o, k) => Object.fromEntries(Object.entries(esObjeto(o) ? o : {}).filter(([x]) => x !== k));
@@ -156,16 +159,21 @@ function validarCandidatos(v) {
   return { ok: true, candidatos: salida };
 }
 
-/** Valida la lista de LoRAs. `{ ok, loras }` o `{ ok: false, campo, motivo }`. */
-function validarLoras(v) {
+/**
+ * Valida la lista de LoRAs. `{ ok, loras, avisos }` o `{ ok: false, campo, motivo }`.
+ * FEAT-220 — Con `tolerante` (la lectura de `normalizar`), una `palabra` que no vale se descarta sola, con aviso; cualquier
+ * otro campo inválido sigue tirando la lista entera.
+ */
+function validarLoras(v, { tolerante = false } = {}) {
   const mal = (campo, motivo) => ({ ok: false, campo: `loras${campo}`, motivo });
   if (!Array.isArray(v)) return mal('', 'tiene que ser una lista');
   if (v.length > MAX_LORAS) return mal('', `tiene hasta ${MAX_LORAS}`);
   const claves = new Set();
   const loras = [];
+  const avisos = [];
   for (const [i, l] of v.entries()) {
     if (!esObjeto(l)) return mal(`.${i}`, 'tiene que ser un objeto');
-    for (const k of Object.keys(l)) if (!['archivo', 'clave', 'familias', 'fuerza', 'activo', 'modelos'].includes(k)) return mal(`.${i}.${k}`, 'no está permitido');
+    for (const k of Object.keys(l)) if (!['archivo', 'clave', 'familias', 'fuerza', 'activo', 'modelos', 'palabra'].includes(k)) return mal(`.${i}.${k}`, 'no está permitido');
     const m = perfiles.formaDeArchivo(l.archivo);
     if (m) return mal(`.${i}.archivo`, m);
     const clave = typeof l.clave === 'string' ? l.clave.trim() : '';
@@ -187,9 +195,17 @@ function validarLoras(v) {
         modelos.push(mod.trim());
       }
     }
-    loras.push({ archivo: l.archivo.trim(), clave, familias: [...l.familias], fuerza: l.fuerza, activo: l.activo, ...(modelos ? { modelos } : {}) });
+    // FEAT-220 — La palabra clave (opcional). `null` o vacía: sin la clave.
+    let palabra = null;
+    if (l.palabra !== undefined && l.palabra !== null && l.palabra !== '') {
+      const mp = formaDePalabra(l.palabra);
+      if (mp && !tolerante) return mal(`.${i}.palabra`, mp);
+      if (mp) avisos.push(`imagenes.comfyui.loras.${i}.palabra ${mp}; el LoRA «${clave}» queda sin palabra clave`);
+      else palabra = l.palabra.trim();
+    }
+    loras.push({ archivo: l.archivo.trim(), clave, familias: [...l.familias], fuerza: l.fuerza, activo: l.activo, ...(modelos ? { modelos } : {}), ...(palabra ? { palabra } : {}) });
   }
-  return { ok: true, loras };
+  return { ok: true, loras, avisos };
 }
 
 /** Una entrada de `flujos[<perfil>][<caso>]`, sin leer el archivo. `{ ok, entrada }` o `{ ok: false, campo, motivo }`. */
@@ -398,13 +414,13 @@ function normalizar(crudo, { almas = null, denyPaths = [] } = {}) {
         if (c[k] === undefined || c[k] === null) continue;
         if (lista.includes(c[k])) d.comfyui[k] = c[k]; else avisos.push(`imagenes.comfyui.${k} tiene que ser ${lista.join(', ')}; se usa ${d.comfyui[k]}`);
       }
-      for (const k of ['chequeo_zona', 'loras_activos', 'modelo_automatico']) {
+      for (const k of ['chequeo_zona', 'loras_activos', 'loras_palabras', 'modelo_automatico']) {
         if (c[k] === undefined || c[k] === null) continue;
         if (typeof c[k] === 'boolean') d.comfyui[k] = c[k]; else avisos.push(`imagenes.comfyui.${k} tiene que ser true o false; se usa ${d.comfyui[k]}`);
       }
       if (c.loras !== undefined && c.loras !== null) {
-        const v = validarLoras(c.loras);
-        if (v.ok) d.comfyui.loras = v.loras; else avisos.push(`imagenes.comfyui.${v.campo} ${v.motivo}; se ignoran los LoRAs`);
+        const v = validarLoras(c.loras, { tolerante: true });
+        if (v.ok) { d.comfyui.loras = v.loras; avisos.push(...v.avisos); } else avisos.push(`imagenes.comfyui.${v.campo} ${v.motivo}; se ignoran los LoRAs`);
       }
       for (const k of NUMEROS) {
         if (c[k] === undefined || c[k] === null) continue;
@@ -646,7 +662,7 @@ function aplicarImagenes(datos, pedido, { almas = [], denyPaths = [] } = {}) {
   if (pedido.comfyui !== undefined) {
     const c = pedido.comfyui;
     if (!esObjeto(c)) throw new ErrorAjuste('imagenes.comfyui tiene que ser un objeto', 'imagenes.comfyui');
-    const permitidos = ['url', 'modelo', 'modelo_edicion', 'modelo_retoque', 'perfil_de', 'seguro_de', 'flujos', 'mascara', 'retoque', 'chequeo_zona', 'loras', 'loras_activos', 'tiempo_s', 'liberar_gpu', 'arranque',
+    const permitidos = ['url', 'modelo', 'modelo_edicion', 'modelo_retoque', 'perfil_de', 'seguro_de', 'flujos', 'mascara', 'retoque', 'chequeo_zona', 'loras', 'loras_activos', 'loras_palabras', 'tiempo_s', 'liberar_gpu', 'arranque',
       'modelo_automatico', 'candidatos', 'hires_de', 'hires_modelo_de', ...migracion.LEGADAS];
     for (const k of Object.keys(c)) if (!permitidos.includes(k)) throw new ErrorAjuste(`imagenes.comfyui.${k} no está permitido`, `imagenes.comfyui.${k}`);
     let sal = esObjeto(previo.comfyui) ? { ...previo.comfyui } : {};
@@ -671,7 +687,7 @@ function aplicarImagenes(datos, pedido, { almas = [], denyPaths = [] } = {}) {
       else if (!lista.includes(c[k])) throw new ErrorAjuste(`imagenes.comfyui.${k} tiene que ser ${lista.join(', ')}`, `imagenes.comfyui.${k}`);
       else sal[k] = c[k];
     }
-    for (const k of ['chequeo_zona', 'loras_activos', 'liberar_gpu', 'modelo_automatico']) {
+    for (const k of ['chequeo_zona', 'loras_activos', 'loras_palabras', 'liberar_gpu', 'modelo_automatico']) {
       if (c[k] === undefined) continue;
       if (c[k] === null || c[k] === '') { quitar(k); continue; }
       if (typeof c[k] !== 'boolean') throw new ErrorAjuste(`imagenes.comfyui.${k} tiene que ser true o false`, `imagenes.comfyui.${k}`);
@@ -685,10 +701,14 @@ function aplicarImagenes(datos, pedido, { almas = [], denyPaths = [] } = {}) {
         // FEAT-218 — Una LoRA que viene sin la clave `modelos` (un Desktop que no la conoce) conserva la de antes, si es la
         // misma LoRA (mismo archivo y clave); `modelos: null` la saca.
         const antes = Array.isArray(sal.loras) ? sal.loras : [];
+        // FEAT-220 — Lo mismo con `palabra`: sin la clave conserva la guardada (si vale); `null` o vacía la saca.
         const loras = v.loras.map((l, i) => {
-          if (Array.isArray(c.loras) && esObjeto(c.loras[i]) && c.loras[i].modelos !== undefined) return l;
+          const pedida = Array.isArray(c.loras) && esObjeto(c.loras[i]) ? c.loras[i] : {};
           const previa = antes.find((x) => esObjeto(x) && x.clave === l.clave && perfiles.mismoArchivo(x.archivo, l.archivo));
-          return previa && Array.isArray(previa.modelos) && previa.modelos.length ? { ...l, modelos: [...previa.modelos] } : l;
+          let r = l;
+          if (pedida.modelos === undefined && previa && Array.isArray(previa.modelos) && previa.modelos.length) r = { ...r, modelos: [...previa.modelos] };
+          if (pedida.palabra === undefined && previa && typeof previa.palabra === 'string' && formaDePalabra(previa.palabra) === null) r = { ...r, palabra: previa.palabra.trim() };
+          return r;
         });
         if (loras.length) sal.loras = loras; else quitar('loras');
       }
@@ -900,5 +920,5 @@ module.exports = {
   PROVEEDORES, REMOTOS, BOOLEANOS, CAMPOS, TALLER_BOOLEANOS, AL_CERRAR, RANGOS, MASCARAS, RETOQUES, MAX_LORAS, URL_COMFYUI, MODELO_POR_DEFECTO,
   defectos, esLoopback, esHttps, formaDeCarpeta, formaDeFlujo: flujosLib.formaDeFlujo, leerFlujo: flujosLib.leerFlujo, marcadoresDe: flujosLib.marcadoresDe, resolverFlujo: flujosLib.resolverFlujo,
   normalizar, denyDe, migrarDatos, leerSeccion, leerImagenes, crudoImagenes, aplicarImagenes,
-  MAX_CANDIDATOS, MAX_MODELOS_LORA, MAX_PARA, validarCandidatos, validarLoras
+  MAX_CANDIDATOS, MAX_MODELOS_LORA, MAX_PARA, validarCandidatos, validarLoras, MAX_PALABRA, formaDePalabra
 };
