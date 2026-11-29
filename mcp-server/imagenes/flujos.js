@@ -526,12 +526,14 @@ function validarPropia(resumen, marcas = null) {
   let motivo = null;
   if (typeof m.prompt === 'string') {
     if (positivos.includes(m.prompt)) prompt = m.prompt;
-    else { necesita.push('prompt'); motivo = 'el nodo elegido no es un texto que llega al positive'; }
+    else { if (positivos.length) necesita.push('prompt'); motivo = 'el nodo elegido no es un texto que llega al positive'; }
   } else {
     // Las marcas ganan sobre el título; sin ninguno de los dos, el único que llega al positive.
     prompt = porTitulo(resumen, positivos, 'Prompt') || (positivos.length === 1 ? positivos[0] : null);
-    if (!prompt) { necesita.push('prompt'); motivo = positivos.length ? 'no se sabe cuál es el nodo del prompt' : 'ningún nodo de texto llega al positive de un sampler'; }
+    // Solo se pide elegir si hay entre cuáles: sin ningún texto en el positive, no se corrige desde el modal (ronda 2).
+    if (!prompt) { if (positivos.length) necesita.push('prompt'); motivo = positivos.length ? 'no se sabe cuál es el nodo del prompt' : 'ningún nodo de texto llega al positive de un sampler'; }
   }
+  if (!prompt) return no(motivo, necesita);
   // El negativo: lo que llega al negative sin un ConditioningZeroOut, y distinto del prompt. Sin ninguno, «sin negativo».
   const negativos = unicos(resumen.ramas.filter((x) => x.entrada === 'negative' && x.nodo).map((x) => x.nodo)).filter((id) => conTexto(id) && id !== prompt);
   let negativo = null;
@@ -546,14 +548,19 @@ function validarPropia(resumen, marcas = null) {
     if (!negativo) { necesita.push('negativo'); motivo = motivo || 'no se sabe cuál es el nodo del negativo'; }
   }
   if (necesita.length) return no(motivo, necesita);
-  // Un `{{…}}` en el texto de un nodo que no se reemplaza quedaría sin datos.
-  if (resumen.textos.some((t) => t.conMarcador && t.nodo !== prompt && t.nodo !== negativo)) return no('tiene un {{…}} fuera del prompt');
+  // Un `{{…}}` en el texto de un nodo que no se reemplaza quedaría sin datos. Si ese nodo llega a un sampler, elegirlo lo
+  // arregla (su texto se reemplaza entero): `necesita` lo dice (ronda 2).
+  const conMarca = resumen.textos.filter((t) => t.conMarcador && t.nodo !== prompt && t.nodo !== negativo).map((t) => t.nodo);
+  if (conMarca.length) {
+    const deRama = (entrada) => conMarca.some((id) => resumen.ramas.some((x) => x.entrada === entrada && x.nodo === id));
+    return no('tiene un {{…}} fuera del prompt', [...(deRama('positive') ? ['prompt'] : []), ...(deRama('negative') ? ['negativo'] : [])]);
+  }
   return { ok: true, prompt, negativo, loader: loaders[0].nodo, tipo: loaders[0].tipo, literal: loaders[0].archivo, necesita: [] };
 }
 
 /** Los nodos de texto que ve el modal para elegir: hasta 20, sin los de un subgrafo (`:`). */
 function nodosDeTexto(resumen) {
-  return (resumen && Array.isArray(resumen.textos) ? resumen.textos : []).filter((t) => !t.nodo.includes(':')).slice(0, TOPE_NODOS_DE_TEXTO).map((t) => ({ nodo: t.nodo, titulo: t.titulo, inicio: t.inicio }));
+  return (resumen && Array.isArray(resumen.textos) ? resumen.textos : []).filter((t) => t.conTexto && !t.nodo.includes(':')).slice(0, TOPE_NODOS_DE_TEXTO).map((t) => ({ nodo: t.nodo, titulo: t.titulo, inicio: t.inicio }));
 }
 
 /**
@@ -618,7 +625,8 @@ function literalesFaltantes(flujo, catalogo) {
   for (const n of Object.values(flujo)) {
     if (!esObjeto(n) || !esObjeto(n.inputs) || !/Loader/.test(String(n.class_type))) continue;
     for (const [k, v] of Object.entries(n.inputs)) {
-      if (!/_name$/.test(k) || typeof v !== 'string' || !v || MARCADOR.test(v)) continue;
+      // `_name` con o sin número: `clip_name1`…`3` de DualCLIPLoader y TripleCLIPLoader (ronda 2).
+      if (!/_name\d*$/.test(k) || typeof v !== 'string' || !v || MARCADOR.test(v)) continue;
       const deClase = Object.hasOwn(LISTA_DE_INPUT, n.class_type) && Object.hasOwn(LISTA_DE_INPUT[n.class_type], k) ? LISTA_DE_INPUT[n.class_type][k] : null;
       const listas = (deClase ? [deClase] : LISTAS_DE_ARCHIVOS).filter((l) => Array.isArray(catalogo[l]));
       if (!listas.length) continue;

@@ -535,7 +535,9 @@ export function crearColaImagenes({
       semilla: hecho.semilla ?? null, fotoIgnorada: Boolean(hecho.fotoIgnorada || (conFoto && !job.fotoOpcional && caso === 'nueva')), perfil: hecho.proveedor === 'comfyui' ? d.perfil.id : null,
       loras: Array.isArray(hecho.loras) && hecho.loras.length ? hecho.loras : undefined, sinChequeoZona: hecho.sinChequeoZona ? true : undefined, codigo: null, mensaje: null, terminada: ahora().toISOString(),
       modeloAuto: modeloAuto && hecho.proveedor === 'comfyui',
-      flujoAuto, flujoNombre: r.flujoRef && flujoNombre ? flujoNombre : undefined, flujoMotivo: flujoMotivo || undefined, sinHires: flujoAuto && sinHires ? true : undefined
+      flujoAuto, flujoNombre: r.flujoRef && flujoNombre ? flujoNombre : undefined, flujoMotivo: flujoMotivo || undefined,
+      // Con un flujo elegido que no fue (reintento, otro proveedor), `false` explícito (§7); sin flujo, nada.
+      sinHires: flujoAuto && sinHires ? true : r.flujoRef ? false : undefined
     });
     job.hecha = true;
     podar(job.clave, job);

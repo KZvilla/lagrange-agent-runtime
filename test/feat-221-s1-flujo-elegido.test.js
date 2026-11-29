@@ -139,6 +139,12 @@ async function main() {
     check('un {{lora_1}} que quedó fuera del texto: no', /\{\{/.test(motivo(propia({ extra: { 23: { class_type: 'LoraLoader', inputs: { lora_name: '{{lora_1}}', strength_model: 1, strength_clip: 1, model: ['4', 0], clip: ['4', 1] } } } }))));
     check('un {{…}} dentro del texto del prompt: sí (se reemplaza entero)', valida((() => { const g = propia(); g[6].inputs.text = 'a {{raro}} fox'; return g; })()).ok);
     check('un {{…}} en el texto de otro nodo que no se reemplaza: no', /\{\{/.test(motivo(propia({ extra: { 24: { class_type: 'CLIPTextEncode', inputs: { text: '{{prompt}}', clip: ['4', 1] } } } }))));
+    const sinPos = propia(); sinPos[3].inputs.positive = ['30', 0]; sinPos[30] = { class_type: 'ConditioningCombine', inputs: { conditioning_1: ['6', 0], conditioning_2: ['7', 0] } };
+    check('sin ningún texto en el positive: necesita vacío (no se corrige eligiendo, ronda 2)', !valida(sinPos).ok && valida(sinPos).necesita.length === 0 && valida(sinPos, { prompt: '6' }).necesita.length === 0);
+    const marcaEnRama = propia({ titulos: ['Prompt', 'Negativo'], extra: { 13: { class_type: 'KSampler', inputs: { seed: 5, model: ['4', 0], positive: ['14', 0], negative: ['7', 0], latent_image: ['5', 0] } }, 14: { class_type: 'CLIPTextEncode', inputs: { text: 'x {{lora_1}}', clip: ['4', 1] } } } });
+    check('un {{…}} en un texto que llega al positive: necesita el prompt (elegirlo lo arregla, ronda 2)', valida(marcaEnRama).necesita.join() === 'prompt' && valida(marcaEnRama, { prompt: '14' }).ok);
+    const enlazado = propia({ extra: { 15: { class_type: 'CLIPTextEncode', inputs: { text: ['16', 0], clip: ['4', 1] } } } });
+    check('nodosDeTexto no ofrece un texto enlazado (ronda 2)', !F.nodosDeTexto(resumen(enlazado)).some((x) => x.nodo === '15'));
     check('formaDePara', F.formaDePara(' para retratos ') === null && F.formaDePara('') && F.formaDePara('a\nb') && F.formaDePara('x'.repeat(201)) && F.formaDePara('{{prompt}}') && F.formaDePara(5));
     const muchos = propia();
     for (let i = 0; i < 30; i++) muchos[`t${i}`] = { class_type: 'CLIPTextEncode', inputs: { text: `texto ${i}` } };
@@ -178,6 +184,7 @@ async function main() {
     const cat = catalogo([WAI], { loras: [{ valor: 'estilo.safetensors' }], upscalers: [{ valor: '4x.pth' }] });
     check('con todo en el catálogo: nada falta (upscalers por clase, detalle 3)', F.literalesFaltantes(F.flujoDePropia(conLora, null, 'x').flujo, { ...cat, upscalers: [{ valor: '4x.pth' }], loras: [...cat.loras, { valor: 'raro.bin' }] }).length === 0);
     check('una LoRA, un upscaler y un loader desconocido que no están: faltan', F.literalesFaltantes(F.flujoDePropia(conLora, null, 'x').flujo, catalogo([WAI])).join() === 'estilo.safetensors,4x.pth,raro.bin');
+    check('los clip_name1…2 de DualCLIPLoader que no están: faltan (ronda 2)', F.literalesFaltantes(propiaFlux(), catalogo([], { unets: [{ valor: FLUX }], vaes: [{ valor: 'ae.safetensors' }] })).join() === 'clip_l.safetensors,t5xxl.safetensors' && F.literalesFaltantes(propiaFlux(), catalogo([], { unets: [{ valor: FLUX }], vaes: [{ valor: 'ae.safetensors' }], clips: [{ valor: 'clip_l.safetensors' }, { valor: 't5xxl.safetensors' }] })).length === 0);
     check('sin catálogo: no se sabe (nada)', F.literalesFaltantes(conLora, null).length === 0);
   });
 
@@ -432,6 +439,7 @@ async function main() {
     check('desmarcada en el medio: sin el flujo y con la LoRA', !c5.vistos[0].flujo && c5.vistos[0].loras.length === 1 && /ya no se puede elegir/.test(entrada(id5).flujoMotivo || ''));
     elegibles = [unElegible()];
     check('la entrada: flujoAuto false, flujoMotivo «<nombre> falló» y el nombre se conserva', e.flujoAuto === false && e.flujoMotivo === 'Retratos falló' && e.flujoNombre === 'Retratos' && !e.sinHires);
+    check('el turno dice sinHires false al volver al flujo de siempre (ronda 2)', e.sinHires === false);
     check('el índice sin flujoRef (reintentar ya no lo usa)', priv.flujoRef === null && priv.flujoMotivo === 'Retratos falló' && logs.some((l) => /falló \(fallo-del-flujo\); va otra vez/.test(l)));
     const t = prov('comfyui', () => ({ ok: false, codigo: 'tiempo' }));
     const id2 = nuevaTarea();
