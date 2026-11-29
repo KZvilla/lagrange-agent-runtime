@@ -135,8 +135,10 @@ export function escalaConTope(escala, ancho, alto) {
  * teniendo ComfyUI y puentea los huecos libres. Los marcadores todavía no se aplican (falta la base).
  * `{ ok, resuelto, datos, armado, usadas }` o `{ ok: false, codigo, detalle?, extra? }`.
  */
-export function armarPedido({ seccion, caso = 'nueva', modelo, perfil, pedido = {}, loras = [], catalogo = null, plantilla = null, resolverFlujo = (s, p, c, o) => flujosLib.resolverFlujo(s, p, c, o), log = () => {} }) {
-  let resuelto = plantilla ? flujosLib.resolverPlantillaTaller(perfil, plantilla) : resolverFlujo(seccion, perfil, caso);
+export function armarPedido({ seccion, caso = 'nueva', modelo, perfil, pedido = {}, loras = [], catalogo = null, plantilla = null, flujo = null, resolverFlujo = (s, p, c, o) => flujosLib.resolverFlujo(s, p, c, o), log = () => {} }) {
+  // FEAT-221 — `flujo`: el `resuelto` de una propia que eligió el refinador (`flujos.flujoDePropia`). Reemplaza a
+  // `resolverFlujo` sin forzar la variación ni la foto (a diferencia de `plantilla`): los datos son los de una `nueva`.
+  let resuelto = flujo && flujo.ok ? flujo : plantilla ? flujosLib.resolverPlantillaTaller(perfil, plantilla) : resolverFlujo(seccion, perfil, caso);
   if (!resuelto.ok) return { ok: false, codigo: 'fallo-del-flujo', detalle: resuelto.motivo };
   // FEAT-218 — La segunda pasada, solo con la plantilla hires del plugin (un flujo propio no se toca): la escala con el
   // tope de 4 MP y, si queda por debajo de 1,25 (un `desde` del taller de una imagen grande), sin hires.
@@ -190,8 +192,13 @@ export function armarPedido({ seccion, caso = 'nueva', modelo, perfil, pedido = 
  * La línea de `daemon.log` de una imagen lista: el caso, el perfil, el modelo, el tamaño, cómo fue la segunda pasada y el
  * flujo. Sin el prompt (el log no lleva lo que pidió el usuario).
  */
-export function lineaDeImagen({ caso, perfil, modelo, resuelto, datos, hires, pedida, real, loras = 0, palabras = 0, segundos = 0 }) {
+export function lineaDeImagen({ caso, perfil, modelo, resuelto, datos, hires, pedida, real, loras = 0, palabras = 0, segundos = 0, sinHires = false }) {
   const tam = (m) => `${m.ancho}×${m.alto}`;
+  // FEAT-221 — Un flujo que eligió el refinador (`elegido`, no `propio`: un flujo propio de FEAT-212 sigue diciendo «flujo propio»).
+  if (resuelto.elegido) {
+    const pasada = sinHires ? '; sin la segunda pasada del plugin' : '';
+    return `[imagenes] Lista (${caso}): perfil ${perfil.id}, modelo ${sinRutas(String(modelo))}, ${tam(real)}, flujo ${sinRutas(String(resuelto.nombre || 'propia'))} (lo eligió el refinador)${pasada}, ${Math.round(segundos)} s.`;
+  }
   const segunda = resuelto.propio ? 'flujo propio'
     : hires === 'modelo' ? `hires con modelo ${datos.hires_modelo} ×${datos.hires_escala} desde ${tam(pedida)}`
       : hires === 'latente' ? `hires por latente ×${datos.hires_escala} (${datos.hires_metodo}) desde ${tam(pedida)}`
@@ -307,14 +314,14 @@ export function crearComfyui({ config: seccion, resolverFlujo = (s, p, c, o) => 
    * `generar({ caso, modelo, perfil, prompt, negativo, ancho, alto, semilla, foto, zona, instruccion, loras, signal, destino })` → la interfaz de §3.
    * `loras`: `[{ clave, archivo, fuerza }]`, en el orden de los huecos.
    */
-  async function generar({ caso = 'nueva', modelo, perfil, prompt, negativo = '', ancho, alto, semilla, fuerza = null, foto = null, zona = '', instruccion = '', loras = [], signal, destino }) {
+  async function generar({ caso = 'nueva', modelo, perfil, prompt, negativo = '', ancho, alto, semilla, fuerza = null, foto = null, zona = '', instruccion = '', loras = [], signal, destino, flujo = null, sinHires = false }) {
     const fin = (codigo, extra = {}) => ({ ok: false, codigo, proveedor: 'comfyui', modelo, ...extra });
     if (!ajustesImagenes.esLoopback(base)) return fin('error');
     if (signal && signal.aborted) return fin('cancelada');
     const usaFoto = caso !== 'nueva';
     if (usaFoto && !foto) return fin('error');
     const catalogo = catalogoDe(base);
-    const a = armarPedido({ seccion, caso, modelo, perfil, pedido: { prompt, negativo, ancho, alto, semilla, fuerza, zona, instruccion }, loras, catalogo, resolverFlujo, log });
+    const a = armarPedido({ seccion, caso, modelo, perfil, pedido: { prompt, negativo, ancho, alto, semilla, fuerza, zona, instruccion }, loras, catalogo, flujo: caso === 'nueva' ? flujo : null, resolverFlujo, log });
     if (!a.ok) return fin(a.codigo, { ...(a.detalle ? { detalle: a.detalle } : {}), ...(a.extra ? { extra: a.extra } : {}) });
     const { resuelto, datos, armado, usadas } = a;
     const seed = datos.semilla;
@@ -327,7 +334,8 @@ export function crearComfyui({ config: seccion, resolverFlujo = (s, p, c, o) => 
     // FEAT-218 — Con la segunda pasada, el triple: S0 midió entre 2,3 y 2,5 veces lo de una sin hires. S1.1 — Con modelo,
     // el cuádruple: S0.1 midió entre 2,8 y 3,0.
     const inicio = ahora();
-    const tope = inicio + config.tiempo_s * 1000 * (a.hires === 'modelo' ? 4 : a.hires ? 3 : 1);
+    // FEAT-221 — Un flujo elegido con más de un sampler trae su propia segunda pasada: el mismo triple que la plantilla hires.
+    const tope = inicio + config.tiempo_s * 1000 * (a.hires === 'modelo' ? 4 : a.hires || (resuelto.elegido && resuelto.samplers > 1) ? 3 : 1);
     try {
       if (usaFoto) datos.foto = await subirBase({ json, foto, signal });
       const flujo = flujosLib.aplicarMarcadores(armado, datos);
@@ -375,7 +383,7 @@ export function crearComfyui({ config: seccion, resolverFlujo = (s, p, c, o) => 
       fs.writeFileSync(ruta, bytes);
       // Un retoque o una edición conservan el tamaño de la foto: las medidas son las del archivo, no las pedidas.
       const real = medidasDe(bytes) || { ancho, alto };
-      log(lineaDeImagen({ caso, perfil, modelo, resuelto, datos, hires: a.hires, pedida: { ancho, alto }, real, loras: usadas.length, palabras: a.palabras, segundos: (ahora() - inicio) / 1000 }));
+      log(lineaDeImagen({ caso, perfil, modelo, resuelto, datos, hires: a.hires, pedida: { ancho, alto }, real, loras: usadas.length, palabras: a.palabras, segundos: (ahora() - inicio) / 1000, sinHires }));
       return { ok: true, ruta, tipo, ancho: real.ancho, alto: real.alto, semilla: seed, proveedor: 'comfyui', modelo, fotoIgnorada: false, loras: usadas.map((l) => ({ clave: l.clave, fuerza: l.fuerza })), ...(sinChequeoZona ? { sinChequeoZona: true } : {}) };
     } catch (err) {
       // Cortado a mitad de un pedido: si ya estaba en la cola de ComfyUI, se corta ahí también.

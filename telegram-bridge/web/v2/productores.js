@@ -139,6 +139,9 @@ export function imagenesDe(lista) {
       tipo: textoONulo(i.tipo, 32), proveedor: textoONulo(i.proveedor, 32), modelo: textoONulo(i.modelo, 200),
       // FEAT-218 — Si el modelo lo eligió el refinador.
       modeloAuto: typeof i.modeloAuto === 'boolean' ? i.modeloAuto : undefined,
+      // FEAT-221 — El flujo: cuál, si lo eligió el refinador, por qué fue el de siempre y si quedó sin la segunda pasada.
+      flujoNombre: textoONulo(i.flujoNombre, 80) || undefined, flujoAuto: typeof i.flujoAuto === 'boolean' ? i.flujoAuto : undefined,
+      flujoMotivo: textoONulo(i.flujoMotivo, 120) || undefined, sinHires: i.sinHires === true ? true : undefined,
       prompt: textoONulo(i.prompt, 2000), negativo: textoONulo(i.negativo, 500),
       desdeFoto: typeof i.desdeFoto === 'boolean' ? i.desdeFoto : undefined,
       fotoIgnorada: typeof i.fotoIgnorada === 'boolean' ? i.fotoIgnorada : undefined,

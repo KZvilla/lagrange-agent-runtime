@@ -296,7 +296,11 @@ export function colaImagenes() {
     },
     dirAdjuntos: () => dirAdjuntos(), fotosEnUso: fotosDeTurnosAbiertos, alCambiar: avisarImagenes,
     // FEAT-214 — «Que lo prepare el alma».
-    taller: { preparar: (datos) => tallerImagenes().preparar(datos), fallo: (x) => tallerImagenes().fallo(x) }
+    // FEAT-221 — Y las propias que el refinador puede elegir; un nodo no tiene taller (el guardia va acá: el taller no sabe el rol).
+    taller: {
+      preparar: (datos) => tallerImagenes().preparar(datos), fallo: (x) => tallerImagenes().fallo(x),
+      flujosElegibles: () => (rolDaemon === 'nodo' ? [] : tallerImagenes().flujosElegibles())
+    }
   }));
 }
 /** Solo para tests: una cola con lo que se le inyecte (o ninguna, para que la próxima se cree de nuevo). */

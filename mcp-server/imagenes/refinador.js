@@ -55,10 +55,12 @@ const SOBRE_CAMBIO = 'Add "cambio" to the JSON only for "variacion": "leve" if a
  * La consigna: la base y, por cada caso disponible, el estilo, las reglas completas y el tope de su perfil.
  * FEAT-213 — `base`: `'fija'` (parte de la foto, nunca `nueva`), `'opcional'` (la foto vino en el turno y puede no usarse) o `null`.
  */
-function consigna(disponibles, { base = null, fuerzaAutomatica = false, candidatos = null, conFoto = false } = {}) {
+function consigna(disponibles, { base = null, fuerzaAutomatica = false, candidatos = null, conFoto = false, flujos = null } = {}) {
   // FEAT-218 — Con candidatos, el perfil va por modelo y no por caso.
-  if (candidatos && candidatos.length) return consignaConCandidatos(disponibles, { base, fuerzaAutomatica, candidatos, conFoto });
-  const lineas = cabeza(disponibles, { base, fuerzaAutomatica });
+  if (candidatos && candidatos.length) return consignaConCandidatos(disponibles, { base, fuerzaAutomatica, candidatos, conFoto, flujos });
+  const lineas = cabeza(disponibles, { base, fuerzaAutomatica, conFlujo: Boolean(flujos && flujos.length) });
+  // FEAT-221 — Sin candidatos, el bloque de los flujos va en lugar de «Models:», antes de los casos.
+  lineas.push(...lineasDeFlujos(flujos, null));
   lineas.push('', 'Cases:');
   for (const caso of CASOS) {
     const d = disponibles[caso];
@@ -71,8 +73,9 @@ function consigna(disponibles, { base = null, fuerzaAutomatica = false, candidat
 }
 
 /** La base de la consigna, con las líneas de la variación y de la foto. */
-function cabeza(disponibles, { base, fuerzaAutomatica }) {
-  const lineas = [...BASE];
+function cabeza(disponibles, { base, fuerzaAutomatica, conModelo = false, conFlujo = false }) {
+  // FEAT-221 — La línea del JSON sale de `lineaDelJson`: sin modelo ni flujo, idéntica a la de siempre.
+  const lineas = BASE.map((l, i) => (i === 2 ? lineaDelJson(l, { conModelo, conFlujo }) : l));
   if (fuerzaAutomatica && casos.estaDisponible(disponibles, 'variacion')) lineas.push(SOBRE_CAMBIO);
   if (base === 'fija') lineas.push('The image has to start from the attached photo: never choose "nueva".');
   if (base === 'opcional') lineas.push('A photo came with the message, but the request may not be about it: choose "nueva" unless the request asks to start from that photo.');
@@ -108,6 +111,38 @@ const SOBRE_MODELO = Object.freeze([
 const SOBRE_MODELO_FIN = 'Write "prompt" and "negativo" with the rules of the model you chose.';
 const JSON_SIN_MODELO = '"loras": []}.';
 const JSON_CON_MODELO = '"loras": [], "modelo": "<model key>"}.';
+/** FEAT-221 — Lo que suma al JSON la elección del flujo. */
+const JSON_FLUJO = '"flujo": "<workflow key, or empty>"';
+
+/**
+ * FEAT-221 — La línea del JSON pedido: la de `BASE` con `"modelo"` si hay candidatos y `"flujo"` si hay flujos. Sin los dos,
+ * exactamente la de siempre; solo con modelo, exactamente la de FEAT-218 (detalle 12).
+ */
+function lineaDelJson(linea, { conModelo = false, conFlujo = false } = {}) {
+  if (!conModelo && !conFlujo) return linea;
+  const fin = conModelo && !conFlujo ? JSON_CON_MODELO : `"loras": []${conModelo ? ', "modelo": "<model key>"' : ''}, ${JSON_FLUJO}}.`;
+  return linea.split(JSON_SIN_MODELO).join(fin);
+}
+
+/**
+ * FEAT-221 — El bloque «Workflows:»: una línea por flujo, con su clave (`w1`…), su nombre, para qué sirve y con qué modelos
+ * va. `null` o vacío: ninguna línea. Con candidatos, `'fijo'` se nombra como el modelo de siempre.
+ */
+function lineasDeFlujos(flujos, candidatos) {
+  if (!Array.isArray(flujos) || !flujos.length) return [];
+  const lineas = ['', 'Workflows:'];
+  for (const f of flujos) {
+    const con = candidatos && candidatos.length
+      ? `Works with models: ${f.compatibles.map((k) => (k === 'fijo' ? 'the usual model' : `"${k}"`)).join(', ')}.`
+      : 'Works with the current model.';
+    lineas.push(`- "${f.clave}" (${f.nombre}): ${f.para}. ${con}`);
+  }
+  lineas.push('A workflow is only used for "nueva". If the user\'s message names one of these workflows, use it.');
+  lineas.push('Leave "flujo" empty when no workflow is clearly better; the usual flow is used.');
+  // Detalle 8 — Con un flujo elegido, las LoRAs de Ajustes no entran.
+  lineas.push('LoRAs are not used with these workflows: leave "loras" empty when you choose one.');
+  return lineas;
+}
 const SOBRE_MODELO_FOTO = 'When a photo is attached and the case uses it, also choose by the photo\'s style (for example drawn or anime versus photographic).';
 
 /**
@@ -115,8 +150,8 @@ const SOBRE_MODELO_FOTO = 'When a photo is attached and the case uses it, also c
  * vez; el tope y las LoRAs, siempre) y la lista de casos. Un caso que ningún candidato cubre y el fijo sí (edición, el
  * retoque `fill`) conserva el bloque de su perfil.
  */
-function consignaConCandidatos(disponibles, { base, fuerzaAutomatica, candidatos, conFoto }) {
-  const lineas = cabeza(disponibles, { base, fuerzaAutomatica }).map((l, i) => (i === 2 ? l.split(JSON_SIN_MODELO).join(JSON_CON_MODELO) : l));
+function consignaConCandidatos(disponibles, { base, fuerzaAutomatica, candidatos, conFoto, flujos = null }) {
+  const lineas = cabeza(disponibles, { base, fuerzaAutomatica, conModelo: true, conFlujo: Boolean(flujos && flujos.length) });
   lineas.push(...SOBRE_MODELO);
   if (conFoto) lineas.push(SOBRE_MODELO_FOTO);
   lineas.push(SOBRE_MODELO_FIN);
@@ -130,6 +165,8 @@ function consignaConCandidatos(disponibles, { base, fuerzaAutomatica, candidatos
     lineas.push(...lineasDePerfil(d, { tope, soloTopeYLoras: Boolean(igualA), igualA }));
     if (!igualA) perfilesVistos.set(d.perfil.id, c.clave);
   }
+  // FEAT-221 (detalle 11) — Después de «Models:» y antes de los casos.
+  lineas.push(...lineasDeFlujos(flujos, candidatos));
   lineas.push('', 'Cases:');
   for (const caso of CASOS) {
     const cubre = candidatos.some((c) => c.puede.includes(caso));
@@ -183,12 +220,21 @@ function parsearSalida(texto) {
 const texto = (v) => (typeof v === 'string' ? v.trim() : '');
 
 /** La salida del refinador, con su caso bajado y cada campo limpio. `null` si no queda prompt; `{ sinCaso }` si no hay ningún caso. */
-function sanear(o, { disponibles, candidatos = null, desdeFoto = false, base = null, fuerzaAutomatica = false }) {
+function sanear(o, { disponibles, candidatos = null, desdeFoto = false, base = null, fuerzaAutomatica = false, flujos = null }) {
   const pedidoCaso = CASOS.includes(o.caso) ? o.caso : desdeFoto && base !== 'opcional' ? 'variacion' : 'nueva';
   const casoPedido = base === 'fija' && pedidoCaso === 'nueva' ? 'variacion' : pedidoCaso;
   const campos = { zona: texto(o.zona), instruccion: texto(o.instruccion), prompt: texto(o.prompt) };
   if (!campos.prompt && !campos.instruccion) return null;
   const opciones = { base: base === 'fija' };
+  // FEAT-221 — El flujo: la clave (`w1`…) que eligió el refinador entre los ofrecidos. Manda el flujo: el modelo sale de sus
+  // `compatibles`. Solo para una `nueva` que sigue siendo `nueva` después de bajar; si no, se descarta y todo sigue como hoy.
+  const claveFlujo = Array.isArray(flujos) && flujos.length ? texto(o.flujo).toLowerCase() : '';
+  const flujo = claveFlujo ? flujos.find((f) => f.clave === claveFlujo) || null : null;
+  if (flujo) {
+    const conFlujo = casoPedido === 'nueva' && base !== 'fija' ? conElFlujo(o, flujo, { disponibles, candidatos, campos, opciones, fuerzaAutomatica }) : null;
+    if (conFlujo) return { ...conFlujo, casoPedido };
+  }
+  const descartado = flujo ? { flujoDescartado: flujo.clave } : claveFlujo ? { flujoDescartado: claveFlujo.slice(0, 20) } : {};
   // FEAT-218 — El modelo: la clave que eligió el refinador entre los candidatos. Si el elegido no puede el caso pedido y
   // el fijo sí, va el fijo sin bajar el caso (un retoque no se vuelve variación porque el elegido no retoca).
   const clave = texto(o.modelo).toLowerCase();
@@ -205,7 +251,28 @@ function sanear(o, { disponibles, candidatos = null, desdeFoto = false, base = n
   const r = casos.ajustarAlCaso({ ...o, fuerza: undefined, cambio: fuerzaAutomatica ? o.cambio : undefined }, caso, usar[caso]);
   if (!r) return null;
   const modelo = conElegido ? { modelo: elegido.archivo, modeloAuto: true } : elegido ? { modeloDescartado: elegido.clave } : {};
-  return { ...r, caso, casoPedido, ...modelo };
+  return { ...r, caso, casoPedido, ...modelo, ...descartado };
+}
+
+/**
+ * FEAT-221 — El refinado con un flujo aceptado: el modelo es el candidato que eligió si está en `compatibles`; si no (o no
+ * eligió), el primero de `compatibles`; `'fijo'` es el de siempre (`modeloAuto: false`, sin `modelo`). Sin las LoRAs de
+ * Ajustes. `null` si el caso no queda en `nueva` con ese modelo.
+ */
+function conElFlujo(o, flujo, { disponibles, candidatos, campos, opciones, fuerzaAutomatica }) {
+  const clave = texto(o.modelo).toLowerCase();
+  const deCandidato = (k) => (k !== 'fijo' && Array.isArray(candidatos) ? candidatos.find((c) => c.clave === k) || null : null);
+  const k = clave && flujo.compatibles.includes(clave) ? clave : flujo.compatibles[0];
+  const cand = deCandidato(k);
+  if (k !== 'fijo' && !cand) return null;
+  const usar = cand ? cand.disponibles : disponibles;
+  const caso = casos.bajarCaso('nueva', usar, campos, opciones);
+  if (caso !== 'nueva') return null;
+  const r = casos.ajustarAlCaso({ ...o, loras: [], fuerza: undefined, cambio: fuerzaAutomatica ? o.cambio : undefined }, caso, { ...usar[caso], loras: [], huecos: 0 });
+  if (!r) return null;
+  return { ...r, caso, ...(cand ? { modelo: cand.archivo, modeloAuto: true } : { modeloAuto: false }), flujoRef: flujo.ref, flujoNombre: flujo.nombre, flujoAuto: true,
+    // Si el flujo falla y se vuelve al de siempre, las LoRAs que pidió (normalmente ninguna: la consigna se lo dice).
+    lorasPedidas: Array.isArray(o.loras) ? o.loras.slice(0, 8) : [] };
 }
 
 /** Sin refinador: el texto del alma, con la misma limpieza por perfil. `motivo`, por qué (al log de la cola). */
@@ -223,9 +290,10 @@ function sinRefinar(pedido, { disponibles, desdeFoto = false, base = null, motiv
  * `refinar({ pedido, mensaje, foto, disponibles, desdeFoto, signal, … })` → `{ prompt, negativo, proporcion, zona, instruccion, loras,
  * caso, casoPedido, refinado, conFoto }`. `foto = { ruta, descripcion: { ok, texto } }`. Nunca lanza; un cancelado devuelve `{ cancelado: true }`.
  */
-async function refinar({ pedido, mensaje = '', foto = null, disponibles, candidatos = null, desdeFoto = Boolean(foto), base = null, fuerzaAutomatica = false, signal, vision = visionReal, homeDir, leer, ejecutar, fetchImpl, registrarUso = () => {}, clave = null, origen = 'usuario' }) {
+async function refinar({ pedido, mensaje = '', foto = null, disponibles, candidatos = null, flujos = null, desdeFoto = Boolean(foto), base = null, fuerzaAutomatica = false, signal, vision = visionReal, homeDir, leer, ejecutar, fetchImpl, registrarUso = () => {}, clave = null, origen = 'usuario' }) {
   // FEAT-218 — `candidatos` (de `casos.candidatosDe`): el refinador también elige el modelo.
-  const sistema = consigna(disponibles, { base, fuerzaAutomatica, candidatos, conFoto: Boolean(foto) });
+  // FEAT-221 — `flujos` (de `casos.elegiblesDe`): el refinador también elige el flujo.
+  const sistema = consigna(disponibles, { base, fuerzaAutomatica, candidatos, conFoto: Boolean(foto), flujos });
   const lineas = [`Assistant's request: ${String(pedido || '').slice(0, 600)}`, `User's message: ${String(mensaje || '').slice(0, 1000)}`];
   const intentos = [];
   let motivo = null;
@@ -246,7 +314,7 @@ async function refinar({ pedido, mensaje = '', foto = null, disponibles, candida
       registrarUso({ tool: 'refinador_imagen', motor: 'opencode-go', rol: clave ? `alma:${clave}` : 'imagen', modelo: r.modelo || null, modeloReal: r.modelo || null, esfuerzo: null, conversationId: null, duracion: (Date.now() - inicio) / 1000, usage: r.uso || null, error: null, costoUsd: null, origen, cuota: null });
     } catch {}
     const o = parsearSalida(r.texto);
-    const limpio = o && sanear(o, { disponibles, candidatos, desdeFoto, base, fuerzaAutomatica });
+    const limpio = o && sanear(o, { disponibles, candidatos, desdeFoto, base, fuerzaAutomatica, flujos });
     if (limpio) return { ...limpio, refinado: true, conFoto: intento.conFoto };
     motivo = 'el refinador respondió algo que no es el JSON pedido';
     break; // respondió pero no parsea: el texto del alma
@@ -254,4 +322,4 @@ async function refinar({ pedido, mensaje = '', foto = null, disponibles, candida
   return sinRefinar(pedido, { disponibles, desdeFoto, base, motivo });
 }
 
-module.exports = { PROPORCIONES, ESTILOS, consigna, parsearSalida, sanear, sinRefinar, refinar };
+module.exports = { PROPORCIONES, ESTILOS, consigna, parsearSalida, sanear, sinRefinar, refinar, lineaDelJson, lineasDeFlujos };

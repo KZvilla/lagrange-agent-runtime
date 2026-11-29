@@ -283,8 +283,69 @@ function recortarParaAgy(prompt) {
   return t.slice(0, corte > TOPE_AGY / 2 ? corte : TOPE_AGY);
 }
 
+
+// ---------------------------------------------------------------- FEAT-221: los flujos que puede elegir el refinador
+
+/**
+ * ¿El modelo sirve para el flujo elegido (`resuelto` de `flujos.flujoDePropia`)? `{ ok }` o `{ ok: false, motivo }`. Las
+ * cuatro condiciones del §4: la misma familia; la carga del perfil y la del modelo son las del loader del flujo; el negativo,
+ * si el perfil lo agrega siempre (o con el modo seguro); y que el modelo pueda hacer una `nueva` con ComfyUI primero
+ * (`puedeNueva`, si quien llama ya lo sabe). Además, lo que el catálogo no tiene.
+ */
+function compatibleCon(imagenes, modelo, resuelto, catalogo = null, { puedeNueva = null, manual = enModoManual } = {}) {
+  const no = (motivo) => ({ ok: false, motivo });
+  if (typeof modelo !== 'string' || !modelo || !resuelto || !resuelto.ok || !resuelto.elegido) return no('no hay flujo o modelo');
+  const familia = flujos.familiaDe(imagenes, resuelto.literal, resuelto.tipo, catalogo);
+  if (!familia) return no('el loader del flujo no coincide con su perfil');
+  // Sin catálogo, que el nombre no decida la carga (un checkpoint flux-fp8 en «otra versión»).
+  const base = perfiles.perfilDe(imagenes, modelo, catalogo, { cargaSugerida: resuelto.tipo });
+  const p = base.perfil;
+  if (p.plantillas !== familia) return no('es de otra familia');
+  if (p.carga.tipo !== resuelto.tipo || base.cargaDelModelo !== p.carga.tipo) return no('la carga del modelo no es la del flujo');
+  const q = p.prompt || {};
+  const conNegativo = q.negativo !== 'no' && (Boolean(q.negativoFijo) || (perfiles.seguroActivo(imagenes, p) && Boolean(q.seguro && q.seguro.negativo)));
+  if (conNegativo && !resuelto.marcadores.includes('negativo')) return no('el perfil agrega un negativo y el flujo no tiene');
+  const nueva = puedeNueva !== null ? puedeNueva : disponiblesDe(imagenes, { catalogo, manual, modelo }).nueva.proveedores[0] === 'comfyui';
+  if (!nueva) return no('el modelo no hace imágenes nuevas con ComfyUI');
+  const f = flujos.faltantes(resuelto, valoresDeCarga(modelo, p), catalogo);
+  if (f.faltan.archivos.length) return no('falta el modelo en ComfyUI');
+  if (f.faltan.nodos.length) return no('faltan nodos de ComfyUI');
+  if (flujos.literalesFaltantes(resuelto.flujo, catalogo).length) return no('falta un archivo del flujo en ComfyUI');
+  return { ok: true };
+}
+
+/**
+ * Los flujos que se le ofrecen al refinador, una vez por trabajo: `[{ clave: 'w1'…, ref, nombre, para, resuelto, compatibles }]`.
+ * `compatibles`: las claves de los candidatos que sirven y, si el fijo también sirve, `'fijo'` (al final). Vacío con
+ * `flujo_automatico` apagado, en «que lo prepare el alma» (`destino: 'taller'`) o con la base fija (nunca sale una nueva).
+ * `elegibles`: lo que da `taller.flujosElegibles()`. `log` recibe por qué se salta cada uno.
+ */
+function elegiblesDe({ elegibles = [], imagenes, catalogo = null, candidatos = null, modeloFijo = null, disponibles = null, base = null, destino = null, log = () => {} } = {}) {
+  if (!imagenes || imagenes.comfyui.flujo_automatico === false || destino === 'taller' || base === 'fija') return [];
+  if (!Array.isArray(elegibles) || !elegibles.length) return [];
+  const fijoNueva = Boolean(modeloFijo && disponibles && disponibles.nueva && disponibles.nueva.proveedores[0] === 'comfyui');
+  const salida = [];
+  for (const e of elegibles.slice(0, flujos.TOPE_FLUJOS)) {
+    if (!e || typeof e.ref !== 'string') continue;
+    const nombre = String(e.nombre || '').slice(0, 80);
+    const resuelto = flujos.flujoDePropia(e.grafo, e.marcas || null, nombre);
+    if (!resuelto.ok) { log(`el flujo "${nombre}" no se ofrece: ${resuelto.motivo}`); continue; }
+    const faltan = flujos.literalesFaltantes(resuelto.flujo, catalogo);
+    if (faltan.length) { log(`el flujo "${nombre}" no se ofrece: ComfyUI no tiene ${faltan.length === 1 ? 'un archivo' : `${faltan.length} archivos`} que usa`); continue; }
+    const compatibles = [];
+    for (const c of Array.isArray(candidatos) ? candidatos : []) {
+      if (c.puede.includes('nueva') && compatibleCon(imagenes, c.archivo, resuelto, catalogo, { puedeNueva: true }).ok) compatibles.push(c.clave);
+    }
+    // Detalle 6 — El fijo también cuenta cuando hay candidatos.
+    if (fijoNueva && compatibleCon(imagenes, modeloFijo, resuelto, catalogo, { puedeNueva: true }).ok) compatibles.push('fijo');
+    if (!compatibles.length) { log(`el flujo "${nombre}" no se ofrece: ningún modelo sirve para él`); continue; }
+    salida.push({ clave: `w${salida.length + 1}`, ref: e.ref, nombre, para: String(e.para || '').slice(0, 200), resuelto, compatibles });
+  }
+  return salida;
+}
 module.exports = {
   CASOS, PROPORCIONES, CAMBIOS, fuerzaDeCambio, BAJADA, DECLARA, NO_IMPLEMENTADOS, TOPE_AGY, MAX_NEGATIVO, MAX_ZONA, MAX_INSTRUCCION,
   declara, modeloDeCaso, valoresDeCarga, comoLosLista, lorasDe, topeDelPrompt, estadoComfyui, disponiblesDe, estaDisponible, bajarCaso, sinPesos, ajustarAlCaso, recortarParaAgy,
-  MAX_CANDIDATOS, usaModeloPrincipal, loraVaCon, claveDeModelo, candidatosDe, conPalabra, palabrasDe
+  MAX_CANDIDATOS, usaModeloPrincipal, loraVaCon, claveDeModelo, candidatosDe, conPalabra, palabrasDe,
+  compatibleCon, elegiblesDe
 };

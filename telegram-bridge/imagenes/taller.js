@@ -17,13 +17,14 @@ import path from 'node:path';
 import { createRequire } from 'node:module';
 import { armarPedido, subirBase, TOPE_BYTES, leerHasta, medidasDe, tipoDe, extDe } from './comfyui.js';
 import { camposDeImagen } from '../imagenes-cola.js';
-import { crearBiblioteca, claveValida as claveDeBiblioteca, nombreDeCarpeta, TOPE_CARPETAS, TOPE_ITEMS } from './biblioteca.js';
+import { crearBiblioteca, claveValida as claveDeBiblioteca, nombreDeCarpeta, marcasValidas, TOPE_CARPETAS, TOPE_ITEMS } from './biblioteca.js';
 
 const require = createRequire(import.meta.url);
 // Perezosos: importar bot.js no carga la config del MCP (BE-176).
 const perezoso = (ruta) => { let m = null; return new Proxy({}, { get: (_, k) => (m ||= require(ruta))[k] }); };
 const indice = perezoso('../../mcp-server/imagenes/indice.js');
 const flujosLib = perezoso('../../mcp-server/imagenes/flujos.js');
+const nodosLib = perezoso('../../mcp-server/imagenes/nodos.js');
 const casosLib = perezoso('../../mcp-server/imagenes/casos.js');
 const perfilesLib = perezoso('../../mcp-server/imagenes/perfiles.js');
 const catalogos = perezoso('../../mcp-server/imagenes/catalogo.js');
@@ -98,15 +99,8 @@ export function nombreRemoto(valor, subfolder = '') {
   return { filename, subfolder: segmentos.join('/') };
 }
 
-/** Los nodos que cargan una imagen de `input`, con el nombre que usan: `[[id, nombre]]`. */
-function cargadoresDe(grafo) {
-  const salida = [];
-  for (const [id, n] of Object.entries(esObjeto(grafo) ? grafo : {})) {
-    if (!esObjeto(n) || typeof n.class_type !== 'string' || !/LoadImage/.test(n.class_type) || !esObjeto(n.inputs)) continue;
-    if (typeof n.inputs.image === 'string' && n.inputs.image) salida.push([id, n.inputs.image]);
-  }
-  return salida;
-}
+// FEAT-221 — `cargadoresDe` y `semillaDe` viven en `nodos.js` (los usa también `flujos.js`).
+const cargadoresDe = (grafo) => nodosLib.cargadoresDe(grafo);
 
 /**
  * FEAT-219 — Los `LoadImage` de nivel superior de un grafo en formato API: los de un subgrafo tienen ids `<nodo>:<id>` (S0),
@@ -114,15 +108,7 @@ function cargadoresDe(grafo) {
  */
 const cargadoresDeNivelSuperior = (grafo) => cargadoresDe(grafo).filter(([id]) => !String(id).includes(':'));
 
-/** La semilla si hay una sola (en los samplers del grafo), o `null`. */
-function semillaDe(grafo) {
-  const semillas = new Set();
-  for (const n of Object.values(esObjeto(grafo) ? grafo : {})) {
-    if (!esObjeto(n) || !/KSampler/.test(String(n.class_type)) || !esObjeto(n.inputs)) continue;
-    for (const k of ['seed', 'noise_seed']) if (Number.isInteger(n.inputs[k])) semillas.add(n.inputs[k]);
-  }
-  return semillas.size === 1 ? [...semillas][0] : null;
-}
+const semillaDe = (grafo) => nodosLib.semillaDe(grafo);
 
 /** El prompt si el grafo tiene un solo `CLIPTextEncode` positivo (lo que entra al `positive` de un sampler). */
 function promptDe(grafo) {
@@ -1141,6 +1127,7 @@ export function crearTaller({
     archivos.escribirAtomico(rutaPropia(pid), textoDePropia(o));
     cacheDisposicionPropia.delete(pid);
     cacheFilas.delete(pid);
+    cacheGrafos.delete(pid);
   }
   /**
    * El texto de una propia con sus campos en el orden de §4.2 (`nombre, grafo, workflow?, disposicion?, creada, origen?`), y
@@ -1303,7 +1290,9 @@ export function crearTaller({
       clases: [...new Set(Object.values(o.grafo).filter(esObjeto).map((n) => n.class_type))], cargas: cargasDe(o.grafo),
       conBase: cargadores.length > 0, baseImagen: !cargadores.length ? 'no' : conWorkflow ? 'opcional' : 'requerida',
       conWorkflow, origen: origenValido(o.origen), conDisposicion: validada(o.disposicion) !== null,
-      conDisposicionWorkflow: conWorkflow && workflowLib.disposicionDeWorkflow(o.workflow) !== null
+      conDisposicionWorkflow: conWorkflow && workflowLib.disposicionDeWorkflow(o.workflow) !== null,
+      // FEAT-221 — Lo que hace falta para decir si el refinador puede elegirla (con las marcas de la biblioteca), sin el grafo.
+      resumen: flujosLib.resumenDeGrafo(o.grafo)
     };
     cacheFilas.set(pid, { mtimeMs: st.mtimeMs, size: st.size, fila });
     return fila;
@@ -1344,11 +1333,98 @@ export function crearTaller({
         id: `propia:${m[1]}`, nombre: d.nombre, caso: null, perfil: null, modelo: null, conBase: d.conBase, baseImagen: d.baseImagen,
         disponible: Boolean(catalogo) && !faltan.length && !sinModelo, motivo: !catalogo ? 'ComfyUI no respondió' : faltan.length ? 'faltan nodos de ComfyUI' : sinModelo ? 'falta el modelo' : null, creada: d.creada,
         conDisposicion: d.conDisposicion, conWorkflow: d.conWorkflow, conDisposicionWorkflow: d.conDisposicionWorkflow, ...(d.origen ? { origen: d.origen } : {}),
-        ...biblio.datosDe(b, `propia:${m[1]}`)
+        ...biblio.datosDe(b, `propia:${m[1]}`), ...elegibilidad(d, b.items[`propia:${m[1]}`])
       });
     }
     for (const k of [...cacheFilas.keys()]) if (!vistas.has(k)) cacheFilas.delete(k);
-    return { ok: true, plantillas: lista, biblioteca: { carpetas: b.carpetas } };
+    // FEAT-221 — `flujos` es la señal del modal: el plugin sabe que el refinador elija entre las propias.
+    return { ok: true, plantillas: lista, biblioteca: { carpetas: b.carpetas }, flujos: { tope: flujosLib.TOPE_FLUJOS } };
+  }
+
+  /** FEAT-221 — Si el refinador puede elegir esta propia: `motivoNoElegible`, qué nodos hace falta elegir y los de texto. */
+  function elegibilidad(d, it) {
+    const v = flujosLib.validarPropia(d.resumen, it && it.marcas ? it.marcas : null);
+    return { motivoNoElegible: v.ok ? null : v.motivo, necesita: v.ok ? [] : v.necesita, nodosDeTexto: flujosLib.nodosDeTexto(d.resumen) };
+  }
+
+  /**
+   * FEAT-221 — Los grafos de las propias que el refinador puede elegir, aparte del caché de la lista (que no los guarda):
+   * hasta `TOPE_FLUJOS`, por `mtime` y tamaño. `statSync` en cada llamada: una propia borrada no vuelve.
+   */
+  const cacheGrafos = new Map();
+  function grafoDePropia(pid) {
+    let st = null;
+    try { st = fs.statSync(rutaPropia(pid)); } catch {}
+    if (!st || !st.isFile()) { cacheGrafos.delete(pid); return null; }
+    const c = cacheGrafos.get(pid);
+    if (c && c.mtimeMs === st.mtimeMs && c.size === st.size) return c.v;
+    const o = leerPropia(pid);
+    cacheGrafos.delete(pid);
+    if (!o || !esObjeto(o.grafo)) return null;
+    const v = { nombre: String(o.nombre || '').slice(0, 80), grafo: o.grafo };
+    cacheGrafos.set(pid, { mtimeMs: st.mtimeMs, size: st.size, v });
+    while (cacheGrafos.size > flujosLib.TOPE_FLUJOS) cacheGrafos.delete(cacheGrafos.keys().next().value);
+    return v;
+  }
+
+  /**
+   * FEAT-221 — Lo que la cola le ofrece al refinador: `[{ ref, nombre, para, grafo, marcas }]`, hasta `TOPE_FLUJOS`, de las
+   * propias marcadas que existen. Con el taller apagado, `[]`. Quien lo usa no toca el grafo (`flujoDePropia` lo copia).
+   */
+  function flujosElegibles() {
+    try { if (activo()) return []; } catch { return []; }
+    const b = biblio.leer();
+    const salida = [];
+    for (const [k, it] of Object.entries(b.items)) {
+      if (salida.length >= flujosLib.TOPE_FLUJOS) break;
+      const m = /^propia:([a-z0-9]{16})$/.exec(k);
+      if (!m || !it.elegible || !it.para) continue;
+      const g = grafoDePropia(m[1]);
+      if (g) salida.push({ ref: k, nombre: g.nombre, para: it.para, grafo: g.grafo, marcas: it.marcas || null });
+    }
+    return salida;
+  }
+
+  /**
+   * FEAT-221 — `POST /taller/biblioteca:elegible` con `{ id, elegible, para?, marcas? }`. Con `true`: una propia que existe,
+   * con «para qué sirve», que `validarPropia` acepta con las `marcas` del cuerpo (las que se escriben) y sin pasar el tope
+   * (409). Con `false`: se borran `elegible` y `marcas`, y `para` queda. `{ ok, id, elegible, para }`.
+   */
+  function elegible(c = {}) {
+    const ap = activo(); if (ap) return ap;
+    if (!esObjeto(c)) return no(400, 'cuerpo', 'Falta el pedido.');
+    const m = /^propia:([a-z0-9]{16})$/.exec(String(c.id || ''));
+    if (!m) return no(400, 'id', 'Solo una plantilla propia la puede elegir el refinador.');
+    if (typeof c.elegible !== 'boolean') return no(400, 'elegible', 'elegible tiene que ser true o false.');
+    if (!c.elegible) {
+      return biblio.con((b) => {
+        const it = b.items[c.id];
+        if (it) { delete it.elegible; delete it.marcas; }
+        return { ok: true, id: c.id, elegible: false, para: it && it.para ? it.para : null };
+      }, { critico: true });
+    }
+    const d = derivadoDePropia(m[1]);
+    if (!d) return no(404, 'no-existe', 'Esa plantilla ya no está.');
+    const malPara = flujosLib.formaDePara(c.para);
+    if (malPara) return no(400, 'para', `«Para qué sirve» ${malPara}.`);
+    let marcas = null;
+    if (c.marcas !== undefined && c.marcas !== null) {
+      marcas = marcasValidas(c.marcas);
+      if (!marcas) return no(400, 'marcas', 'marcas tiene que ser { prompt?, negativo? } con ids de nodo.');
+    }
+    const v = flujosLib.validarPropia(d.resumen, marcas);
+    if (!v.ok) return { ...no(400, v.necesita.length ? 'marcas' : 'grafo', `El refinador no la puede elegir: ${v.motivo}.`), necesita: v.necesita };
+    return biblio.con((b) => {
+      // El tope cuenta solo las propias que existen (detalle 5).
+      const otras = Object.entries(b.items).filter(([k, it]) => k !== c.id && it.elegible && k.startsWith('propia:') && fs.existsSync(rutaPropia(k.slice(7)))).length;
+      if (otras >= flujosLib.TOPE_FLUJOS) return no(409, 'tope', `El refinador ya puede elegir ${flujosLib.TOPE_FLUJOS} plantillas: desmarcá alguna.`);
+      const it = biblio.itemSiCabe(b, c.id);
+      if (!it) return no(409, 'tope', `La biblioteca ya recuerda ${TOPE_ITEMS} entradas.`);
+      it.elegible = true;
+      it.para = c.para.trim();
+      if (marcas) it.marcas = marcas; else delete it.marcas;
+      return { ok: true, id: c.id, elegible: true, para: it.para };
+    }, { critico: true });
   }
 
   function guardarPlantilla(c = {}) {
@@ -1410,6 +1486,7 @@ export function crearTaller({
     fs.rmSync(ruta, { force: true });
     cacheDisposicionPropia.delete(m[1]);
     cacheFilas.delete(m[1]);
+    cacheGrafos.delete(m[1]);
     // FEAT-219 — Y su entrada de la biblioteca.
     biblio.con((b) => { if (!b.items[`propia:${m[1]}`]) return { ok: false }; delete b.items[`propia:${m[1]}`]; return { ok: true }; });
     return { ok: true };
@@ -1724,6 +1801,8 @@ export function crearTaller({
     abrir, sigue, estado, bytes, quedar, descartar, cerrar, plantillas, listarPlantillas, guardarPlantilla, borrarPlantilla, guardarDisposicion, borrarDisposicion, preparar, fallo, preparadoDe, fotosEnUso, abiertas, barrer, parar,
     // FEAT-219 — La biblioteca y los workflows de ComfyUI.
     renombrarPlantilla, duplicarPlantilla, carpeta, mover, listarWorkflows, exportarPlantilla, exportarSesion, workflowDeLaSesion,
+    // FEAT-221 — Lo que el refinador puede elegir.
+    elegible, flujosElegibles,
     _vuelta: vuelta, _sesiones: sesiones, _cacheFilas: cacheFilas
   };
 }
