@@ -178,6 +178,20 @@ export function armarPedido({ seccion, caso = 'nueva', modelo, perfil, pedido = 
   return { ok: true, resuelto, datos, armado, usadas, hires };
 }
 
+/**
+ * La línea de `daemon.log` de una imagen lista: el caso, el perfil, el modelo, el tamaño, cómo fue la segunda pasada y el
+ * flujo. Sin el prompt (el log no lleva lo que pidió el usuario).
+ */
+export function lineaDeImagen({ caso, perfil, modelo, resuelto, datos, hires, pedida, real, loras = 0, segundos = 0 }) {
+  const tam = (m) => `${m.ancho}×${m.alto}`;
+  const segunda = resuelto.propio ? 'flujo propio'
+    : hires === 'modelo' ? `hires con modelo ${datos.hires_modelo} ×${datos.hires_escala} desde ${tam(pedida)}`
+      : hires === 'latente' ? `hires por latente ×${datos.hires_escala} (${datos.hires_metodo}) desde ${tam(pedida)}`
+        : 'sin hires';
+  const flujo = resuelto.propio ? sinRutas(String(resuelto.nombre || 'propio')) : resuelto.nombre;
+  return `[imagenes] Lista (${caso}): perfil ${perfil.id}, modelo ${sinRutas(String(modelo))}, ${tam(real)}, ${segunda}, flujo ${flujo}${loras ? `, ${loras} LoRA` : ''}, ${Math.round(segundos)} s.`;
+}
+
 /** FEAT-214 — Sube una foto al `input` de ComfyUI con un nombre al azar. El nombre como lo usa un `LoadImage`. */
 export async function subirBase({ json, foto, signal }) {
   const bytes = fs.readFileSync(foto);
@@ -304,7 +318,8 @@ export function crearComfyui({ config: seccion, resolverFlujo = (s, p, c, o) => 
     let resultado;
     // FEAT-218 — Con la segunda pasada, el triple: S0 midió entre 2,3 y 2,5 veces lo de una sin hires. S1.1 — Con modelo,
     // el cuádruple: S0.1 midió entre 2,8 y 3,0.
-    const tope = ahora() + config.tiempo_s * 1000 * (a.hires === 'modelo' ? 4 : a.hires ? 3 : 1);
+    const inicio = ahora();
+    const tope = inicio + config.tiempo_s * 1000 * (a.hires === 'modelo' ? 4 : a.hires ? 3 : 1);
     try {
       if (usaFoto) datos.foto = await subirBase({ json, foto, signal });
       const flujo = flujosLib.aplicarMarcadores(armado, datos);
@@ -352,6 +367,7 @@ export function crearComfyui({ config: seccion, resolverFlujo = (s, p, c, o) => 
       fs.writeFileSync(ruta, bytes);
       // Un retoque o una edición conservan el tamaño de la foto: las medidas son las del archivo, no las pedidas.
       const real = medidasDe(bytes) || { ancho, alto };
+      log(lineaDeImagen({ caso, perfil, modelo, resuelto, datos, hires: a.hires, pedida: { ancho, alto }, real, loras: usadas.length, segundos: (ahora() - inicio) / 1000 }));
       return { ok: true, ruta, tipo, ancho: real.ancho, alto: real.alto, semilla: seed, proveedor: 'comfyui', modelo, fotoIgnorada: false, loras: usadas.map((l) => ({ clave: l.clave, fuerza: l.fuerza })), ...(sinChequeoZona ? { sinChequeoZona: true } : {}) };
     } catch (err) {
       // Cortado a mitad de un pedido: si ya estaba en la cola de ComfyUI, se corta ahí también.
