@@ -316,9 +316,15 @@ export function crearColaImagenes({
       }
       const caso = casosLib.bajarCaso(casoPedido, disponibles, pedido, { base: base === 'fija' });
       if (!caso) return sinCaso(disponibles);
-      r = { ...(casosLib.ajustarAlCaso(pedido, caso, disponibles[caso]) || pedido), caso, casoPedido: job.casoPedido || casoPedido, ...(modelo ? { modelo, modeloAuto: true } : {}) };
+      // FEAT-221 — Una con flujo elegido trae su modelo aunque no lo haya elegido el refinador (`modeloAuto: false`).
+      r = { ...(casosLib.ajustarAlCaso(pedido, caso, disponibles[caso]) || pedido), caso, casoPedido: job.casoPedido || casoPedido, ...(modelo ? { modelo, modeloAuto: job.modeloAuto !== false } : {}) };
       // FEAT-221 — Una que hizo un flujo elegido se repite con ese flujo: se vuelve a validar antes de generar.
-      if (typeof job.flujoRef === 'string' && job.flujoRef) r.flujoRef = job.flujoRef;
+      if (typeof job.flujoRef === 'string' && job.flujoRef) {
+        r.flujoRef = job.flujoRef;
+        if (job.flujoNombre) r.flujoNombre = job.flujoNombre;
+        // El modelo con que se hizo ya no puede: el flujo no se repite con otro (§7).
+        if (job.modelo && !modelo) r.flujoSinModelo = true;
+      }
     } else {
       // FEAT-218 — «Variar esta» de una que eligió el refinador trae su modelo: se queda con él, sin volver a elegir (el pedido
       // de «Variar esta» es «el mismo estilo», y elegir mirando la base la cambiaba de modelo). Si ya no puede, elige el refinador.
@@ -365,7 +371,7 @@ export function crearColaImagenes({
     if (!caso) return sinCaso(disponibles);
     const d = disponibles[caso];
     // Solo cuenta como elegido si el caso que quedó usa ese modelo y lo hace ComfyUI.
-    const modeloAuto = Boolean(modeloElegido && casosLib.usaModeloPrincipal(config, caso) && d.proveedores.includes('comfyui'));
+    const modeloAuto = Boolean(modeloElegido && r.modeloAuto !== false && casosLib.usaModeloPrincipal(config, caso) && d.proveedores.includes('comfyui'));
     // FEAT-221 — El flujo elegido, otra vez: la propia sigue marcada y vale, el caso quedó en `nueva` y el modelo final sirve.
     // Si no, el flujo de siempre, con su motivo.
     let flujoElegido = null;
@@ -375,19 +381,23 @@ export function crearColaImagenes({
       const e = config.comfyui.flujo_automatico === false ? null : elegiblesDelTaller().find((x) => x.ref === r.flujoRef) || null;
       if (e) flujoNombre = e.nombre;
       const resuelto = e ? flujosLib.flujoDePropia(e.grafo, e.marcas, e.nombre) : null;
-      const compat = resuelto && resuelto.ok && caso === 'nueva' && d.proveedores.includes('comfyui')
+      // Una repetición: con el modelo con que se hizo, o no va.
+      const sinModelo = Boolean(r.flujoSinModelo || (job.flujoRef && r.modelo && !modeloElegido));
+      const compat = resuelto && resuelto.ok && !sinModelo && caso === 'nueva' && d.proveedores.includes('comfyui')
         ? casosLib.compatibleCon(config, d.modelo, resuelto, await catalogoPara(config), { puedeNueva: d.proveedores[0] === 'comfyui' }) : null;
       if (compat && compat.ok) flujoElegido = resuelto;
       else {
         flujoMotivo = config.comfyui.flujo_automatico === false ? 'la elección del flujo está apagada' : !e ? 'la plantilla ya no se puede elegir'
-          : !resuelto.ok ? resuelto.motivo : caso !== 'nueva' ? 'no es una imagen nueva' : !d.proveedores.includes('comfyui') ? 'no la hace ComfyUI' : compat.motivo;
+          : !resuelto.ok ? resuelto.motivo : sinModelo ? 'el modelo con que se hizo ya no puede' : caso !== 'nueva' ? 'no es una imagen nueva' : !d.proveedores.includes('comfyui') ? 'no la hace ComfyUI' : compat.motivo;
         flujoMotivo = String(flujoMotivo || 'no sirve').slice(0, 120);
         log(`[imagenes] ${job.tareaId}/${job.n}: el flujo elegido no va (${flujoMotivo}); va el de siempre.`);
       }
       if (!flujoNombre) flujoNombre = 'propia';
     }
     // Con un flujo elegido, sin las LoRAs de Ajustes (§4): ni el log ni el turno dicen que se usaron.
-    const hecha = casosLib.ajustarAlCaso(r, caso, flujoElegido ? { ...d, loras: [], huecos: 0 } : d) || r;
+    // Si el flujo elegido no va, vuelven las LoRAs que pidió el refinador para el flujo de siempre (§6).
+    const conLoras = r.flujoRef && !flujoElegido && Array.isArray(r.lorasPedidas) ? { ...r, loras: r.lorasPedidas } : r;
+    const hecha = casosLib.ajustarAlCaso(conLoras, caso, flujoElegido ? { ...d, loras: [], huecos: 0 } : d) || r;
     let { prompt, negativo, loras } = hecha;
     const { proporcion, zona, instruccion, cambio: cuanto = null, fuerza = null } = hecha;
     // La segunda pasada del plugin no va con un flujo elegido; si el perfil la tenía prendida, se dice (salvo que el flujo traiga la suya).
@@ -786,7 +796,11 @@ export function crearColaImagenes({
       // FEAT-218 — La que eligió el refinador se repite con el mismo modelo (si todavía puede).
       ...(priv.modeloAuto === true && typeof priv.modelo === 'string' && priv.modelo ? { modelo: priv.modelo } : {}),
       // FEAT-221 — Y con el mismo flujo, si lo eligió el refinador (se vuelve a validar antes de generar).
-      ...(typeof priv.flujoRef === 'string' && /^propia:[a-z0-9]{16}$/.test(priv.flujoRef) ? { flujoRef: priv.flujoRef } : {})
+      ...(typeof priv.flujoRef === 'string' && /^propia:[a-z0-9]{16}$/.test(priv.flujoRef) ? {
+        flujoRef: priv.flujoRef, ...(typeof priv.flujoNombre === 'string' && priv.flujoNombre ? { flujoNombre: priv.flujoNombre.slice(0, 80) } : {}),
+        // El modelo de la imagen, aunque no lo haya elegido el refinador (`modeloAuto: false`): el flujo se repite con él (§7).
+        ...(typeof priv.modelo === 'string' && priv.modelo ? { modelo: priv.modelo, modeloAuto: priv.modeloAuto === true } : {})
+      } : {})
     };
   }
 

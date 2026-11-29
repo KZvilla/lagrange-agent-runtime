@@ -126,21 +126,22 @@ function lineaDelJson(linea, { conModelo = false, conFlujo = false } = {}) {
 
 /**
  * FEAT-221 — El bloque «Workflows:»: una línea por flujo, con su clave (`w1`…), su nombre, para qué sirve y con qué modelos
- * va. `null` o vacío: ninguna línea. Con candidatos, `'fijo'` se nombra como el modelo de siempre.
+ * va. `null` o vacío: ninguna línea. Con candidatos, `casos.FIJO` se nombra como el modelo de siempre.
  */
 function lineasDeFlujos(flujos, candidatos) {
   if (!Array.isArray(flujos) || !flujos.length) return [];
   const lineas = ['', 'Workflows:'];
   for (const f of flujos) {
     const con = candidatos && candidatos.length
-      ? `Works with models: ${f.compatibles.map((k) => (k === 'fijo' ? 'the usual model' : `"${k}"`)).join(', ')}.`
+      ? `Works with models: ${f.compatibles.map((k) => (k === casos.FIJO ? 'the usual model' : `"${k}"`)).join(', ')}.`
       : 'Works with the current model.';
     lineas.push(`- "${f.clave}" (${f.nombre}): ${f.para}. ${con}`);
   }
   lineas.push('A workflow is only used for "nueva". If the user\'s message names one of these workflows, use it.');
   lineas.push('Leave "flujo" empty when no workflow is clearly better; the usual flow is used.');
   // Detalle 8 — Con un flujo elegido, las LoRAs de Ajustes no entran.
-  lineas.push('LoRAs are not used with these workflows: leave "loras" empty when you choose one.');
+  // Las del flujo de siempre igual se piden: si el flujo elegido falla o no va, vuelven (§6).
+  lineas.push('LoRAs are not used with these workflows; still fill "loras" as usual: they are used if the usual flow ends up being used.');
   return lineas;
 }
 const SOBRE_MODELO_FOTO = 'When a photo is attached and the case uses it, also choose by the photo\'s style (for example drawn or anime versus photographic).';
@@ -234,7 +235,7 @@ function sanear(o, { disponibles, candidatos = null, desdeFoto = false, base = n
     const conFlujo = casoPedido === 'nueva' && base !== 'fija' ? conElFlujo(o, flujo, { disponibles, candidatos, campos, opciones, fuerzaAutomatica }) : null;
     if (conFlujo) return { ...conFlujo, casoPedido };
   }
-  const descartado = flujo ? { flujoDescartado: flujo.clave } : claveFlujo ? { flujoDescartado: claveFlujo.slice(0, 20) } : {};
+  const descartado = flujo ? { flujoDescartado: flujo.clave, flujoNombre: flujo.nombre } : claveFlujo ? { flujoDescartado: claveFlujo.slice(0, 20) } : {};
   // FEAT-218 — El modelo: la clave que eligió el refinador entre los candidatos. Si el elegido no puede el caso pedido y
   // el fijo sí, va el fijo sin bajar el caso (un retoque no se vuelve variación porque el elegido no retoca).
   const clave = texto(o.modelo).toLowerCase();
@@ -256,15 +257,15 @@ function sanear(o, { disponibles, candidatos = null, desdeFoto = false, base = n
 
 /**
  * FEAT-221 — El refinado con un flujo aceptado: el modelo es el candidato que eligió si está en `compatibles`; si no (o no
- * eligió), el primero de `compatibles`; `'fijo'` es el de siempre (`modeloAuto: false`, sin `modelo`). Sin las LoRAs de
+ * eligió), el primero de `compatibles`; `casos.FIJO` es el de siempre (`modeloAuto: false`, sin `modelo`). Sin las LoRAs de
  * Ajustes. `null` si el caso no queda en `nueva` con ese modelo.
  */
 function conElFlujo(o, flujo, { disponibles, candidatos, campos, opciones, fuerzaAutomatica }) {
   const clave = texto(o.modelo).toLowerCase();
-  const deCandidato = (k) => (k !== 'fijo' && Array.isArray(candidatos) ? candidatos.find((c) => c.clave === k) || null : null);
+  const deCandidato = (k) => (k !== casos.FIJO && Array.isArray(candidatos) ? candidatos.find((c) => c.clave === k) || null : null);
   const k = clave && flujo.compatibles.includes(clave) ? clave : flujo.compatibles[0];
   const cand = deCandidato(k);
-  if (k !== 'fijo' && !cand) return null;
+  if (k !== casos.FIJO && !cand) return null;
   const usar = cand ? cand.disponibles : disponibles;
   const caso = casos.bajarCaso('nueva', usar, campos, opciones);
   if (caso !== 'nueva') return null;

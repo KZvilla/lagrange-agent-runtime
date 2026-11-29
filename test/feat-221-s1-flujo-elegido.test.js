@@ -121,6 +121,8 @@ async function main() {
     const mala = valida(propia(), { prompt: '9' });
     check('una marca que no es un texto del positivo: necesita el prompt', !mala.ok && mala.necesita.includes('prompt'));
     check('una marca de negativo que no llega al negative: necesita el negativo', valida(propia(), { negativo: '6' }).necesita.join() === 'negativo');
+    check('marcas que no son ids (ronda 1): no se ignoran', valida(propia(), { prompt: 1 }).necesita.join() === 'prompt' && valida(propia(), { negativo: 1 }).necesita.join() === 'negativo' && !valida(propia(), { otro: '6' }).ok && valida(propia(), { prompt: 'no-existe' }).necesita.join() === 'prompt');
+    check('FIJO no choca con la clave de un candidato «fijo.safetensors»', C.claveDeModelo('fijo.safetensors') !== C.FIJO && C.FIJO.includes('/'));
     const dosN = propia({ titulos: ['Prompt', ''], extra: { 13: { class_type: 'KSampler', inputs: { seed: 5, model: ['4', 0], positive: ['6', 0], negative: ['15', 0], latent_image: ['5', 0] } }, 15: { class_type: 'CLIPTextEncode', inputs: { text: 'otro neg', clip: ['4', 1] } } } });
     check('dos negativos sin título: necesita el negativo', valida(dosN).necesita.join() === 'negativo' && valida(dosN, { negativo: '15' }).ok);
     const flux = valida(propiaFlux());
@@ -209,12 +211,12 @@ async function main() {
     const logs = [];
     const base = { imagenes: cfg, candidatos: cands, modeloFijo: BASE, disponibles: disp, log: (m) => logs.push(m) };
     const l = C.elegiblesDe({ ...base, elegibles: [e(), e({ ref: 'propia:bbbbbbbbbbbbbbbb', nombre: 'Flux', grafo: propiaFlux() }), e({ ref: 'propia:cccccccccccccccc', nombre: 'Con foto', grafo: propia({ extra: { 20: { class_type: 'LoadImage', inputs: { image: 'a.png' } } } }) })] });
-    check('el que sirve, con su clave w1 y sus compatibles (los candidatos y el fijo, detalle 6)', l.length === 1 && l[0].clave === 'w1' && l[0].ref === 'propia:aaaaaaaaaaaaaaaa' && l[0].compatibles.join() === 'wai-nsfw-illustrious-17,ponydiffusionv6xl,sd_xl_base_1.0,fijo', JSON.stringify(l.map((x) => x.compatibles)));
+    check('el que sirve, con su clave w1 y sus compatibles (los candidatos y el fijo, detalle 6)', l.length === 1 && l[0].clave === 'w1' && l[0].ref === 'propia:aaaaaaaaaaaaaaaa' && l[0].compatibles.join() === 'wai-nsfw-illustrious-17,ponydiffusionv6xl,sd_xl_base_1.0,/fijo', JSON.stringify(l.map((x) => x.compatibles)));
     check('los que no, con su línea en el log', logs.some((x) => /"Flux" no se ofrece: ningún modelo/.test(x)) && logs.some((x) => /"Con foto" no se ofrece: parte de una imagen/.test(x)), JSON.stringify(logs));
     check('flujo_automatico apagado: ninguno', C.elegiblesDe({ ...base, imagenes: conCandidatos({ flujo_automatico: false }), elegibles: [e()] }).length === 0);
     check('«que lo prepare el alma» o la base fija: ninguno', C.elegiblesDe({ ...base, destino: 'taller', elegibles: [e()] }).length === 0 && C.elegiblesDe({ ...base, base: 'fija', elegibles: [e()] }).length === 0);
     const sinCands = C.elegiblesDe({ ...base, candidatos: null, elegibles: [e()] });
-    check('sin candidatos: el fijo', sinCands.length === 1 && sinCands[0].compatibles.join() === 'fijo');
+    check('sin candidatos: el fijo', sinCands.length === 1 && sinCands[0].compatibles.join() === C.FIJO);
     const siete = Array.from({ length: 7 }, (_, i) => e({ ref: `propia:${String(i).repeat(16)}`, nombre: `F${i}` }));
     check('a lo sumo TOPE_FLUJOS (6), con claves w1…w6', F.TOPE_FLUJOS === 6 && C.elegiblesDe({ ...base, elegibles: siete }).map((x) => x.clave).join() === 'w1,w2,w3,w4,w5,w6');
     const conLora = e({ grafo: propia({ extra: { 23: { class_type: 'LoraLoader', inputs: { lora_name: 'no-esta.safetensors', strength_model: 1, strength_clip: 1, model: ['4', 0], clip: ['4', 1] } } } }) });
@@ -235,7 +237,7 @@ async function main() {
     check('la línea del flujo, con sus modelos (el fijo como «the usual model»)', con.includes('- "w1" (Retratos): retratos de estudio. Works with models: "wai-nsfw-illustrious-17", "ponydiffusionv6xl", "sd_xl_base_1.0", the usual model.'));
     check('después de «Models:» y antes de «Cases:» (detalle 11)', con.indexOf('Models:') < con.indexOf('Workflows:') && con.indexOf('Workflows:') < con.indexOf('Cases:'));
     check('las reglas: que lo nombre el usuario, vacío si no hay uno mejor y sin LoRAs (detalle 8)', /names one of these workflows, use it/.test(con) && /Leave "flujo" empty/.test(con) && /LoRAs are not used with these workflows/.test(con));
-    const sin = R.consigna(C.disponiblesDe(config({}, { modelo: BASE }), auto), { flujos: [{ ...flujos[0], compatibles: ['fijo'] }] });
+    const sin = R.consigna(C.disponiblesDe(config({}, { modelo: BASE }), auto), { flujos: [{ ...flujos[0], compatibles: [C.FIJO] }] });
     check('sin candidatos: en lugar de «Models:», con «the current model»', sin.includes('Works with the current model.') && !sin.includes('Models:') && sin.includes('"loras": [], "flujo": "<workflow key, or empty>"}.') && sin.indexOf('Workflows:') < sin.indexOf('Cases:'));
   });
 
@@ -244,13 +246,13 @@ async function main() {
     const cfg = conCandidatos({ seguro_de: { 'sdxl-pony': false, 'sdxl-illustrious': false }, loras: [{ archivo: 'a.safetensors', clave: 'acuarela', familias: ['sdxl'], fuerza: 0.8, activo: true }] });
     const cands = C.candidatosDe(cfg, auto);
     const disp = C.disponiblesDe(cfg, auto);
-    const w = { clave: 'w1', ref: 'propia:aaaaaaaaaaaaaaaa', nombre: 'Retratos', compatibles: ['ponydiffusionv6xl', 'fijo'] };
+    const w = { clave: 'w1', ref: 'propia:aaaaaaaaaaaaaaaa', nombre: 'Retratos', compatibles: ['ponydiffusionv6xl', C.FIJO] };
     const s = (o, extra = {}) => R.sanear({ caso: 'nueva', prompt: 'a fox', ...o }, { disponibles: disp, candidatos: cands, flujos: [w], ...extra });
     const a = s({ flujo: 'W1', modelo: 'ponydiffusionv6xl', loras: ['acuarela'] });
     check('el flujo y un candidato compatible: ese, con modeloAuto, flujoRef y sin LoRAs', a.flujoRef === w.ref && a.flujoAuto === true && a.modelo === PONY && a.modeloAuto === true && a.loras.length === 0 && a.flujoNombre === 'Retratos' && a.caso === 'nueva', JSON.stringify(a));
     const b = s({ flujo: 'w1', modelo: 'wai-nsfw-illustrious-17' });
     check('un candidato que no es compatible: el primero de compatibles', b.flujoRef && b.modelo === PONY && b.modeloAuto === true);
-    const c = R.sanear({ caso: 'nueva', prompt: 'a fox', flujo: 'w1' }, { disponibles: disp, candidatos: cands, flujos: [{ ...w, compatibles: ['fijo'] }] });
+    const c = R.sanear({ caso: 'nueva', prompt: 'a fox', flujo: 'w1' }, { disponibles: disp, candidatos: cands, flujos: [{ ...w, compatibles: [C.FIJO] }] });
     check('compatibles = fijo: sin modelo y modeloAuto false', c.flujoRef && !c.modelo && c.modeloAuto === false);
     const v = R.sanear({ caso: 'variacion', prompt: 'a fox', flujo: 'w1' }, { disponibles: C.disponiblesDe(cfg, { ...auto, desdeFoto: true }), candidatos: C.candidatosDe(cfg, { ...auto, desdeFoto: true }), flujos: [w], desdeFoto: true });
     check('una variación: se descarta (flujoDescartado) y sigue como hoy', !v.flujoRef && v.flujoDescartado === 'w1' && v.caso === 'variacion');
@@ -396,13 +398,18 @@ async function main() {
     const o = armar({ provs: { comfyui: c2 }, cfg: () => cfgCola(), ref: elige('') }).otra(id, 1);
     await termina(id, o.n);
     check('otra versión: con el mismo flujo', c2.vistos[0] && c2.vistos[0].flujo && c2.vistos[0].flujo.nombre === 'Retratos' && entrada(id, o.n).flujoAuto === true);
+    // Con el fijo (modeloAuto false) y el fijo cambiado después: el modelo de la imagen (ronda 1).
+    const cf = prov('comfyui');
+    const of = armar({ provs: { comfyui: cf }, cfg: () => cfgCola({ modelo: 'otro_sdxl.safetensors' }), ref: elige('') }).otra(id, 1);
+    await termina(id, of.n);
+    check('otra versión con el fijo cambiado: el modelo de la imagen, el flujo y modeloAuto false', cf.vistos[0] && cf.vistos[0].modelo === BASE && cf.vistos[0].flujo && entrada(id, of.n).modeloAuto === false && entrada(id, of.n).flujoAuto === true, JSON.stringify(cf.vistos[0] && cf.vistos[0].modelo));
     // …y desmarcada en el medio: el de siempre, con su motivo.
     elegibles = [];
     const c3 = prov('comfyui');
     const logs = [];
     const o3 = armar({ provs: { comfyui: c3 }, cfg: () => cfgCola(), ref: elige(''), logs }).otra(id, 1);
     await termina(id, o3.n);
-    check('otra versión de una desmarcada: el de siempre, flujoMotivo y su log', c3.vistos[0] && !c3.vistos[0].flujo && entrada(id, o3.n).flujoAuto === false && /ya no se puede elegir/.test(entrada(id, o3.n).flujoMotivo) && logs.some((l) => /el flujo elegido no va/.test(l)));
+    check('otra versión de una desmarcada: el de siempre, flujoMotivo (con su nombre) y su log', c3.vistos[0] && !c3.vistos[0].flujo && entrada(id, o3.n).flujoAuto === false && /ya no se puede elegir/.test(entrada(id, o3.n).flujoMotivo) && entrada(id, o3.n).flujoNombre === 'Retratos' && logs.some((l) => /el flujo elegido no va/.test(l)));
   });
 
   await group('La cola: el reintento con el flujo de siempre', async () => {
@@ -415,6 +422,15 @@ async function main() {
     const e = entrada(id);
     const priv = indice.leer(clave, id, 1);
     check('falla el flujo: una vez más sin él', c.vistos.length === 2 && c.vistos[0].flujo && !c.vistos[1].flujo && e.estado === 'lista');
+    check('el primero sin LoRAs; el reintento con las que pidió el refinador (ronda 1)', c.vistos[0].loras.length === 0 && c.vistos[1].loras.length === 1 && c.vistos[1].loras[0].clave === 'acuarela' && priv.loras.join() === 'acuarela', JSON.stringify(c.vistos.map((v) => v.loras)));
+    // Desmarcada mientras refinaba: el de siempre, con las LoRAs.
+    const c5 = prov('comfyui');
+    const id5 = nuevaTarea();
+    const quita = { async refinar(o) { const r = await elige('w1').refinar(o); elegibles = []; return r; }, sinRefinar: R.sinRefinar };
+    armar({ provs: { comfyui: c5 }, cfg: () => cfgCola(), ref: quita }).encolar({ tareaId: id5, clave, pedido: 'un retrato' });
+    await termina(id5);
+    check('desmarcada en el medio: sin el flujo y con la LoRA', !c5.vistos[0].flujo && c5.vistos[0].loras.length === 1 && /ya no se puede elegir/.test(entrada(id5).flujoMotivo || ''));
+    elegibles = [unElegible()];
     check('la entrada: flujoAuto false, flujoMotivo «<nombre> falló» y el nombre se conserva', e.flujoAuto === false && e.flujoMotivo === 'Retratos falló' && e.flujoNombre === 'Retratos' && !e.sinHires);
     check('el índice sin flujoRef (reintentar ya no lo usa)', priv.flujoRef === null && priv.flujoMotivo === 'Retratos falló' && logs.some((l) => /falló \(fallo-del-flujo\); va otra vez/.test(l)));
     const t = prov('comfyui', () => ({ ok: false, codigo: 'tiempo' }));

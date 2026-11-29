@@ -286,6 +286,9 @@ function recortarParaAgy(prompt) {
 
 // ---------------------------------------------------------------- FEAT-221: los flujos que puede elegir el refinador
 
+/** El modelo fijo entre los `compatibles` de un flujo: con `/`, que `claveDeModelo` nunca da (no choca con un candidato). */
+const FIJO = '/fijo';
+
 /**
  * ¿El modelo sirve para el flujo elegido (`resuelto` de `flujos.flujoDePropia`)? `{ ok }` o `{ ok: false, motivo }`. Las
  * cuatro condiciones del §4: la misma familia; la carga del perfil y la del modelo son las del loader del flujo; el negativo,
@@ -316,7 +319,7 @@ function compatibleCon(imagenes, modelo, resuelto, catalogo = null, { puedeNueva
 
 /**
  * Los flujos que se le ofrecen al refinador, una vez por trabajo: `[{ clave: 'w1'…, ref, nombre, para, resuelto, compatibles }]`.
- * `compatibles`: las claves de los candidatos que sirven y, si el fijo también sirve, `'fijo'` (al final). Vacío con
+ * `compatibles`: las claves de los candidatos que sirven y, si el fijo también sirve, `FIJO` (al final). Vacío con
  * `flujo_automatico` apagado, en «que lo prepare el alma» (`destino: 'taller'`) o con la base fija (nunca sale una nueva).
  * `elegibles`: lo que da `taller.flujosElegibles()`. `log` recibe por qué se salta cada uno.
  */
@@ -337,9 +340,9 @@ function elegiblesDe({ elegibles = [], imagenes, catalogo = null, candidatos = n
       if (c.puede.includes('nueva') && compatibleCon(imagenes, c.archivo, resuelto, catalogo, { puedeNueva: true }).ok) compatibles.push(c.clave);
     }
     // Detalle 6 — El fijo también cuenta cuando hay candidatos.
-    if (fijoNueva && compatibleCon(imagenes, modeloFijo, resuelto, catalogo, { puedeNueva: true }).ok) compatibles.push('fijo');
+    if (fijoNueva && compatibleCon(imagenes, modeloFijo, resuelto, catalogo, { puedeNueva: true }).ok) compatibles.push(FIJO);
     if (!compatibles.length) { log(`el flujo "${nombre}" no se ofrece: ningún modelo sirve para él`); continue; }
-    salida.push({ clave: `w${salida.length + 1}`, ref: e.ref, nombre, para: String(e.para || '').slice(0, 200), resuelto, compatibles });
+    salida.push({ clave: `w${salida.length + 1}`, ref: e.ref, nombre, para: String(e.para || '').slice(0, 200), compatibles });
   }
   return salida;
 }
@@ -347,5 +350,5 @@ module.exports = {
   CASOS, PROPORCIONES, CAMBIOS, fuerzaDeCambio, BAJADA, DECLARA, NO_IMPLEMENTADOS, TOPE_AGY, MAX_NEGATIVO, MAX_ZONA, MAX_INSTRUCCION,
   declara, modeloDeCaso, valoresDeCarga, comoLosLista, lorasDe, topeDelPrompt, estadoComfyui, disponiblesDe, estaDisponible, bajarCaso, sinPesos, ajustarAlCaso, recortarParaAgy,
   MAX_CANDIDATOS, usaModeloPrincipal, loraVaCon, claveDeModelo, candidatosDe, conPalabra, palabrasDe,
-  compatibleCon, elegiblesDe
+  compatibleCon, elegiblesDe, FIJO
 };

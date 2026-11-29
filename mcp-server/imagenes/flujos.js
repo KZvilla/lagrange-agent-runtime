@@ -513,6 +513,11 @@ function validarPropia(resumen, marcas = null) {
   if (resumen.latenteSinTamano || new Set(resumen.latentes).size > 1) return no('tiene latentes de distinto tamaño (dos pasadas)');
   if (resumen.fuera) return no('tiene un {{…}} fuera del prompt');
   const m = esObjeto(marcas) ? marcas : {};
+  // Una marca que no es un id de nodo (o una clave que no es prompt ni negativo) no se ignora: pide elegir otra vez.
+  if (Object.keys(m).some((k) => k !== 'prompt' && k !== 'negativo')) return no('las marcas no valen', ['prompt']);
+  const marcaMala = (k, nulo) => Object.hasOwn(m, k) && !(nulo && m[k] === null) && !(typeof m[k] === 'string' && nodos.RE_NODO.test(m[k]) && resumen.textos.some((t) => t.nodo === m[k]));
+  const malas = [...(marcaMala('prompt', false) ? ['prompt'] : []), ...(marcaMala('negativo', true) ? ['negativo'] : [])];
+  if (malas.length) return no('el nodo elegido no es un nodo de texto del flujo', malas);
   const conTexto = (id) => resumen.textos.some((t) => t.nodo === id && t.conTexto);
   const unicos = (lista) => [...new Set(lista)];
   const positivos = unicos(resumen.ramas.filter((x) => x.entrada === 'positive' && x.nodo).map((x) => x.nodo)).filter(conTexto);
