@@ -274,7 +274,9 @@ function comfyuiV2(c) {
     modelo_edicion: texto(c.modelo_edicion, 200), modelo_retoque: texto(c.modelo_retoque, 200),
     perfil_de: Object.fromEntries(perfilDe), seguro_de: Object.fromEntries(seguroDe), flujos: Object.fromEntries(flujos),
     // FEAT-218 — `modelo_automatico` es también la señal de que el plugin conoce lo nuevo (Desktop muestra los controles).
-    modelo_automatico: c.modelo_automatico !== false, candidatos, hires_de: Object.fromEntries(hiresDe), hires_modelo_de: Object.fromEntries(hiresModeloDe),
+    modelo_automatico: c.modelo_automatico !== false, candidatos,
+    // FEAT-221 — `flujo_automatico` es también la señal de que el plugin sabe elegir el flujo (Desktop muestra la casilla).
+    flujo_automatico: c.flujo_automatico !== false, hires_de: Object.fromEntries(hiresDe), hires_modelo_de: Object.fromEntries(hiresModeloDe),
     mascara: ['florence2', 'sam2', 'no'].includes(c.mascara) ? c.mascara : 'florence2', retoque: ['crop-stitch', 'fill', 'no'].includes(c.retoque) ? c.retoque : 'crop-stitch',
     // FEAT-220 — `loras_palabras` es también la señal de que el plugin conoce la palabra clave (Desktop muestra el campo).
     chequeo_zona: c.chequeo_zona !== false, loras_activos: c.loras_activos !== false, loras_palabras: c.loras_palabras !== false, arranque: arranqueV2(c.arranque),

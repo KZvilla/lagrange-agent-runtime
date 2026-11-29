@@ -11,6 +11,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 const { crearMatcher } = require('../lib/glob-rutas.js');
 const perfiles = require('./perfiles.js');
+const nodos = require('./nodos.js');
 
 const DIR_PLANTILLAS = path.join(__dirname, '..', '..', 'telegram-bridge', 'imagenes', 'plantillas');
 const TOPE_FLUJO = 2 * 1024 * 1024;
@@ -416,8 +417,228 @@ function faltantes(resuelto, valores, catalogo, loras = []) {
   return { faltan: { nodos, archivos }, faltanLoras };
 }
 
+// ---------------------------------------------------------------- FEAT-221: una propia como flujo que elige el refinador
+
+/** Cuántas propias puede elegir el refinador: la única constante (la ruta del taller, la señal de `plantillas()`, la cola). */
+const TOPE_FLUJOS = 6;
+/** Cuántos nodos de texto ve el modal, y el largo de su título y de su comienzo. */
+const TOPE_NODOS_DE_TEXTO = 20;
+const LARGO_TITULO = 80;
+const LARGO_INICIO = 60;
+/** Los loaders conocidos del modelo, y el input de su archivo. */
+const LOADERS_DEL_MODELO = Object.freeze({ CheckpointLoaderSimple: { tipo: 'checkpoint', input: 'ckpt_name', marcador: 'modelo' }, UNETLoader: { tipo: 'unet', input: 'unet_name', marcador: 'unet' } });
+const MARCADOR = /\{\{\w+\}\}/;
+
+/** «Para qué sirve»: una sola línea de 1 a 200, sin controles ni `{{`/`}}`. El motivo si no vale, o `null`. */
+function formaDePara(texto) {
+  if (typeof texto !== 'string') return 'tiene que ser un texto';
+  const t = texto.trim();
+  if (!t) return 'no puede estar vacío';
+  if (t.length > 200) return 'tiene que tener hasta 200 caracteres';
+  if (CONTROLES.test(t)) return 'tiene que ser una sola línea, sin caracteres de control';
+  if (t.includes('{{') || t.includes('}}')) return 'no puede tener {{ ni }}';
+  return null;
+}
+
+/** ¿Algún valor tiene un `{{…}}`? */
+const conMarcador = (v) => marcadoresDe(v).size > 0;
+
+/**
+ * El resumen compacto de un grafo, del que sale `validarPropia` (así sirve en `plantillas()`, que no guarda el grafo):
+ * `{ textos, ramas, salidas, cargaImagen, subgrafo, loaders, semilla, latentes, latenteSinTamano, fuera, samplers }`.
+ * - `textos`: los nodos de texto, `{ nodo, titulo, inicio, conTexto, conMarcador }`;
+ * - `ramas`: por cada sampler y entrada, `{ sampler, entrada, nodo, ceroDe }` (`ramaDeTexto`);
+ * - `loaders`: los del modelo, `{ nodo, tipo, archivo }` (`archivo: null` si no es literal);
+ * - `latentes`: los tamaños literales `"<ancho>x<alto>"` de los `LATENTES` (`latenteSinTamano` si alguno no lo tiene);
+ * - `fuera`: si hay un `{{…}}` fuera de los `inputs.text` de los nodos de texto.
+ */
+function resumenDeGrafo(grafo) {
+  const r = { textos: [], ramas: [], salidas: 0, cargaImagen: false, subgrafo: false, loaders: [], semilla: false, latentes: [], latenteSinTamano: false, fuera: false, samplers: 0 };
+  if (!esObjeto(grafo)) return r;
+  for (const [id, n] of Object.entries(grafo)) {
+    if (!esObjeto(n)) continue;
+    if (id.includes(':')) r.subgrafo = true;
+    const inputs = esObjeto(n.inputs) ? n.inputs : {};
+    if (n.class_type === 'SaveImage') r.salidas++;
+    if (nodos.esCargadorDeImagen(n)) r.cargaImagen = true;
+    if (Object.hasOwn(LOADERS_DEL_MODELO, n.class_type)) {
+      const v = inputs[LOADERS_DEL_MODELO[n.class_type].input];
+      r.loaders.push({ nodo: id, tipo: LOADERS_DEL_MODELO[n.class_type].tipo, archivo: typeof v === 'string' && v && !MARCADOR.test(v) ? v : null });
+    }
+    if (nodos.esSampler(n)) {
+      r.samplers++;
+      if (Number.isInteger(inputs.seed) || Number.isInteger(inputs.noise_seed)) r.semilla = true;
+      for (const entrada of ['positive', 'negative']) {
+        const rama = nodos.ramaDeTexto(grafo, id, entrada);
+        if (rama) r.ramas.push({ sampler: id, entrada, nodo: rama.nodo, ceroDe: rama.ceroDe });
+      }
+    }
+    if (nodos.LATENTES.includes(n.class_type)) {
+      if (Number.isFinite(inputs.width) && Number.isFinite(inputs.height)) r.latentes.push(`${inputs.width}x${inputs.height}`);
+      else r.latenteSinTamano = true;
+    }
+    const esTexto = nodos.NODOS_DE_TEXTO.includes(n.class_type);
+    if (esTexto) {
+      const titulo = esObjeto(n._meta) && typeof n._meta.title === 'string' ? n._meta.title.slice(0, LARGO_TITULO) : '';
+      const conTexto = typeof inputs.text === 'string';
+      r.textos.push({ nodo: id, titulo, inicio: conTexto ? inputs.text.replace(/\s+/g, ' ').trim().slice(0, LARGO_INICIO) : '', conTexto, conMarcador: conTexto && MARCADOR.test(inputs.text) });
+    }
+    // Lo de afuera de los textos que se reemplazan: cualquier otro input (y el resto de los inputs de un nodo de texto).
+    for (const [k, v] of Object.entries(inputs)) if (!(esTexto && k === 'text') && conMarcador(v)) r.fuera = true;
+  }
+  return r;
+}
+
+/** El nodo de texto con ese título exacto entre `candidatos` (uno solo), o `null`. Los títulos se comparan exactos (S0). */
+function porTitulo(resumen, candidatos, titulo) {
+  const con = candidatos.filter((id) => resumen.textos.some((t) => t.nodo === id && t.titulo === titulo));
+  return con.length === 1 ? con[0] : null;
+}
+
+/**
+ * ¿Una propia puede ser un flujo elegido? Con su resumen y las `marcas` que eligió el usuario (`{ prompt?, negativo? }`;
+ * `negativo: null` es «ninguno»). `{ ok, prompt, negativo, loader, tipo, literal, necesita: [] }` o
+ * `{ ok: false, motivo, necesita }`: `necesita` dice qué se arregla eligiendo un nodo (`'prompt'`, `'negativo'`).
+ */
+function validarPropia(resumen, marcas = null) {
+  const no = (motivo, necesita = []) => ({ ok: false, motivo, necesita });
+  if (!resumen || !Array.isArray(resumen.textos)) return no('no es un grafo de ComfyUI');
+  if (resumen.salidas !== 1) return no('tiene que tener exactamente un SaveImage');
+  if (resumen.cargaImagen) return no('parte de una imagen (tiene un LoadImage)');
+  if (resumen.subgrafo) return no('tiene subgrafos');
+  const loaders = resumen.loaders;
+  if (loaders.length !== 1 || !loaders[0].archivo) return no('tiene que cargar el modelo con un solo CheckpointLoaderSimple o UNETLoader, con su archivo');
+  if (!resumen.semilla) return no('ningún sampler tiene una semilla');
+  if (!resumen.latentes.length) return no('no tiene un latente con ancho y alto');
+  if (resumen.latenteSinTamano || new Set(resumen.latentes).size > 1) return no('tiene latentes de distinto tamaño (dos pasadas)');
+  if (resumen.fuera) return no('tiene un {{…}} fuera del prompt');
+  const m = esObjeto(marcas) ? marcas : {};
+  // Una marca que no es un id de nodo (o una clave que no es prompt ni negativo) no se ignora: pide elegir otra vez.
+  if (Object.keys(m).some((k) => k !== 'prompt' && k !== 'negativo')) return no('las marcas no valen', ['prompt']);
+  const marcaMala = (k, nulo) => Object.hasOwn(m, k) && !(nulo && m[k] === null) && !(typeof m[k] === 'string' && nodos.RE_NODO.test(m[k]) && resumen.textos.some((t) => t.nodo === m[k]));
+  const malas = [...(marcaMala('prompt', false) ? ['prompt'] : []), ...(marcaMala('negativo', true) ? ['negativo'] : [])];
+  if (malas.length) return no('el nodo elegido no es un nodo de texto del flujo', malas);
+  const conTexto = (id) => resumen.textos.some((t) => t.nodo === id && t.conTexto);
+  const unicos = (lista) => [...new Set(lista)];
+  const positivos = unicos(resumen.ramas.filter((x) => x.entrada === 'positive' && x.nodo).map((x) => x.nodo)).filter(conTexto);
+  const necesita = [];
+  let prompt = null;
+  let motivo = null;
+  if (typeof m.prompt === 'string') {
+    if (positivos.includes(m.prompt)) prompt = m.prompt;
+    else { if (positivos.length) necesita.push('prompt'); motivo = 'el nodo elegido no es un texto que llega al positive'; }
+  } else {
+    // Las marcas ganan sobre el título; sin ninguno de los dos, el único que llega al positive.
+    prompt = porTitulo(resumen, positivos, 'Prompt') || (positivos.length === 1 ? positivos[0] : null);
+    // Solo se pide elegir si hay entre cuáles: sin ningún texto en el positive, no se corrige desde el modal (ronda 2).
+    if (!prompt) { if (positivos.length) necesita.push('prompt'); motivo = positivos.length ? 'no se sabe cuál es el nodo del prompt' : 'ningún nodo de texto llega al positive de un sampler'; }
+  }
+  if (!prompt) return no(motivo, necesita);
+  // El negativo: lo que llega al negative sin un ConditioningZeroOut, y distinto del prompt. Sin ninguno, «sin negativo».
+  const negativos = unicos(resumen.ramas.filter((x) => x.entrada === 'negative' && x.nodo).map((x) => x.nodo)).filter((id) => conTexto(id) && id !== prompt);
+  let negativo = null;
+  if (Object.hasOwn(m, 'negativo') && (m.negativo === null || typeof m.negativo === 'string')) {
+    if (m.negativo !== null) {
+      if (negativos.includes(m.negativo)) negativo = m.negativo;
+      else { necesita.push('negativo'); motivo = motivo || 'el nodo elegido no es un texto que llega al negative'; }
+    }
+  } else if (negativos.length) {
+    // S0 (detalle 13) — Como el prompt: el título exacto o el único que llega al negative.
+    negativo = porTitulo(resumen, negativos, 'Negativo') || (negativos.length === 1 ? negativos[0] : null);
+    if (!negativo) { necesita.push('negativo'); motivo = motivo || 'no se sabe cuál es el nodo del negativo'; }
+  }
+  if (necesita.length) return no(motivo, necesita);
+  // Un `{{…}}` en el texto de un nodo que no se reemplaza quedaría sin datos. Si ese nodo llega a un sampler, elegirlo lo
+  // arregla (su texto se reemplaza entero): `necesita` lo dice (ronda 2).
+  const conMarca = resumen.textos.filter((t) => t.conMarcador && t.nodo !== prompt && t.nodo !== negativo).map((t) => t.nodo);
+  if (conMarca.length) {
+    const deRama = (entrada) => conMarca.some((id) => resumen.ramas.some((x) => x.entrada === entrada && x.nodo === id));
+    return no('tiene un {{…}} fuera del prompt', [...(deRama('positive') ? ['prompt'] : []), ...(deRama('negative') ? ['negativo'] : [])]);
+  }
+  return { ok: true, prompt, negativo, loader: loaders[0].nodo, tipo: loaders[0].tipo, literal: loaders[0].archivo, necesita: [] };
+}
+
+/** Los nodos de texto que ve el modal para elegir: hasta 20, sin los de un subgrafo (`:`). */
+function nodosDeTexto(resumen) {
+  return (resumen && Array.isArray(resumen.textos) ? resumen.textos : []).filter((t) => t.conTexto && !t.nodo.includes(':')).slice(0, TOPE_NODOS_DE_TEXTO).map((t) => ({ nodo: t.nodo, titulo: t.titulo, inicio: t.inicio }));
+}
+
+/**
+ * Una propia como el `resuelto` que consume `armarPedido`: repone en una copia del grafo `{{prompt}}`, `{{negativo}}`,
+ * `{{semilla}}`, `{{ancho}}`/`{{alto}}` y `{{modelo}}`/`{{unet}}`, solo donde hay un literal (nunca corta un enlace). Lo demás
+ * queda como lo dejó el usuario. `{ ok, flujo, salida, salidas, marcadores, huecos: [], ficha: null, salidaMascara: null,
+ * propio: true, elegido: true, nombre, literal, tipo, samplers }` o `{ ok: false, motivo, necesita }`.
+ */
+function flujoDePropia(grafo, marcas, nombre) {
+  const resumen = resumenDeGrafo(grafo);
+  const v = validarPropia(resumen, marcas);
+  if (!v.ok) return { ok: false, motivo: v.motivo, necesita: v.necesita, flujo: null, salida: null, salidas: [], marcadores: [], huecos: [], propio: true, elegido: true };
+  const flujo = JSON.parse(JSON.stringify(grafo));
+  flujo[v.prompt].inputs.text = '{{prompt}}';
+  if (v.negativo) flujo[v.negativo].inputs.text = '{{negativo}}';
+  for (const n of Object.values(flujo)) {
+    if (!esObjeto(n) || !esObjeto(n.inputs)) continue;
+    if (nodos.esSampler(n)) for (const k of ['seed', 'noise_seed']) if (Number.isInteger(n.inputs[k])) n.inputs[k] = '{{semilla}}';
+    if (nodos.LATENTES.includes(n.class_type)) {
+      if (Number.isFinite(n.inputs.width)) n.inputs.width = '{{ancho}}';
+      if (Number.isFinite(n.inputs.height)) n.inputs.height = '{{alto}}';
+    }
+  }
+  const loader = LOADERS_DEL_MODELO[flujo[v.loader].class_type];
+  flujo[v.loader].inputs[loader.input] = `{{${loader.marcador}}}`;
+  const salidas = salidasDe(flujo);
+  return {
+    ok: true, flujo, salida: salidas[0], salidas, marcadores: [...marcadoresDe(flujo)].sort(), huecos: [], ficha: null, salidaMascara: null,
+    propio: true, elegido: true, nombre: String(nombre || 'propia').slice(0, 80), literal: v.literal, tipo: v.tipo, samplers: resumen.samplers,
+    conFicha: false, archivo: null, motivo: null
+  };
+}
+
+/**
+ * La familia de un flujo elegido (`perfil.plantillas`: sdxl, flux, flux-fp8…) por el archivo de su loader y su tipo, o
+ * `null` si el perfil que le toca no carga así (un UNETLoader con un archivo desconocido cae en sdxl, que es checkpoint).
+ * Un archivo que el catálogo tiene en las dos carpetas: `perfilDe` ignora la carga sugerida, así que se le pasa un catálogo
+ * sin la carpeta que no corresponde.
+ */
+function familiaDe(imagenes, literal, tipo, catalogo = null) {
+  const en = perfiles.cargasEnCatalogo(literal, catalogo);
+  const cat = en.checkpoint && en.unet ? { ...catalogo, [tipo === 'unet' ? 'checkpoints' : 'unets']: [] } : catalogo;
+  const p = perfiles.perfilDe(imagenes, literal, cat, { cargaSugerida: tipo }).perfil;
+  return p && p.carga && p.carga.tipo === tipo ? p.plantillas : null;
+}
+
+/** La lista del catálogo de cada input `*_name` de un loader conocido (§4 y detalle 3). */
+const LISTA_DE_INPUT = Object.freeze({
+  CheckpointLoaderSimple: { ckpt_name: 'checkpoints' }, UNETLoader: { unet_name: 'unets' }, LoraLoader: { lora_name: 'loras' }, LoraLoaderModelOnly: { lora_name: 'loras' },
+  VAELoader: { vae_name: 'vaes' }, DualCLIPLoader: { clip_name1: 'clips', clip_name2: 'clips' }, CLIPLoader: { clip_name: 'clips' },
+  TripleCLIPLoader: { clip_name1: 'clips', clip_name2: 'clips', clip_name3: 'clips' }, UpscaleModelLoader: { model_name: 'upscalers' }
+});
+const LISTAS_DE_ARCHIVOS = Object.freeze(['checkpoints', 'unets', 'loras', 'vaes', 'clips', 'upscalers']);
+
+/**
+ * Los archivos literales de un flujo que el catálogo no tiene: todo input de texto terminado en `_name` de una clase que
+ * contiene `Loader`, contra la lista de su clase, o contra la unión si la clase no se conoce. Sin catálogo, `[]`.
+ */
+function literalesFaltantes(flujo, catalogo) {
+  if (!catalogo || !esObjeto(flujo)) return [];
+  const faltan = [];
+  for (const n of Object.values(flujo)) {
+    if (!esObjeto(n) || !esObjeto(n.inputs) || !/Loader/.test(String(n.class_type))) continue;
+    for (const [k, v] of Object.entries(n.inputs)) {
+      // `_name` con o sin número: `clip_name1`…`3` de DualCLIPLoader y TripleCLIPLoader (ronda 2).
+      if (!/_name\d*$/.test(k) || typeof v !== 'string' || !v || MARCADOR.test(v)) continue;
+      const deClase = Object.hasOwn(LISTA_DE_INPUT, n.class_type) && Object.hasOwn(LISTA_DE_INPUT[n.class_type], k) ? LISTA_DE_INPUT[n.class_type][k] : null;
+      const listas = (deClase ? [deClase] : LISTAS_DE_ARCHIVOS).filter((l) => Array.isArray(catalogo[l]));
+      if (!listas.length) continue;
+      if (!listas.some((l) => perfiles.enLista(catalogo[l], v)) && !faltan.includes(v)) faltan.push(v);
+    }
+  }
+  return faltan;
+}
+
 module.exports = {
   DENY, DIR_PLANTILLAS, TOPE_FLUJO, CASOS_PROPIOS, COMUNES, DEL_CASO, ENTEROS, DECIMALES, MAX_HUECOS,
   marcadoresDe, esPlantilla, formaDeFlujo, formaDeGrafo, rutaDeFicha, salidasDe, cargasDe, cargaCoincide, inyectados, inyectaModelo, validarFicha, leerFlujo,
-  plantillaDe, flujoPropio, resolverFlujo, PLANTILLAS_TALLER, resolverPlantillaTaller, puentear, marcadorFaltante, aplicarMarcadores, ramaDeMascara, faltantes
+  plantillaDe, flujoPropio, resolverFlujo, PLANTILLAS_TALLER, resolverPlantillaTaller, puentear, marcadorFaltante, aplicarMarcadores, ramaDeMascara, faltantes,
+  TOPE_FLUJOS, TOPE_NODOS_DE_TEXTO, formaDePara, resumenDeGrafo, validarPropia, nodosDeTexto, flujoDePropia, familiaDe, literalesFaltantes
 };

@@ -285,6 +285,8 @@ export function rutasMutacionV2({ nucleo, cola, ctx, chatTerminal, registro, ide
     { metodo: 'POST', patron: /^\/api\/v2\/taller\/plantillas:exportar$/, fn: ({ cuerpo }) => deTaller((tl) => tl.exportarPlantilla(cuerpo)) },
     { metodo: 'POST', patron: /^\/api\/v2\/taller\/biblioteca:carpeta$/, fn: ({ cuerpo }) => deTaller((tl) => tl.carpeta(cuerpo)) },
     { metodo: 'POST', patron: /^\/api\/v2\/taller\/biblioteca:mover$/, fn: ({ cuerpo }) => deTaller((tl) => tl.mover(cuerpo)) },
+    // FEAT-221 — Marcar una propia para que la elija el refinador.
+    { metodo: 'POST', patron: /^\/api\/v2\/taller\/biblioteca:elegible$/, fn: ({ cuerpo }) => deTaller((tl) => tl.elegible(cuerpo)) },
     { metodo: 'GET', patron: /^\/api\/v2\/taller\/workflows\/?$/, fn: () => deTaller((tl) => tl.listarWorkflows()) },
     { metodo: 'GET', patron: /^\/api\/v2\/taller\/preparados\/?$/, fn: ({ url }) => deTaller((tl) => tl.preparadoDe(url.searchParams.get('tareaId'))) },
     { metodo: 'POST', topeCuerpo: TOPE_GRAFO_CUERPO, patron: /^\/api\/v2\/taller\/(s-[a-z0-9]{16}):exportar$/, fn: ({ p, cuerpo }) => deTaller((tl) => tl.exportarSesion(p[0], cuerpo)) },

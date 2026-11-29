@@ -18,6 +18,8 @@ const perezoso = (ruta) => { let m = null; return new Proxy({}, { get: (_, k) =>
 const archivos = perezoso('../../mcp-server/almas/archivos.js');
 const disposicionLib = perezoso('../../mcp-server/imagenes/disposicion.js');
 const workflowLib = perezoso('../../mcp-server/imagenes/workflow.js');
+const flujosLib = perezoso('../../mcp-server/imagenes/flujos.js');
+const nodosLib = perezoso('../../mcp-server/imagenes/nodos.js');
 
 export const TOPE_CARPETAS = 50;
 export const TOPE_ITEMS = 1000;
@@ -44,9 +46,24 @@ export function nombreDeCarpeta(n) {
 
 const vacia = () => ({ v: 1, carpetas: [], items: Object.create(null) });
 
+/**
+ * FEAT-221 — Las marcas de una propia (`{ prompt?, negativo? }`, con ids de nodo; `negativo: null` es «ninguno»), o `null` si
+ * no valen. Que el nodo exista en el grafo lo comprueba `validarPropia`.
+ */
+export function marcasValidas(m) {
+  if (!esObjeto(m)) return null;
+  const salida = {};
+  for (const k of Object.keys(m)) if (k !== 'prompt' && k !== 'negativo') return null;
+  if (m.prompt !== undefined) { if (typeof m.prompt !== 'string' || !nodosLib.RE_NODO.test(m.prompt)) return null; salida.prompt = m.prompt; }
+  if (m.negativo !== undefined) { if (m.negativo !== null && (typeof m.negativo !== 'string' || !nodosLib.RE_NODO.test(m.negativo))) return null; salida.negativo = m.negativo; }
+  return Object.keys(salida).length ? salida : null;
+}
+
 /** `refValida` del taller: `{ alma, tareaId, n, intento }` con su forma (se inyecta, para no duplicar la regla). */
 export function crearBiblioteca({ dir, log = () => {}, refValida }) {
   const ruta = path.join(dir, 'biblioteca.json');
+  // FEAT-221 — Las claves ya avisadas de `elegible` sin `para` (una sola vez cada una).
+  const avisadas = new Set();
 
   /** La biblioteca leída y validada valor por valor (§2.2). Un archivo corrupto cuenta como vacío. */
   function leer() {
@@ -82,6 +99,17 @@ export function crearBiblioteca({ dir, log = () => {}, refValida }) {
         usada: typeof it.usada === 'string' && RE_ISO.test(it.usada) && !Number.isNaN(Date.parse(it.usada)) ? it.usada : null,
         ultima: refValida(it.ultima) ? { alma: it.ultima.alma, tareaId: it.ultima.tareaId, n: it.ultima.n, intento: it.ultima.intento } : null
       };
+      // FEAT-221 — Lo que el refinador puede elegir: solo en una propia (una `plugin:` editada a mano no cuenta para el tope).
+      if (k.startsWith('propia:')) {
+        const para = typeof it.para === 'string' && flujosLib.formaDePara(it.para) === null ? it.para.trim() : null;
+        if (para) b.items[k].para = para;
+        if (it.elegible === true) {
+          if (para) b.items[k].elegible = true;
+          else if (!avisadas.has(k)) { avisadas.add(k); log(`[taller] ${k} estaba marcada para el refinador sin «para qué sirve»: se desmarca.`); }
+        }
+        const marcas = marcasValidas(it.marcas);
+        if (marcas && b.items[k].elegible) b.items[k].marcas = marcas;
+      }
       cuantos++;
     }
     return b;
@@ -91,7 +119,7 @@ export function crearBiblioteca({ dir, log = () => {}, refValida }) {
   function escribir(b) {
     const items = {};
     for (const [k, it] of Object.entries(b.items)) {
-      if (!it.carpeta && !it.usos && !it.usada && !it.ultima) continue;
+      if (!it.carpeta && !it.usos && !it.usada && !it.ultima && !it.elegible && !it.para && !it.marcas) continue;
       items[k] = it;
     }
     fs.mkdirSync(dir, { recursive: true });
@@ -123,7 +151,11 @@ export function crearBiblioteca({ dir, log = () => {}, refValida }) {
   /** Lo que dice la lista de una clave. */
   const datosDe = (b, k) => {
     const it = b.items[k];
-    return { carpeta: it ? it.carpeta : null, usos: it ? it.usos : 0, usada: it ? it.usada : null, ultima: it ? it.ultima : null };
+    return {
+      carpeta: it ? it.carpeta : null, usos: it ? it.usos : 0, usada: it ? it.usada : null, ultima: it ? it.ultima : null,
+      // FEAT-221 — Si el refinador puede elegirla, para qué sirve y los nodos que eligió el usuario.
+      elegible: Boolean(it && it.elegible), para: it && it.para ? it.para : null, marcas: it && it.marcas ? it.marcas : null
+    };
   };
 
   return {

@@ -68,8 +68,10 @@ const CAMPOS_IMAGEN = Object.freeze(['n', 'estado', 'pedido', 'prompt', 'negativ
   // FEAT-215 — Su número, de dónde salió y si es de la que se parte.
   'num', 'origen', 'deNum', 'baseNum', 'elegida',
   // FEAT-218 — Si el modelo lo eligió el refinador.
-  'modeloAuto']);
-const TOPES_IMAGEN = Object.freeze({ pedido: 600, prompt: 2000, negativo: 500, mensaje: 200, tipo: 32, proveedor: 32, modelo: 200, codigo: 40, zona: 120, instruccion: 2000, perfil: 40 });
+  'modeloAuto',
+  // FEAT-221 — Y el flujo: cuál, si lo eligió, por qué no y si quedó sin la segunda pasada del plugin.
+  'flujoNombre', 'flujoAuto', 'flujoMotivo', 'sinHires']);
+const TOPES_IMAGEN = Object.freeze({ pedido: 600, prompt: 2000, negativo: 500, mensaje: 200, tipo: 32, proveedor: 32, modelo: 200, codigo: 40, zona: 120, instruccion: 2000, perfil: 40, flujoNombre: 80, flujoMotivo: 120 });
 // FEAT-212 — Los casos de una imagen y sus LoRAs.
 const CASOS_IMAGEN = Object.freeze(['nueva', 'variacion', 'retoque', 'edicion']);
 // FEAT-213 — Cuánto cambia una variación.
@@ -87,7 +89,7 @@ export function normalizarImagen(e) {
     const v = e[k];
     if (v === undefined) continue;
     if (TOPES_IMAGEN[k]) salida[k] = typeof v === 'string' ? v.slice(0, TOPES_IMAGEN[k]) : null;
-    else if (['desdeFoto', 'fotoIgnorada', 'sinChequeoZona', 'elegida', 'modeloAuto'].includes(k)) salida[k] = Boolean(v);
+    else if (['desdeFoto', 'fotoIgnorada', 'sinChequeoZona', 'elegida', 'modeloAuto', 'flujoAuto', 'sinHires'].includes(k)) salida[k] = Boolean(v);
     else if (k === 'caso' || k === 'casoPedido') { if (CASOS_IMAGEN.includes(v)) salida[k] = v; } else if (k === 'loras') { const l = lorasDe(v); if (l.length) salida.loras = l; }
     else if (k === 'cambio') { if (CAMBIOS_IMAGEN.includes(v)) salida.cambio = v; } else if (k === 'fuerza') { if (Number.isFinite(v) && v >= 0 && v <= 1) salida.fuerza = v; }
     else if (k === 'origen') { if (['alma', 'version', 'variante'].includes(v)) salida.origen = v; } else if (['num', 'deNum', 'baseNum'].includes(k)) { if (Number.isInteger(v) && v > 0) salida[k] = v; }

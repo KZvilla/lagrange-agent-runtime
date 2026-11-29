@@ -36,6 +36,7 @@ const visionReal = perezoso('../mcp-server/imagenes/vision.js');
 const casosLib = perezoso('../mcp-server/imagenes/casos.js');
 const catalogos = perezoso('../mcp-server/imagenes/catalogo.js');
 const perfilesLib = perezoso('../mcp-server/imagenes/perfiles.js');
+const flujosLib = perezoso('../mcp-server/imagenes/flujos.js');
 
 export const TOPE_COLA_IMAGENES = 4;
 export const TOPE_IMAGENES_TURNO = 4;
@@ -74,6 +75,8 @@ export function crearColaImagenes({
   const opcionesManual = manual ? { manual } : {};
 
   const tareaDe = (id) => registro.tarea(id);
+  /** FEAT-221 — Las propias que el refinador puede elegir (un doble de test sin `flujosElegibles` da `[]`). */
+  const elegiblesDelTaller = () => { try { return (taller && typeof taller.flujosElegibles === 'function' && taller.flujosElegibles()) || []; } catch { return []; } };
   const entradas = (id) => { const t = tareaDe(id); return t && Array.isArray(t.imagenes) ? t.imagenes : []; };
 
   /** La única transición: cambia la entrada `n` de la tarea (o la agrega) y avisa. */
@@ -170,6 +173,8 @@ export function crearColaImagenes({
       estado: 'generando', pedido: String(job.pedido || '').slice(0, 600), desdeFoto: Boolean(job.desdeFoto), intento: job.intento,
       ancho: 1024, alto: 1024, creada: ahora().toISOString(), terminada: null, codigo: null, mensaje: null,
       sinChequeoZona: undefined, loras: undefined, cambio: undefined, fuerza: undefined,
+      // FEAT-221 — Como `modeloAuto`: lo de un intento anterior de esta `n` no sobrevive.
+      flujoAuto: false, flujoNombre: undefined, flujoMotivo: undefined, sinHires: undefined,
       ...(job.prompt ? { prompt: job.prompt, negativo: job.negativo || '' } : {})
     };
     // FEAT-215 — De dónde sale: quién la pidió, de cuál es otra versión y, si parte de una imagen del alma, su número.
@@ -311,7 +316,15 @@ export function crearColaImagenes({
       }
       const caso = casosLib.bajarCaso(casoPedido, disponibles, pedido, { base: base === 'fija' });
       if (!caso) return sinCaso(disponibles);
-      r = { ...(casosLib.ajustarAlCaso(pedido, caso, disponibles[caso]) || pedido), caso, casoPedido: job.casoPedido || casoPedido, ...(modelo ? { modelo, modeloAuto: true } : {}) };
+      // FEAT-221 — Una con flujo elegido trae su modelo aunque no lo haya elegido el refinador (`modeloAuto: false`).
+      r = { ...(casosLib.ajustarAlCaso(pedido, caso, disponibles[caso]) || pedido), caso, casoPedido: job.casoPedido || casoPedido, ...(modelo ? { modelo, modeloAuto: job.modeloAuto !== false } : {}) };
+      // FEAT-221 — Una que hizo un flujo elegido se repite con ese flujo: se vuelve a validar antes de generar.
+      if (typeof job.flujoRef === 'string' && job.flujoRef) {
+        r.flujoRef = job.flujoRef;
+        if (job.flujoNombre) r.flujoNombre = job.flujoNombre;
+        // El modelo con que se hizo ya no puede: el flujo no se repite con otro (§7).
+        if (job.modelo && !modelo) r.flujoSinModelo = true;
+      }
     } else {
       // FEAT-218 — «Variar esta» de una que eligió el refinador trae su modelo: se queda con él, sin volver a elegir (el pedido
       // de «Variar esta» es «el mismo estilo», y elegir mirando la base la cambiaba de modelo). Si ya no puede, elige el refinador.
@@ -323,14 +336,21 @@ export function crearColaImagenes({
       }
       // FEAT-218 — Los modelos entre los que elige el refinador (o `null`: el fijo, como siempre).
       const candidatos = config.refinar && !fijo ? casosLib.candidatosDe(config, { desdeFoto: conFoto, catalogo: await catalogoPara(config), ...opcionesManual }) : null;
+      // FEAT-221 — Los flujos entre los que elige el refinador, una vez por trabajo (sin refinador no hay quién elija).
+      const elegibles = config.refinar && !fijo && base !== 'fija' && job.destino !== 'taller' ? elegiblesDelTaller() : [];
+      const flujos = elegibles.length ? casosLib.elegiblesDe({
+        elegibles, imagenes: config, catalogo: await catalogoPara(config), candidatos, modeloFijo: config.comfyui.modelo, disponibles, base, destino: job.destino || null,
+        log: (m) => log(`[imagenes] ${job.tareaId}/${job.n}: ${m}`)
+      }) : [];
       r = config.refinar
-        ? await refinador.refinar({ pedido: job.pedido, mensaje: job.mensaje, foto: job.foto, disponibles, candidatos, desdeFoto: conFoto, base, fuerzaAutomatica: config.fuerza_automatica !== false, signal, vision, registrarUso, clave: job.clave, origen: job.origen })
+        ? await refinador.refinar({ pedido: job.pedido, mensaje: job.mensaje, foto: job.foto, disponibles, candidatos, flujos: flujos.length ? flujos : null, desdeFoto: conFoto, base, fuerzaAutomatica: config.fuerza_automatica !== false, signal, vision, registrarUso, clave: job.clave, origen: job.origen })
         : refinador.sinRefinar(job.pedido, { disponibles, desdeFoto: conFoto, base });
       if (r.cancelado || signal.aborted) return error(job, job.codigoCorte || 'cancelada');
       if (fijo && !r.sinCaso) r = { ...r, modelo: fijo, modeloAuto: true };
       // Sin refinar cuando debía: que se vea por qué (el prompt sale en el idioma del alma y con el negativo del perfil).
       if (config.refinar && r.refinado === false) log(`[imagenes] ${job.tareaId}/${job.n}: sin refinar (${String(r.motivo || 'sin motivo').slice(0, 200)}); va el texto del alma`);
       if (r.modeloDescartado) log(`[imagenes] ${job.tareaId}/${job.n}: el refinador eligió "${String(r.modeloDescartado).slice(0, 60)}", que no puede este pedido; va el de siempre.`);
+      if (r.flujoDescartado) log(`[imagenes] ${job.tareaId}/${job.n}: el refinador eligió el flujo "${String(r.flujoDescartado).slice(0, 20)}", que no sirve para este pedido; va el de siempre.`);
       if (r.sinCaso) return sinCaso(disponibles);
     }
 
@@ -351,9 +371,37 @@ export function crearColaImagenes({
     if (!caso) return sinCaso(disponibles);
     const d = disponibles[caso];
     // Solo cuenta como elegido si el caso que quedó usa ese modelo y lo hace ComfyUI.
-    const modeloAuto = Boolean(modeloElegido && casosLib.usaModeloPrincipal(config, caso) && d.proveedores.includes('comfyui'));
-    const hecha = casosLib.ajustarAlCaso(r, caso, d) || r;
-    const { prompt, negativo, proporcion, zona, instruccion, loras, cambio: cuanto = null, fuerza = null } = hecha;
+    const modeloAuto = Boolean(modeloElegido && r.modeloAuto !== false && casosLib.usaModeloPrincipal(config, caso) && d.proveedores.includes('comfyui'));
+    // FEAT-221 — El flujo elegido, otra vez: la propia sigue marcada y vale, el caso quedó en `nueva` y el modelo final sirve.
+    // Si no, el flujo de siempre, con su motivo.
+    let flujoElegido = null;
+    let flujoMotivo = null;
+    let flujoNombre = r.flujoNombre || null;
+    if (r.flujoRef) {
+      const e = config.comfyui.flujo_automatico === false ? null : elegiblesDelTaller().find((x) => x.ref === r.flujoRef) || null;
+      if (e) flujoNombre = e.nombre;
+      const resuelto = e ? flujosLib.flujoDePropia(e.grafo, e.marcas, e.nombre) : null;
+      // Una repetición: con el modelo con que se hizo, o no va.
+      const sinModelo = Boolean(r.flujoSinModelo || (job.flujoRef && r.modelo && !modeloElegido));
+      const compat = resuelto && resuelto.ok && !sinModelo && caso === 'nueva' && d.proveedores.includes('comfyui')
+        ? casosLib.compatibleCon(config, d.modelo, resuelto, await catalogoPara(config), { puedeNueva: d.proveedores[0] === 'comfyui' }) : null;
+      if (compat && compat.ok) flujoElegido = resuelto;
+      else {
+        flujoMotivo = config.comfyui.flujo_automatico === false ? 'la elección del flujo está apagada' : !e ? 'la plantilla ya no se puede elegir'
+          : !resuelto.ok ? resuelto.motivo : sinModelo ? 'el modelo con que se hizo ya no puede' : caso !== 'nueva' ? 'no es una imagen nueva' : !d.proveedores.includes('comfyui') ? 'no la hace ComfyUI' : compat.motivo;
+        flujoMotivo = String(flujoMotivo || 'no sirve').slice(0, 120);
+        log(`[imagenes] ${job.tareaId}/${job.n}: el flujo elegido no va (${flujoMotivo}); va el de siempre.`);
+      }
+      if (!flujoNombre) flujoNombre = 'propia';
+    }
+    // Con un flujo elegido, sin las LoRAs de Ajustes (§4): ni el log ni el turno dicen que se usaron.
+    // Si el flujo elegido no va, vuelven las LoRAs que pidió el refinador para el flujo de siempre (§6).
+    const conLoras = r.flujoRef && !flujoElegido && Array.isArray(r.lorasPedidas) ? { ...r, loras: r.lorasPedidas } : r;
+    const hecha = casosLib.ajustarAlCaso(conLoras, caso, flujoElegido ? { ...d, loras: [], huecos: 0 } : d) || r;
+    let { prompt, negativo, loras } = hecha;
+    const { proporcion, zona, instruccion, cambio: cuanto = null, fuerza = null } = hecha;
+    // La segunda pasada del plugin no va con un flujo elegido; si el perfil la tenía prendida, se dice (salvo que el flujo traiga la suya).
+    let sinHires = Boolean(flujoElegido && perfilesLib.hiresActivo(config, d.perfil) && !(flujoElegido.samplers > 1));
     // FEAT-213 — Con una foto que podía no usarse, la entrada dice lo que pasó.
     const desdeFoto = job.fotoOpcional ? conFoto && caso !== 'nueva' : Boolean(job.desdeFoto);
     const casoPedido = r.casoPedido || caso;
@@ -365,11 +413,16 @@ export function crearColaImagenes({
         ...p, prompt, negativo, proporcion, caso, casoPedido, zona, instruccion, loras: loras.map((l) => l.clave), perfil: conComfy ? d.perfil.id : null,
         cambio: cuanto, fuerza,
         // FEAT-218 — El modelo elegido, para que «otra versión» y reintentar lo repitan.
-        ...(modeloAuto ? { modelo: d.modelo } : {}), modeloAuto
+        ...(modeloAuto ? { modelo: d.modelo } : {}), modeloAuto,
+        // FEAT-221 — El flujo elegido (privado: la galería no lo publica), para «otra versión» y reintentar.
+        flujoRef: flujoElegido ? r.flujoRef : null
       } : null), env);
     } catch {}
     // FEAT-218 — `modeloAuto: false` explícito: un `true` de un intento anterior de esta `n` no sobrevive.
-    transicionImagen(job.tareaId, job.n, { prompt, negativo, ancho, alto, caso, casoPedido, zona: zona || null, instruccion: instruccion || null, perfil: conComfy ? d.perfil.id : null, desdeFoto, cambio: cuanto || undefined, fuerza: fuerza ?? undefined, modeloAuto: false });
+    transicionImagen(job.tareaId, job.n, {
+      prompt, negativo, ancho, alto, caso, casoPedido, zona: zona || null, instruccion: instruccion || null, perfil: conComfy ? d.perfil.id : null, desdeFoto, cambio: cuanto || undefined, fuerza: fuerza ?? undefined, modeloAuto: false,
+      flujoAuto: false, flujoNombre: flujoNombre || undefined, flujoMotivo: flujoMotivo || undefined, sinHires: undefined
+    });
     // FEAT-214 — «Que lo prepare el alma»: no se genera. Queda un preparado para abrir en el taller, solo si lo puede ComfyUI.
     if (job.destino === 'taller') return prepararParaElTaller(job, { caso, casoPedido, d, conComfy, conFoto, prompt, negativo, proporcion, ancho, alto, zona, instruccion, loras, cuanto, fuerza, modeloAuto });
     const tmp = indice.dirTmp(job.clave, env);
@@ -389,15 +442,34 @@ export function crearColaImagenes({
         if (estado !== 'ok') { intentos.push({ proveedor: id, codigo: estado }); continue; }
       }
       const destino = path.join(tmp, `${job.tareaId}-${job.n}-${job.intento}-${id}`);
-      let g;
-      try {
-        g = await p.generar({
-          caso, modelo: d.modelo, perfil: d.perfil, prompt: id === 'antigravity' ? casosLib.recortarParaAgy(prompt) : prompt, negativo, ancho, alto, semilla: job.semilla, fuerza,
-          foto: caso !== 'nueva' && job.foto ? job.foto.ruta : null, zona, instruccion, loras, signal, destino, origen: job.origen, rol: `alma:${job.clave}`
-        });
-      } catch (err) {
-        log(`[imagenes] ${id} lanzó: ${err.message}`);
-        g = { ok: false, codigo: 'error' };
+      const llamar = async () => {
+        try {
+          return await p.generar({
+            caso, modelo: d.modelo, perfil: d.perfil, prompt: id === 'antigravity' ? casosLib.recortarParaAgy(prompt) : prompt, negativo, ancho, alto, semilla: job.semilla, fuerza,
+            foto: caso !== 'nueva' && job.foto ? job.foto.ruta : null, zona, instruccion, loras, signal, destino, origen: job.origen, rol: `alma:${job.clave}`,
+            // FEAT-221 — El flujo elegido, solo para ComfyUI.
+            ...(id === 'comfyui' && flujoElegido ? { flujo: flujoElegido, sinHires } : {})
+          });
+        } catch (err) {
+          log(`[imagenes] ${id} lanzó: ${err.message}`);
+          return { ok: false, codigo: 'error' };
+        }
+      };
+      let g = await llamar();
+      // FEAT-221 — Si el flujo elegido falla (ComfyUI lo rechaza, su historial da error, no deja imagen o le falta un
+      // marcador), una vez más con el flujo de siempre y las LoRAs de hoy. `tiempo` no se reintenta (detalle 7).
+      if (!g.ok && id === 'comfyui' && flujoElegido && !signal.aborted) {
+        if (['fallo-del-flujo', 'flujo-marcador'].includes(g.codigo)) {
+          log(`[imagenes] ${job.tareaId}/${job.n}: el flujo "${flujoNombre}" falló (${g.codigo}); va otra vez con el de siempre.`);
+          limpiarTmp(destino);
+          flujoMotivo = `${flujoNombre} falló`.slice(0, 120);
+          flujoElegido = null;
+          sinHires = false;
+          ({ prompt, negativo, loras } = casosLib.ajustarAlCaso({ ...r, loras: r.lorasPedidas || r.loras || [] }, caso, d) || hecha);
+          try { indice.actualizar(job.clave, job.tareaId, job.n, (x) => (x ? { ...x, prompt, negativo, loras: loras.map((l) => l.clave), flujoRef: null } : null), env); } catch {}
+          transicionImagen(job.tareaId, job.n, { prompt, negativo, flujoMotivo });
+          g = await llamar();
+        } else if (g.codigo === 'tiempo') log(`[imagenes] ${job.tareaId}/${job.n}: el flujo "${flujoNombre}" se pasó del tiempo; no se reintenta.`);
       }
       if (g.colgado) colgadoHasta = Date.now() + ESPERA_COLGADO_MS;
       if (g.ok) { hecho = { ...g, proveedor: id }; break; }
@@ -417,6 +489,9 @@ export function crearColaImagenes({
     }
     // Cortada mientras el proveedor terminaba: lo que devolvió no se guarda ni se manda.
     if (signal.aborted || job.cerrado) { limpiarTmp(hecho.ruta); try { fs.rmSync(hecho.ruta, { force: true }); } catch {} return error(job, job.codigoCorte || 'cancelada'); }
+    // FEAT-221 — Elegido por el refinador solo si la hizo ComfyUI con ese flujo (el mismo patrón que `modeloAuto`).
+    const flujoAuto = Boolean(flujoElegido && hecho.proveedor === 'comfyui');
+    if (flujoElegido && !flujoAuto) { flujoMotivo = 'no la hizo ComfyUI'; sinHires = false; }
 
     // 3. Guardar: se mueve al nombre final, con su archivo de índice.
     const tipo = hecho.tipo || 'image/png';
@@ -446,7 +521,8 @@ export function crearColaImagenes({
         // Con alma_la_ve, la vista queda `pendiente` hasta que la mirada termine: un turno que llega antes no la toma.
         vistaEstado: config.alma_la_ve && !signal.aborted ? 'pendiente' : null, ahora: ahora(), intento: job.intento, num,
         // FEAT-218 — Elegido por el refinador solo si la hizo ComfyUI con ese modelo.
-        modeloAuto: modeloAuto && hecho.proveedor === 'comfyui'
+        modeloAuto: modeloAuto && hecho.proveedor === 'comfyui',
+        flujoRef: flujoAuto ? r.flujoRef : null, flujoNombre: r.flujoRef ? flujoNombre : null, flujoAuto, flujoMotivo, sinHires: flujoAuto && sinHires
       })
     }), env);
     // FEAT-215 — Con una más nueva, la elegida de ese hilo deja de valer.
@@ -458,7 +534,10 @@ export function crearColaImagenes({
       estado: 'lista', num: num || undefined, tipo, ancho: hecho.ancho, alto: hecho.alto, proveedor: hecho.proveedor, modelo: hecho.modelo || null,
       semilla: hecho.semilla ?? null, fotoIgnorada: Boolean(hecho.fotoIgnorada || (conFoto && !job.fotoOpcional && caso === 'nueva')), perfil: hecho.proveedor === 'comfyui' ? d.perfil.id : null,
       loras: Array.isArray(hecho.loras) && hecho.loras.length ? hecho.loras : undefined, sinChequeoZona: hecho.sinChequeoZona ? true : undefined, codigo: null, mensaje: null, terminada: ahora().toISOString(),
-      modeloAuto: modeloAuto && hecho.proveedor === 'comfyui'
+      modeloAuto: modeloAuto && hecho.proveedor === 'comfyui',
+      flujoAuto, flujoNombre: r.flujoRef && flujoNombre ? flujoNombre : undefined, flujoMotivo: flujoMotivo || undefined,
+      // Con un flujo elegido que no fue (reintento, otro proveedor), `false` explícito (§7); sin flujo, nada.
+      sinHires: flujoAuto && sinHires ? true : r.flujoRef ? false : undefined
     });
     job.hecha = true;
     podar(job.clave, job);
@@ -717,7 +796,13 @@ export function crearColaImagenes({
       prompt: priv.prompt || prompt, negativo: priv.negativo ?? e.negativo ?? '', proporcion: priv.proporcion || '1:1',
       ...(priv.caso ? { caso: priv.caso, casoPedido: priv.casoPedido || priv.caso, zona: priv.zona || '', instruccion: priv.instruccion || '', loras: priv.loras || [] } : {}),
       // FEAT-218 — La que eligió el refinador se repite con el mismo modelo (si todavía puede).
-      ...(priv.modeloAuto === true && typeof priv.modelo === 'string' && priv.modelo ? { modelo: priv.modelo } : {})
+      ...(priv.modeloAuto === true && typeof priv.modelo === 'string' && priv.modelo ? { modelo: priv.modelo } : {}),
+      // FEAT-221 — Y con el mismo flujo, si lo eligió el refinador (se vuelve a validar antes de generar).
+      ...(typeof priv.flujoRef === 'string' && /^propia:[a-z0-9]{16}$/.test(priv.flujoRef) ? {
+        flujoRef: priv.flujoRef, ...(typeof priv.flujoNombre === 'string' && priv.flujoNombre ? { flujoNombre: priv.flujoNombre.slice(0, 80) } : {}),
+        // El modelo de la imagen, aunque no lo haya elegido el refinador (`modeloAuto: false`): el flujo se repite con él (§7).
+        ...(typeof priv.modelo === 'string' && priv.modelo ? { modelo: priv.modelo, modeloAuto: priv.modeloAuto === true } : {})
+      } : {})
     };
   }
 
@@ -857,7 +942,7 @@ export function crearColaImagenes({
 export function camposDeImagen({
   archivo, tipo, foto = null, hilo = null, externo, sha256, prompt = '', negativo = '', proporcion = null, semilla = null, perfil = null, proveedor, modelo = null,
   ancho = null, alto = null, bytes, cambio = null, fuerza = null, lorasUsadas = [], vistaEstado = null, ahora = new Date(), intento = 1, num = null,
-  modeloAuto = false
+  modeloAuto = false, flujoRef = null, flujoNombre = null, flujoAuto = false, flujoMotivo = null, sinHires = false
 }) {
   return {
     archivo, tipo, fotoRuta: foto ? foto.ruta : null, fotoSegura: Boolean(foto && foto.segura),
@@ -866,6 +951,10 @@ export function camposDeImagen({
     proveedor, modelo: modelo || null, ancho, alto, bytes, cambio, fuerza,
     // FEAT-218 — Si el modelo lo eligió el refinador (`false` explícito: el de un intento anterior no sobrevive).
     modeloAuto: modeloAuto === true,
+    // FEAT-221 — El flujo que eligió el refinador: `flujoRef` es privado; los otros los muestra la galería. `flujo` (sin
+    // sufijo) es otra cosa: la carpeta del grafo de una imagen del taller (FEAT-214).
+    flujoRef: typeof flujoRef === 'string' && flujoRef ? flujoRef : null, flujoNombre: typeof flujoNombre === 'string' && flujoNombre ? flujoNombre.slice(0, 80) : null,
+    flujoAuto: flujoAuto === true, flujoMotivo: typeof flujoMotivo === 'string' && flujoMotivo ? flujoMotivo.slice(0, 120) : null, sinHires: sinHires === true,
     lorasUsadas: Array.isArray(lorasUsadas) ? lorasUsadas : [],
     lista: true, vista: null, vistaOrden: false, vistaEntregada: false, vistaEstado, vistaDesde: ahora.toISOString(),
     // La hora del archivo nuevo: un reintento de una imagen vieja no queda primero para la poda.

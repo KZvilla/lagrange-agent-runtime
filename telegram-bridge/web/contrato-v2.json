@@ -561,6 +561,24 @@
                 "type": "boolean",
                 "description": "FEAT-218 — true si el modelo lo eligió el refinador entre los candidatos."
               },
+              "flujoNombre": {
+                "type": "string",
+                "maxLength": 80,
+                "description": "FEAT-221 — El nombre de la plantilla propia que eligió el refinador (también cuando falló y fue el flujo de siempre)."
+              },
+              "flujoAuto": {
+                "type": "boolean",
+                "description": "FEAT-221 — true si la imagen la hizo ComfyUI con el flujo que eligió el refinador."
+              },
+              "flujoMotivo": {
+                "type": "string",
+                "maxLength": 120,
+                "description": "FEAT-221 — Por qué se usó el flujo de siempre en lugar del elegido."
+              },
+              "sinHires": {
+                "type": "boolean",
+                "description": "FEAT-221 — true si el perfil tenía la segunda pasada del plugin y el flujo elegido no la lleva."
+              },
               "prompt": {
                 "type": "string",
                 "nullable": true,
