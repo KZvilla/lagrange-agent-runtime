@@ -100,8 +100,11 @@ async function main() {
         const legado = estadoDaemon({ dataDir: dir });
         fs.unlinkSync(path.join(dir, 'bridge.lock'));
         const sinLock = estadoDaemon({ dataDir: dir });
+        const tardio = datosDeLock('solo', { ahora: Date.parse('2026-11-28T19:00:11.000Z'), uptime: 208.7 });
+        const ahoraMismo = Date.parse(datosDeLock('solo').startedAt) - (Date.now() - process.uptime() * 1000);
         const lock = { pid: 42, startedAt: 'ayer' };
         console.log('RESULTADO ' + JSON.stringify({
+          tardio: tardio.startedAt, ahoraMismo,
           escrito, conRol: conRol.rol, viejo: viejo.rol, legado: legado.rol, sinLock: sinLock.rol,
           soloSolo: mensajeLockOcupado({ lock: { ...lock, rol: 'solo' }, file: 'f', rolActual: 'solo', dataDir: dir }),
           nodoNodo: mensajeLockOcupado({ lock: { ...lock, rol: 'nodo' }, file: 'f', rolActual: 'nodo', dataDir: dir }),
@@ -110,6 +113,8 @@ async function main() {
       `, { dataDir: dir });
       check('se ejecuta', !r.error, r.error);
       if (r.error) return;
+      check('startedAt es la hora en que nació el proceso, no la del lock (3,5 min esperando a KeePassXC)', r.tardio === '2026-11-28T18:56:42.300Z', r.tardio);
+      check('startedAt del proceso real: a menos de 1 s de su inicio', Math.abs(r.ahoraMismo) < 1000, String(r.ahoraMismo));
       check('el JSON del lock lleva rol', r.escrito.rol === 'nodo' && Number.isInteger(r.escrito.pid));
       check('estadoDaemon devuelve el rol del lock', r.conRol === 'nodo', r.conRol);
       check('un lock JSON sin rol se lee solo', r.viejo === 'solo', r.viejo);

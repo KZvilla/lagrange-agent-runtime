@@ -578,11 +578,17 @@ function acquireLock({ rol = 'solo' } = {}) {
   fs.writeFileSync(LOCK_FILE, JSON.stringify(datosDeLock(rol)), 'utf8');
 }
 
-/** Lo que guarda `bridge.lock`. BE-053: con el rol, que leen `estadoDaemon` y el MCP. */
-export function datosDeLock(rol = 'solo') {
+/**
+ * Lo que guarda `bridge.lock`. BE-053: con el rol, que leen `estadoDaemon` y el MCP.
+ *
+ * `startedAt` es la hora en que nació el proceso, no la del lock: Desktop y la terminal la comparan con la hora de inicio
+ * del PID (hasta 2 minutos de diferencia) para saber que el lock es de ese proceso. El lock se toma después de esperar a
+ * KeePassXC, que puede tardar minutos; con la hora del lock, lo veían «detenido» con el daemon vivo.
+ */
+export function datosDeLock(rol = 'solo', { ahora = Date.now(), uptime = process.uptime() } = {}) {
   return {
     pid: process.pid,
-    startedAt: new Date().toISOString(),
+    startedAt: new Date(ahora - Math.round(uptime * 1000)).toISOString(),
     ...arranqueActual(),
     exe: process.execPath,
     rol

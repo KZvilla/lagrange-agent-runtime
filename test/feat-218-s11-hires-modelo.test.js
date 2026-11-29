@@ -174,6 +174,32 @@ async function main() {
     check('latente: 20 s más que sin hires (×3); con modelo: 30 s más (×4)', [sin, lat, mod].every((x) => x.codigo === 'tiempo') && lat.ms - sin.ms === 20000 && mod.ms - sin.ms === 30000, JSON.stringify({ sin, lat, mod }));
   });
 
+  await group('generar: la línea de daemon.log de una imagen lista', async () => {
+    const lista = async (sec, { ancho = 1024, alto = 1344, loras = [] } = {}) => {
+      const logs = [];
+      let t = 5_000_000;
+      const resp = (cuerpo) => ({ ok: true, status: 200, json: async () => cuerpo });
+      const fetchImpl = async (url) => {
+        const u = new URL(url);
+        if (u.pathname === '/prompt') return resp({ prompt_id: 'p1', node_errors: {} });
+        if (u.pathname === '/queue') return resp({ queue_running: [], queue_pending: [] });
+        if (u.pathname === '/history/p1') { t += 41_000; return resp({ p1: { status: { completed: true }, outputs: { 9: { images: [{ filename: 'a.png', subfolder: '', type: 'output' }] } } } }); }
+        if (u.pathname === '/view') return { ok: true, status: 200, arrayBuffer: async () => PNG.buffer.slice(PNG.byteOffset, PNG.byteOffset + PNG.length) };
+        return resp({});
+      };
+      const p = crearComfyui({ config: sec, catalogoDe: () => null, fetchImpl, ahora: () => t, esperar: async () => {}, log: (m) => logs.push(m) });
+      const r = await p.generar({ caso: 'nueva', modelo: WAI, perfil: PI, prompt: 'un faro secreto', ancho, alto, loras, destino: path.join(raiz, `lista-${logs.length}-${Math.random()}`) });
+      return { r, linea: logs.find((l) => l.startsWith('[imagenes] Lista')) || '', logs };
+    };
+    const lat = await lista(conHires(null));
+    check('hires por latente: el método, la escala y el tamaño pedido', lat.r.ok && lat.linea === `[imagenes] Lista (nueva): perfil sdxl-illustrious, modelo ${WAI}, 8×8, hires por latente ×1.5 (nearest-exact) desde 1024×1344, flujo sdxl/nueva-hires, 41 s.`, lat.linea || JSON.stringify(lat.logs));
+    const mod = await lista(conHires(), { loras: [{ clave: 'a', archivo: 'a.safetensors', fuerza: 0.8 }] });
+    check('con modelo: el archivo del modelo, y las LoRA', mod.linea.includes(`hires con modelo ${US} ×1.5 desde 1024×1344`) && mod.linea.includes('flujo sdxl/nueva-hires-modelo, 1 LoRA,'), mod.linea);
+    const sin = await lista(config());
+    check('sin hires', sin.linea.includes(', sin hires, flujo sdxl/nueva,'), sin.linea);
+    check('el prompt no va al log', [lat, mod, sin].every((x) => !x.logs.some((l) => l.includes('faro'))));
+  });
+
   // ------------------------------------------------------------ catálogo
   await group('El catálogo: upscalers', async () => {
     const info = { UpscaleModelLoader: { input: { required: { model_name: ['COMBO', { multiselect: false, options: [US, 'RealESRGAN_x4plus.pth'] }] } } }, KSampler: { input: { required: {} } } };
