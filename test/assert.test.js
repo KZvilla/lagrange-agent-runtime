@@ -40,6 +40,12 @@ async function main() {
     check('y avisa que no llegó a report()', colgada.stdout.includes(AVISO), colgada.stdout);
     check('y avisa una sola vez', colgada.stdout.split(AVISO).length === 2, colgada.stdout);
 
+    // Con la salida a un pipe beforeExit no se repite solo: otro listener que
+    // agenda trabajo una vez lo vuelve a disparar. El aviso sale igual una vez.
+    const rearma = correr(`let n = 0; process.on('beforeExit', () => { if (n++ < 1) setTimeout(() => {}, 1); }); check('x', true);`);
+    check('si el bucle se rearma, avisa una sola vez', rearma.stdout.split(AVISO).length === 2, rearma.stdout);
+    check('y sale distinto de cero', rearma.status !== 0 && rearma.status !== null, String(rearma.status));
+
     const sinReport = correr(`check('se rompió', false, 'detalle');`);
     check('un FAIL sin report() sale distinto de cero', sinReport.status !== 0 && sinReport.status !== null, String(sinReport.status));
     check('y nombra el FAIL con el formato del arnés', sinReport.stdout.includes('  FAIL  se rompió — detalle'), sinReport.stdout);
@@ -61,6 +67,7 @@ async function main() {
 
     const tardeBien = correr(`report(); setTimeout(() => check('tarde', true), 5);`);
     check('si pasa, sale en 0', tardeBien.status === 0, String(tardeBien.status));
+    check('y no imprime nada después del resumen', !tardeBien.stdout.includes('tarde'), tardeBien.stdout);
   });
 
   await group('BE-182 - el resumen de gates nombra los FAIL nuevos', () => {
