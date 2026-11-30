@@ -109,6 +109,8 @@ export function crearBiblioteca({ dir, log = () => {}, refValida }) {
         }
         const marcas = marcasValidas(it.marcas);
         if (marcas && b.items[k].elegible) b.items[k].marcas = marcas;
+        // FEAT-222 — Solo `true` cuenta: sin el campo, la plantilla va con las LoRAs de Ajustes.
+        if (it.sinLoras === true) b.items[k].sinLoras = true;
       }
       cuantos++;
     }
@@ -119,7 +121,7 @@ export function crearBiblioteca({ dir, log = () => {}, refValida }) {
   function escribir(b) {
     const items = {};
     for (const [k, it] of Object.entries(b.items)) {
-      if (!it.carpeta && !it.usos && !it.usada && !it.ultima && !it.elegible && !it.para && !it.marcas) continue;
+      if (!it.carpeta && !it.usos && !it.usada && !it.ultima && !it.elegible && !it.para && !it.marcas && !it.sinLoras) continue;
       items[k] = it;
     }
     fs.mkdirSync(dir, { recursive: true });

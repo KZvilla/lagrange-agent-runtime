@@ -297,6 +297,21 @@ function clavesDe(texto) {
   return salida.filter(Boolean);
 }
 
+/**
+ * FEAT-222 — La clave de una LoRA como se compara: sin tildes ni marcas, en minúsculas, recortada y con un solo espacio entre
+ * palabras. Dos claves son la misma si dan lo mismo («Gótico» y «gotico»): lo que devuelve el refinador, las repetidas de Ajustes.
+ */
+const claveNormal = (s) => String(s ?? '').normalize('NFD').replace(/\p{M}/gu, '').toLowerCase().trim().replace(/\s+/g, ' ');
+const mismaClave = (a, b) => claveNormal(a) === claveNormal(b);
+/** FEAT-222 — La LoRA de `lista` con esa clave: la exacta y, si no hay, la única que da lo mismo normalizada (dos: ninguna). */
+function buscarLora(lista, clave) {
+  if (!Array.isArray(lista) || typeof clave !== 'string') return null;
+  const exacta = lista.find((x) => x && x.clave === clave);
+  if (exacta) return exacta;
+  const parecidas = lista.filter((x) => x && mismaClave(x.clave, clave));
+  return parecidas.length === 1 ? parecidas[0] : null;
+}
+
 /** FEAT-220 — La palabra clave de una LoRA: hasta 120, en una línea, sin `{{`/`}}`, con al menos una etiqueta con letra o dígito. */
 const MAX_PALABRA = 120;
 const CONTROLES_PALABRA = /[\u0000-\u001f\u007f-\u009f]/;
@@ -448,6 +463,6 @@ function perfilDe(imagenes, modelo, catalogo = null, { cargaSugerida = null } = 
 module.exports = {
   FAMILIAS, CARGA_DE_FAMILIA, CASOS, PROPORCIONES, ESTILOS, NEGATIVOS, RESERVADAS, RE_ID, MAX_PROPIOS, PERFILES,
   formaDeArchivo, validarPerfil, perfil, perfilesEfectivos, perfilDePartida, idPorNombre, enLista, cargasEnCatalogo, pareceUnet, perfilDe,
-  MAX_FIJO, MAX_SEGURO, claveEtiqueta, etiquetasDe, unirEtiquetas, quitarEtiquetas, clavesDe, seguroActivo, componerPrompt, sinFijas, MAX_PALABRA, formaDePalabra,
+  claveNormal, mismaClave, buscarLora, MAX_FIJO, MAX_SEGURO, claveEtiqueta, etiquetasDe, unirEtiquetas, quitarEtiquetas, clavesDe, seguroActivo, componerPrompt, sinFijas, MAX_PALABRA, formaDePalabra,
   HIRES_ESCALA, HIRES_FUERZA, hiresActivo, hiresDe, mismoArchivo, METODOS_LATENTE, METODO_LATENTE, hiresModeloDe
 };

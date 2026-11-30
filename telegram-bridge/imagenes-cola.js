@@ -350,7 +350,7 @@ export function crearColaImagenes({
       // Sin refinar cuando debía: que se vea por qué (el prompt sale en el idioma del alma y con el negativo del perfil).
       if (config.refinar && r.refinado === false) log(`[imagenes] ${job.tareaId}/${job.n}: sin refinar (${String(r.motivo || 'sin motivo').slice(0, 200)}); va el texto del alma`);
       if (r.modeloDescartado) log(`[imagenes] ${job.tareaId}/${job.n}: el refinador eligió "${String(r.modeloDescartado).slice(0, 60)}", que no puede este pedido; va el de siempre.`);
-      if (r.flujoDescartado) log(`[imagenes] ${job.tareaId}/${job.n}: el refinador eligió el flujo "${String(r.flujoDescartado).slice(0, 20)}", que no sirve para este pedido; va el de siempre.`);
+      if (r.flujoDescartado) log(`[imagenes] ${job.tareaId}/${job.n}: el refinador eligió el flujo "${String(r.flujoDescartado).slice(0, 20)}", que no sirve para este pedido${r.flujoMotivo ? ` (${String(r.flujoMotivo).slice(0, 120)})` : ''}; va el de siempre.`);
       if (r.sinCaso) return sinCaso(disponibles);
     }
 
@@ -375,12 +375,13 @@ export function crearColaImagenes({
     // FEAT-221 — El flujo elegido, otra vez: la propia sigue marcada y vale, el caso quedó en `nueva` y el modelo final sirve.
     // Si no, el flujo de siempre, con su motivo.
     let flujoElegido = null;
-    let flujoMotivo = null;
+    // FEAT-222 — Un flujo descartado al refinar con su motivo (pediste LoRAs y no las usa): el turno lo dice.
+    let flujoMotivo = !r.flujoRef && r.flujoDescartado && typeof r.flujoMotivo === 'string' && r.flujoMotivo ? r.flujoMotivo.slice(0, 120) : null;
     let flujoNombre = r.flujoNombre || null;
     if (r.flujoRef) {
       const e = config.comfyui.flujo_automatico === false ? null : elegiblesDelTaller().find((x) => x.ref === r.flujoRef) || null;
       if (e) flujoNombre = e.nombre;
-      const resuelto = e ? flujosLib.flujoDePropia(e.grafo, e.marcas, e.nombre) : null;
+      const resuelto = e ? flujosLib.flujoDePropia(e.grafo, e.marcas, e.nombre, { conLoras: e.conLoras !== false }) : null;
       // Una repetición: con el modelo con que se hizo, o no va.
       const sinModelo = Boolean(r.flujoSinModelo || (job.flujoRef && r.modelo && !modeloElegido));
       const compat = resuelto && resuelto.ok && !sinModelo && caso === 'nueva' && d.proveedores.includes('comfyui')
@@ -394,10 +395,10 @@ export function crearColaImagenes({
       }
       if (!flujoNombre) flujoNombre = 'propia';
     }
-    // Con un flujo elegido, sin las LoRAs de Ajustes (§4): ni el log ni el turno dicen que se usaron.
-    // Si el flujo elegido no va, vuelven las LoRAs que pidió el refinador para el flujo de siempre (§6).
+    // FEAT-222 — Con un flujo elegido, las LoRAs del modelo (`lorasModelo`) en los huecos que le agregó `flujoDePropia`
+    // (ninguno en una plantilla sin LoRAs). Si el flujo elegido no va, vuelven las que pidió el refinador (FEAT-221 §6).
     const conLoras = r.flujoRef && !flujoElegido && Array.isArray(r.lorasPedidas) ? { ...r, loras: r.lorasPedidas } : r;
-    const hecha = casosLib.ajustarAlCaso(conLoras, caso, flujoElegido ? { ...d, loras: [], huecos: 0 } : d) || r;
+    const hecha = casosLib.ajustarAlCaso(conLoras, caso, flujoElegido ? { ...d, loras: Array.isArray(d.lorasModelo) ? d.lorasModelo : [], huecos: flujoElegido.huecos.length } : d) || r;
     let { prompt, negativo, loras } = hecha;
     const { proporcion, zona, instruccion, cambio: cuanto = null, fuerza = null } = hecha;
     // La segunda pasada del plugin no va con un flujo elegido; si el perfil la tenía prendida, se dice (salvo que el flujo traiga la suya).
@@ -522,7 +523,7 @@ export function crearColaImagenes({
         vistaEstado: config.alma_la_ve && !signal.aborted ? 'pendiente' : null, ahora: ahora(), intento: job.intento, num,
         // FEAT-218 — Elegido por el refinador solo si la hizo ComfyUI con ese modelo.
         modeloAuto: modeloAuto && hecho.proveedor === 'comfyui',
-        flujoRef: flujoAuto ? r.flujoRef : null, flujoNombre: r.flujoRef ? flujoNombre : null, flujoAuto, flujoMotivo, sinHires: flujoAuto && sinHires
+        flujoRef: flujoAuto ? r.flujoRef : null, flujoNombre: r.flujoRef || flujoMotivo ? flujoNombre : null, flujoAuto, flujoMotivo, sinHires: flujoAuto && sinHires
       })
     }), env);
     // FEAT-215 — Con una más nueva, la elegida de ese hilo deja de valer.
@@ -535,7 +536,7 @@ export function crearColaImagenes({
       semilla: hecho.semilla ?? null, fotoIgnorada: Boolean(hecho.fotoIgnorada || (conFoto && !job.fotoOpcional && caso === 'nueva')), perfil: hecho.proveedor === 'comfyui' ? d.perfil.id : null,
       loras: Array.isArray(hecho.loras) && hecho.loras.length ? hecho.loras : undefined, sinChequeoZona: hecho.sinChequeoZona ? true : undefined, codigo: null, mensaje: null, terminada: ahora().toISOString(),
       modeloAuto: modeloAuto && hecho.proveedor === 'comfyui',
-      flujoAuto, flujoNombre: r.flujoRef && flujoNombre ? flujoNombre : undefined, flujoMotivo: flujoMotivo || undefined,
+      flujoAuto, flujoNombre: (r.flujoRef || flujoMotivo) && flujoNombre ? flujoNombre : undefined, flujoMotivo: flujoMotivo || undefined,
       // Con un flujo elegido que no fue (reintento, otro proveedor), `false` explícito (§7); sin flujo, nada.
       sinHires: flujoAuto && sinHires ? true : r.flujoRef ? false : undefined
     });

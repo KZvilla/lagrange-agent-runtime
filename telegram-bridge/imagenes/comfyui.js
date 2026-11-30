@@ -194,17 +194,19 @@ export function armarPedido({ seccion, caso = 'nueva', modelo, perfil, pedido = 
  */
 export function lineaDeImagen({ caso, perfil, modelo, resuelto, datos, hires, pedida, real, loras = 0, palabras = 0, segundos = 0, sinHires = false }) {
   const tam = (m) => `${m.ancho}×${m.alto}`;
+  // FEAT-220/222 — Cuántas LoRAs y palabras entraron (nada con cero).
+  const cuentas = `${loras ? `, ${loras} LoRA` : ''}${palabras ? `, ${palabras} ${palabras === 1 ? 'palabra' : 'palabras'}` : ''}`;
   // FEAT-221 — Un flujo que eligió el refinador (`elegido`, no `propio`: un flujo propio de FEAT-212 sigue diciendo «flujo propio»).
   if (resuelto.elegido) {
     const pasada = sinHires ? '; sin la segunda pasada del plugin' : '';
-    return `[imagenes] Lista (${caso}): perfil ${perfil.id}, modelo ${sinRutas(String(modelo))}, ${tam(real)}, flujo ${sinRutas(String(resuelto.nombre || 'propia'))} (lo eligió el refinador)${pasada}, ${Math.round(segundos)} s.`;
+    return `[imagenes] Lista (${caso}): perfil ${perfil.id}, modelo ${sinRutas(String(modelo))}, ${tam(real)}, flujo ${sinRutas(String(resuelto.nombre || 'propia'))} (lo eligió el refinador)${pasada}${cuentas}, ${Math.round(segundos)} s.`;
   }
   const segunda = resuelto.propio ? 'flujo propio'
     : hires === 'modelo' ? `hires con modelo ${datos.hires_modelo} ×${datos.hires_escala} desde ${tam(pedida)}`
       : hires === 'latente' ? `hires por latente ×${datos.hires_escala} (${datos.hires_metodo}) desde ${tam(pedida)}`
         : 'sin hires';
   const flujo = resuelto.propio ? sinRutas(String(resuelto.nombre || 'propio')) : resuelto.nombre;
-  return `[imagenes] Lista (${caso}): perfil ${perfil.id}, modelo ${sinRutas(String(modelo))}, ${tam(real)}, ${segunda}, flujo ${flujo}${loras ? `, ${loras} LoRA` : ''}${palabras ? `, ${palabras} ${palabras === 1 ? 'palabra' : 'palabras'}` : ''}, ${Math.round(segundos)} s.`;
+  return `[imagenes] Lista (${caso}): perfil ${perfil.id}, modelo ${sinRutas(String(modelo))}, ${tam(real)}, ${segunda}, flujo ${flujo}${cuentas}, ${Math.round(segundos)} s.`;
 }
 
 /** FEAT-214 — Sube una foto al `input` de ComfyUI con un nombre al azar. El nombre como lo usa un `LoadImage`. */

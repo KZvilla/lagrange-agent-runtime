@@ -1333,12 +1333,15 @@ export function crearTaller({
         id: `propia:${m[1]}`, nombre: d.nombre, caso: null, perfil: null, modelo: null, conBase: d.conBase, baseImagen: d.baseImagen,
         disponible: Boolean(catalogo) && !faltan.length && !sinModelo, motivo: !catalogo ? 'ComfyUI no respondió' : faltan.length ? 'faltan nodos de ComfyUI' : sinModelo ? 'falta el modelo' : null, creada: d.creada,
         conDisposicion: d.conDisposicion, conWorkflow: d.conWorkflow, conDisposicionWorkflow: d.conDisposicionWorkflow, ...(d.origen ? { origen: d.origen } : {}),
-        ...biblio.datosDe(b, `propia:${m[1]}`), ...elegibilidad(d, b.items[`propia:${m[1]}`])
+        ...biblio.datosDe(b, `propia:${m[1]}`), ...elegibilidad(d, b.items[`propia:${m[1]}`]),
+        // FEAT-222 — Si las LoRAs de Ajustes entran cuando el refinador la elige (solo en las propias).
+        conLoras: !(b.items[`propia:${m[1]}`] && b.items[`propia:${m[1]}`].sinLoras)
       });
     }
     for (const k of [...cacheFilas.keys()]) if (!vistas.has(k)) cacheFilas.delete(k);
     // FEAT-221 — `flujos` es la señal del modal: el plugin sabe que el refinador elija entre las propias.
-    return { ok: true, plantillas: lista, biblioteca: { carpetas: b.carpetas }, flujos: { tope: flujosLib.TOPE_FLUJOS } };
+    // FEAT-222 — `loras`: y que con una elegida entren las LoRAs de Ajustes (la casilla «Con LoRAs»).
+    return { ok: true, plantillas: lista, biblioteca: { carpetas: b.carpetas }, flujos: { tope: flujosLib.TOPE_FLUJOS, loras: true } };
   }
 
   /** FEAT-221 — Si el refinador puede elegir esta propia: `motivoNoElegible`, qué nodos hace falta elegir y los de texto. */
@@ -1380,7 +1383,7 @@ export function crearTaller({
       const m = /^propia:([a-z0-9]{16})$/.exec(k);
       if (!m || !it.elegible || !it.para) continue;
       const g = grafoDePropia(m[1]);
-      if (g) salida.push({ ref: k, nombre: g.nombre, para: it.para, grafo: g.grafo, marcas: it.marcas || null });
+      if (g) salida.push({ ref: k, nombre: g.nombre, para: it.para, grafo: g.grafo, marcas: it.marcas || null, conLoras: !it.sinLoras });
     }
     return salida;
   }
@@ -1388,7 +1391,9 @@ export function crearTaller({
   /**
    * FEAT-221 — `POST /taller/biblioteca:elegible` con `{ id, elegible, para?, marcas? }`. Con `true`: una propia que existe,
    * con «para qué sirve», que `validarPropia` acepta con las `marcas` del cuerpo (las que se escriben) y sin pasar el tope
-   * (409). Con `false`: se borran `elegible` y `marcas`, y `para` queda. `{ ok, id, elegible, para }`.
+   * (409). Con `false`: se borran `elegible` y `marcas`, y `para` queda. `{ ok, id, elegible, para, conLoras }`.
+   * FEAT-222 — `conLoras?` (con `true`): `false` guarda `sinLoras`, `true` lo borra; sin la clave, queda lo guardado (un
+   * Desktop que no la conoce no la pisa). Con `false` se ignora y `sinLoras` se conserva, como `para`.
    */
   function elegible(c = {}) {
     const ap = activo(); if (ap) return ap;
@@ -1400,9 +1405,10 @@ export function crearTaller({
       return biblio.con((b) => {
         const it = b.items[c.id];
         if (it) { delete it.elegible; delete it.marcas; }
-        return { ok: true, id: c.id, elegible: false, para: it && it.para ? it.para : null };
+        return { ok: true, id: c.id, elegible: false, para: it && it.para ? it.para : null, conLoras: !(it && it.sinLoras) };
       }, { critico: true });
     }
+    if (c.conLoras !== undefined && typeof c.conLoras !== 'boolean') return no(400, 'conLoras', 'conLoras tiene que ser true o false.');
     const d = derivadoDePropia(m[1]);
     if (!d) return no(404, 'no-existe', 'Esa plantilla ya no está.');
     const malPara = flujosLib.formaDePara(c.para);
@@ -1423,7 +1429,8 @@ export function crearTaller({
       it.elegible = true;
       it.para = c.para.trim();
       if (marcas) it.marcas = marcas; else delete it.marcas;
-      return { ok: true, id: c.id, elegible: true, para: it.para };
+      if (c.conLoras === false) it.sinLoras = true; else if (c.conLoras === true) delete it.sinLoras;
+      return { ok: true, id: c.id, elegible: true, para: it.para, conLoras: !it.sinLoras };
     }, { critico: true });
   }
 

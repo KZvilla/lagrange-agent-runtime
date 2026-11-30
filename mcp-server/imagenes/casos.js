@@ -170,6 +170,8 @@ function disponiblesDe(imagenes, { desdeFoto = false, catalogo = null, manual = 
     salida[caso] = {
       proveedores, afuera, modelo: e.modelo, perfil: e.perfil, huecos: conComfy ? e.resuelto.huecos.length : 0,
       loras: conComfy && e.resuelto.huecos.length ? lorasDe(imagenes, e.perfil.plantillas, e.modelo) : [],
+      // FEAT-222 — Las del modelo aunque el flujo de siempre no tenga huecos: las usa una propia elegida, que sí los tiene.
+      lorasModelo: conComfy ? lorasDe(imagenes, e.perfil.plantillas, e.modelo) : [],
       tope: topeDelPrompt(proveedores, e.perfil), motivo, resuelto: conComfy ? e.resuelto : null,
       // FEAT-216 — Con ComfyUI: lo que el sistema agrega al prompt (la consigna se lo dice al refinador). Sin ComfyUI
       // nadie lo agrega.
@@ -260,7 +262,8 @@ function ajustarAlCaso(r, caso, d) {
   const pedidas = (Array.isArray(r.loras) ? r.loras : []).map((l) => (typeof l === 'string' ? l : l && l.clave)).filter((l) => typeof l === 'string');
   const loras = [];
   for (const clave of pedidas) {
-    const l = d.loras.find((x) => x.clave === clave);
+    // FEAT-222 — Sin distinguir mayúsculas, tildes ni espacios: «micro detalles» es «Micro detalles» (la exacta primero).
+    const l = perfiles.buscarLora(d.loras, clave);
     if (l && !loras.includes(l) && loras.length < Math.min(d.huecos, flujos.MAX_HUECOS)) loras.push(l);
   }
   // FEAT-213 — La fuerza de una variación, según cuánto cambia. Una que ya viene (se repite, o ya pasó por acá) se respeta.
@@ -331,7 +334,8 @@ function elegiblesDe({ elegibles = [], imagenes, catalogo = null, candidatos = n
   for (const e of elegibles.slice(0, flujos.TOPE_FLUJOS)) {
     if (!e || typeof e.ref !== 'string') continue;
     const nombre = String(e.nombre || '').slice(0, 80);
-    const resuelto = flujos.flujoDePropia(e.grafo, e.marcas || null, nombre);
+    const conLoras = e.conLoras !== false;
+    const resuelto = flujos.flujoDePropia(e.grafo, e.marcas || null, nombre, { conLoras });
     if (!resuelto.ok) { log(`el flujo "${nombre}" no se ofrece: ${resuelto.motivo}`); continue; }
     const faltan = flujos.literalesFaltantes(resuelto.flujo, catalogo);
     if (faltan.length) { log(`el flujo "${nombre}" no se ofrece: ComfyUI no tiene ${faltan.length === 1 ? 'un archivo' : `${faltan.length} archivos`} que usa`); continue; }
@@ -342,7 +346,7 @@ function elegiblesDe({ elegibles = [], imagenes, catalogo = null, candidatos = n
     // Detalle 6 — El fijo también cuenta cuando hay candidatos.
     if (fijoNueva && compatibleCon(imagenes, modeloFijo, resuelto, catalogo, { puedeNueva: true }).ok) compatibles.push(FIJO);
     if (!compatibles.length) { log(`el flujo "${nombre}" no se ofrece: ningún modelo sirve para él`); continue; }
-    salida.push({ clave: `w${salida.length + 1}`, ref: e.ref, nombre, para: String(e.para || '').slice(0, 200), compatibles });
+    salida.push({ clave: `w${salida.length + 1}`, ref: e.ref, nombre, para: String(e.para || '').slice(0, 200), compatibles, conLoras });
   }
   return salida;
 }

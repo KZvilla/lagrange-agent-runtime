@@ -158,10 +158,11 @@ async function main() {
     const g = propia();
     const antes = JSON.stringify(g);
     const r = F.flujoDePropia(g, null, 'Retratos');
-    check('el resuelto que consume armarPedido', r.ok && r.propio === true && r.elegido === true && r.salida === '9' && r.huecos.length === 0 && r.nombre === 'Retratos');
+    // FEAT-222 — Con los 4 huecos de LoRA; sin LoRAs (`conLoras: false`), ninguno, como en 2.29.
+    check('el resuelto que consume armarPedido', r.ok && r.propio === true && r.elegido === true && r.salida === '9' && r.huecos.length === 4 && r.nombre === 'Retratos' && F.flujoDePropia(propia(), null, 'Retratos', { conLoras: false }).huecos.length === 0);
     check('prompt, negativo, semilla, tamaño y modelo como marcadores', r.flujo[6].inputs.text === '{{prompt}}' && r.flujo[7].inputs.text === '{{negativo}}' && r.flujo[3].inputs.seed === '{{semilla}}' && r.flujo[5].inputs.width === '{{ancho}}' && r.flujo[5].inputs.height === '{{alto}}' && r.flujo[4].inputs.ckpt_name === '{{modelo}}');
     check('lo demás queda literal (pasos, cfg, sampler)', r.flujo[3].inputs.steps === 25 && r.flujo[3].inputs.cfg === 6 && r.flujo[3].inputs.sampler_name === 'euler');
-    check('marcadores, literal, tipo y samplers', r.marcadores.join() === 'alto,ancho,modelo,negativo,prompt,semilla' && r.literal === WAI && r.tipo === 'checkpoint' && r.samplers === 1);
+    check('marcadores, literal, tipo y samplers', r.marcadores.filter((m) => !m.startsWith('lora_')).join() === 'alto,ancho,modelo,negativo,prompt,semilla' && r.marcadores.filter((m) => m.startsWith('lora_')).length === 8 && r.literal === WAI && r.tipo === 'checkpoint' && r.samplers === 1, r.marcadores.join());
     check('el grafo original no cambia', JSON.stringify(g) === antes);
     const f = F.flujoDePropia(propiaFlux(), null, 'Flux');
     check('Flux: {{unet}} y sin {{negativo}}', f.ok && f.flujo[1].inputs.unet_name === '{{unet}}' && !f.marcadores.includes('negativo') && f.flujo[12].inputs.seed === '{{semilla}}');
@@ -243,7 +244,8 @@ async function main() {
     check('con flujos: el JSON pide "flujo" (y "modelo")', con.includes('"loras": [], "modelo": "<model key>", "flujo": "<workflow key, or empty>"}.'));
     check('la línea del flujo, con sus modelos (el fijo como «the usual model»)', con.includes('- "w1" (Retratos): retratos de estudio. Works with models: "wai-nsfw-illustrious-17", "ponydiffusionv6xl", "sd_xl_base_1.0", the usual model.'));
     check('después de «Models:» y antes de «Cases:» (detalle 11)', con.indexOf('Models:') < con.indexOf('Workflows:') && con.indexOf('Workflows:') < con.indexOf('Cases:'));
-    check('las reglas: que lo nombre el usuario, vacío si no hay uno mejor y sin LoRAs (detalle 8)', /names one of these workflows, use it/.test(con) && /Leave "flujo" empty/.test(con) && /LoRAs are not used with these workflows/.test(con));
+    // FEAT-222 — Las LoRAs también entran, salvo en una plantilla «(no LoRAs)».
+    check('las reglas: que lo nombre el usuario, vacío si no hay uno mejor y las LoRAs (FEAT-222)', /names one of these workflows, use it/.test(con) && /Leave "flujo" empty/.test(con) && /LoRAs work with these workflows too/.test(con) && /do not choose a workflow marked \(no LoRAs\)/.test(con) && !/LoRAs are not used/.test(con));
     const sin = R.consigna(C.disponiblesDe(config({}, { modelo: BASE }), auto), { flujos: [{ ...flujos[0], compatibles: [C.FIJO] }] });
     check('sin candidatos: en lugar de «Models:», con «the current model»', sin.includes('Works with the current model.') && !sin.includes('Models:') && sin.includes('"loras": [], "flujo": "<workflow key, or empty>"}.') && sin.indexOf('Workflows:') < sin.indexOf('Cases:'));
   });
@@ -256,7 +258,9 @@ async function main() {
     const w = { clave: 'w1', ref: 'propia:aaaaaaaaaaaaaaaa', nombre: 'Retratos', compatibles: ['ponydiffusionv6xl', C.FIJO] };
     const s = (o, extra = {}) => R.sanear({ caso: 'nueva', prompt: 'a fox', ...o }, { disponibles: disp, candidatos: cands, flujos: [w], ...extra });
     const a = s({ flujo: 'W1', modelo: 'ponydiffusionv6xl', loras: ['acuarela'] });
-    check('el flujo y un candidato compatible: ese, con modeloAuto, flujoRef y sin LoRAs', a.flujoRef === w.ref && a.flujoAuto === true && a.modelo === PONY && a.modeloAuto === true && a.loras.length === 0 && a.flujoNombre === 'Retratos' && a.caso === 'nueva', JSON.stringify(a));
+    check('el flujo y un candidato compatible: ese, con modeloAuto, flujoRef y la LoRA (FEAT-222)', a.flujoRef === w.ref && a.flujoAuto === true && a.modelo === PONY && a.modeloAuto === true && a.loras.length === 1 && a.loras[0].clave === 'acuarela' && a.flujoNombre === 'Retratos' && a.caso === 'nueva', JSON.stringify(a));
+    const sl = s({ flujo: 'w1', modelo: 'ponydiffusionv6xl', loras: ['acuarela'] }, { flujos: [{ ...w, conLoras: false }] });
+    check('una plantilla sin LoRAs: sin LoRAs, como en 2.29', sl.flujoRef === w.ref && sl.loras.length === 0 && sl.lorasPedidas.join() === 'acuarela', JSON.stringify(sl));
     const b = s({ flujo: 'w1', modelo: 'wai-nsfw-illustrious-17' });
     check('un candidato que no es compatible: el primero de compatibles', b.flujoRef && b.modelo === PONY && b.modeloAuto === true);
     const c = R.sanear({ caso: 'nueva', prompt: 'a fox', flujo: 'w1' }, { disponibles: disp, candidatos: cands, flujos: [{ ...w, compatibles: [C.FIJO] }] });
@@ -276,7 +280,9 @@ async function main() {
     const pi = P.PERFILES.get('sdxl-illustrious');
     const flujo = F.flujoDePropia(propia(), null, 'Retratos');
     const a = armarPedido({ seccion: cfg, caso: 'nueva', modelo: PONY, perfil: pi, pedido: { prompt: 'a fox', negativo: 'blurry', ancho: 832, alto: 1216 }, loras: [{ clave: 'x', archivo: 'x.safetensors', fuerza: 1 }], flujo });
-    check('usa el flujo, sin hires del plugin y sin LoRAs', a.ok && a.resuelto === flujo && !a.hires && a.usadas.length === 0);
+    check('usa el flujo, sin hires del plugin y con la LoRA en un hueco (FEAT-222)', a.ok && a.resuelto === flujo && !a.hires && a.usadas.length === 1);
+    const sinL = armarPedido({ seccion: cfg, caso: 'nueva', modelo: PONY, perfil: pi, pedido: { prompt: 'a fox', negativo: 'blurry', ancho: 832, alto: 1216 }, loras: [{ clave: 'x', archivo: 'x.safetensors', fuerza: 1 }], flujo: F.flujoDePropia(propia(), null, 'Retratos', { conLoras: false }) });
+    check('una plantilla sin LoRAs: ninguna', sinL.ok && sinL.usadas.length === 0);
     check('los datos de una nueva, con el prefijo y el negativo fijo del perfil una sola vez', a.datos.prompt.split(pi.prompt.prefijo || '§').length <= 2 && a.datos.negativo.includes('blurry') && a.datos.modelo === PONY && a.datos.ancho === 832);
     const l = lineaDeImagen({ caso: 'nueva', perfil: pi, modelo: PONY, resuelto: flujo, datos: a.datos, hires: false, pedida: { ancho: 832, alto: 1216 }, real: { ancho: 832, alto: 1216 }, segundos: 12, sinHires: true });
     check('la línea: «lo eligió el refinador» y «sin la segunda pasada del plugin»', l === `[imagenes] Lista (nueva): perfil sdxl-illustrious, modelo ${PONY}, 832×1216, flujo Retratos (lo eligió el refinador); sin la segunda pasada del plugin, 12 s.`, l);
@@ -395,9 +401,9 @@ async function main() {
     await termina(id);
     const e = entrada(id);
     const priv = indice.leer(clave, id, 1);
-    check('a generar llegan el flujo (el resuelto), sin LoRAs, y sinHires (el perfil tenía hires)', c.vistos[0].flujo && c.vistos[0].flujo.elegido === true && c.vistos[0].loras.length === 0 && c.vistos[0].sinHires === true, JSON.stringify(c.vistos[0] && { loras: c.vistos[0].loras, sinHires: c.vistos[0].sinHires }));
+    check('a generar llegan el flujo (el resuelto), la LoRA (FEAT-222) y sinHires (el perfil tenía hires)', c.vistos[0].flujo && c.vistos[0].flujo.elegido === true && c.vistos[0].loras.length === 1 && c.vistos[0].sinHires === true, JSON.stringify(c.vistos[0] && { loras: c.vistos[0].loras, sinHires: c.vistos[0].sinHires }));
     check('la entrada del turno: flujoAuto, flujoNombre y sinHires', e.estado === 'lista' && e.flujoAuto === true && e.flujoNombre === 'Retratos' && e.sinHires === true && !e.flujoMotivo && !e.loras);
-    check('el índice: flujoRef (privado), flujoNombre, flujoAuto, sinHires', priv.flujoRef === REF && priv.flujoNombre === 'Retratos' && priv.flujoAuto === true && priv.sinHires === true && priv.loras.length === 0);
+    check('el índice: flujoRef (privado), flujoNombre, flujoAuto, sinHires', priv.flujoRef === REF && priv.flujoNombre === 'Retratos' && priv.flujoAuto === true && priv.sinHires === true && priv.loras.join() === 'acuarela');
     const fila = crearGaleria({ cola, registro, leerConfig: () => cfgCola() }).listar({ alma: clave }).imagenes.find((i) => i.tareaId === id);
     check('la galería: los cuatro, nunca flujoRef', fila.flujoNombre === 'Retratos' && fila.flujoAuto === true && fila.sinHires === true && fila.flujoMotivo === null && !('flujoRef' in fila));
     // «Otra versión»: el mismo flujo, validado otra vez.
@@ -429,7 +435,7 @@ async function main() {
     const e = entrada(id);
     const priv = indice.leer(clave, id, 1);
     check('falla el flujo: una vez más sin él', c.vistos.length === 2 && c.vistos[0].flujo && !c.vistos[1].flujo && e.estado === 'lista');
-    check('el primero sin LoRAs; el reintento con las que pidió el refinador (ronda 1)', c.vistos[0].loras.length === 0 && c.vistos[1].loras.length === 1 && c.vistos[1].loras[0].clave === 'acuarela' && priv.loras.join() === 'acuarela', JSON.stringify(c.vistos.map((v) => v.loras)));
+    check('el primero con la LoRA (FEAT-222); el reintento con las que pidió el refinador (ronda 1)', c.vistos[0].loras.length === 1 && c.vistos[1].loras.length === 1 && c.vistos[1].loras[0].clave === 'acuarela' && priv.loras.join() === 'acuarela', JSON.stringify(c.vistos.map((v) => v.loras)));
     // Desmarcada mientras refinaba: el de siempre, con las LoRAs.
     const c5 = prov('comfyui');
     const id5 = nuevaTarea();

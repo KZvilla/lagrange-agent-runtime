@@ -18,6 +18,7 @@
 const visionReal = require('./vision.js');
 const casos = require('./casos.js');
 const perfilesLib = require('./perfiles.js');
+const flujosLib = require('./flujos.js');
 
 const { PROPORCIONES, CASOS } = casos;
 
@@ -60,7 +61,7 @@ function consigna(disponibles, { base = null, fuerzaAutomatica = false, candidat
   if (candidatos && candidatos.length) return consignaConCandidatos(disponibles, { base, fuerzaAutomatica, candidatos, conFoto, flujos });
   const lineas = cabeza(disponibles, { base, fuerzaAutomatica, conFlujo: Boolean(flujos && flujos.length) });
   // FEAT-221 — Sin candidatos, el bloque de los flujos va en lugar de «Models:», antes de los casos.
-  lineas.push(...lineasDeFlujos(flujos, null));
+  lineas.push(...lineasDeFlujos(flujos, null, disponibles));
   lineas.push('', 'Cases:');
   for (const caso of CASOS) {
     const d = disponibles[caso];
@@ -128,20 +129,25 @@ function lineaDelJson(linea, { conModelo = false, conFlujo = false } = {}) {
  * FEAT-221 — El bloque «Workflows:»: una línea por flujo, con su clave (`w1`…), su nombre, para qué sirve y con qué modelos
  * va. `null` o vacío: ninguna línea. Con candidatos, `casos.FIJO` se nombra como el modelo de siempre.
  */
-function lineasDeFlujos(flujos, candidatos) {
+function lineasDeFlujos(flujos, candidatos, disponibles = null) {
   if (!Array.isArray(flujos) || !flujos.length) return [];
   const lineas = ['', 'Workflows:'];
   for (const f of flujos) {
     const con = candidatos && candidatos.length
       ? `Works with models: ${f.compatibles.map((k) => (k === casos.FIJO ? 'the usual model' : `"${k}"`)).join(', ')}.`
       : 'Works with the current model.';
-    lineas.push(`- "${f.clave}" (${f.nombre}): ${f.para}. ${con}`);
+    lineas.push(`- "${f.clave}" (${f.nombre}): ${f.para}. ${con}${f.conLoras === false ? ' (no LoRAs)' : ''}`);
   }
   lineas.push('A workflow is only used for "nueva". If the user\'s message names one of these workflows, use it.');
   lineas.push('Leave "flujo" empty when no workflow is clearly better; the usual flow is used.');
-  // Detalle 8 — Con un flujo elegido, las LoRAs de Ajustes no entran.
-  // Las del flujo de siempre igual se piden: si el flujo elegido falla o no va, vuelven (§6).
-  lineas.push('LoRAs are not used with these workflows; still fill "loras" as usual: they are used if the usual flow ends up being used.');
+  // FEAT-222 — Con un flujo elegido también entran las LoRAs de Ajustes, salvo en una plantilla «(no LoRAs)».
+  lineas.push('LoRAs work with these workflows too, except the ones marked (no LoRAs); fill "loras" as usual.');
+  lineas.push('If the user\'s message asks for specific LoRAs, do not choose a workflow marked (no LoRAs).');
+  // El flujo de siempre sin huecos no las ofrece en su perfil: las del modelo, para las plantillas que sí las usan.
+  const d = disponibles && disponibles.nueva;
+  if (d && !(d.huecos && d.loras.length) && Array.isArray(d.lorasModelo) && d.lorasModelo.length && flujos.some((f) => f.conLoras !== false)) {
+    lineas.push(`LoRAs you may add to "loras" with a workflow not marked (no LoRAs) (at most ${flujosLib.MAX_HUECOS}, only when the request asks for that look): ${d.lorasModelo.map((l) => `"${l.clave}"`).join(', ')}.`);
+  }
   return lineas;
 }
 const SOBRE_MODELO_FOTO = 'When a photo is attached and the case uses it, also choose by the photo\'s style (for example drawn or anime versus photographic).';
@@ -167,7 +173,7 @@ function consignaConCandidatos(disponibles, { base, fuerzaAutomatica, candidatos
     if (!igualA) perfilesVistos.set(d.perfil.id, c.clave);
   }
   // FEAT-221 (detalle 11) — Después de «Models:» y antes de los casos.
-  lineas.push(...lineasDeFlujos(flujos, candidatos));
+  lineas.push(...lineasDeFlujos(flujos, candidatos, disponibles));
   lineas.push('', 'Cases:');
   for (const caso of CASOS) {
     const cubre = candidatos.some((c) => c.puede.includes(caso));
@@ -220,8 +226,33 @@ function parsearSalida(texto) {
 
 const texto = (v) => (typeof v === 'string' ? v.trim() : '');
 
+const RE_LORA = /(?<![\p{L}\p{N}])loras?(?![\p{L}\p{N}])/u;
+const escaparRe = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+
+/**
+ * FEAT-222 — Las claves de `lista` que nombra el mensaje del usuario: solo si dice «lora» o «loras» como palabra, y la clave
+ * (normalizada como `claveNormal`) aparece entera, entre bordes de letra o número. «estilo gótico» no pide la LoRA «Gótico».
+ */
+function lorasDelMensaje(mensaje, lista) {
+  const m = perfilesLib.claveNormal(mensaje);
+  if (!m || !Array.isArray(lista) || !lista.length || !RE_LORA.test(m)) return [];
+  const salida = [];
+  for (const l of lista) {
+    const k = l && perfilesLib.claveNormal(l.clave);
+    if (k && !salida.includes(l.clave) && new RegExp(`(?<![\\p{L}\\p{N}])${escaparRe(k)}(?![\\p{L}\\p{N}])`, 'u').test(m)) salida.push(l.clave);
+  }
+  return salida;
+}
+
+/** FEAT-222 — Las LoRAs que se piden: primero las que nombra el mensaje (de `lista`), después las del refinador. */
+function conLasNombradas(o, mensaje, lista) {
+  const nombradas = lorasDelMensaje(mensaje, lista);
+  if (!nombradas.length) return o;
+  return { ...o, loras: [...nombradas, ...(Array.isArray(o.loras) ? o.loras : [])] };
+}
+
 /** La salida del refinador, con su caso bajado y cada campo limpio. `null` si no queda prompt; `{ sinCaso }` si no hay ningún caso. */
-function sanear(o, { disponibles, candidatos = null, desdeFoto = false, base = null, fuerzaAutomatica = false, flujos = null }) {
+function sanear(o, { disponibles, candidatos = null, desdeFoto = false, base = null, fuerzaAutomatica = false, flujos = null, mensaje = '' }) {
   const pedidoCaso = CASOS.includes(o.caso) ? o.caso : desdeFoto && base !== 'opcional' ? 'variacion' : 'nueva';
   const casoPedido = base === 'fija' && pedidoCaso === 'nueva' ? 'variacion' : pedidoCaso;
   const campos = { zona: texto(o.zona), instruccion: texto(o.instruccion), prompt: texto(o.prompt) };
@@ -231,11 +262,18 @@ function sanear(o, { disponibles, candidatos = null, desdeFoto = false, base = n
   // `compatibles`. Solo para una `nueva` que sigue siendo `nueva` después de bajar; si no, se descarta y todo sigue como hoy.
   const claveFlujo = Array.isArray(flujos) && flujos.length ? texto(o.flujo).toLowerCase() : '';
   const flujo = claveFlujo ? flujos.find((f) => f.clave === claveFlujo) || null : null;
-  if (flujo) {
-    const conFlujo = casoPedido === 'nueva' && base !== 'fija' ? conElFlujo(o, flujo, { disponibles, candidatos, campos, opciones, fuerzaAutomatica }) : null;
+  // FEAT-222 (b) — Una plantilla sin LoRAs no va si el mensaje nombra LoRAs que el modelo tiene: se descarta con su motivo
+  // y la imagen sale por el flujo de siempre, con esas LoRAs.
+  let motivoLoras = null;
+  if (flujo && flujo.conLoras === false) {
+    const delModelo = [disponibles, ...(Array.isArray(candidatos) ? candidatos.map((c) => c.disponibles) : [])].flatMap((x) => (x && x.nueva && Array.isArray(x.nueva.lorasModelo) ? x.nueva.lorasModelo : []));
+    if (lorasDelMensaje(mensaje, delModelo).length) motivoLoras = `pediste LoRAs y «${flujo.nombre}» no las usa`.slice(0, 120);
+  }
+  if (flujo && !motivoLoras) {
+    const conFlujo = casoPedido === 'nueva' && base !== 'fija' ? conElFlujo(o, flujo, { disponibles, candidatos, campos, opciones, fuerzaAutomatica, mensaje }) : null;
     if (conFlujo) return { ...conFlujo, casoPedido };
   }
-  const descartado = flujo ? { flujoDescartado: flujo.clave, flujoNombre: flujo.nombre } : claveFlujo ? { flujoDescartado: claveFlujo.slice(0, 20) } : {};
+  const descartado = flujo ? { flujoDescartado: flujo.clave, flujoNombre: flujo.nombre, ...(motivoLoras ? { flujoMotivo: motivoLoras } : {}) } : claveFlujo ? { flujoDescartado: claveFlujo.slice(0, 20) } : {};
   // FEAT-218 — El modelo: la clave que eligió el refinador entre los candidatos. Si el elegido no puede el caso pedido y
   // el fijo sí, va el fijo sin bajar el caso (un retoque no se vuelve variación porque el elegido no retoca).
   const clave = texto(o.modelo).toLowerCase();
@@ -249,7 +287,7 @@ function sanear(o, { disponibles, candidatos = null, desdeFoto = false, base = n
   const caso = casos.bajarCaso(casoPedido, usar, campos, opciones);
   if (!caso) return { sinCaso: true, casoPedido };
   // FEAT-213 — La fuerza la calcula el código: de la salida solo vale `cambio`, y solo con el interruptor prendido.
-  const r = casos.ajustarAlCaso({ ...o, fuerza: undefined, cambio: fuerzaAutomatica ? o.cambio : undefined }, caso, usar[caso]);
+  const r = casos.ajustarAlCaso({ ...conLasNombradas(o, mensaje, usar[caso].loras), fuerza: undefined, cambio: fuerzaAutomatica ? o.cambio : undefined }, caso, usar[caso]);
   if (!r) return null;
   const modelo = conElegido ? { modelo: elegido.archivo, modeloAuto: true } : elegido ? { modeloDescartado: elegido.clave } : {};
   return { ...r, caso, casoPedido, ...modelo, ...descartado };
@@ -257,10 +295,11 @@ function sanear(o, { disponibles, candidatos = null, desdeFoto = false, base = n
 
 /**
  * FEAT-221 — El refinado con un flujo aceptado: el modelo es el candidato que eligió si está en `compatibles`; si no (o no
- * eligió), el primero de `compatibles`; `casos.FIJO` es el de siempre (`modeloAuto: false`, sin `modelo`). Sin las LoRAs de
- * Ajustes. `null` si el caso no queda en `nueva` con ese modelo.
+ * eligió), el primero de `compatibles`; `casos.FIJO` es el de siempre (`modeloAuto: false`, sin `modelo`). `null` si el caso
+ * no queda en `nueva` con ese modelo.
+ * FEAT-222 — Con las LoRAs de Ajustes del modelo (`lorasModelo`), salvo en una plantilla sin LoRAs.
  */
-function conElFlujo(o, flujo, { disponibles, candidatos, campos, opciones, fuerzaAutomatica }) {
+function conElFlujo(o, flujo, { disponibles, candidatos, campos, opciones, fuerzaAutomatica, mensaje = '' }) {
   const clave = texto(o.modelo).toLowerCase();
   const deCandidato = (k) => (k !== casos.FIJO && Array.isArray(candidatos) ? candidatos.find((c) => c.clave === k) || null : null);
   const k = clave && flujo.compatibles.includes(clave) ? clave : flujo.compatibles[0];
@@ -269,11 +308,16 @@ function conElFlujo(o, flujo, { disponibles, candidatos, campos, opciones, fuerz
   const usar = cand ? cand.disponibles : disponibles;
   const caso = casos.bajarCaso('nueva', usar, campos, opciones);
   if (caso !== 'nueva') return null;
-  const r = casos.ajustarAlCaso({ ...o, loras: [], fuerza: undefined, cambio: fuerzaAutomatica ? o.cambio : undefined }, caso, { ...usar[caso], loras: [], huecos: 0 });
+  const d = usar[caso];
+  const lorasModelo = Array.isArray(d.lorasModelo) ? d.lorasModelo : [];
+  const pedidas = conLasNombradas(o, mensaje, lorasModelo);
+  const conLoras = flujo.conLoras !== false;
+  const r = casos.ajustarAlCaso({ ...pedidas, ...(conLoras ? {} : { loras: [] }), fuerza: undefined, cambio: fuerzaAutomatica ? o.cambio : undefined }, caso,
+    { ...d, loras: conLoras ? lorasModelo : [], huecos: conLoras ? flujosLib.MAX_HUECOS : 0 });
   if (!r) return null;
   return { ...r, caso, ...(cand ? { modelo: cand.archivo, modeloAuto: true } : { modeloAuto: false }), flujoRef: flujo.ref, flujoNombre: flujo.nombre, flujoAuto: true,
-    // Si el flujo falla y se vuelve al de siempre, las LoRAs que pidió (normalmente ninguna: la consigna se lo dice).
-    lorasPedidas: Array.isArray(o.loras) ? o.loras.slice(0, 8) : [] };
+    // Si el flujo falla y se vuelve al de siempre, las LoRAs que pidió (con las que nombró el mensaje).
+    lorasPedidas: Array.isArray(pedidas.loras) ? pedidas.loras.slice(0, 8) : [] };
 }
 
 /** Sin refinador: el texto del alma, con la misma limpieza por perfil. `motivo`, por qué (al log de la cola). */
@@ -315,7 +359,7 @@ async function refinar({ pedido, mensaje = '', foto = null, disponibles, candida
       registrarUso({ tool: 'refinador_imagen', motor: 'opencode-go', rol: clave ? `alma:${clave}` : 'imagen', modelo: r.modelo || null, modeloReal: r.modelo || null, esfuerzo: null, conversationId: null, duracion: (Date.now() - inicio) / 1000, usage: r.uso || null, error: null, costoUsd: null, origen, cuota: null });
     } catch {}
     const o = parsearSalida(r.texto);
-    const limpio = o && sanear(o, { disponibles, candidatos, desdeFoto, base, fuerzaAutomatica, flujos });
+    const limpio = o && sanear(o, { disponibles, candidatos, desdeFoto, base, fuerzaAutomatica, flujos, mensaje: String(mensaje || '').slice(0, 1000) });
     if (limpio) return { ...limpio, refinado: true, conFoto: intento.conFoto };
     motivo = 'el refinador respondió algo que no es el JSON pedido';
     break; // respondió pero no parsea: el texto del alma
@@ -323,4 +367,4 @@ async function refinar({ pedido, mensaje = '', foto = null, disponibles, candida
   return sinRefinar(pedido, { disponibles, desdeFoto, base, motivo });
 }
 
-module.exports = { PROPORCIONES, ESTILOS, consigna, parsearSalida, sanear, sinRefinar, refinar, lineaDelJson, lineasDeFlujos };
+module.exports = { PROPORCIONES, ESTILOS, consigna, parsearSalida, sanear, sinRefinar, refinar, lineaDelJson, lineasDeFlujos, lorasDelMensaje };

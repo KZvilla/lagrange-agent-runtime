@@ -181,7 +181,14 @@ function validarLoras(v, { tolerante = false } = {}) {
     if (m) return mal(`.${i}.archivo`, m);
     const clave = typeof l.clave === 'string' ? l.clave.trim() : '';
     if (!RE_CLAVE_LORA.test(clave)) return mal(`.${i}.clave`, 'tiene que tener de 1 a 30 letras, números o espacios');
-    if (claves.has(clave.toLowerCase())) return mal(`.${i}.clave`, 'está repetida');
+    // FEAT-222 — Al leer, una repetida se descarta con aviso y las demás LoRAs quedan (antes una repetida hacía ignorar
+    // la lista entera). Repetida sigue siendo sin importar las mayúsculas: «Gótico» y «Gotico» son claves distintas, y
+    // `buscarLora` prefiere la exacta.
+    if (claves.has(clave.toLowerCase())) {
+      if (!tolerante) return mal(`.${i}.clave`, 'está repetida');
+      avisos.push(`imagenes.comfyui.loras.${i}.clave «${clave}» repite otra; ese LoRA no se usa`);
+      continue;
+    }
     claves.add(clave.toLowerCase());
     if (!Array.isArray(l.familias) || !l.familias.length || !l.familias.every((f) => perfiles.FAMILIAS.includes(f)) || new Set(l.familias).size !== l.familias.length) return mal(`.${i}.familias`, `tiene que ser una lista de ${perfiles.FAMILIAS.join(', ')}`);
     if (!Number.isFinite(l.fuerza) || l.fuerza < 0 || l.fuerza > 2) return mal(`.${i}.fuerza`, 'tiene que ser un número de 0 a 2');
