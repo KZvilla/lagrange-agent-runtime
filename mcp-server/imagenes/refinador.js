@@ -236,10 +236,21 @@ const escaparRe = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 function lorasDelMensaje(mensaje, lista) {
   const m = perfilesLib.claveNormal(mensaje);
   if (!m || !Array.isArray(lista) || !lista.length || !RE_LORA.test(m)) return [];
-  const salida = [];
+  const borde = (k, flags) => new RegExp(`(?<![\\p{L}\\p{N}])${escaparRe(k)}(?![\\p{L}\\p{N}])`, flags);
+  // Por clave normalizada: dos claves que normalizan igual («Gótico» y «Gotico») solo valen si el mensaje trae una tal cual.
+  const grupos = new Map();
   for (const l of lista) {
     const k = l && perfilesLib.claveNormal(l.clave);
-    if (k && !salida.includes(l.clave) && new RegExp(`(?<![\\p{L}\\p{N}])${escaparRe(k)}(?![\\p{L}\\p{N}])`, 'u').test(m)) salida.push(l.clave);
+    if (!k || !borde(k, 'u').test(m)) continue;
+    if (!grupos.has(k)) grupos.set(k, []);
+    if (!grupos.get(k).includes(l.clave)) grupos.get(k).push(l.clave);
+  }
+  const salida = [];
+  const crudo = String(mensaje || '').replace(/\s+/g, ' ');
+  for (const claves of grupos.values()) {
+    if (claves.length === 1) { salida.push(claves[0]); continue; }
+    const exactas = claves.filter((c) => borde(c.trim().replace(/\s+/g, ' '), 'u').test(crudo));
+    if (exactas.length === 1) salida.push(exactas[0]);
   }
   return salida;
 }

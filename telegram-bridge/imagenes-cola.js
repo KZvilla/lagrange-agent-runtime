@@ -322,6 +322,10 @@ export function crearColaImagenes({
       if (typeof job.flujoRef === 'string' && job.flujoRef) {
         r.flujoRef = job.flujoRef;
         if (job.flujoNombre) r.flujoNombre = job.flujoNombre;
+        // FEAT-222 — Las claves de la imagen, sin resolver: con el flujo se resuelven contra las del modelo (`lorasModelo`,
+        // aunque el de siempre no tenga huecos); si el flujo no va, vuelven como las pedidas para el de siempre.
+        r.loras = Array.isArray(job.loras) ? job.loras : [];
+        r.lorasPedidas = r.loras;
         // El modelo con que se hizo ya no puede: el flujo no se repite con otro (§7).
         if (job.modelo && !modelo) r.flujoSinModelo = true;
       }

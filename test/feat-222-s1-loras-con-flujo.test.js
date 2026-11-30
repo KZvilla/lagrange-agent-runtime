@@ -100,6 +100,11 @@ async function main() {
     conPropia[3].inputs.model = ['20', 0]; conPropia[6].inputs.clip = ['20', 1]; conPropia[7].inputs.clip = ['20', 1];
     const r3 = F.flujoDePropia(conPropia, null, 'x');
     check('una LoRA propia queda después de los huecos, y puenteado es el original', igual(r3.flujo[20].inputs.model, [r3.huecos[3], 0]) && r3.flujo[20].inputs.lora_name === 'mia.safetensors' && puenteaIgual(conPropia));
+    // Auditoría de la implementación (3) — CLIPSetLastLayer entre el cargador y los textos, y un ModelSampling* al sampler.
+    const conCapa = propia({ extra: { 21: { class_type: 'CLIPSetLastLayer', inputs: { stop_at_clip_layer: -2, clip: ['4', 1] } }, 22: { class_type: 'ModelSamplingDiscrete', inputs: { sampling: 'v_prediction', zsnr: false, model: ['4', 0] } } } });
+    conCapa[6].inputs.clip = ['21', 0]; conCapa[7].inputs.clip = ['21', 0]; conCapa[3].inputs.model = ['22', 0];
+    const r7 = F.flujoDePropia(conCapa, null, 'x');
+    check('CLIPSetLastLayer y ModelSampling toman el último hueco; los textos siguen en la capa; puenteado, el original', igual(r7.flujo[21].inputs.clip, [r7.huecos[3], 1]) && igual(r7.flujo[22].inputs.model, [r7.huecos[3], 0]) && igual(r7.flujo[6].inputs.clip, ['21', 0]) && puenteaIgual(conCapa));
     // Un par literal no es un id libre.
     const conLiteral = propia({ extra: { 15: { class_type: 'Nota', inputs: { tam: [30, 0] } } } });
     const r4 = F.flujoDePropia(conLiteral, null, 'x');
@@ -183,7 +188,10 @@ async function main() {
     check('4 del refinador + 1 nombrada: entra la nombrada', h2.loras.length === 4 && h2.loras[0].clave === 'Gótico' && h2.lorasPedidas[0] === 'Gótico', JSON.stringify(h2.loras.map((l) => l.clave)));
     const sr = R.sinRefinar('a fox', { disponibles: disp, mensaje: 'con la lora acuarela' });
     check('sin refinador: la nombrada entra', sr.loras.map((l) => l.clave).join() === 'Acuarela');
-    check('sin mensaje: como antes',s({ flujo: 'w1', loras: ['acuarela'] }).loras.map((l) => l.clave).join() === 'Acuarela');
+    // Auditoría de la implementación (2) — Dos claves que normalizan igual: la mención tal cual elige esa; otra, ninguna.
+    const dobles = [{ clave: 'Gótico' }, { clave: 'Gotico' }, { clave: 'Acuarela' }];
+    check('dos claves parecidas: «gotico» ninguna, «Gotico» esa', R.lorasDelMensaje('la lora gotico y la acuarela', dobles).join() === 'Acuarela' && R.lorasDelMensaje('la lora Gotico', dobles).join() === 'Gotico' && R.lorasDelMensaje('lora Gótico', dobles).join() === 'Gótico');
+    check('sin mensaje: como antes', s({ flujo: 'w1', loras: ['acuarela'] }).loras.map((l) => l.clave).join() === 'Acuarela');
     // F2 — El flujo de siempre sin huecos: la propia igual las lleva (lorasModelo).
     const sinHuecos = { ...disp, nueva: { ...disp.nueva, loras: [], huecos: 0 } };
     const e = R.sanear({ caso: 'nueva', prompt: 'a fox', flujo: 'w1', loras: ['Acuarela'] }, { disponibles: sinHuecos, flujos: [w] });
@@ -210,7 +218,7 @@ async function main() {
     const fila = () => t.plantillas().plantillas.find((x) => x.id === g.id);
     const lista = t.plantillas();
     check('plantillas(): la señal flujos.loras, conLoras true por defecto y nada en las plugin:', lista.flujos.loras === true && lista.flujos.tope === 6 && fila().conLoras === true && !('conLoras' in lista.plantillas.find((x) => x.id === 'plugin:nueva')));
-    check('400 con conLoras que no es booleano', t.elegible({ id: g.id, elegible: true, para: 'pinturas', conLoras: 'no' }).motivo === 'conLoras');
+    check('400 con conLoras que no es booleano (también al desmarcar)', t.elegible({ id: g.id, elegible: true, para: 'pinturas', conLoras: 'no' }).motivo === 'conLoras' && t.elegible({ id: g.id, elegible: false, conLoras: 'si' }).motivo === 'conLoras');
     const apagada = t.elegible({ id: g.id, elegible: true, para: 'pinturas', conLoras: false });
     check('conLoras false: lo guarda y lo responde', apagada.ok && apagada.conLoras === false && fila().conLoras === false && t.flujosElegibles()[0].conLoras === false);
     check('sin la clave (un Desktop 0.30): se conserva', t.elegible({ id: g.id, elegible: true, para: 'pinturas 2' }).conLoras === false && fila().conLoras === false);
@@ -264,6 +272,23 @@ async function main() {
     armar({ provs: { comfyui: c4 }, cfg: cfgCola, ref: elige('w1', []), logs }).encolar({ tareaId: id4, clave, pedido: 'un cuadro', mensaje: 'hacelo con la lora acuarela' });
     await termina(id4);
     const e4 = entrada(id4);
+    // Auditoría de la implementación (1) — El de siempre sin huecos (un flujo propio de FEAT-212): la propia elegida
+    // lleva la LoRA, y «otra versión» también.
+    const sinHuecos = path.join(raiz, 'sin-huecos.json');
+    const g0 = propia();
+    g0[4].inputs.ckpt_name = '{{modelo}}'; g0[6].inputs.text = '{{prompt}}'; g0[7].inputs.text = '{{negativo}}'; g0[3].inputs.seed = '{{semilla}}';
+    fs.writeFileSync(sinHuecos, JSON.stringify(g0));
+    const cfgSin = () => { const c = cfgCola(); c.comfyui.flujos = { sdxl: { nueva: { archivo: sinHuecos, salida: null } } }; return c; };
+    check('el de siempre de la prueba no tiene huecos (loras vacío, lorasModelo no)', C.disponiblesDe(cfgSin(), auto).nueva.loras.length === 0 && C.disponiblesDe(cfgSin(), auto).nueva.lorasModelo.length === 1);
+    elegibles = [unElegible()];
+    const c5 = prov('comfyui');
+    const id5 = nuevaTarea();
+    armar({ provs: { comfyui: c5 }, cfg: cfgSin, ref: elige('w1') }).encolar({ tareaId: id5, clave, pedido: 'un cuadro' });
+    await termina(id5);
+    const c6 = prov('comfyui');
+    const o6 = armar({ provs: { comfyui: c6 }, cfg: cfgSin, ref: elige('') }).otra(id5, 1);
+    await termina(id5, o6.n);
+    check('sin huecos en el de siempre: la primera y otra versión llevan la LoRA', c5.vistos[0].flujo && c5.vistos[0].loras.map((l) => l.clave).join() === 'Acuarela' && c6.vistos[0] && c6.vistos[0].flujo && c6.vistos[0].loras.map((l) => l.clave).join() === 'Acuarela', JSON.stringify([c5.vistos[0] && c5.vistos[0].loras, c6.vistos[0] && c6.vistos[0].loras]));
     check('(b) sin LoRAs y el mensaje nombra una: el de siempre, con la LoRA y el motivo en el turno', !c4.vistos[0].flujo && c4.vistos[0].loras.map((l) => l.clave).join() === 'Acuarela' && e4.flujoAuto === false && /pediste LoRAs/.test(e4.flujoMotivo) && e4.flujoNombre === 'Pintura' && logs.some((l) => /pediste LoRAs/.test(l)), JSON.stringify({ e4, logs }));
   });
 }

@@ -1401,6 +1401,7 @@ export function crearTaller({
     const m = /^propia:([a-z0-9]{16})$/.exec(String(c.id || ''));
     if (!m) return no(400, 'id', 'Solo una plantilla propia la puede elegir el refinador.');
     if (typeof c.elegible !== 'boolean') return no(400, 'elegible', 'elegible tiene que ser true o false.');
+    if (c.conLoras !== undefined && typeof c.conLoras !== 'boolean') return no(400, 'conLoras', 'conLoras tiene que ser true o false.');
     if (!c.elegible) {
       return biblio.con((b) => {
         const it = b.items[c.id];
@@ -1408,7 +1409,6 @@ export function crearTaller({
         return { ok: true, id: c.id, elegible: false, para: it && it.para ? it.para : null, conLoras: !(it && it.sinLoras) };
       }, { critico: true });
     }
-    if (c.conLoras !== undefined && typeof c.conLoras !== 'boolean') return no(400, 'conLoras', 'conLoras tiene que ser true o false.');
     const d = derivadoDePropia(m[1]);
     if (!d) return no(404, 'no-existe', 'Esa plantilla ya no está.');
     const malPara = flujosLib.formaDePara(c.para);
