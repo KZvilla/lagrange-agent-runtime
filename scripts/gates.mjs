@@ -22,13 +22,13 @@
  *   node scripts/gates.mjs --quick    solo las rapidas (sin el bridge)
  */
 
-import { spawnSync } from 'node:child_process';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { createRequire } from 'node:module';
 import fs from 'node:fs';
 import os from 'node:os';
 import { lineasDeFallo } from './gates-resumen.mjs';
+import { correrPuerta } from './gates-puerta.mjs';
 
 const raiz = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const soloRapidas = process.argv.includes('--quick');
@@ -68,23 +68,14 @@ const resultados = [];
 try {
 for (const puerta of aCorrer) {
   const t0 = Date.now();
-  // stdio 'pipe': la salida se guarda y solo se imprime si la puerta falla.
-  // Nada de pipes de shell -- `status` es el del proceso, sin intermediarios.
-  const r = spawnSync(puerta.cmd, puerta.args, {
-    cwd: raiz,
-    encoding: 'utf8',
-    shell: Boolean(puerta.shell),
-    stdio: 'pipe',
-    env: aislado.env
-  });
-
-  const codigo = r.status === null ? 1 : r.status;
+  // BE-183 -- La llamada a spawnSync (con su maxBuffer) vive en gates-puerta.mjs, para poder probarla.
+  const { codigo, salida, fallo } = correrPuerta(puerta, { cwd: raiz, env: aislado.env });
   resultados.push({
     nombre: puerta.nombre,
     codigo,
     segundos: (Date.now() - t0) / 1000,
-    salida: `${r.stdout || ''}${r.stderr || ''}`.trim(),
-    fallo: r.error ? r.error.message : null
+    salida,
+    fallo
   });
 
   process.stdout.write(`${codigo === 0 ? 'PASS' : 'FAIL'}  ${puerta.nombre}\n`);

@@ -1,5 +1,6 @@
 #!/usr/bin/env node
 const fs = require('node:fs');
+const { terminar } = require('./lib/cierre');
 const path = require('node:path');
 const { EventEmitter } = require('node:events');
 const {
@@ -68,7 +69,7 @@ function rejects(promise, pattern) {
   );
 }
 
-(async () => {
+terminar((async () => {
   console.log('\nidentidad de sesión');
   check('acepta un ses_... real', isOpencodeSessionId(SESSION));
   check('rechaza UUID de Claude', !isOpencodeSessionId('01a09d5e-27b0-7cc0-a003-832256d964bc'));
@@ -387,4 +388,4 @@ function rejects(promise, pattern) {
 })().catch((err) => {
   console.error(err);
   process.exit(1);
-});
+}));

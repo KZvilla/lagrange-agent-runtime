@@ -1,5 +1,6 @@
 /** FEAT-142: the native mirror is opt-in for drafts and does not change browser storage. */
 const assert = require('node:assert/strict');
+const { terminar } = require('./lib/cierre');
 const path = require('node:path');
 const { pathToFileURL } = require('node:url');
 
@@ -17,7 +18,7 @@ global.__lagrangeDesktopBridge = {
   request(op, key, value) { sent.push({ op, key, value }); return Promise.resolve({ status: 'committed' }); },
 };
 
-(async () => {
+terminar((async () => {
   const p = await import(pathToFileURL(path.join(__dirname, '..', 'telegram-bridge', 'web', 'public', 'ui', 'persistencia.js')).href);
   assert.equal(p.escribir('ruta.ultima', '/tablero'), true);
   assert.equal(values.get('lagrange.ui.v1.ruta.ultima'), '"/tablero"');
@@ -43,4 +44,4 @@ global.__lagrangeDesktopBridge = {
   p.escribir('ruta.ultima', '/logs');
   assert.equal(values.get('lagrange.ui.v1.ruta.ultima'), '"/logs"', 'normal browser storage still works');
   console.log('FEAT-142 web mirror: passed');
-})().catch((e) => { console.error(e); process.exitCode = 1; });
+})());

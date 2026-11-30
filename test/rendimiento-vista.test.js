@@ -1,6 +1,7 @@
 #!/usr/bin/env node
 // FEAT-096 — Ejecuta los scripts clásicos reales, sin daemon ni navegador falso global.
 const assert = require('node:assert/strict');
+const { terminar } = require('./lib/cierre');
 const fs = require('node:fs');
 const path = require('node:path');
 const vm = require('node:vm');
@@ -246,4 +247,4 @@ async function main() {
   });
   console.log(`PASS FEAT-096 vista: ${grupos}/${grupos} grupos`);
 }
-main().catch(e => { console.error(e); process.exitCode=1; });
+terminar(main());

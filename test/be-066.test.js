@@ -72,7 +72,10 @@ async function main() {
     const gates = fs.readFileSync(path.join(RAIZ, 'scripts', 'gates.mjs'), 'utf8');
     const run = fs.readFileSync(path.join(RAIZ, 'test', 'run.js'), 'utf8');
     check('gates.mjs arma el entorno aislado', /entornoDeTests\(process\.env\)/.test(gates));
-    check('gates.mjs se lo pasa a cada puerta', /spawnSync\([\s\S]*?env: aislado\.env[\s\S]*?\}\);/.test(gates));
+    // BE-183 -- La llamada a spawnSync se mudó a gates-puerta.mjs: la regla mira los dos tramos.
+    const puerta = fs.readFileSync(path.join(RAIZ, 'scripts', 'gates-puerta.mjs'), 'utf8');
+    check('gates.mjs se lo pasa a cada puerta', /correrPuerta\([^;]*env: aislado\.env[^;]*\);/.test(gates));
+    check('gates-puerta.mjs se lo pasa a spawnSync', /spawnSync\([^;]*\benv\b[^;]*\}\);/.test(puerta));
     check('gates.mjs limpia al terminar', /aislado\.limpiar\(\)/.test(gates));
     check('run.js arma el entorno aislado', /entornoDeTests\(process\.env\)/.test(run));
     check('run.js se lo pasa a cada suite', /spawnSync\(.*env: aislado\.env/.test(run));

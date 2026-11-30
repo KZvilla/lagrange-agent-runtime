@@ -1,4 +1,5 @@
 const assert = require('node:assert/strict');
+const { terminar } = require('./lib/cierre');
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
@@ -10,7 +11,7 @@ const guardarOriginal = almacen.guardarJson;
 let escrituras = 0;
 almacen.guardarJson = (...args) => { escrituras++; return guardarOriginal(...args); };
 
-(async () => {
+terminar((async () => {
   const tareas = await import('../telegram-bridge/tareas.js');
   const nuevaMadre = () => tareas.crearTarjeta({ titulo: 'Madre', pedido: 'Coordinar' }).tarea;
   const hijaDe = (madre, titulo) => tareas.proponerTarjeta({
@@ -113,4 +114,4 @@ almacen.guardarJson = (...args) => { escrituras++; return guardarOriginal(...arg
 })().catch((err) => { console.error(err); process.exitCode = 1; }).finally(() => {
   almacen.guardarJson = guardarOriginal;
   fs.rmSync(dir, { recursive: true, force: true });
-});
+}));
