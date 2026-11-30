@@ -276,7 +276,7 @@ function sanear(o, { disponibles, candidatos = null, desdeFoto = false, base = n
   // FEAT-222 (b) — Una plantilla sin LoRAs no va si el mensaje nombra LoRAs que el modelo tiene: se descarta con su motivo
   // y la imagen sale por el flujo de siempre, con esas LoRAs.
   let motivoLoras = null;
-  if (flujo && flujo.conLoras === false) {
+  if (flujo && flujo.conLoras === false && casoPedido === 'nueva' && base !== 'fija') {
     const delModelo = [disponibles, ...(Array.isArray(candidatos) ? candidatos.map((c) => c.disponibles) : [])].flatMap((x) => (x && x.nueva && Array.isArray(x.nueva.lorasModelo) ? x.nueva.lorasModelo : []));
     if (lorasDelMensaje(mensaje, delModelo).length) motivoLoras = `pediste LoRAs y «${flujo.nombre}» no las usa`.slice(0, 120);
   }

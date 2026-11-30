@@ -191,6 +191,10 @@ async function main() {
     // Auditoría de la implementación (2) — Dos claves que normalizan igual: la mención tal cual elige esa; otra, ninguna.
     const dobles = [{ clave: 'Gótico' }, { clave: 'Gotico' }, { clave: 'Acuarela' }];
     check('dos claves parecidas: «gotico» ninguna, «Gotico» esa', R.lorasDelMensaje('la lora gotico y la acuarela', dobles).join() === 'Acuarela' && R.lorasDelMensaje('la lora Gotico', dobles).join() === 'Gotico' && R.lorasDelMensaje('lora Gótico', dobles).join() === 'Gótico');
+    // Auditoría de la implementación, ronda 2 — Una variación descarta la plantilla por FEAT-221, no por las LoRAs.
+    const dispFoto = C.disponiblesDe(config({}, { modelo: WAI, loras: LORAS }), { ...auto, desdeFoto: true });
+    const vf = R.sanear({ caso: 'variacion', prompt: 'a fox', flujo: 'w1' }, { disponibles: dispFoto, flujos: [{ ...w, conLoras: false }], desdeFoto: true, mensaje: 'con la lora acuarela' });
+    check('una variación con una plantilla sin LoRAs: flujoDescartado sin el motivo de las LoRAs', vf.flujoDescartado === 'w1' && !vf.flujoMotivo && vf.caso === 'variacion', JSON.stringify(vf));
     check('sin mensaje: como antes', s({ flujo: 'w1', loras: ['acuarela'] }).loras.map((l) => l.clave).join() === 'Acuarela');
     // F2 — El flujo de siempre sin huecos: la propia igual las lleva (lorasModelo).
     const sinHuecos = { ...disp, nueva: { ...disp.nueva, loras: [], huecos: 0 } };
