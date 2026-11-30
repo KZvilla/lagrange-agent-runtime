@@ -566,10 +566,11 @@ function nodosDeTexto(resumen) {
 /**
  * Una propia como el `resuelto` que consume `armarPedido`: repone en una copia del grafo `{{prompt}}`, `{{negativo}}`,
  * `{{semilla}}`, `{{ancho}}`/`{{alto}}` y `{{modelo}}`/`{{unet}}`, solo donde hay un literal (nunca corta un enlace). Lo demás
- * queda como lo dejó el usuario. `{ ok, flujo, salida, salidas, marcadores, huecos: [], ficha: null, salidaMascara: null,
+ * queda como lo dejó el usuario. `{ ok, flujo, salida, salidas, marcadores, huecos, ficha: null, salidaMascara: null,
  * propio: true, elegido: true, nombre, literal, tipo, samplers }` o `{ ok: false, motivo, necesita }`.
+ * FEAT-222 — Con `conLoras` (por defecto), los huecos de LoRA van después del cargador (`agregarHuecos`); sin, `huecos: []`.
  */
-function flujoDePropia(grafo, marcas, nombre) {
+function flujoDePropia(grafo, marcas, nombre, { conLoras = true } = {}) {
   const resumen = resumenDeGrafo(grafo);
   const v = validarPropia(resumen, marcas);
   if (!v.ok) return { ok: false, motivo: v.motivo, necesita: v.necesita, flujo: null, salida: null, salidas: [], marcadores: [], huecos: [], propio: true, elegido: true };
@@ -586,12 +587,56 @@ function flujoDePropia(grafo, marcas, nombre) {
   }
   const loader = LOADERS_DEL_MODELO[flujo[v.loader].class_type];
   flujo[v.loader].inputs[loader.input] = `{{${loader.marcador}}}`;
+  // FEAT-222 — Los huecos de LoRA, como en las plantillas del plugin: `armarPedido` llena los primeros y `puentear` saca el resto.
+  // Un checkpoint de Flux (la familia `flux-fp8`) va como en su plantilla: `LoraLoaderModelOnly`, sin tocar el CLIP. Se
+  // reconoce por un `FluxGuidance` en el grafo o por «flux» en el nombre del checkpoint.
+  const esFlux = loader.tipo === 'checkpoint' && (Object.values(grafo).some((n) => esObjeto(n) && n.class_type === 'FluxGuidance') || /flux/i.test(String(v.literal || '')));
+  const huecos = conLoras ? agregarHuecos(flujo, v.loader, esFlux ? 'unet' : loader.tipo) : [];
   const salidas = salidasDe(flujo);
   return {
-    ok: true, flujo, salida: salidas[0], salidas, marcadores: [...marcadoresDe(flujo)].sort(), huecos: [], ficha: null, salidaMascara: null,
+    ok: true, flujo, salida: salidas[0], salidas, marcadores: [...marcadoresDe(flujo)].sort(), huecos, ficha: null, salidaMascara: null,
     propio: true, elegido: true, nombre: String(nombre || 'propia').slice(0, 80), literal: v.literal, tipo: v.tipo, samplers: resumen.samplers,
     conFicha: false, archivo: null, motivo: null
   };
+}
+
+/**
+ * FEAT-222 — Agrega `MAX_HUECOS` huecos de LoRA después del cargador `loader` de `flujo` (lo cambia) y devuelve sus ids.
+ * Con un checkpoint, `LoraLoader` sobre MODEL (0) y CLIP (1); con un UNET, `LoraLoaderModelOnly` sobre MODEL. Toda entrada
+ * que tomaba esas salidas del cargador pasa a tomar las del último hueco (la VAE, salida 2, no se toca). Los ids son los
+ * enteros libres que siguen al mayor id numérico. Con los huecos puenteados (cero LoRAs), `puentear` devuelve el original.
+ */
+function agregarHuecos(flujo, loader, tipo) {
+  const conClip = tipo === 'checkpoint';
+  const salidasDelLoader = conClip ? [0, 1] : [0];
+  // Ni un id de nodo ni el primer número de un par literal (`[12, 0]` que no es enlace): `puentear` lo tomaría por un hueco.
+  const usados = Object.keys(flujo).filter((id) => /^\d+$/.test(id)).map(Number);
+  for (const n of Object.values(flujo)) {
+    if (!esObjeto(n) || !esObjeto(n.inputs)) continue;
+    for (const val of Object.values(n.inputs)) if (Array.isArray(val) && val.length === 2 && /^\d+$/.test(String(val[0]))) usados.push(Number(val[0]));
+  }
+  let siguiente = Math.max(0, ...usados.filter(Number.isSafeInteger)) + 1;
+  const ids = [];
+  for (let i = 0; i < MAX_HUECOS; i++) {
+    while (Object.hasOwn(flujo, String(siguiente))) siguiente++;
+    ids.push(String(siguiente++));
+  }
+  const ultimo = ids[ids.length - 1];
+  // Primero la reconexión, antes de que existan los huecos: ninguno se toca a sí mismo.
+  for (const n of Object.values(flujo)) {
+    if (!esObjeto(n) || !esObjeto(n.inputs)) continue;
+    for (const [k, val] of Object.entries(n.inputs)) {
+      if (Array.isArray(val) && val.length === 2 && String(val[0]) === loader && salidasDelLoader.includes(val[1])) n.inputs[k] = [ultimo, val[1]];
+    }
+  }
+  ids.forEach((id, i) => {
+    const antes = i === 0 ? loader : ids[i - 1];
+    const k = i + 1;
+    flujo[id] = conClip
+      ? { class_type: 'LoraLoader', inputs: { model: [antes, 0], clip: [antes, 1], lora_name: `{{lora_${k}}}`, strength_model: `{{lora_${k}_fuerza}}`, strength_clip: `{{lora_${k}_fuerza}}` }, _meta: { title: `LoRA ${k}` } }
+      : { class_type: 'LoraLoaderModelOnly', inputs: { model: [antes, 0], lora_name: `{{lora_${k}}}`, strength_model: `{{lora_${k}_fuerza}}` }, _meta: { title: `LoRA ${k}` } };
+  });
+  return ids;
 }
 
 /**
@@ -640,5 +685,5 @@ module.exports = {
   DENY, DIR_PLANTILLAS, TOPE_FLUJO, CASOS_PROPIOS, COMUNES, DEL_CASO, ENTEROS, DECIMALES, MAX_HUECOS,
   marcadoresDe, esPlantilla, formaDeFlujo, formaDeGrafo, rutaDeFicha, salidasDe, cargasDe, cargaCoincide, inyectados, inyectaModelo, validarFicha, leerFlujo,
   plantillaDe, flujoPropio, resolverFlujo, PLANTILLAS_TALLER, resolverPlantillaTaller, puentear, marcadorFaltante, aplicarMarcadores, ramaDeMascara, faltantes,
-  TOPE_FLUJOS, TOPE_NODOS_DE_TEXTO, formaDePara, resumenDeGrafo, validarPropia, nodosDeTexto, flujoDePropia, familiaDe, literalesFaltantes
+  TOPE_FLUJOS, TOPE_NODOS_DE_TEXTO, formaDePara, resumenDeGrafo, validarPropia, nodosDeTexto, flujoDePropia, agregarHuecos, familiaDe, literalesFaltantes
 };
