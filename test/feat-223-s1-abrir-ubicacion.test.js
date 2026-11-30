@@ -26,6 +26,11 @@ const A = require('../mcp-server/lib/ajustes-imagenes.js');
 
 const PNG = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==', 'base64');
 const espera = (ms) => new Promise((r) => setTimeout(r, ms));
+// Auditoría 0ae831 (F1): una promesa que no resuelve vaciaba el bucle y la suite salía con 0 sin un solo check. El timer
+// está referenciado: una promesa colgada da `{ colgada: true }` y el check falla. Y si igual no se llega a `report()`, falla.
+const conTope = (promesa, ms = 3000) => { let t; return Promise.race([promesa, new Promise((r) => { t = setTimeout(() => r({ colgada: true }), ms); })]).finally(() => clearTimeout(t)); };
+let reportado = false;
+process.on('exit', () => { if (!reportado) { console.log('\nLa suite terminó sin report(): cuenta como fallo.'); process.exitCode = 1; } });
 
 /** Un `spawn` falso: anota lo que recibe y emite `spawn` (o `error`) en el tick siguiente, como el de Node. */
 function spawnFalso({ falla = null, demora = 0 } = {}) {
@@ -74,7 +79,7 @@ async function main() {
   await group('explorador.js: lo que recibe el explorador', async () => {
     const sp = spawnFalso();
     const ruta = path.join(raiz, 'una carpeta ñ', 'imagen de prueba ñ.png');
-    const r = await mostrarEnCarpeta(ruta, { spawn: sp });
+    const r = await conTope(mostrarEnCarpeta(ruta, { spawn: sp }));
     const v = sp.vistos[0];
     check('arrancó: { ok: true }', r.ok === true);
     check('el ejecutable, por ruta absoluta en SystemRoot', v.exe === exeExplorador() && path.isAbsolute(v.exe) && /explorer\.exe$/i.test(v.exe));
@@ -84,14 +89,14 @@ async function main() {
     check('sin SystemRoot, C:\\Windows', exeExplorador({}) === path.join('C:\\Windows', 'explorer.exe'));
     for (const [nombre, mala] of [['relativa', 'imagen.png'], ['con comillas', 'C:\\a"b\\x.png'], ['con salto de línea', 'C:\\a\nb\\x.png'], ['vacía', '']]) {
       const sp2 = spawnFalso();
-      const r2 = await mostrarEnCarpeta(mala, { spawn: sp2 });
+      const r2 = await conTope(mostrarEnCarpeta(mala, { spawn: sp2 }));
       check(`una ruta ${nombre} no se lanza (ERUTA)`, r2.ok === false && r2.code === 'ERUTA' && sp2.vistos.length === 0);
     }
-    const r3 = await mostrarEnCarpeta(ruta, { spawn: spawnFalso({ falla: 'EACCES' }) });
-    check('un error de spawn: { ok: false, code }', r3.ok === false && r3.code === 'EACCES');
-    const r4 = await mostrarEnCarpeta(ruta, { spawn: () => { throw Object.assign(new Error('x'), { code: 'EINVAL' }); } });
+    const r3 = await conTope(mostrarEnCarpeta(ruta, { spawn: spawnFalso({ falla: 'EACCES' }) }));
+    check('un error de spawn resuelve (no se cuelga): { ok: false, code }', !r3.colgada && r3.ok === false && r3.code === 'EACCES');
+    const r4 = await conTope(mostrarEnCarpeta(ruta, { spawn: () => { throw Object.assign(new Error('x'), { code: 'EINVAL' }); } }));
     check('un spawn que tira: { ok: false, code }', r4.ok === false && r4.code === 'EINVAL');
-    const r5 = await mostrarEnCarpeta(ruta, { spawn: spawnFalso({ falla: 'raro con espacios' }) });
+    const r5 = await conTope(mostrarEnCarpeta(ruta, { spawn: spawnFalso({ falla: 'raro con espacios' }) }));
     check('un código raro no pasa tal cual', r5.ok === false && r5.code === 'ESPAWN');
   });
 
@@ -100,9 +105,9 @@ async function main() {
     const alSoltar = (err) => sueltos.push(err);
     process.on('uncaughtException', alSoltar);
     try {
-      const r = await mostrarEnCarpeta(path.join(raiz, 'x.png'), { exe: path.join(raiz, 'no existe', 'explorer.exe') });
+      const r = await conTope(mostrarEnCarpeta(path.join(raiz, 'x.png'), { exe: path.join(raiz, 'no existe', 'explorer.exe') }));
       await espera(50);
-      check('resuelve { ok: false, code: ENOENT }', r.ok === false && r.code === 'ENOENT');
+      check('resuelve (no se cuelga) con { ok: false, code: ENOENT }', !r.colgada && r.ok === false && r.code === 'ENOENT');
       check('no quedó un error sin manejar', sueltos.length === 0);
     } finally {
       process.off('uncaughtException', alSoltar);
@@ -166,8 +171,9 @@ async function main() {
     check('ERUTA: 404', (await llamar(eruta.rutas, `/api/v2/imagenes/${clave}/${a.id}/1:mostrar`)).codigo === 404);
 
     const real = armar({ mostrar: (ruta) => mostrarEnCarpeta(ruta, { exe: path.join(raiz, 'no existe', 'explorer.exe') }) });
-    const rr = await llamar(real.rutas, `/api/v2/imagenes/${clave}/${a.id}/1:mostrar`);
-    check('con el módulo real y un exe que no existe: 500, y el log sin la ruta', rr.codigo === 500 && rr.motivo === 'no-se-pudo' && /: ENOENT\.$/.test(real.log[0]) && sinRuta(real.log, a.archivo));
+    const rr = await conTope(llamar(real.rutas, `/api/v2/imagenes/${clave}/${a.id}/1:mostrar`));
+    check('y suelta el lugar: el pedido siguiente no da 429', (await conTope(llamar(real.rutas, `/api/v2/imagenes/${clave}/${a.id}/1:mostrar`))).codigo === 500);
+    check('con el módulo real y un exe que no existe: 500, y el log sin la ruta', !rr.colgada && rr.codigo === 500 && rr.motivo === 'no-se-pudo' && /: ENOENT\.$/.test(real.log[0]) && sinRuta(real.log, a.archivo));
 
     const sin = armar({ mostrar: null });
     const s = await llamar(sin.rutas, `/api/v2/imagenes/${clave}/${a.id}/1:mostrar`);
@@ -189,6 +195,7 @@ async function main() {
   });
 
   try { fs.rmSync(raiz, { recursive: true, force: true }); } catch {}
+  reportado = true;
   report();
 }
 
