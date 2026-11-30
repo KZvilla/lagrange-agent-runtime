@@ -9,8 +9,29 @@ if (!String(process.env.LAGRANGE_AGY_MODO_CONFIG || '').trim()) {
 
 const results = [];
 
+// BE-182 -- run.js y gates solo miran el codigo de salida. Una suite cuyo bucle
+// se vacia antes de report() (una promesa que nunca resuelve) salia en 0 sin un
+// solo check. `beforeExit` se dispara solo en ese cierre natural; un
+// process.exit() explicito (un salteo por plataforma, --help) no lo dispara.
+let reportado = false;
+let avisado = false;
+process.once('beforeExit', () => {
+  if (reportado || avisado) return;
+  avisado = true;
+  const fallidos = results.filter(r => !r.ok);
+  console.log(`\n[assert] La suite terminó sin llamar a report(): ${results.length} checks quedaron sin informar.`);
+  // Con el formato del arnes ("FAIL" y dos espacios): lineasDeFallo de gates-resumen los nombra.
+  for (const f of fallidos) console.log(`  FAIL  ${f.label}${f.detail ? ` — ${f.detail}` : ''}`);
+  process.exitCode = 1;
+});
+
 function check(label, condition, detail) {
   results.push({ label, ok: !!condition, detail });
+  // BE-182 -- Un FAIL despues de report() no entra en la cuenta que ya salio: hay que mostrarlo y fallar.
+  if (reportado && !condition) {
+    console.log(`  FAIL  ${label} (después de report())${detail ? ` — ${detail}` : ''}`);
+    process.exitCode = 1;
+  }
   return !!condition;
 }
 
@@ -25,6 +46,7 @@ function group(name, fn) {
 }
 
 function report() {
+  reportado = true;
   const failed = results.filter(r => !r.ok);
   console.log(`\n${results.length - failed.length}/${results.length} checks passed`);
   if (failed.length) {
