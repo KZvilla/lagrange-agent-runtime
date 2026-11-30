@@ -344,7 +344,7 @@ export function crearColaImagenes({
       }) : [];
       r = config.refinar
         ? await refinador.refinar({ pedido: job.pedido, mensaje: job.mensaje, foto: job.foto, disponibles, candidatos, flujos: flujos.length ? flujos : null, desdeFoto: conFoto, base, fuerzaAutomatica: config.fuerza_automatica !== false, signal, vision, registrarUso, clave: job.clave, origen: job.origen })
-        : refinador.sinRefinar(job.pedido, { disponibles, desdeFoto: conFoto, base });
+        : refinador.sinRefinar(job.pedido, { disponibles, desdeFoto: conFoto, base, mensaje: job.mensaje });
       if (r.cancelado || signal.aborted) return error(job, job.codigoCorte || 'cancelada');
       if (fijo && !r.sinCaso) r = { ...r, modelo: fijo, modeloAuto: true };
       // Sin refinar cuando debía: que se vea por qué (el prompt sale en el idioma del alma y con el negativo del perfil).

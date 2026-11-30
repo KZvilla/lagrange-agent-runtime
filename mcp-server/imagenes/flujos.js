@@ -588,7 +588,10 @@ function flujoDePropia(grafo, marcas, nombre, { conLoras = true } = {}) {
   const loader = LOADERS_DEL_MODELO[flujo[v.loader].class_type];
   flujo[v.loader].inputs[loader.input] = `{{${loader.marcador}}}`;
   // FEAT-222 — Los huecos de LoRA, como en las plantillas del plugin: `armarPedido` llena los primeros y `puentear` saca el resto.
-  const huecos = conLoras ? agregarHuecos(flujo, v.loader, loader.tipo) : [];
+  // Un checkpoint de Flux (la familia `flux-fp8`) va como en su plantilla: `LoraLoaderModelOnly`, sin tocar el CLIP. Se
+  // reconoce por un `FluxGuidance` en el grafo o por «flux» en el nombre del checkpoint.
+  const esFlux = loader.tipo === 'checkpoint' && (Object.values(grafo).some((n) => esObjeto(n) && n.class_type === 'FluxGuidance') || /flux/i.test(String(v.literal || '')));
+  const huecos = conLoras ? agregarHuecos(flujo, v.loader, esFlux ? 'unet' : loader.tipo) : [];
   const salidas = salidasDe(flujo);
   return {
     ok: true, flujo, salida: salidas[0], salidas, marcadores: [...marcadoresDe(flujo)].sort(), huecos, ficha: null, salidaMascara: null,

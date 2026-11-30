@@ -321,13 +321,14 @@ function conElFlujo(o, flujo, { disponibles, candidatos, campos, opciones, fuerz
 }
 
 /** Sin refinador: el texto del alma, con la misma limpieza por perfil. `motivo`, por qué (al log de la cola). */
-function sinRefinar(pedido, { disponibles, desdeFoto = false, base = null, motivo = null }) {
+function sinRefinar(pedido, { disponibles, desdeFoto = false, base = null, motivo = null, mensaje = '' }) {
   // FEAT-213 — Sin quien elija, una foto que podía no usarse también cuenta.
   const casoPedido = base === 'fija' || (desdeFoto && casos.estaDisponible(disponibles, 'variacion')) ? 'variacion' : 'nueva';
   const extra = { refinado: false, ...(motivo ? { motivo } : {}) };
   const caso = casos.bajarCaso(casoPedido, disponibles, { prompt: texto(pedido) }, { base: base === 'fija' });
   if (!caso) return { sinCaso: true, casoPedido, ...extra };
-  const r = casos.ajustarAlCaso({ prompt: pedido, proporcion: '1:1' }, caso, disponibles[caso]);
+  // FEAT-222 — Las LoRAs que nombra el mensaje entran también sin refinador.
+  const r = casos.ajustarAlCaso(conLasNombradas({ prompt: pedido, proporcion: '1:1' }, String(mensaje || '').slice(0, 1000), disponibles[caso].loras), caso, disponibles[caso]);
   return { ...(r || { prompt: '', negativo: '', proporcion: '1:1', zona: '', instruccion: '', loras: [], cambio: null, fuerza: null }), caso, casoPedido, ...extra };
 }
 
@@ -364,7 +365,7 @@ async function refinar({ pedido, mensaje = '', foto = null, disponibles, candida
     motivo = 'el refinador respondió algo que no es el JSON pedido';
     break; // respondió pero no parsea: el texto del alma
   }
-  return sinRefinar(pedido, { disponibles, desdeFoto, base, motivo });
+  return sinRefinar(pedido, { disponibles, desdeFoto, base, motivo, mensaje });
 }
 
 module.exports = { PROPORCIONES, ESTILOS, consigna, parsearSalida, sanear, sinRefinar, refinar, lineaDelJson, lineasDeFlujos, lorasDelMensaje };

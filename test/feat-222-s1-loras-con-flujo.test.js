@@ -108,6 +108,15 @@ async function main() {
     const rf = F.flujoDePropia(propiaFlux(), null, 'Flux');
     check('UNET: LoraLoaderModelOnly sin clip, el DualCLIPLoader no se toca', rf.ok && rf.huecos.every((h) => rf.flujo[h].class_type === 'LoraLoaderModelOnly' && !('clip' in rf.flujo[h].inputs)) && igual(rf.flujo[12].inputs.model, [rf.huecos[3], 0]) && igual(rf.flujo[6].inputs.clip, ['2', 0]), rf.motivo);
     check('UNET: con cero LoRAs, el original', puenteaIgual(propiaFlux()));
+    // Ronda 2 (H4) — Un checkpoint de Flux (flux-fp8): LoraLoaderModelOnly, como su plantilla; el CLIP no se toca.
+    const fp8 = propia({ extra: { 30: { class_type: 'FluxGuidance', inputs: { guidance: 3.5, conditioning: ['6', 0] } } } });
+    fp8[4].inputs.ckpt_name = 'flux1-dev-fp8.safetensors'; fp8[3].inputs.positive = ['30', 0];
+    const r5 = F.flujoDePropia(fp8, null, 'x');
+    check('checkpoint de Flux: LoraLoaderModelOnly y el CLIP sigue del cargador', r5.ok && r5.huecos.every((h) => r5.flujo[h].class_type === 'LoraLoaderModelOnly') && igual(r5.flujo[6].inputs.clip, ['4', 1]) && puenteaIgual(fp8), r5.motivo);
+    // Ronda 2 (H7) — Un literal con el primer elemento en texto tampoco es un id libre.
+    const conTexto = propia({ extra: { 15: { class_type: 'Nota', inputs: { tam: ['40', 0] } } } });
+    const r6 = F.flujoDePropia(conTexto, null, 'x');
+    check('los ids saltan también un literal ["40", 0]', Number(r6.huecos[0]) > 40 && igual(F.puentear(r6.flujo, r6.huecos, 0)[15].inputs.tam, ['40', 0]), r6.huecos.join());
     check('el grafo de entrada no cambia', (() => { const g = propia(); const antes = JSON.stringify(g); F.flujoDePropia(g, null, 'x'); return JSON.stringify(g) === antes; })());
   });
 
@@ -166,7 +175,15 @@ async function main() {
     check('(b) sin la palabra «lora» no descarta (ni por las del refinador)', c.flujoRef === w.ref && c.loras.length === 0 && c.lorasPedidas.join() === 'Acuarela');
     const d = R.sanear({ caso: 'nueva', prompt: 'a fox' }, { disponibles: disp, mensaje: 'con la lora micro detalles' });
     check('sin plantilla: la nombrada también entra', d.loras.map((l) => l.clave).join() === 'Micro detalles');
-    check('sin mensaje: como antes', s({ flujo: 'w1', loras: ['acuarela'] }).loras.map((l) => l.clave).join() === 'Acuarela');
+    // Ronda 2 (H2, H3, H9) — La nombrada primero (entra aunque el refinador llene los huecos), vuelve en lorasPedidas y
+    // entra también sin refinador.
+    const cinco = [...LORAS, { archivo: 'x.safetensors', clave: 'Equis', familias: ['sdxl'], fuerza: 1, activo: true }, { archivo: 'y.safetensors', clave: 'Ye', familias: ['sdxl'], fuerza: 1, activo: true }];
+    const disp5 = C.disponiblesDe(config({}, { modelo: WAI, loras: cinco }), auto);
+    const h2 = R.sanear({ caso: 'nueva', prompt: 'a fox', flujo: 'w1', loras: ['Acuarela', 'Micro detalles', 'Equis', 'Ye'] }, { disponibles: disp5, flujos: [w], mensaje: 'con la lora gótico' });
+    check('4 del refinador + 1 nombrada: entra la nombrada', h2.loras.length === 4 && h2.loras[0].clave === 'Gótico' && h2.lorasPedidas[0] === 'Gótico', JSON.stringify(h2.loras.map((l) => l.clave)));
+    const sr = R.sinRefinar('a fox', { disponibles: disp, mensaje: 'con la lora acuarela' });
+    check('sin refinador: la nombrada entra', sr.loras.map((l) => l.clave).join() === 'Acuarela');
+    check('sin mensaje: como antes',s({ flujo: 'w1', loras: ['acuarela'] }).loras.map((l) => l.clave).join() === 'Acuarela');
     // F2 — El flujo de siempre sin huecos: la propia igual las lleva (lorasModelo).
     const sinHuecos = { ...disp, nueva: { ...disp.nueva, loras: [], huecos: 0 } };
     const e = R.sanear({ caso: 'nueva', prompt: 'a fox', flujo: 'w1', loras: ['Acuarela'] }, { disponibles: sinHuecos, flujos: [w] });
