@@ -67,9 +67,12 @@ export function purgaV2(r) {
 /** `nucleo.*Claude` → la forma de v2, o el error por lista blanca. */
 const deClaudeV2 = (r, forma, opciones) => (r && r.ok !== false && !(Number.isInteger(r.codigo) && r.codigo >= 400) ? forma(r) : errorClaudeV2(r, opciones));
 
-export function rutasMutacionV2({ nucleo, cola, ctx, chatTerminal, registro, idem, almacen = null, recorte, topeTexto = 16384, redactar = (t) => t, imagenes = null, comfy = null, conGaleria = false, taller = null }) {
+export function rutasMutacionV2({ nucleo, cola, ctx, chatTerminal, registro, idem, almacen = null, recorte, topeTexto = 16384, redactar = (t) => t, imagenes = null, comfy = null, conGaleria = false, taller = null, mostrar = null, topeMostrarMs = 2000, log = () => {} }) {
   // FEAT-213 — La galería y el proceso de ComfyUI son de este daemon: en un nodo no están.
   const galeria = conGaleria && imagenes ? imagenes.galeria : null;
+  // FEAT-223 — «Abrir la ubicación». `mostrar(ruta)` lanza el explorador (`imagenes/explorador.js`); `null` fuera de
+  // Windows. Una ventana por vez: el lugar se reserva antes del `await` y solo un lanzamiento logrado arma el tope.
+  const mostrando = { enCurso: false, ultima: -Infinity };
   const sinGaleria = () => error(503, 'La galería no está en este proceso.');
   const sinComfy = () => error(503, 'ComfyUI no se maneja desde este proceso.');
   const CODIGOS_COMFY = { apagado: 409, ajeno: 409, ocupado: 409, 'no-se-puede': 409 };
@@ -266,6 +269,27 @@ export function rutasMutacionV2({ nucleo, cola, ctx, chatTerminal, registro, ide
       if (r.ok) return { ok: true, elegida: cuerpo.elegida };
       const [codigo, texto] = TEXTOS_IMAGEN[r.codigo] || [409, 'No se pudo.'];
       return { ...error(codigo, r.codigo === 'apagada' ? 'Partir de esta está apagada.' : texto), motivo: r.codigo };
+    } },
+    // FEAT-223 — «Abrir la ubicación»: el explorador en la carpeta de la imagen, con ella seleccionada. La ruta nunca sale.
+    { metodo: 'POST', patron: /^\/api\/v2\/imagenes\/([^/:]+)\/([^/:]+)\/([1-9]\d?):mostrar$/, fn: async ({ p }) => {
+      if (!galeria) return sinGaleria();
+      if (typeof mostrar !== 'function') return { ...error(503, 'No se puede abrir el explorador en este sistema.'), motivo: 'sin-explorador' };
+      const a = galeria.archivo(p[0], p[1], Number(p[2]));
+      if (!a.ok) return a.codigo === 400 ? error(400, 'Imagen inválida.') : error(404, 'Esa imagen ya no está en el disco.');
+      // Sincrónico hasta acá: dos pedidos en paralelo no pasan los dos.
+      if (mostrando.enCurso || Date.now() - mostrando.ultima < topeMostrarMs) return { ...error(429, 'Ya abrí una hace un momento.'), motivo: 'muy-seguido' };
+      mostrando.enCurso = true;
+      let r;
+      try { r = await mostrar(a.ruta); } catch { r = { ok: false, code: 'ESPAWN' }; } finally { mostrando.enCurso = false; }
+      const cual = `${p[0]}/${p[1]}-${p[2]}`;
+      if (r && r.ok) {
+        mostrando.ultima = Date.now();
+        log(`[imagenes] Abrí la ubicación de ${cual}.`);
+        return { ok: true };
+      }
+      if (r && r.code === 'ERUTA') return error(404, 'Esa imagen ya no está en el disco.');
+      log(`[imagenes] No se pudo abrir la ubicación de ${cual}: ${r && r.code ? r.code : 'ESPAWN'}.`);
+      return { ...error(500, 'No se pudo abrir el explorador.'), motivo: 'no-se-pudo' };
     } },
     { metodo: 'POST', patron: /^\/api\/v2\/imagenes:borrar$/, fn: ({ cuerpo }) => {
       if (!galeria) return sinGaleria();

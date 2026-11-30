@@ -140,6 +140,10 @@
             "tallerBiblioteca": {
               "type": "boolean",
               "description": "FEAT-219 — true si el taller tiene su biblioteca: GET /taller/workflows, la forma workflow de :abrir, las propias con workflow, renombrar, duplicar, carpetas y exportar a ComfyUI. Un nodo, false."
+            },
+            "mostrarImagen": {
+              "type": "boolean",
+              "description": "FEAT-223 — true si este daemon abre el explorador con una imagen seleccionada (POST /imagenes/<alma>/<tareaId>/<n>:mostrar). Solo en Windows; un nodo, false."
             }
           }
         },

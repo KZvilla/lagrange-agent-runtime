@@ -197,5 +197,25 @@ export function crearGaleria({ cola, registro, leerConfig, alCambiar = () => {},
     return { ok: true, ruta };
   }
 
-  return { listar, borrar, bytes, referencia, valida };
+  /**
+   * FEAT-223 — El archivo de una imagen lista, para mostrarlo en su carpeta: las comprobaciones de `referencia` (lista,
+   * dentro de la carpeta del alma, un archivo) sin la del intento ni la del tamaño. `{ ok, ruta }` o `{ ok: false, codigo }`.
+   * La ruta no sale de este proceso: solo la usa quien lanza el explorador.
+   */
+  function archivo(alma, tareaId, n) {
+    if (!valida({ alma, tareaId, n, intento: 1 })) return { ok: false, codigo: 400 };
+    let e = null;
+    try { e = indice.leer(alma, tareaId, n, env); } catch { return { ok: false, codigo: 404 }; }
+    if (!e || !e.lista || !e.archivo) return { ok: false, codigo: 404 };
+    const ruta = indice.archivoDe(alma, e, env);
+    if (!ruta) { cola.avisarAfuera?.(e); return { ok: false, codigo: 404 }; }
+    try {
+      if (!fs.statSync(ruta).isFile()) return { ok: false, codigo: 404 };
+    } catch {
+      return { ok: false, codigo: 404 };
+    }
+    return { ok: true, ruta };
+  }
+
+  return { listar, borrar, bytes, referencia, archivo, valida };
 }
