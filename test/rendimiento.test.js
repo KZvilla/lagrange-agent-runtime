@@ -1,6 +1,7 @@
 #!/usr/bin/env node
 /** FEAT-096 — Cálculos deterministas y HTTP real, sin daemon ni datos reales. */
 const assert = require('node:assert/strict');
+const { terminar } = require('./lib/cierre');
 const http = require('node:http');
 let grupos = 0;
 async function grupo(nombre, fn) { await fn(); grupos++; console.log(`PASS ${nombre}`); }
@@ -253,4 +254,4 @@ async function main() {
   });
   console.log(`${grupos}/${grupos} grupos passed; sin process.exit, cierre natural`);
 }
-main().catch((err) => { console.error(err); process.exitCode = 1; });
+terminar(main());

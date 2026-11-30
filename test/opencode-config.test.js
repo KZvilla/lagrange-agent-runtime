@@ -9,6 +9,7 @@
  * usa para el barrido de descripciones.
  */
 const fs = require('node:fs');
+const { terminar } = require('./lib/cierre');
 const path = require('node:path');
 const os = require('node:os');
 const { startServer, REPO_ROOT } = require('./lib/mcp-client');
@@ -81,7 +82,7 @@ function editorFor(tools) {
   };
 }
 
-(async () => {
+terminar((async () => {
   console.log('\nconfig de opencode');
   const config = JSON.parse(fs.readFileSync(path.join(REPO_ROOT, 'opencode.json'), 'utf8'));
   const mcp = config.mcp?.servers?.lagrange;
@@ -280,4 +281,4 @@ function editorFor(tools) {
 })().catch((err) => {
   console.error(err);
   process.exit(1);
-});
+}));

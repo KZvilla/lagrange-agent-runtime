@@ -7,6 +7,7 @@
  * vista previa, con un repo git temporal real.
  */
 const fs = require('node:fs');
+const { terminar } = require('./lib/cierre');
 const path = require('node:path');
 const os = require('node:os');
 const { execFileSync } = require('node:child_process');
@@ -90,7 +91,7 @@ function mockCtx({ guardasPath, location = '/repo', sesion = { location: { direc
   };
 }
 
-(async () => {
+terminar((async () => {
   const pluginPath = path.join(REPO_ROOT, '.opencode', 'lagrange-plugin.js');
   const source = fs.readFileSync(pluginPath, 'utf8');
   const mod = await import(`data:text/javascript;charset=utf-8,${encodeURIComponent(source)}`);
@@ -392,4 +393,4 @@ function mockCtx({ guardasPath, location = '/repo', sesion = { location: { direc
 })().catch((err) => {
   console.error(err);
   process.exit(1);
-});
+}));
