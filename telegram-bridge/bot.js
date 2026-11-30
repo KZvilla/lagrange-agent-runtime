@@ -12,6 +12,7 @@ import { runAgyTask, runAgyArgs, AGY_BIN, AGENTE_PLAN, getAgyStatus, getAgyVersi
 import { crearColaImagenes } from './imagenes-cola.js';
 import { crearComfyui, probarComfyui } from './imagenes/comfyui.js';
 import { crearGaleria } from './imagenes/galeria.js';
+import { mostrarEnCarpeta } from './imagenes/explorador.js';
 import { crearTaller } from './imagenes/taller.js';
 import { crearAntigravity } from './imagenes/antigravity.js';
 import { crearRemoto } from './imagenes/remotos.js';
@@ -6362,15 +6363,17 @@ export function comfyuiV2({ alCambiar = () => {} } = {}) {
  * FEAT-201 F0 S2 — Lo que dice `GET /api/v2/`. Las capacidades son las de la API v2 que ya existe en este
  * arranque: lo que todavía no tiene rutas va en false, así el cliente no lo ofrece.
  */
-export function capacidadesV2({ eventLoop = false, secretos = false, leerConfig = leerConfigImagenes } = {}) {
+export function capacidadesV2({ eventLoop = false, secretos = false, leerConfig = leerConfigImagenes, rol = rolDaemon, plataforma = process.platform } = {}) {
   return {
     ok: true, version: VERSION_LAGRANGE, contrato: '2.0', arranque: INSTANCIA_PROCESO,
     // FEAT-201 F3 — daemonLog y telegramChats: GET /api/v2/daemon/log y /telegram/chats.
     capacidades: { voz: true, fotos: true, claudeRemoto: true, secretos, salud: { eventLoop }, motores: [], daemonLog: true, telegramChats: true, vozFragmentos: true, imagenes: imagenesDisponibles(leerConfig),
       // FEAT-213 — La galería y el proceso de ComfyUI son de este daemon; un nodo no tiene almas propias.
-      galeria: rolDaemon !== 'nodo', versiones: rolDaemon !== 'nodo', comfyuiProceso: rolDaemon !== 'nodo' && process.platform === 'win32',
+      galeria: rol !== 'nodo', versiones: rol !== 'nodo', comfyuiProceso: rol !== 'nodo' && plataforma === 'win32',
+      // FEAT-223 — «Abrir la ubicación»: el daemon abre el explorador de Windows (POST /imagenes/<alma>/<tarea>/<n>:mostrar).
+      mostrarImagen: rol !== 'nodo' && plataforma === 'win32',
       // FEAT-214 — El taller. FEAT-219 — Su biblioteca: plantillas y workflows de ComfyUI, exportar e importar.
-      taller: rolDaemon !== 'nodo', tallerBiblioteca: rolDaemon !== 'nodo' },
+      taller: rol !== 'nodo', tallerBiblioteca: rol !== 'nodo' },
     limites: { borrador: 8192, texto: registroTareas.TOPE_TEXTO, fotoBytes: TOPE_ARCHIVO_BYTES }
   };
 }
@@ -6471,7 +6474,9 @@ export function servirWeb({ armado, host, puerto, respaldo = 0, tokenFile = null
       // FEAT-201 F2 — El log de Claude remoto (y el del 502) pasa también por los valores resueltos.
       redactar: redactarV2,
       // FEAT-210 §5 — Las imágenes de un turno, por la cola del proceso. FEAT-213 — La galería y el proceso de ComfyUI.
-      imagenes: imagenesV2(), comfy: comfyV2, conGaleria: rolDaemon !== 'nodo', taller: rolDaemon === 'nodo' ? null : () => tallerImagenes()
+      imagenes: imagenesV2(), comfy: comfyV2, conGaleria: rolDaemon !== 'nodo', taller: rolDaemon === 'nodo' ? null : () => tallerImagenes(),
+      // FEAT-223 — «Abrir la ubicación»: solo en Windows y fuera de un nodo, como la capacidad `mostrarImagen`.
+      mostrar: rolDaemon !== 'nodo' && process.platform === 'win32' ? (ruta) => mostrarEnCarpeta(ruta) : null, log: (l) => console.log(l)
     })
   ];
   const capacidadesConSalud = () => {

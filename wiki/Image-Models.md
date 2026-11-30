@@ -132,6 +132,12 @@ bytes, deleting (it says which ones are in use) and sending an image to a Soul b
 many each Soul keeps (500 by default, 0 for no limit). Deleting does not touch what was sent through Telegram, nor the
 copies ComfyUI keeps in its `output` and `input` folders.
 
+`POST /api/v2/imagenes/<alma>/<tareaId>/<n>:mostrar` opens the Windows File Explorer on the image's folder, with the
+image selected (Lagrange Terminal's «Abrir la ubicación»). The daemon opens it, so the path never leaves it; only on
+Windows and never on a node (capability `mostrarImagen`). One window at a time: another request within 2 s of one that
+opened gets 429 (`motivo: muy-seguido`). It answers 404 when the file is gone, 503 (`motivo: sin-explorador`) where it
+cannot open the explorer, and 500 (`motivo: no-se-pudo`) when Windows did not start it.
+
 ## Starting and stopping ComfyUI
 
 With a folder in `comfyui.arranque.carpeta` (Windows), the daemon can start ComfyUI. Without it, nothing changes.
