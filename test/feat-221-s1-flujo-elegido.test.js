@@ -262,7 +262,10 @@ async function main() {
     const sl = s({ flujo: 'w1', modelo: 'ponydiffusionv6xl', loras: ['acuarela'] }, { flujos: [{ ...w, conLoras: false }] });
     check('una plantilla sin LoRAs: sin LoRAs, como en 2.29', sl.flujoRef === w.ref && sl.loras.length === 0 && sl.lorasPedidas.join() === 'acuarela', JSON.stringify(sl));
     const b = s({ flujo: 'w1', modelo: 'wai-nsfw-illustrious-17' });
-    check('un candidato que no es compatible: el primero de compatibles', b.flujoRef && b.modelo === PONY && b.modeloAuto === true);
+    // FEAT-225 — Antes iba el primero de compatibles; ahora se descarta la plantilla y va el elegido, con el motivo.
+    check('un candidato que no es compatible: sin la plantilla, con el elegido y el motivo (FEAT-225)', !b.flujoRef && b.modelo === WAI && b.modeloAuto === true && b.flujoDescartado === 'w1' && /wai-nsfw-illustrious-17 y «Retratos» no lo acepta/.test(b.flujoMotivo), JSON.stringify(b));
+    const bn = s({ flujo: 'w1', modelo: 'wai-nsfw-illustrious-17' }, { mensaje: 'hacelo con la plantilla Retratos' });
+    check('el mensaje nombra la plantilla: el primero de compatibles, con modeloCambiado (FEAT-225)', bn.flujoRef === w.ref && bn.modelo === PONY && bn.modeloAuto === true && bn.modeloCambiado === 'wai-nsfw-illustrious-17', JSON.stringify(bn));
     const c = R.sanear({ caso: 'nueva', prompt: 'a fox', flujo: 'w1' }, { disponibles: disp, candidatos: cands, flujos: [{ ...w, compatibles: [C.FIJO] }] });
     check('compatibles = fijo: sin modelo y modeloAuto false', c.flujoRef && !c.modelo && c.modeloAuto === false);
     const v = R.sanear({ caso: 'variacion', prompt: 'a fox', flujo: 'w1' }, { disponibles: C.disponiblesDe(cfg, { ...auto, desdeFoto: true }), candidatos: C.candidatosDe(cfg, { ...auto, desdeFoto: true }), flujos: [w], desdeFoto: true });
