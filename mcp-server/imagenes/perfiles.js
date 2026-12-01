@@ -11,9 +11,11 @@
 const fs = require('node:fs');
 const path = require('node:path');
 
-const FAMILIAS = Object.freeze(['sdxl', 'flux', 'flux-fp8', 'flux-fill', 'flux-kontext']);
+const FAMILIAS = Object.freeze(['sdxl', 'flux', 'flux-fp8', 'flux-fill', 'flux-kontext', 'qwen-image']);
 /** La carga de las plantillas que trae el plugin, por familia. */
-const CARGA_DE_FAMILIA = Object.freeze({ sdxl: 'checkpoint', 'flux-fp8': 'checkpoint', flux: 'unet', 'flux-fill': 'unet', 'flux-kontext': 'unet' });
+const CARGA_DE_FAMILIA = Object.freeze({ sdxl: 'checkpoint', 'flux-fp8': 'checkpoint', flux: 'unet', 'flux-fill': 'unet', 'flux-kontext': 'unet', 'qwen-image': 'unet' });
+/** FEAT-224 — Los codificadores que pide la carga `unet` de cada familia: Flux usa dos (DualCLIPLoader), Qwen uno (CLIPLoader). */
+const CLIPS_DE_FAMILIA = Object.freeze({ flux: Object.freeze(['clip1', 'clip2']), 'flux-fill': Object.freeze(['clip1', 'clip2']), 'flux-kontext': Object.freeze(['clip1', 'clip2']), 'qwen-image': Object.freeze(['clip1']) });
 const CASOS = Object.freeze(['nueva', 'variacion', 'retoque', 'edicion']);
 const PROPORCIONES = Object.freeze(['1:1', '3:4', '4:3', '16:9', '9:16']);
 const ESTILOS = Object.freeze(['etiquetas', 'natural', 'instruccion']);
@@ -159,7 +161,7 @@ function validarPerfil(id, p) {
 const congelar = (o) => { for (const v of Object.values(o)) if (v && typeof v === 'object') congelar(v); return Object.freeze(o); };
 
 /** Los perfiles que trae el plugin, en el orden en que los ofrece la pestaña. */
-const PERFILES = new Map(['sdxl', 'sdxl-rapido', 'sdxl-pony', 'sdxl-illustrious', 'sdxl-anything', 'flux', 'flux-fp8', 'flux-fill', 'flux-kontext'].map((id) => {
+const PERFILES = new Map(['sdxl', 'sdxl-rapido', 'sdxl-pony', 'sdxl-illustrious', 'sdxl-anything', 'flux', 'flux-fp8', 'flux-fill', 'flux-kontext', 'qwen-image'].map((id) => {
   const r = validarPerfil(id, JSON.parse(fs.readFileSync(path.join(__dirname, 'perfiles', `${id}.json`), 'utf8')));
   if (!r.ok) throw new Error(`El perfil ${id} del plugin no vale: ${r.campo} ${r.motivo}`);
   return [id, congelar(r.perfil)];
@@ -196,6 +198,8 @@ function idPorNombre(modelo, carga) {
   if (m.includes('kontext')) return 'flux-kontext';
   if (/(^|[^a-z])fill([^a-z]|$)/.test(m)) return 'flux-fill';
   if (m.includes('flux')) return carga === 'checkpoint' ? 'flux-fp8' : 'flux';
+  // FEAT-224 — Antes de «turbo»: Qwen también tiene versión Turbo.
+  if (m.includes('qwen')) return 'qwen-image';
   if (/lightning|turbo|hyper/.test(m)) return 'sdxl-rapido';
   // FEAT-216 — Las familias de anime: «pony» al principio de una palabra (ponyDiffusionV6XL, no ponytail), «illustrious»,
   // «noob» o la palabra «wai» (no waiting), y «anything».
@@ -435,8 +439,8 @@ function cargasEnCatalogo(modelo, catalogo) {
   return { checkpoint: Boolean(catalogo) && en(catalogo.checkpoints), unet: Boolean(catalogo) && en(catalogo.unets) };
 }
 
-/** Si el modelo tiene `flux`, `kontext` o `fill` en el nombre. */
-const pareceUnet = (modelo) => /flux|kontext/i.test(String(modelo || '')) || /(^|[^a-z])fill([^a-z]|$)/i.test(String(modelo || ''));
+/** Si el modelo tiene `flux`, `kontext`, `qwen` o `fill` en el nombre. */
+const pareceUnet = (modelo) => /flux|kontext|qwen/i.test(String(modelo || '')) || /(^|[^a-z])fill([^a-z]|$)/i.test(String(modelo || ''));
 
 /**
  * El perfil de un modelo. `catalogo` es el de `catalogo.js` o `null`. Devuelve `{ perfil, cargaDelModelo, aviso, fuente }`:
@@ -461,7 +465,7 @@ function perfilDe(imagenes, modelo, catalogo = null, { cargaSugerida = null } = 
 }
 
 module.exports = {
-  FAMILIAS, CARGA_DE_FAMILIA, CASOS, PROPORCIONES, ESTILOS, NEGATIVOS, RESERVADAS, RE_ID, MAX_PROPIOS, PERFILES,
+  FAMILIAS, CARGA_DE_FAMILIA, CLIPS_DE_FAMILIA, CASOS, PROPORCIONES, ESTILOS, NEGATIVOS, RESERVADAS, RE_ID, MAX_PROPIOS, PERFILES,
   formaDeArchivo, validarPerfil, perfil, perfilesEfectivos, perfilDePartida, idPorNombre, enLista, cargasEnCatalogo, pareceUnet, perfilDe,
   claveNormal, mismaClave, buscarLora, MAX_FIJO, MAX_SEGURO, claveEtiqueta, etiquetasDe, unirEtiquetas, quitarEtiquetas, clavesDe, seguroActivo, componerPrompt, sinFijas, MAX_PALABRA, formaDePalabra,
   HIRES_ESCALA, HIRES_FUERZA, hiresActivo, hiresDe, mismoArchivo, METODOS_LATENTE, METODO_LATENTE, hiresModeloDe

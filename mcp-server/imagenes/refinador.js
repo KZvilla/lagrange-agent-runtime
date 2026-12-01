@@ -68,7 +68,7 @@ function consigna(disponibles, { base = null, fuerzaAutomatica = false, candidat
     const hay = casos.estaDisponible(disponibles, caso);
     lineas.push(`- ${caso}: ${QUE_ES[caso]}. ${hay ? 'Available.' : 'Not available now.'}`);
     if (!hay) continue;
-    lineas.push(...lineasDePerfil(d, { campo: caso === 'edicion' ? '"instruccion"' : '"prompt"', tope: d.tope }));
+    lineas.push(...lineasDePerfil(d, { campo: caso === 'edicion' ? '"instruccion"' : '"prompt"', tope: d.tope, caso }));
   }
   return lineas.join('\n');
 }
@@ -84,13 +84,15 @@ function cabeza(disponibles, { base, fuerzaAutomatica, conModelo = false, conFlu
 }
 
 /** Las líneas del perfil de un caso (o de un candidato): el estilo, las reglas, los pesos, el negativo, el tope, las fijas y las LoRAs. */
-function lineasDePerfil(d, { campo = '"prompt"', tope = d.tope, soloTopeYLoras = false, igualA = null } = {}) {
+function lineasDePerfil(d, { campo = '"prompt"', tope = d.tope, soloTopeYLoras = false, igualA = null, caso = null } = {}) {
   const lineas = [];
   const p = d.perfil.prompt;
   if (soloTopeYLoras) lineas.push(`  Same profile as "${igualA}".`);
   else {
     // FEAT-216 — Con prefijo, la calidad la pone el sistema: la línea de estilo no la pide.
-    const estilo = p.prefijo && p.estilo === 'etiquetas' ? ESTILO_CON_PREFIJO : ESTILOS[p.estilo];
+    // FEAT-224 — Una edición se escribe siempre como instrucción: un perfil que también genera (Qwen) tiene estilo natural.
+    const base = caso === 'edicion' ? 'instruccion' : p.estilo;
+    const estilo = p.prefijo && base === 'etiquetas' ? ESTILO_CON_PREFIJO : ESTILOS[base];
     lineas.push(`  Model profile: ${d.perfil.nombre}. ${estilo}`);
     if (p.reglas) for (const l of p.reglas.split('\n')) lineas.push(`  ${l}`);
     lineas.push(`  Weights like (word:1.2) are ${p.pesos ? 'allowed' : 'not allowed'}.`);
@@ -181,8 +183,9 @@ function consignaConCandidatos(disponibles, { base, fuerzaAutomatica, candidatos
     lineas.push(`- ${caso}: ${QUE_ES[caso]}. ${hay ? 'Available.' : 'Not available now.'}`);
     if (cubre || !hay) continue;
     const d = disponibles[caso];
-    const igualA = perfilesVistos.get(d.perfil.id);
-    lineas.push(...lineasDePerfil(d, { campo: caso === 'edicion' ? '"instruccion"' : '"prompt"', tope: d.tope, soloTopeYLoras: Boolean(igualA), igualA }));
+    // FEAT-224 — La edición no reusa un perfil escrito con otro estilo: necesita la línea de la instrucción.
+    const igualA = caso === 'edicion' && d.perfil.prompt.estilo !== 'instruccion' ? null : perfilesVistos.get(d.perfil.id);
+    lineas.push(...lineasDePerfil(d, { campo: caso === 'edicion' ? '"instruccion"' : '"prompt"', tope: d.tope, soloTopeYLoras: Boolean(igualA), igualA, caso }));
     if (!igualA) perfilesVistos.set(d.perfil.id, caso);
   }
   return lineas.join('\n');
@@ -293,7 +296,11 @@ function sanear(o, { disponibles, candidatos = null, desdeFoto = false, base = n
   let conElegido = false;
   if (elegido) {
     const conEl = elegido.puede.includes(casoPedido) || !casos.estaDisponible(disponibles, casoPedido) ? casos.bajarCaso(casoPedido, elegido.disponibles, campos, opciones) : null;
-    if (conEl && elegido.puede.includes(conEl)) { usar = elegido.disponibles; conElegido = true; }
+    // FEAT-224 — Un pedido que parte de la foto no termina en una «nueva» del elegido si el fijo puede algo con la foto:
+    // la ignoraría. Si el fijo también termina en «nueva», el elegido no es peor.
+    const conElFijo = casos.bajarCaso(casoPedido, disponibles, campos, opciones);
+    const ignoraLaFoto = conEl === 'nueva' && casoPedido !== 'nueva' && conElFijo && conElFijo !== 'nueva';
+    if (conEl && elegido.puede.includes(conEl) && !ignoraLaFoto) { usar = elegido.disponibles; conElegido = true; }
   }
   const caso = casos.bajarCaso(casoPedido, usar, campos, opciones);
   if (!caso) return { sinCaso: true, casoPedido };

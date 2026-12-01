@@ -115,7 +115,7 @@ async function main() {
           if (caso === 'variacion' || caso === 'retoque') check(`${que}: la fuerza del perfil para ese caso`, ks.denoise === (caso === 'retoque' ? m.fuerzaRetoque : m.fuerza));
           if (m.guia !== null) check(`${que}: la guía`, Object.values(g).find((n) => n.class_type === 'FluxGuidance').inputs.guidance === m.guia);
           if (caso === 'nueva') { const l = Object.values(g).find((n) => /Latent(Image)?$/.test(n.class_type) && n.inputs.width); check(`${que}: las medidas`, l.inputs.width === p.medidas['3:4'][0] && l.inputs.height === p.medidas['3:4'][1]); }
-          if (p.carga.tipo === 'unet') check(`${que}: unet, clips y vae`, g[4].inputs.unet_name === 'modelo.safetensors' && g[13].inputs.clip_name1 === p.carga.clip1 && g[14].inputs.vae_name === p.carga.vae);
+          if (p.carga.tipo === 'unet') check(`${que}: unet, clips y vae`, g[4].inputs.unet_name === 'modelo.safetensors' && (g[13].class_type === 'CLIPLoader' ? g[13].inputs.clip_name : g[13].inputs.clip_name1) === p.carga.clip1 && g[14].inputs.vae_name === p.carga.vae);
           else check(`${que}: el checkpoint`, g[4].inputs.ckpt_name === 'modelo.safetensors');
           if (caso === 'retoque') check(`${que}: la zona`, JSON.stringify(g).includes('"the hat"'));
           if (caso === 'edicion') check(`${que}: la instrucción`, JSON.stringify(g).includes('"change the hat"'));

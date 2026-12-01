@@ -21,6 +21,9 @@ import { createRequire } from 'node:module';
 const requireCjs = createRequire(import.meta.url);
 const capacidades = () => requireCjs('../../../mcp-server/motores/capacidades.js');
 const formaFallback = () => requireCjs('../../../mcp-server/lib/forma-fallback.js');
+// FEAT-224 — Las familias, de perfiles.js: la copia propia filtraba las nuevas (qwen-image llegaba como null).
+const perfilesImagen = () => requireCjs('../../../mcp-server/imagenes/perfiles.js');
+const familiasImagen = () => perfilesImagen().FAMILIAS;
 
 const PRINCIPAL = 'principal';
 const RE_CUENTA = /^[a-z0-9][a-z0-9-]{0,31}$/;
@@ -36,9 +39,8 @@ const SECCIONES_V2 = Object.freeze(['motores', 'general', 'identidades', 'voz', 
 // FEAT-210 — Los campos de la sección `imagenes` (la forma; el núcleo valida el resto).
 const CAMPOS_IMAGENES = Object.freeze(['activas', 'refinar', 'alma_la_ve', 'otra_version', 'fotos_seguras', 'reconocer_propias', 'reconocer_telegram', 'responder_usa_imagen', 'usar_ultima', 'foto_cuenta', 'fuerza_automatica', 'vision_propia', 'variar', 'partir', 'varias_bases', 'hilo_externo', 'varias_versiones', 'tope_por_alma', 'orden', 'por_alma', 'comfyui', 'perfiles_propios', 'openai_imagen', 'gemini_imagen', 'taller']);
 const PROVEEDORES_IMAGEN = Object.freeze(['comfyui', 'antigravity', 'openai', 'gemini']);
-// FEAT-212 — Los casos, las familias de plantillas y las cargas de un perfil de modelo.
+// FEAT-212 — Los casos y las cargas de un perfil de modelo (las familias, de perfiles.js: `familiasImagen`).
 const CASOS_IMAGEN = Object.freeze(['nueva', 'variacion', 'retoque', 'edicion']);
-const FAMILIAS_IMAGEN = Object.freeze(['sdxl', 'flux', 'flux-fp8', 'flux-fill', 'flux-kontext']);
 const PROPORCIONES_IMAGEN = Object.freeze(['1:1', '3:4', '4:3', '16:9', '9:16']);
 const RE_PERFIL = /^[a-z0-9][a-z0-9-]{0,39}$/;
 const esObjeto = (v) => Boolean(v) && typeof v === 'object' && !Array.isArray(v);
@@ -228,7 +230,7 @@ function perfilImagenV2(id, p) {
   const c = esObjeto(o.carga) ? o.carga : {};
   const m = esObjeto(o.medidas) ? o.medidas : {};
   return {
-    id, nombre: texto(o.nombre, 40), plantillas: FAMILIAS_IMAGEN.includes(o.plantillas) ? o.plantillas : null,
+    id, nombre: texto(o.nombre, 40), plantillas: familiasImagen().includes(o.plantillas) ? o.plantillas : null,
     carga: { tipo: c.tipo === 'unet' ? 'unet' : 'checkpoint', ...Object.fromEntries(['clip1', 'clip2', 'vae'].filter((k) => texto(c[k], 200)).map((k) => [k, c[k]])) },
     prompt: {
       estilo: texto(q.estilo, 20), reglas: texto(q.reglas, 4000), tope: numero(q.tope), negativo: texto(q.negativo, 20), negativoPorDefecto: texto(q.negativoPorDefecto, 500), pesos: q.pesos === true,
@@ -281,7 +283,7 @@ function comfyuiV2(c) {
     // FEAT-220 — `loras_palabras` es también la señal de que el plugin conoce la palabra clave (Desktop muestra el campo).
     chequeo_zona: c.chequeo_zona !== false, loras_activos: c.loras_activos !== false, loras_palabras: c.loras_palabras !== false, arranque: arranqueV2(c.arranque),
     loras: (Array.isArray(c.loras) ? c.loras : []).filter((l) => esObjeto(l) && texto(l.archivo, 200) && texto(l.clave, 30)).slice(0, 20).map((l) => ({
-      archivo: l.archivo, clave: l.clave, familias: (Array.isArray(l.familias) ? l.familias : []).filter((f) => FAMILIAS_IMAGEN.includes(f)), fuerza: numero(l.fuerza), activo: l.activo === true,
+      archivo: l.archivo, clave: l.clave, familias: (Array.isArray(l.familias) ? l.familias : []).filter((f) => familiasImagen().includes(f)), fuerza: numero(l.fuerza), activo: l.activo === true,
       // FEAT-218 — Con qué modelos va (sin la clave: con todos).
       ...(Array.isArray(l.modelos) && l.modelos.length ? { modelos: l.modelos.filter((m) => texto(m, 200)).slice(0, 10) } : {}),
       // FEAT-220 — La palabra clave, si tiene.
