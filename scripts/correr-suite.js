@@ -15,12 +15,16 @@
 const { spawn, spawnSync } = require('node:child_process');
 
 const LIMITE_POR_DEFECTO_S = 300;
+// setTimeout baja a 1 ms cualquier espera que no entra en 32 bits: mataría cada suite al arrancar.
+const MAXIMO_MS = 2 ** 31 - 1;
 
 function limiteDeSuite(env = process.env) {
   const crudo = String(env.LAGRANGE_TEST_LIMITE_S ?? '').trim();
   if (crudo === '') return LIMITE_POR_DEFECTO_S * 1000;
   const n = Number(crudo);
-  if (!Number.isFinite(n) || n < 0) throw new Error(`LAGRANGE_TEST_LIMITE_S inválido: «${crudo}» (segundos >= 0; 0 = sin límite)`);
+  if (!Number.isFinite(n) || n < 0 || n * 1000 > MAXIMO_MS) {
+    throw new Error(`LAGRANGE_TEST_LIMITE_S inválido: «${crudo}» (segundos entre 0 y ${Math.floor(MAXIMO_MS / 1000)}; 0 = sin límite)`);
+  }
   return n * 1000;
 }
 

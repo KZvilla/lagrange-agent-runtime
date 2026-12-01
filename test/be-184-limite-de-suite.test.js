@@ -55,6 +55,9 @@ async function main() {
     check('1.5: 1500 ms', lim('1.5') === 1500);
     check('abc: error que nombra la variable', tira('abc'));
     check('-1: error que nombra la variable', tira('-1'));
+    // F1 de la auditoría 08d74f: más de 2^31-1 ms desborda setTimeout y vencería al instante.
+    check('2147483: el máximo que entra en setTimeout', lim('2147483') === 2147483000);
+    check('2147484: error que nombra la variable', tira('2147484'));
   });
 
   let salidaColgada = '';
