@@ -1,0 +1,53 @@
+{
+  "id": "qwen-image",
+  "nombre": "Qwen-Image 2.1 (general y edición)",
+  "plantillas": "qwen-image",
+  "carga": {
+    "tipo": "unet",
+    "clip1": "qwen3vl_8b_int8_convrot.safetensors",
+    "vae": "qwen_image_2.1_vae_bf16.safetensors"
+  },
+  "prompt": {
+    "estilo": "natural",
+    "reglas": "Qwen-Image follows long, precise prompts in plain English. Describe the subject, its look, the action, the place, the light, the camera and the style in full sentences.\nIt writes text well: put the exact words in double quotes and say where they go.\nFor an edit, say what changes and, explicitly, what stays the same: the person's face, the pose, the framing, the background. Call the photo \"the image\".\nA negative prompt is optional: use it only for something specific to avoid, as a short comma-separated list.",
+    "tope": 1500,
+    "negativo": "opcional",
+    "negativoPorDefecto": "",
+    "pesos": false
+  },
+  "muestreo": {
+    "pasos": 35,
+    "cfg": 5,
+    "guia": null,
+    "sampler": "er_sde",
+    "scheduler": "simple",
+    "fuerza": 0.6,
+    "fuerzaRetoque": 0.9
+  },
+  "medidas": {
+    "1:1": [
+      1024,
+      1024
+    ],
+    "3:4": [
+      896,
+      1152
+    ],
+    "4:3": [
+      1152,
+      896
+    ],
+    "16:9": [
+      1344,
+      768
+    ],
+    "9:16": [
+      768,
+      1344
+    ]
+  },
+  "casos": [
+    "nueva",
+    "edicion"
+  ]
+}

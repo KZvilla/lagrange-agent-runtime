@@ -1,0 +1,147 @@
+{
+  "nodos": {
+    "3": {
+      "tipo": "KSampler",
+      "pos": [
+        1220,
+        30
+      ],
+      "tam": [
+        308,
+        262
+      ]
+    },
+    "4": {
+      "tipo": "UNETLoader",
+      "pos": [
+        0,
+        30
+      ],
+      "tam": [
+        275,
+        82
+      ]
+    },
+    "5": {
+      "tipo": "EmptyLatentImage",
+      "pos": [
+        760,
+        340
+      ],
+      "tam": [
+        315,
+        106
+      ]
+    },
+    "6": {
+      "tipo": "TextEncodeQwenImage21",
+      "pos": [
+        760,
+        30
+      ],
+      "tam": [
+        400,
+        250
+      ]
+    },
+    "8": {
+      "tipo": "VAEDecode",
+      "pos": [
+        1590,
+        30
+      ],
+      "tam": [
+        260,
+        46
+      ]
+    },
+    "9": {
+      "tipo": "SaveImage",
+      "pos": [
+        1910,
+        30
+      ],
+      "tam": [
+        400,
+        460
+      ]
+    },
+    "13": {
+      "tipo": "CLIPLoader",
+      "pos": [
+        0,
+        192
+      ],
+      "tam": [
+        270,
+        106
+      ]
+    },
+    "14": {
+      "tipo": "VAELoader",
+      "pos": [
+        0,
+        378
+      ],
+      "tam": [
+        270,
+        58
+      ]
+    },
+    "15": {
+      "tipo": "QwenImage21Cache",
+      "pos": [
+        400,
+        30
+      ],
+      "tam": [
+        270,
+        82
+      ]
+    },
+    "101": {
+      "tipo": "LoraLoaderModelOnly",
+      "pos": [
+        400,
+        170
+      ],
+      "tam": [
+        271,
+        82
+      ]
+    },
+    "102": {
+      "tipo": "LoraLoaderModelOnly",
+      "pos": [
+        400,
+        290
+      ],
+      "tam": [
+        271,
+        82
+      ]
+    },
+    "103": {
+      "tipo": "LoraLoaderModelOnly",
+      "pos": [
+        400,
+        410
+      ],
+      "tam": [
+        271,
+        82
+      ]
+    },
+    "104": {
+      "tipo": "LoraLoaderModelOnly",
+      "pos": [
+        400,
+        530
+      ],
+      "tam": [
+        271,
+        82
+      ]
+    }
+  }
+}

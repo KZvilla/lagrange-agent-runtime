@@ -131,6 +131,8 @@ function inyectados(flujo) {
     if (n.class_type === 'CheckpointLoaderSimple') sumar('checkpoints', n.inputs.ckpt_name);
     if (n.class_type === 'UNETLoader') sumar('unets', n.inputs.unet_name);
     if (n.class_type === 'DualCLIPLoader') { sumar('clips', n.inputs.clip_name1); sumar('clips', n.inputs.clip_name2); }
+    // FEAT-224 — Qwen carga un solo codificador.
+    if (n.class_type === 'CLIPLoader') sumar('clips', n.inputs.clip_name);
     if (n.class_type === 'VAELoader') sumar('vaes', n.inputs.vae_name);
   }
   return salida;
@@ -250,7 +252,11 @@ function plantillaDe(imagenes, perfil, caso, { hires = true, conModelo = true } 
   const ruta = path.join(DIR_PLANTILLAS, perfil.plantillas, `${nombre}.json`);
   if (!fs.existsSync(ruta)) return { ok: false, motivo: 'no hay plantilla para este caso' };
   if (perfil.carga.tipo !== perfiles.CARGA_DE_FAMILIA[perfil.plantillas]) return { ok: false, motivo: 'no hay plantilla para esta carga' };
-  if (perfil.carga.tipo === 'unet' && !(perfil.carga.clip1 && perfil.carga.clip2 && perfil.carga.vae)) return { ok: false, motivo: 'falta el clip o el vae' };
+  if (perfil.carga.tipo === 'unet') {
+    // FEAT-224 — Cuántos codificadores pide la familia: Flux dos, Qwen uno.
+    const clips = perfiles.CLIPS_DE_FAMILIA[perfil.plantillas] || ['clip1', 'clip2'];
+    if (!clips.every((k) => perfil.carga[k]) || !perfil.carga.vae) return { ok: false, motivo: 'falta el clip o el vae' };
+  }
   // FEAT-218 — Después de los chequeos de carga: un sdxl con carga unet sigue sin plantilla.
   if (caso === 'nueva' && hires && perfiles.hiresActivo(imagenes, perfil)) {
     if (conModelo && perfiles.hiresModeloDe(imagenes, perfil)) {
