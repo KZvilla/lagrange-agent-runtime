@@ -153,6 +153,8 @@ async function main() {
     check('etiquetas: en la última coma, sin partir la etiqueta', C.cortarPrompt('red hat, blue coat, green scarf', 22, 'etiquetas') === 'red hat, blue coat');
     check('prosa: en el último espacio', C.cortarPrompt('A red hat on a wooden table', 20, 'natural') === 'A red hat on a');
     check('prosa: cortado en un punto, el punto queda', C.cortarPrompt('A red hat.Then a blue coat', 11, 'natural') === 'A red hat.' && C.cortarPrompt('A red hat. A blue coat', 11, 'natural') === 'A red hat.');
+    const enElTope = C.cortarPrompt('a'.repeat(19) + '. more words here', 19, 'natural');
+    check('prosa: un punto justo en el tope no lo pasa (b8f9ac F1)', enElTope.length <= 19, enElTope.length);
     check('sin separador en la segunda mitad: en seco', C.cortarPrompt('red, ' + 'x'.repeat(40), 20, 'etiquetas') === ('red, ' + 'x'.repeat(40)).slice(0, 20));
     check('lo que entra, igual', C.cortarPrompt('red hat', 20, 'etiquetas') === 'red hat');
     const d = disp.nueva;

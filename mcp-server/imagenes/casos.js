@@ -292,8 +292,8 @@ function cortarPrompt(texto, tope, estilo) {
   const seps = estilo === 'etiquetas' ? [','] : ['.', ',', ' '];
   const i = Math.max(...seps.map((s) => cabe.lastIndexOf(s)));
   if (i <= tope / 2) return t.slice(0, tope);
-  // El punto queda (cierra la oración); la coma o el espacio, no.
-  return t.slice(0, t[i] === '.' ? i + 1 : i).replace(/[\s,;:]+$/, '');
+  // El punto queda (cierra la oración) si entra; la coma o el espacio, no. Nunca pasa el tope (auditoría b8f9ac, F1).
+  return t.slice(0, t[i] === '.' && i < tope ? i + 1 : i).replace(/[\s,;:]+$/, '');
 }
 
 /** El prompt para agy cuando es el respaldo: hasta 900, en el último límite de palabra. */
