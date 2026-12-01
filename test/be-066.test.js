@@ -78,7 +78,10 @@ async function main() {
     check('gates-puerta.mjs se lo pasa a spawnSync', /spawnSync\([^;]*\benv\b[^;]*\}\);/.test(puerta));
     check('gates.mjs limpia al terminar', /aislado\.limpiar\(\)/.test(gates));
     check('run.js arma el entorno aislado', /entornoDeTests\(process\.env\)/.test(run));
-    check('run.js se lo pasa a cada suite', /spawnSync\(.*env: aislado\.env/.test(run));
+    // BE-184 -- La llamada a spawn se mudó a correr-suite.js: la regla mira los dos tramos.
+    const correr = fs.readFileSync(path.join(RAIZ, 'scripts', 'correr-suite.js'), 'utf8');
+    check('run.js se lo pasa a cada suite', /correrSuite\([^;]*env: aislado\.env/.test(run));
+    check('correr-suite.js se lo pasa a spawn', /spawn\([^;]*\benv\b[^;]*\);/.test(correr));
     check('run.js limpia al terminar', /aislado\.limpiar\(\)/.test(run));
   });
 
