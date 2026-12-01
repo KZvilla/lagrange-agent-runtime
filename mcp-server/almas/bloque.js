@@ -33,7 +33,8 @@ const PEDIDOS = Object.freeze({
 });
 const MAX_PEDIDO = 300;
 // FEAT-210 — El pedido de una imagen: qué y para qué, en palabras del alma (el prompt técnico lo escribe el refinador).
-const MAX_IMAGEN = 600;
+// FEAT-226 — 900, cortado en el último espacio: el refinador no lee la charla y el pedido tiene que traer la escena entera.
+const MAX_IMAGEN = 900;
 const RE_IMAGEN = /^imagen(-desde-foto|-desde-anterior)?\s*:\s*(.+)$/i;
 // FEAT-215 — Una o varias suyas, por su número: `imagen-desde #7: …`, `imagen-desde #7 y #8: …`.
 // En dos pasos y sin cuantificadores anidados: la línea la escribe un modelo.
@@ -47,13 +48,24 @@ const listaDeVersiones = (nums) => {
   return [...con.map((n) => `#${n}`), ...(sin ? [`${sin} sin número`] : [])].join(', ');
 };
 
+/**
+ * FEAT-226 — `texto` hasta `tope` caracteres, cortado en el último espacio que entra; sin un espacio en la segunda mitad,
+ * en seco.
+ */
+function cortarEnPalabra(texto, tope) {
+  const t = String(texto || '');
+  if (t.length <= tope) return t;
+  const corte = t.slice(0, tope + 1).lastIndexOf(' ');
+  return (corte > tope / 2 ? t.slice(0, corte) : t.slice(0, tope)).trimEnd();
+}
+
 /** FEAT-210 — `{ texto, desdeFoto, desdeAnterior }` si la línea pide una imagen, o `null`. FEAT-213 — `desdeAnterior`: la última del hilo. */
 function parsearImagen(linea) {
   let porNumero = /^imagen-desde\s/i.test(linea) ? RE_IMAGEN_NUM.exec(linea.slice(0, 4000).replace(/\s+/g, ' ')) : null;
   if (porNumero && !RE_NUMEROS.test(porNumero[1].trim())) porNumero = null;
   const m = porNumero ? [porNumero[0], '', porNumero[2]] : RE_IMAGEN.exec(linea);
   if (!m) return null;
-  const texto = m[2].trim().replace(/\s+/g, ' ').slice(0, MAX_IMAGEN);
+  const texto = cortarEnPalabra(m[2].trim().replace(/\s+/g, ' '), MAX_IMAGEN);
   if (!texto || esPlantilla(texto)) return null;
   const desde = (m[1] || '').toLowerCase();
   const nums = porNumero ? [...new Set(porNumero[1].match(/\d+/g).map(Number))].filter((n) => n > 0) : [];
@@ -103,13 +115,16 @@ function instruccionDeCierre({ encabezado = ENCABEZADO_CHARLA, conTema = false, 
         '',
         'También podés hacer UNA imagen por respuesta, cuando el usuario te la pide o cuando una imagen',
         'suma de verdad (nunca por costumbre). Sumá al bloque una de estas líneas:',
-        'imagen: <qué imagen querés y para qué, en tus palabras>',
+        'imagen: <la escena entera: quién o qué, dónde, cómo se ve, el estilo y lo que no tiene que aparecer, en tus palabras>',
         'imagen-desde-foto: <qué cambiar de la foto que te mandó>   (solo si el usuario te mandó una foto)',
         // FEAT-213 — Solo si en este hilo hay una imagen suya de la que partir.
         ...(puedePedirAnterior ? ['imagen-desde-anterior: <qué cambiar de la última imagen que hiciste en este hilo>   (si te pide otra parecida o un cambio)'] : []),
         // FEAT-215 — Por su número, y cuáles hay sin elegir.
         ...(versiones && versiones.porNumero ? [`imagen-desde #7: <qué cambiar>   (una imagen tuya, por su número${versiones.varias ? '; con `#7 #8`, una edición por cada una' : ''})`] : []),
         'El prompt técnico lo escribe otro modelo; la imagen llega después de tu respuesta.',
+        // FEAT-226 — Ese modelo solo lee la línea: lo que no esté escrito ahí no llega.
+        'Ese modelo no lee esta charla ni ve tus imágenes anteriores: no escribas «como antes» ni «la misma escena»; repetí',
+        'lo que se conserva. Respetá lo que el usuario pidió que no aparezca.',
         ...(versiones && versiones.sinElegir.length > 1
           ? [
               '',
@@ -290,4 +305,4 @@ function extraerBloqueCrudo(textoCrudo, { conTema = false } = {}) {
   return { respuesta, operaciones, pedido, imagenPedida, imagenRechazos };
 }
 
-module.exports = { APERTURA, CIERRE, MAX_OPERACIONES, MAX_TEXTO, MAX_IMAGEN, MAX_BASES, ENCABEZADO_CHARLA, PEDIDOS, instruccionDeCierre, extraerBloque, parsearImagen };
+module.exports = { APERTURA, CIERRE, MAX_OPERACIONES, MAX_TEXTO, MAX_IMAGEN, MAX_BASES, ENCABEZADO_CHARLA, PEDIDOS, instruccionDeCierre, extraerBloque, parsearImagen, cortarEnPalabra };

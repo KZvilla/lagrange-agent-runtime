@@ -583,6 +583,12 @@
                 "type": "boolean",
                 "description": "FEAT-221 — true si el perfil tenía la segunda pasada del plugin y el flujo elegido no la lleva."
               },
+              "pedido": {
+                "type": "string",
+                "nullable": true,
+                "maxLength": 900,
+                "description": "FEAT-226 — Lo que pidió el alma para esta imagen, tal cual (el refinador lo convierte en el prompt)."
+              },
               "prompt": {
                 "type": "string",
                 "nullable": true,

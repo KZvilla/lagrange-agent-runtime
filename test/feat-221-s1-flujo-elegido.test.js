@@ -238,16 +238,17 @@ async function main() {
     const disp = C.disponiblesDe(cfg, auto);
     const hoy = R.consigna(disp, { candidatos: cands });
     check('sin flujos, idéntica (null y [])', R.consigna(disp, { candidatos: cands, flujos: null }) === hoy && R.consigna(disp, { candidatos: cands, flujos: [] }) === hoy && R.consigna(disp, { flujos: [] }) === R.consigna(disp));
-    check('lineaDelJson: solo con modelo, exactamente la de FEAT-218 (detalle 12)', hoy.includes('"loras": [], "modelo": "<model key>"}.') && !hoy.includes('"flujo"'));
+    // FEAT-226 (P1) — "modelo" y "flujo" van después de "caso" y antes de "loras"; "prompt" y "negativo", al final.
+    check('lineaDelJson: solo con modelo, después de "caso"', hoy.includes('{"caso": "nueva|variacion|retoque|edicion", "modelo": "<model key>", "loras": [], ') && hoy.includes('"prompt": "...", "negativo": "..."}.') && !hoy.includes('"flujo"'));
     const flujos = C.elegiblesDe({ elegibles: [{ ref: 'propia:aaaaaaaaaaaaaaaa', nombre: 'Retratos', para: 'retratos de estudio', grafo: propia() }], imagenes: cfg, candidatos: cands, modeloFijo: BASE, disponibles: disp });
     const con = R.consigna(disp, { candidatos: cands, flujos });
-    check('con flujos: el JSON pide "flujo" (y "modelo")', con.includes('"loras": [], "modelo": "<model key>", "flujo": "<workflow key, or empty>"}.'));
+    check('con flujos: el JSON pide "flujo" (y "modelo")', con.includes('{"caso": "nueva|variacion|retoque|edicion", "modelo": "<model key>", "flujo": "<workflow key, or empty>", "loras": [], '));
     check('la línea del flujo, con sus modelos (el fijo como «the usual model»)', con.includes('- "w1" (Retratos): retratos de estudio. Works with models: "wai-nsfw-illustrious-17", "ponydiffusionv6xl", "sd_xl_base_1.0", the usual model.'));
     check('después de «Models:» y antes de «Cases:» (detalle 11)', con.indexOf('Models:') < con.indexOf('Workflows:') && con.indexOf('Workflows:') < con.indexOf('Cases:'));
     // FEAT-222 — Las LoRAs también entran, salvo en una plantilla «(no LoRAs)».
     check('las reglas: que lo nombre el usuario, vacío si no hay uno mejor y las LoRAs (FEAT-222)', /names one of these workflows, use it/.test(con) && /Leave "flujo" empty/.test(con) && /LoRAs work with these workflows too/.test(con) && /do not choose a workflow marked \(no LoRAs\)/.test(con) && !/LoRAs are not used/.test(con));
     const sin = R.consigna(C.disponiblesDe(config({}, { modelo: BASE }), auto), { flujos: [{ ...flujos[0], compatibles: [C.FIJO] }] });
-    check('sin candidatos: en lugar de «Models:», con «the current model»', sin.includes('Works with the current model.') && !sin.includes('Models:') && sin.includes('"loras": [], "flujo": "<workflow key, or empty>"}.') && sin.indexOf('Workflows:') < sin.indexOf('Cases:'));
+    check('sin candidatos: en lugar de «Models:», con «the current model»', sin.includes('Works with the current model.') && !sin.includes('Models:') && sin.includes('{"caso": "nueva|variacion|retoque|edicion", "flujo": "<workflow key, or empty>", "loras": [], ') && sin.indexOf('Workflows:') < sin.indexOf('Cases:'));
   });
 
   // ------------------------------------------------------------------ sanear

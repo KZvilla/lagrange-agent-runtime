@@ -170,7 +170,8 @@ export function crearColaImagenes({
     const permitida = job.foto ? fotoPermitida(job.foto.ruta) : null;
     if (permitida) job.foto = { ...job.foto, ruta: permitida };
     const base = {
-      estado: 'generando', pedido: String(job.pedido || '').slice(0, 600), desdeFoto: Boolean(job.desdeFoto), intento: job.intento,
+      // FEAT-226 — 900, como `MAX_IMAGEN` del bloque y `MAX_PEDIDO` del refinador.
+      estado: 'generando', pedido: String(job.pedido || '').slice(0, refinadorReal.MAX_PEDIDO), desdeFoto: Boolean(job.desdeFoto), intento: job.intento,
       ancho: 1024, alto: 1024, creada: ahora().toISOString(), terminada: null, codigo: null, mensaje: null,
       sinChequeoZona: undefined, loras: undefined, cambio: undefined, fuerza: undefined,
       // FEAT-221 — Como `modeloAuto`: lo de un intento anterior de esta `n` no sobrevive.
@@ -356,6 +357,8 @@ export function crearColaImagenes({
       // FEAT-225 — Solo si el caso que quedó usa el modelo principal: en una edición o un retoque Fill los candidatos no cuentan.
       if (r.modeloDescartado && casosLib.usaModeloPrincipal(config, r.caso)) log(`[imagenes] ${job.tareaId}/${job.n}: el refinador eligió "${String(r.modeloDescartado).slice(0, 60)}", que no puede este pedido; va el de siempre.`);
       if (r.flujoDescartado) log(`[imagenes] ${job.tareaId}/${job.n}: el refinador eligió el flujo "${String(r.flujoDescartado).slice(0, 20)}", que no sirve para este pedido${r.flujoMotivo ? ` (${String(r.flujoMotivo).slice(0, 120)})` : ''}; va el flujo de siempre.`);
+      // FEAT-226 (P5.2) — Las LoRAs que el mensaje niega y el refinador había puesto.
+      for (const k of Array.isArray(r.lorasNegadas) ? r.lorasNegadas : []) log(`[imagenes] ${job.tareaId}/${job.n}: el mensaje pide no usar la LoRA "${String(k).slice(0, 80)}"; se saca.`);
       if (r.modeloCambiado && r.flujoRef) log(`[imagenes] ${job.tareaId}/${job.n}: el refinador eligió "${String(r.modeloCambiado).slice(0, 60)}"; la plantilla "${String(r.flujoNombre || '').slice(0, 80)}" no lo acepta y va con "${String(r.modelo || config.comfyui.modelo || '').slice(0, 120)}".`);
       if (r.sinCaso) return sinCaso(disponibles);
     }
@@ -407,6 +410,12 @@ export function crearColaImagenes({
     const hecha = casosLib.ajustarAlCaso(conLoras, caso, flujoElegido ? { ...d, loras: Array.isArray(d.lorasModelo) ? d.lorasModelo : [], huecos: flujoElegido.huecos.length } : d) || r;
     let { prompt, negativo, loras } = hecha;
     const { proporcion, zona, instruccion, cambio: cuanto = null, fuerza = null } = hecha;
+    // FEAT-226 — Si el prompt se cortó (al refinar, acá o en los dos pasos), de cuánto a cuánto: el dato para decidir si
+    // hace falta volver a refinar cuando cambia el modelo (P5.1).
+    const corteAntes = r.promptCortado || null;
+    const corteAca = hecha !== r ? hecha.promptCortado || null : null;
+    const corte = corteAntes && corteAca ? { de: corteAntes.de, a: corteAca.a } : corteAntes || corteAca;
+    if (corte) log(`[imagenes] ${job.tareaId}/${job.n}: el prompt se cortó de ${corte.de} a ${corte.a} caracteres para "${String(d.perfil.nombre || d.perfil.id || '').slice(0, 80)}".`);
     // La segunda pasada del plugin no va con un flujo elegido; si el perfil la tenía prendida, se dice (salvo que el flujo traiga la suya).
     let sinHires = Boolean(flujoElegido && perfilesLib.hiresActivo(config, d.perfil) && !(flujoElegido.samplers > 1));
     // FEAT-213 — Con una foto que podía no usarse, la entrada dice lo que pasó.
