@@ -117,13 +117,18 @@ async function main() {
     const nueva = armarPedido({ seccion: config({}, { modelo: QWEN }), caso: 'nueva', modelo: QWEN, perfil: qwen, pedido: { prompt: 'a sign that reads "HOLA"', negativo: '', ancho: 896, alto: 1152, semilla: 7 } });
     const an = nueva.ok ? aplicarMarcadores(nueva.armado, nueva.datos) : {};
     check('una nueva: EmptyLatentImage con las medidas, sin foto, sin marcadores', nueva.ok && an['5'].inputs.width === 896 && an['5'].inputs.height === 1152 && !('10' in an) && !('images.image_1' in an['6'].inputs) && an['6'].inputs.prompt === 'a sign that reads "HOLA"' && marcadoresDe(an).length === 0, JSON.stringify(nueva.detalle || ''));
+    // Auditoría c53256 F3 — La caché en RAM también en la nueva.
+    check('una nueva: la caché en RAM (S0) y el KSampler la toma', nueva.ok && an['15'].class_type === 'QwenImage21Cache' && an['15'].inputs.device === 'cpu' && JSON.stringify(an['3'].inputs.model) === '["15",0]');
   });
 
   // ------------------------------------------------------------ casos
   await group('disponiblesDe con Qwen de edición', async () => {
     const cfg = config({ orden: ['comfyui'], alma_la_ve: false }, { modelo_edicion: QWEN });
-    const d = C.disponiblesDe(cfg, { ...auto, desdeFoto: true, catalogo: null });
-    check('edición: comfyui, con el perfil qwen-image', d.edicion.proveedores.join() === 'comfyui' && d.edicion.perfil.id === 'qwen-image', JSON.stringify(d.edicion.proveedores));
+    // Auditoría c53256 F1 — Con el catálogo: es el camino de producción cuando ComfyUI responde.
+    const d = C.disponiblesDe(cfg, { ...auto, desdeFoto: true, catalogo: catalogo() });
+    check('con el catálogo completo: edición por comfyui, con el perfil qwen-image', d.edicion.proveedores.join() === 'comfyui' && d.edicion.perfil.id === 'qwen-image', JSON.stringify(d.edicion.proveedores));
+    const sin = C.disponiblesDe(cfg, { ...auto, desdeFoto: true, catalogo: catalogo({ sinClip: true }) });
+    check('sin el codificador en el catálogo: la edición no está', sin.edicion.proveedores.length === 0, JSON.stringify(sin.edicion));
   });
 
   // ------------------------------------------------------------ consigna
