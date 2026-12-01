@@ -255,8 +255,11 @@ function ajustarAlCaso(r, caso, d) {
   if (caso === 'edicion') instruccion = (instruccion || prompt).slice(0, MAX_INSTRUCCION);
   // FEAT-216 — Lo que el sistema agrega no cuenta para el tope: un prompt ya compuesto (el del taller) lo pierde acá y
   // `componerPrompt` lo vuelve a poner.
-  prompt = perfiles.sinFijas(d.perfil, prompt, d.seguro).slice(0, d.tope);
+  // FEAT-226 — Cortado en el último separador que entra, no a mitad de palabra; si cortó, cuánto (solo para el registro).
+  const completo = perfiles.sinFijas(d.perfil, prompt, d.seguro);
+  prompt = cortarPrompt(completo, d.tope, reglas.estilo);
   if (!prompt) return null;
+  const cortado = prompt.length < completo.length ? { promptCortado: { de: completo.length, a: prompt.length } } : {};
   const propio = limpio(r.negativo, MAX_NEGATIVO);
   const negativo = reglas.negativo === 'no' ? '' : propio || reglas.negativoPorDefecto;
   const pedidas = (Array.isArray(r.loras) ? r.loras : []).map((l) => (typeof l === 'string' ? l : l && l.clave)).filter((l) => typeof l === 'string');
@@ -274,8 +277,23 @@ function ajustarAlCaso(r, caso, d) {
   return {
     prompt, negativo, proporcion: PROPORCIONES.includes(r.proporcion) ? r.proporcion : '1:1',
     zona: caso === 'retoque' ? limpio(r.zona, MAX_ZONA) : '', instruccion: caso === 'edicion' ? instruccion : '', loras,
-    cambio: fuerza === null ? null : r.cambio, fuerza
+    cambio: fuerza === null ? null : r.cambio, fuerza, ...cortado
   };
+}
+
+/**
+ * FEAT-226 — El prompt hasta `tope`, cortado en el último separador que entra: `,` en un perfil de etiquetas (no parte una
+ * etiqueta); `.`, `,` o un espacio en uno de prosa. Sin separador en la segunda mitad, en seco, como antes.
+ */
+function cortarPrompt(texto, tope, estilo) {
+  const t = String(texto || '');
+  if (t.length <= tope) return t;
+  const cabe = t.slice(0, tope + 1);
+  const seps = estilo === 'etiquetas' ? [','] : ['.', ',', ' '];
+  const i = Math.max(...seps.map((s) => cabe.lastIndexOf(s)));
+  if (i <= tope / 2) return t.slice(0, tope);
+  // El punto queda (cierra la oración) si entra; la coma o el espacio, no. Nunca pasa el tope (auditoría b8f9ac, F1).
+  return t.slice(0, t[i] === '.' && i < tope ? i + 1 : i).replace(/[\s,;:]+$/, '');
 }
 
 /** El prompt para agy cuando es el respaldo: hasta 900, en el último límite de palabra. */
@@ -352,7 +370,7 @@ function elegiblesDe({ elegibles = [], imagenes, catalogo = null, candidatos = n
 }
 module.exports = {
   CASOS, PROPORCIONES, CAMBIOS, fuerzaDeCambio, BAJADA, DECLARA, NO_IMPLEMENTADOS, TOPE_AGY, MAX_NEGATIVO, MAX_ZONA, MAX_INSTRUCCION,
-  declara, modeloDeCaso, valoresDeCarga, comoLosLista, lorasDe, topeDelPrompt, estadoComfyui, disponiblesDe, estaDisponible, bajarCaso, sinPesos, ajustarAlCaso, recortarParaAgy,
+  declara, modeloDeCaso, valoresDeCarga, comoLosLista, lorasDe, topeDelPrompt, estadoComfyui, disponiblesDe, estaDisponible, bajarCaso, sinPesos, ajustarAlCaso, cortarPrompt, recortarParaAgy,
   MAX_CANDIDATOS, usaModeloPrincipal, loraVaCon, claveDeModelo, candidatosDe, conPalabra, palabrasDe,
   compatibleCon, elegiblesDe, FIJO
 };

@@ -31,6 +31,15 @@ const sondaVision = require('../mcp-server/imagenes/sonda-vision.js');
 
 const PNG = sondaVision.pngSolido(8, [10, 200, 10]);
 const copia = (o) => JSON.parse(JSON.stringify(o));
+// FEAT-226 — La consigna de 2.25.1 con los cambios de FEAT-226 (P1: el orden del JSON; P2: la regla de quién manda).
+const JSON_2251 = 'Answer ONLY with one JSON object: {"caso": "nueva|variacion|retoque|edicion", "prompt": "...", "negativo": "...", "proporcion": "1:1|3:4|4:3|16:9|9:16", "zona": "...", "instruccion": "...", "loras": []}.';
+const JSON_226 = 'Answer ONLY with one JSON object: {"caso": "nueva|variacion|retoque|edicion", "loras": [], "proporcion": "1:1|3:4|4:3|16:9|9:16", "zona": "...", "instruccion": "...", "prompt": "...", "negativo": "..."}.';
+const REGLA_226 = 'Follow the user\'s message first: its explicit choices (model, workflow, LoRA, proportion) and its exclusions ("sin X", "no Y", "without X") win over the assistant\'s request. Take the scene and its details from the assistant\'s request when they do not contradict the user\'s message.';
+const conFeat226 = (s) => {
+  const l = s.split('\n');
+  if (l[2] !== JSON_2251) return `sin la línea del JSON de 2.25.1: ${l[2]}`;
+  return [l[0], l[1], REGLA_226, JSON_226, ...l.slice(3)].join('\n');
+};
 const hasta = async (cond, ms = 3000) => { const fin = Date.now() + ms; while (Date.now() < fin) { if (cond()) return true; await new Promise((r) => setTimeout(r, 5)); } return cond(); };
 const config = (extra = {}, comfy = {}) => { const d = A.defectos(); return { ...d, ...extra, comfyui: { ...d.comfyui, ...comfy } }; };
 const auto = { manual: () => false };
@@ -228,13 +237,15 @@ async function main() {
     const fx = JSON.parse(fs.readFileSync(path.join(__dirname, 'fixtures', 'feat-218', 'consigna-2.25.1.json'), 'utf8'));
     const distintas = fx.casos.filter((k) => {
       const dd = C.disponiblesDe(fx.configs[k.nombre], { desdeFoto: k.desdeFoto, catalogo: null, manual: () => false });
-      return R.consigna(dd, k.opciones) !== k.consigna || R.consigna(dd, { ...k.opciones, candidatos: null }) !== k.consigna || R.consigna(dd, { ...k.opciones, candidatos: [] }) !== k.consigna;
+      // FEAT-226 — Con la línea del JSON en el orden nuevo y la regla de quién manda; lo demás, byte por byte.
+      const esperada = conFeat226(k.consigna);
+      return R.consigna(dd, k.opciones) !== esperada || R.consigna(dd, { ...k.opciones, candidatos: null }) !== esperada || R.consigna(dd, { ...k.opciones, candidatos: [] }) !== esperada;
     });
     check(`sin candidatos: byte por byte la de ${fx.version} (${fx.casos.length} casos; null y [] también)`, fx.version === '2.25.1' && distintas.length === 0, distintas.map((k) => `${k.nombre}/${k.desdeFoto}/${JSON.stringify(k.opciones)}`).join(' '));
     check('sin candidatos, la misma que antes (null o lista vacía)', R.consigna(disp, {}) === R.consigna(disp, { candidatos: null }) && R.consigna(disp, {}) === R.consigna(disp, { candidatos: [] }) && !R.consigna(disp, {}).includes('Models:'));
     const cands = C.candidatosDe(cfg, auto);
     const s = R.consigna(disp, { candidatos: cands });
-    check('con candidatos: el bloque Models y el JSON con modelo', s.includes('\nModels:\n- "wai-nsfw-illustrious-17": anime. Can do: nueva.') && s.split('\n')[2].endsWith('"loras": [], "modelo": "<model key>"}.') && s.includes('Choose "modelo" from the list of models'));
+    check('con candidatos: el bloque Models y el JSON con modelo', s.includes('\nModels:\n- "wai-nsfw-illustrious-17": anime. Can do: nueva.') && s.split('\n')[3] === 'Answer ONLY with one JSON object: {"caso": "nueva|variacion|retoque|edicion", "modelo": "<model key>", "loras": [], "proporcion": "1:1|3:4|4:3|16:9|9:16", "zona": "...", "instruccion": "...", "prompt": "...", "negativo": "..."}.' && s.includes('Choose "modelo" from the list of models'));
     check('cada candidato con su perfil (Pony con source_, WAI con Danbooru)', s.includes('Model profile: Pony V6.') && s.includes('Model profile: Illustrious (WAI).') && s.includes('Model profile: SDXL.'));
     check('sin foto: variación sigue en «Not available now.»', /- variacion: [^\n]*Not available now\./.test(s) && !s.includes('When a photo is attached'));
     check('con foto: la línea del estilo de la foto', R.consigna(C.disponiblesDe(cfg, { ...auto, desdeFoto: true }), { candidatos: C.candidatosDe(cfg, { ...auto, desdeFoto: true }), conFoto: true }).includes('When a photo is attached'));

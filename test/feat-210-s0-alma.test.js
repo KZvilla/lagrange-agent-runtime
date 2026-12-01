@@ -92,7 +92,10 @@ async function main() {
     const dentroYFuera = bloque.extraerBloque('Listo.\n<alma>\nimagen: uno\n</alma>\nimagen: dos');
     check('con una en el bloque, la de afuera queda como texto', dentroYFuera.imagenPedida.texto === 'uno' && dentroYFuera.respuesta.includes('imagen: dos'));
     check('la plantilla al final no cuenta', bloque.extraerBloque('Hola.\nimagen: <qué imagen querés>').imagenPedida === null);
-    check('el texto se recorta a 600',bloque.extraerBloque(`<alma>\nimagen: ${'x'.repeat(900)}\n</alma>`).imagenPedida.texto.length === 600);
+    // FEAT-226 — 900, cortado en el último espacio; sin espacios, en seco.
+    check('el texto se recorta a 900', bloque.extraerBloque(`<alma>\nimagen: ${'x'.repeat(1200)}\n</alma>`).imagenPedida.texto.length === 900);
+    const largo = bloque.extraerBloque(`<alma>\nimagen: ${'palabras '.repeat(150)}\n</alma>`).imagenPedida.texto;
+    check('con palabras, corta en el último espacio', largo.length <= 900 && largo.length > 880 && largo.endsWith('palabras'), largo.length);
     check('la consigna solo con puedePedirImagen', /imagen-desde-foto:/.test(bloque.instruccionDeCierre({ puedePedirImagen: true })) && !/imagen:/.test(bloque.instruccionDeCierre({})));
   });
 

@@ -71,7 +71,7 @@ const CAMPOS_IMAGEN = Object.freeze(['n', 'estado', 'pedido', 'prompt', 'negativ
   'modeloAuto',
   // FEAT-221 — Y el flujo: cuál, si lo eligió, por qué no y si quedó sin la segunda pasada del plugin.
   'flujoNombre', 'flujoAuto', 'flujoMotivo', 'sinHires']);
-const TOPES_IMAGEN = Object.freeze({ pedido: 600, prompt: 2000, negativo: 500, mensaje: 200, tipo: 32, proveedor: 32, modelo: 200, codigo: 40, zona: 120, instruccion: 2000, perfil: 40, flujoNombre: 80, flujoMotivo: 120 });
+const TOPES_IMAGEN = Object.freeze({ pedido: 900, prompt: 2000, negativo: 500, mensaje: 200, tipo: 32, proveedor: 32, modelo: 200, codigo: 40, zona: 120, instruccion: 2000, perfil: 40, flujoNombre: 80, flujoMotivo: 120 });
 // FEAT-212 — Los casos de una imagen y sus LoRAs.
 const CASOS_IMAGEN = Object.freeze(['nueva', 'variacion', 'retoque', 'edicion']);
 // FEAT-213 — Cuánto cambia una variación.

@@ -93,4 +93,5 @@ function pideImagen(texto, { respondeImagen = false, usarUltima = false } = {}) 
   return false;
 }
 
-module.exports = { pideImagen, normalizar };
+// FEAT-226 — `NEGACION` también la usa el refinador para las LoRAs y plantillas negadas en el mensaje.
+module.exports = { pideImagen, normalizar, NEGACION };

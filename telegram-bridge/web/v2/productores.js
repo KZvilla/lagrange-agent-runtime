@@ -142,6 +142,8 @@ export function imagenesDe(lista) {
       // FEAT-221 — El flujo: cuál, si lo eligió el refinador, por qué fue el de siempre y si quedó sin la segunda pasada.
       flujoNombre: textoONulo(i.flujoNombre, 80) || undefined, flujoAuto: typeof i.flujoAuto === 'boolean' ? i.flujoAuto : undefined,
       flujoMotivo: textoONulo(i.flujoMotivo, 120) || undefined, sinHires: i.sinHires === true ? true : undefined,
+      // FEAT-226 — Lo que pidió el alma, tal cual: el visor lo muestra antes del prompt.
+      pedido: textoONulo(i.pedido, 900),
       prompt: textoONulo(i.prompt, 2000), negativo: textoONulo(i.negativo, 500),
       desdeFoto: typeof i.desdeFoto === 'boolean' ? i.desdeFoto : undefined,
       fotoIgnorada: typeof i.fotoIgnorada === 'boolean' ? i.fotoIgnorada : undefined,

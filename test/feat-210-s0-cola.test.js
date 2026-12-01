@@ -395,10 +395,11 @@ async function main() {
     const avisos = [];
     const baja = tareas.suscribir((t, info) => avisos.push({ id: t.id, info }));
     const t = tareas.crear({ carril: 'alma', origen: 'telegram', sujeto: { tipo: 'alma', clave: 'alya' }, pedido: 'hola' });
-    tareas.actualizar(t.id, { imagenes: [{ n: 1, estado: 'generando', pedido: 'p'.repeat(900), archivo: '/secreto.png', ruta: '/x' }] });
+    tareas.actualizar(t.id, { imagenes: [{ n: 1, estado: 'generando', pedido: 'p'.repeat(1200), archivo: '/secreto.png', ruta: '/x' }] });
     const g = tareas.obtener(t.id);
     check('normaliza: sin campos privados', g.imagenes[0].archivo === undefined && g.imagenes[0].ruta === undefined);
-    check('normaliza: el pedido al tope de 600', g.imagenes[0].pedido.length === 600);
+    // FEAT-226 — El tope del pedido pasó a 900.
+    check('normaliza: el pedido al tope de 900', g.imagenes[0].pedido.length === 900);
     check('avisa con cambioImagen', avisos.some((a) => a.id === t.id && a.info.cambioImagen === true));
     check('resumen proyecta { n, estado }', JSON.stringify(tareas.resumen(g).imagenes) === JSON.stringify([{ n: 1, estado: 'generando' }]));
     tareas.actualizar(t.id, { imagenes: [1, 2, 3, 4, 5].map((n) => ({ n, estado: 'lista' })) });
@@ -816,7 +817,8 @@ async function main() {
 
   await group('API v2: la proyección, el evento y el contrato', async () => {
     const lista = imagenesDe([{ n: 1, estado: 'lista', prompt: 'p'.repeat(2100), negativo: 'n'.repeat(600), mensaje: 'm'.repeat(300), archivo: '/x', semilla: 3, pedido: 'secreto' }, { n: 2, estado: 'nada' }]);
-    check('imagenesDe: sin rutas ni campos fuera del esquema', lista.length === 1 && lista[0].archivo === undefined && lista[0].semilla === undefined && lista[0].pedido === undefined);
+    // FEAT-226 — El pedido del alma entró al contrato (el visor lo muestra).
+    check('imagenesDe: sin rutas ni campos fuera del esquema; el pedido, sí', lista.length === 1 && lista[0].archivo === undefined && lista[0].semilla === undefined && lista[0].pedido === 'secreto');
     check('imagenesDe: los topes (2000, 500, 200)', lista[0].prompt.length === 2000 && lista[0].negativo.length === 500 && lista[0].mensaje.length === 200);
     const m = memoriaDe({ recordo: 1, imagen: { pedida: 'un gato', rechazo: 'raro' }, fotoSegura: 'marcada' });
     check('memoriaDe: imagen y fotoSegura (un rechazo fuera de lista → null)', m.imagen.pedida === 'un gato' && m.imagen.rechazo === null && m.fotoSegura === 'marcada');
