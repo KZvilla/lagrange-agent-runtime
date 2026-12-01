@@ -258,6 +258,42 @@ function lorasDelMensaje(mensaje, lista) {
   return salida;
 }
 
+const RE_FLUJO = /(?<![\p{L}\p{N}])(flujos?|plantillas?|workflows?)(?![\p{L}\p{N}])/u;
+
+/**
+ * FEAT-225 — ¿El mensaje del usuario nombra la plantilla? Solo si dice «flujo», «plantilla» o «workflow» como palabra (los
+ * nombres son descriptivos: «haceme una foto realista» no pide la plantilla «Foto realista») y trae el nombre entero,
+ * normalizado como `claveNormal`.
+ */
+function flujoNombrado(mensaje, flujo) {
+  const m = perfilesLib.claveNormal(mensaje);
+  const n = flujo ? perfilesLib.claveNormal(flujo.nombre) : '';
+  if (!m || !n || !RE_FLUJO.test(m)) return false;
+  return new RegExp(`(?<![\\p{L}\\p{N}])${escaparRe(n)}(?![\\p{L}\\p{N}])`, 'u').test(m);
+}
+
+/**
+ * FEAT-225 — Por qué se descarta una plantilla que no acepta el candidato que eligió el refinador, o `null` si manda la
+ * plantilla (como en FEAT-221): sin candidato válido, uno que no puede `nueva` o uno compatible; el mensaje que nombra la
+ * plantilla; o LoRAs nombradas que entrarían con la plantilla (en el modelo que usaría `conElFlujo`) y no con el elegido.
+ * Solo para una `nueva` sin base fija: lo decide quien llama.
+ */
+function motivoDelModelo(o, flujo, { disponibles, candidatos, mensaje = '' }) {
+  const clave = texto(o.modelo).toLowerCase();
+  const elegido = Array.isArray(candidatos) && clave ? candidatos.find((c) => c.clave === clave) || null : null;
+  if (!elegido || !elegido.puede.includes('nueva') || flujo.compatibles.includes(elegido.clave)) return null;
+  if (flujoNombrado(mensaje, flujo)) return null;
+  const k0 = flujo.compatibles[0];
+  const corre = k0 === casos.FIJO ? disponibles : (candidatos.find((c) => c.clave === k0) || {}).disponibles;
+  const conPlantilla = corre && corre.nueva && Array.isArray(corre.nueva.lorasModelo) ? lorasDelMensaje(mensaje, corre.nueva.lorasModelo) : [];
+  if (conPlantilla.length) {
+    const n = elegido.disponibles && elegido.disponibles.nueva;
+    const conElegido = n && Array.isArray(n.loras) ? lorasDelMensaje(mensaje, n.loras) : [];
+    if (conPlantilla.some((k) => !conElegido.includes(k))) return null;
+  }
+  return `el refinador eligió ${elegido.clave} y «${flujo.nombre}» no lo acepta`.slice(0, 120);
+}
+
 /** FEAT-222 — Las LoRAs que se piden: primero las que nombra el mensaje (de `lista`), después las del refinador. */
 function conLasNombradas(o, mensaje, lista) {
   const nombradas = lorasDelMensaje(mensaje, lista);
@@ -272,8 +308,9 @@ function sanear(o, { disponibles, candidatos = null, desdeFoto = false, base = n
   const campos = { zona: texto(o.zona), instruccion: texto(o.instruccion), prompt: texto(o.prompt) };
   if (!campos.prompt && !campos.instruccion) return null;
   const opciones = { base: base === 'fija' };
-  // FEAT-221 — El flujo: la clave (`w1`…) que eligió el refinador entre los ofrecidos. Manda el flujo: el modelo sale de sus
-  // `compatibles`. Solo para una `nueva` que sigue siendo `nueva` después de bajar; si no, se descarta y todo sigue como hoy.
+  // FEAT-221 — El flujo: la clave (`w1`…) que eligió el refinador entre los ofrecidos. El modelo sale de sus `compatibles`,
+  // salvo que no acepte el candidato elegido (FEAT-225). Solo para una `nueva` que sigue siendo `nueva` después de bajar; si
+  // no, se descarta y todo sigue como hoy.
   const claveFlujo = Array.isArray(flujos) && flujos.length ? texto(o.flujo).toLowerCase() : '';
   const flujo = claveFlujo ? flujos.find((f) => f.clave === claveFlujo) || null : null;
   // FEAT-222 (b) — Una plantilla sin LoRAs no va si el mensaje nombra LoRAs que el modelo tiene: se descarta con su motivo
@@ -283,11 +320,16 @@ function sanear(o, { disponibles, candidatos = null, desdeFoto = false, base = n
     const delModelo = [disponibles, ...(Array.isArray(candidatos) ? candidatos.map((c) => c.disponibles) : [])].flatMap((x) => (x && x.nueva && Array.isArray(x.nueva.lorasModelo) ? x.nueva.lorasModelo : []));
     if (lorasDelMensaje(mensaje, delModelo).length) motivoLoras = `pediste LoRAs y «${flujo.nombre}» no las usa`.slice(0, 120);
   }
-  if (flujo && !motivoLoras) {
-    const conFlujo = casoPedido === 'nueva' && base !== 'fija' ? conElFlujo(o, flujo, { disponibles, candidatos, campos, opciones, fuerzaAutomatica, mensaje }) : null;
+  // FEAT-225 — Si la plantilla no acepta el candidato que eligió el refinador, va ese candidato sin la plantilla: el prompt
+  // está escrito para él. Antes iba el primero de `compatibles` (#96 y #97: un prompt para Qwen corriendo en WAI).
+  let motivoModelo = null;
+  if (flujo && !motivoLoras && casoPedido === 'nueva' && base !== 'fija') {
+    motivoModelo = motivoDelModelo(o, flujo, { disponibles, candidatos, mensaje });
+    const conFlujo = motivoModelo ? null : conElFlujo(o, flujo, { disponibles, candidatos, campos, opciones, fuerzaAutomatica, mensaje });
     if (conFlujo) return { ...conFlujo, casoPedido };
   }
-  const descartado = flujo ? { flujoDescartado: flujo.clave, flujoNombre: flujo.nombre, ...(motivoLoras ? { flujoMotivo: motivoLoras } : {}) } : claveFlujo ? { flujoDescartado: claveFlujo.slice(0, 20) } : {};
+  const motivo = motivoLoras || motivoModelo;
+  const descartado = flujo ? { flujoDescartado: flujo.clave, flujoNombre: flujo.nombre, ...(motivo ? { flujoMotivo: motivo } : {}) } : claveFlujo ? { flujoDescartado: claveFlujo.slice(0, 20) } : {};
   // FEAT-218 — El modelo: la clave que eligió el refinador entre los candidatos. Si el elegido no puede el caso pedido y
   // el fijo sí, va el fijo sin bajar el caso (un retoque no se vuelve variación porque el elegido no retoca).
   const clave = texto(o.modelo).toLowerCase();
@@ -333,7 +375,9 @@ function conElFlujo(o, flujo, { disponibles, candidatos, campos, opciones, fuerz
   const r = casos.ajustarAlCaso({ ...pedidas, ...(conLoras ? {} : { loras: [] }), fuerza: undefined, cambio: fuerzaAutomatica ? o.cambio : undefined }, caso,
     { ...d, loras: conLoras ? lorasModelo : [], huecos: conLoras ? flujosLib.MAX_HUECOS : 0 });
   if (!r) return null;
-  return { ...r, caso, ...(cand ? { modelo: cand.archivo, modeloAuto: true } : { modeloAuto: false }), flujoRef: flujo.ref, flujoNombre: flujo.nombre, flujoAuto: true,
+  // FEAT-225 — Si el refinador escribió otro modelo, para el registro (no va al índice). Sin candidatos no elige modelo.
+  const cambiado = clave && clave !== k && Array.isArray(candidatos) && candidatos.length ? { modeloCambiado: clave.slice(0, 60) } : {};
+  return { ...r, caso, ...(cand ? { modelo: cand.archivo, modeloAuto: true } : { modeloAuto: false }), ...cambiado, flujoRef: flujo.ref, flujoNombre: flujo.nombre, flujoAuto: true,
     // Si el flujo falla y se vuelve al de siempre, las LoRAs que pidió (con las que nombró el mensaje).
     lorasPedidas: Array.isArray(pedidas.loras) ? pedidas.loras.slice(0, 8) : [] };
 }
@@ -386,4 +430,4 @@ async function refinar({ pedido, mensaje = '', foto = null, disponibles, candida
   return sinRefinar(pedido, { disponibles, desdeFoto, base, motivo, mensaje });
 }
 
-module.exports = { PROPORCIONES, ESTILOS, consigna, parsearSalida, sanear, sinRefinar, refinar, lineaDelJson, lineasDeFlujos, lorasDelMensaje };
+module.exports = { PROPORCIONES, ESTILOS, consigna, parsearSalida, sanear, sinRefinar, refinar, lineaDelJson, lineasDeFlujos, lorasDelMensaje, flujoNombrado };

@@ -353,8 +353,10 @@ export function crearColaImagenes({
       if (fijo && !r.sinCaso) r = { ...r, modelo: fijo, modeloAuto: true };
       // Sin refinar cuando debía: que se vea por qué (el prompt sale en el idioma del alma y con el negativo del perfil).
       if (config.refinar && r.refinado === false) log(`[imagenes] ${job.tareaId}/${job.n}: sin refinar (${String(r.motivo || 'sin motivo').slice(0, 200)}); va el texto del alma`);
-      if (r.modeloDescartado) log(`[imagenes] ${job.tareaId}/${job.n}: el refinador eligió "${String(r.modeloDescartado).slice(0, 60)}", que no puede este pedido; va el de siempre.`);
-      if (r.flujoDescartado) log(`[imagenes] ${job.tareaId}/${job.n}: el refinador eligió el flujo "${String(r.flujoDescartado).slice(0, 20)}", que no sirve para este pedido${r.flujoMotivo ? ` (${String(r.flujoMotivo).slice(0, 120)})` : ''}; va el de siempre.`);
+      // FEAT-225 — Solo si el caso que quedó usa el modelo principal: en una edición o un retoque Fill los candidatos no cuentan.
+      if (r.modeloDescartado && casosLib.usaModeloPrincipal(config, r.caso)) log(`[imagenes] ${job.tareaId}/${job.n}: el refinador eligió "${String(r.modeloDescartado).slice(0, 60)}", que no puede este pedido; va el de siempre.`);
+      if (r.flujoDescartado) log(`[imagenes] ${job.tareaId}/${job.n}: el refinador eligió el flujo "${String(r.flujoDescartado).slice(0, 20)}", que no sirve para este pedido${r.flujoMotivo ? ` (${String(r.flujoMotivo).slice(0, 120)})` : ''}; va el flujo de siempre.`);
+      if (r.modeloCambiado && r.flujoRef) log(`[imagenes] ${job.tareaId}/${job.n}: el refinador eligió "${String(r.modeloCambiado).slice(0, 60)}"; la plantilla "${String(r.flujoNombre || '').slice(0, 80)}" no lo acepta y va con "${String(r.modelo || config.comfyui.modelo || '').slice(0, 120)}".`);
       if (r.sinCaso) return sinCaso(disponibles);
     }
 
