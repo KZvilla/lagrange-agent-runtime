@@ -35,7 +35,7 @@ const path = require('node:path');
 const crypto = require('node:crypto');
 const { execFileSync } = require('node:child_process');
 const lectura = require('./lectura-api.js');
-const { rutaProhibida, prefijoGit } = require('../lotes/copia.js');
+const { rutaProhibida, prefijoGit } = require('../lib/copia.js');
 const { crearMatcher } = require('../lib/glob-rutas.js');
 
 const MAX_ARCHIVO = 1024 * 1024;

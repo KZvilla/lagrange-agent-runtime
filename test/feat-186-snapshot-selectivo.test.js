@@ -7,7 +7,7 @@ const os = require('node:os');
 const path = require('node:path');
 const { execFileSync } = require('node:child_process');
 const { check, group, report } = require('./lib/assert');
-const inst = require('../mcp-server/lotes/instantanea.js');
+const inst = require('../mcp-server/lib/instantanea.js');
 
 const git = (cwd, args) => execFileSync('git', ['-C', cwd, '-c', 'user.name=Test', '-c', 'user.email=test@example.com', ...args], { encoding: 'utf8', windowsHide: true });
 

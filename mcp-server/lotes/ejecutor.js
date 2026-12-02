@@ -44,7 +44,7 @@ const {
   verificarInvariantesClaude,
   verificarInvariantesProxy
 } = require('./docker.js');
-const { copiaPlana, sincronizar, commitSeguro, crearHooksVacio } = require('./copia.js');
+const { copiaPlana, sincronizar, commitSeguro, crearHooksVacio } = require('../lib/copia.js');
 const { interpretar: interpretarClaude } = require('../motores/claude.js');
 
 const ESPERA_CONTENEDOR_MS = 60000;

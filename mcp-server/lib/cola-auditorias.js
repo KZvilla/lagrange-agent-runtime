@@ -26,7 +26,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 const pedidosAgy = require('../motores/antigravity/pedidos.js');
 const nombresTools = require('./nombres-tools.js');
-const { artefactosDeGit } = require('../lotes/instantanea.js');
+const { artefactosDeGit } = require('./instantanea.js');
 const { conLock } = require('../almas/archivos.js');
 const { escribirAtomico } = require('./fs-atomico.js');
 

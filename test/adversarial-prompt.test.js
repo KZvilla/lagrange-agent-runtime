@@ -9,7 +9,7 @@ const { check, group, report } = require('./lib/assert');
 const {
   MODOS, RUTA_SKILL, partirEnSecciones, sinSubseccion, promptAuditoria, armarPromptAuditoriaImplementacion
 } = require('../mcp-server/adversarial-review.js');
-const { parsearVeredicto } = require('../mcp-server/lotes/auditor.js');
+const { parsearVeredicto } = require('../mcp-server/lib/veredicto.js');
 
 const skill = fs.readFileSync(RUTA_SKILL, 'utf8');
 const secciones = partirEnSecciones(skill);

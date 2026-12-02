@@ -13,7 +13,7 @@ const { execFileSync } = require('node:child_process');
 const { check, group, report } = require('./lib/assert.js');
 const { temporalQueSeBorra } = require('./lib/temporales');
 const wt = require('../mcp-server/worktrees.js');
-const copia = require('../mcp-server/lotes/copia.js');
+const copia = require('../mcp-server/lib/copia.js');
 
 const git = (repo, ...args) => execFileSync('git', ['-C', repo, ...args], { encoding: 'utf8', windowsHide: true });
 

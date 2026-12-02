@@ -27,7 +27,7 @@ const crypto = require('node:crypto');
 const dockerLib = require('./docker.js');
 const { crearCredenciales } = require('./credenciales.js');
 const { recolectar } = require('./recolector.js');
-const { instantaneaDeTrabajo, modoSnapshotConfigurado } = require('./instantanea.js');
+const { instantaneaDeTrabajo, modoSnapshotConfigurado } = require('../lib/instantanea.js');
 const { escribirAtomico } = require('../lib/fs-atomico.js');
 
 const MODOS = ['auto', 'container', 'host'];

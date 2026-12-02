@@ -44,7 +44,7 @@ const os = require('node:os');
 const path = require('node:path');
 const { execFileSync } = require('node:child_process');
 const { rutaProhibida, prefijoGit } = require('./copia.js');
-const { crearMatcher } = require('../lib/glob-rutas.js');
+const { crearMatcher } = require('./glob-rutas.js');
 
 const DIR_ARTEFACTOS = '.lagrange-auditoria';
 const ARBOL_VACIO = '4b825dc642cb6eb9a060e54bf8d69288fbee4904';

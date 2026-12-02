@@ -12,7 +12,7 @@ const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
 const { execFileSync } = require('node:child_process');
-const copia = require('../mcp-server/lotes/copia.js');
+const copia = require('../mcp-server/lib/copia.js');
 
 const raizTmp = fs.mkdtempSync(path.join(os.tmpdir(), 'lagrange-lotes-test-'));
 const aBorrar = [raizTmp];
