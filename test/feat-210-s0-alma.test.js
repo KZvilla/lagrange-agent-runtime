@@ -85,8 +85,21 @@ async function main() {
     check('sin bloque, la última línea de imagen es el pedido y sale de lo visible', alFinal.imagenPedida && alFinal.imagenPedida.texto === 'un pastor alemán sentado de perfil' && alFinal.respuesta === 'Bueno, dale.\n\nCuerpo entero, que se pueda evaluar.', JSON.stringify(alFinal));
     const desdeFotoAlFinal = bloque.extraerBloque('Va.\nimagen-desde-foto: en acuarela');
     check('también imagen-desde-foto al final', desdeFotoAlFinal.imagenPedida && desdeFotoAlFinal.imagenPedida.desdeFoto === true && desdeFotoAlFinal.respuesta === 'Va.');
-    const enMedio = bloque.extraerBloque('imagen: un perro\nY después seguimos.');
+    const enMedio = bloque.extraerBloque('Bueno.\nimagen: un perro\nY después seguimos.');
     check('una línea de imagen en medio del texto no cuenta', enMedio.imagenPedida === null && enMedio.respuesta.includes('imagen: un perro'));
+    // 3.0.2 — Medido en vivo (2026-12-02): la línea arriba de todo, fuera del bloque, y el bloque de memoria al final.
+    const arriba = bloque.extraerBloque('imagen: un faro sobre un acantilado\n\nVaya, así que ahora le ponemos nombre.\n\nRepetimos.\n<alma>\nrecordar: la plantilla se nombra\n</alma>');
+    check('sin bloque, la primera línea de imagen es el pedido y sale de lo visible', arriba.imagenPedida && arriba.imagenPedida.texto === 'un faro sobre un acantilado' && arriba.respuesta === 'Vaya, así que ahora le ponemos nombre.\n\nRepetimos.' && arriba.operaciones.length === 1, JSON.stringify(arriba));
+    // 3.0.2 — Y un `<alma>` abierto arriba con la línea, sin cerrar antes del bloque del final.
+    const abierto = bloque.extraerBloque('<alma>\nimagen: un faro de noche\n\nVale, anotado: no salió.\n\nRepito la orden.\n<alma>\nrecordar: distinguir «salió mal» de «no salió»\n</alma>');
+    check('un <alma> sin cerrar arriba: la línea es el pedido y el <alma> no se ve', abierto.imagenPedida && abierto.imagenPedida.texto === 'un faro de noche' && abierto.respuesta === 'Vale, anotado: no salió.\n\nRepito la orden.' && abierto.operaciones.length === 1, JSON.stringify(abierto));
+    const desdeArriba = bloque.extraerBloque('imagen-desde-anterior: que sea de noche\nVa.');
+    check('también imagen-desde-anterior arriba', desdeArriba.imagenPedida && desdeArriba.imagenPedida.desdeAnterior === true && desdeArriba.respuesta === 'Va.');
+    check('la plantilla arriba no cuenta', bloque.extraerBloque('imagen: <qué imagen querés>\nHola.').imagenPedida === null);
+    check('una mención en la primera línea no cuenta', bloque.extraerBloque('Si querés te escribo imagen: un faro\nDecime.').imagenPedida === null);
+    const ambas = bloque.extraerBloque('imagen: arriba\nTexto.\nimagen: abajo');
+    check('arriba y al final: vale la del final, y la de arriba queda como texto', ambas.imagenPedida.texto === 'abajo' && ambas.respuesta.includes('imagen: arriba'));
+    check('con la línea dentro del bloque, la de arriba queda como texto', bloque.extraerBloque('imagen: dos\nListo.\n<alma>\nimagen: uno\n</alma>').imagenPedida.texto === 'uno');
     const tras = bloque.extraerBloque('Listo.\n<alma>\nrecordar: a\n</alma>\nimagen: un faro');
     check('después del cierre también', tras.imagenPedida && tras.imagenPedida.texto === 'un faro' && tras.respuesta === 'Listo.' && tras.operaciones.length === 1);
     const dentroYFuera = bloque.extraerBloque('Listo.\n<alma>\nimagen: uno\n</alma>\nimagen: dos');
