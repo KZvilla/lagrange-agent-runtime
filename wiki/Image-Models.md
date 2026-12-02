@@ -109,6 +109,12 @@ Since 2.20.0. Each one has its own switch in the `imagenes` section, on by defau
 - **`fuerza_automatica`:** a variation changes as much as the request does. The refiner says `leve`, `medio` or
   `fuerte`, and the strength is the profile's one −0.15, +0 or +0.2 (0.45, 0.6 or 0.8 with SDXL).
 
+What the Soul writes depends on the line (since 3.0.1). With `imagen:` it writes the whole scene, because the refiner
+reads only that line. With `imagen-desde-…` it writes only the change, in as much detail as it likes, and does not
+repeat what stays: the refiner receives the image. When the turn has an image to start from (the last one of the
+thread or a photo), a change verb such as «sacale las alas» also reminds the Soul that only the line makes the image;
+the reminder does not force one.
+
 ### Which image is which
 
 Since 2.21.0. Every finished image has a number per Soul (`#41`) that is never reused, also the older ones. It is the same in

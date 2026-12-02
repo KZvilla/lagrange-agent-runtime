@@ -122,9 +122,14 @@ function instruccionDeCierre({ encabezado = ENCABEZADO_CHARLA, conTema = false, 
         // FEAT-215 — Por su número, y cuáles hay sin elegir.
         ...(versiones && versiones.porNumero ? [`imagen-desde #7: <qué cambiar>   (una imagen tuya, por su número${versiones.varias ? '; con `#7 #8`, una edición por cada una' : ''})`] : []),
         'El prompt técnico lo escribe otro modelo; la imagen llega después de tu respuesta.',
-        // FEAT-226 — Ese modelo solo lee la línea: lo que no esté escrito ahí no llega.
-        'Ese modelo no lee esta charla ni ve tus imágenes anteriores: no escribas «como antes» ni «la misma escena»; repetí',
-        'lo que se conserva. Respetá lo que el usuario pidió que no aparezca.',
+        // FEAT-226 — Con `imagen:` ese modelo solo lee la línea: lo que no esté escrito ahí no llega.
+        'Con `imagen:` ese modelo no lee esta charla ni ve tus imágenes anteriores: no escribas «como antes» ni «la misma',
+        'escena»; repetí lo que se conserva.',
+        // FEAT-227 — Con `imagen-desde-…` recibe la imagen: el pedido trae solo el cambio. Medido en S0 (deepseek-v4.1-flash):
+        // la mediana del pedido baja de ~840 a ~290 caracteres; sin la última frase, el alma contaba el cambio y omitía la línea.
+        'Con `imagen-desde-…` ese modelo recibe la imagen: en la línea escribí solo el cambio, con el detalle que vos elijas,',
+        'y no repitas lo que se conserva. Contar el cambio en tu respuesta no hace la imagen: la hace la línea.',
+        'Respetá lo que el usuario pidió que no aparezca.',
         ...(versiones && versiones.sinElegir.length > 1
           ? [
               '',
