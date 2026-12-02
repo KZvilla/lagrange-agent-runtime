@@ -64,8 +64,8 @@ const ESTATICOS = Object.freeze({
 });
 
 // Rutas de la interfaz: todas sirven la misma página y el cliente decide qué mostrar.
-// FEAT-156 — `/pipelines` es el nombre nuevo; `/tuberias` sigue andando (marcadores viejos).
-const RUTAS_SHELL = [/^\/$/, /^\/tablero$/, /^\/tuberias$/, /^\/pipelines$/, /^\/programado$/, /^\/orquestacion$/, /^\/proveedores$/, /^\/rendimiento$/, /^\/ajustes$/, /^\/sesiones$/, /^\/logs$/, /^\/alma\/[^/]+$/, /^\/agente\/[^/]+$/];
+// BE-185 — Sin `/tuberias` ni `/pipelines`: la vista se retiró con los lotes en 3.0.0.
+const RUTAS_SHELL = [/^\/$/, /^\/tablero$/, /^\/programado$/, /^\/orquestacion$/, /^\/proveedores$/, /^\/rendimiento$/, /^\/ajustes$/, /^\/sesiones$/, /^\/logs$/, /^\/alma\/[^/]+$/, /^\/agente\/[^/]+$/];
 // Las páginas de FEAT-052 ya no existen; un marcador viejo cae en el inicio.
 const RUTAS_VIEJAS = new Set(['/cast', '/cola', '/memoria']);
 
@@ -253,32 +253,6 @@ function rutasApi(nucleo) {
     { metodo: 'POST', patron: new RegExp(`^/api/tarjetas/${segmento}/aceptar$`), mutacion: true, fn: ({ p }) => nucleo.aceptarPropuesta(p[0]) },
     // FEAT-059
     { metodo: 'POST', patron: new RegExp(`^/api/tarjetas/${segmento}/partir$`), mutacion: true, fn: ({ p, cuerpo }) => nucleo.partirTarjeta(p[0], cuerpo) },
-    // FEAT-061 fase 4 — lotes confinados persistentes.
-    { metodo: 'POST', patron: new RegExp(`^/api/tarjetas/${segmento}/lote$`), mutacion: true, fn: ({ p, cuerpo }) => nucleo.lanzarLote(p[0], cuerpo) },
-    { metodo: 'GET', patron: /^\/api\/lotes$/, fn: () => nucleo.lotes() },
-    // FEAT-148 G3 — antes de /api/lotes/:id, que si no lo tomaría como un id.
-    { metodo: 'GET', patron: /^\/api\/lotes\/borradores$/, fn: () => nucleo.borradoresLote() },
-    // FEAT-149 F1 — Recetas y comandos del repo de un borrador.
-    { metodo: 'GET', patron: new RegExp(`^/api/lotes/borradores/${segmento}/comandos$`), fn: ({ p }) => nucleo.comandosDeBorrador(p[0]) },
-    // FEAT-151 — Archivar un borrador (la familia queda cancelada en el Archivo).
-    { metodo: 'POST', patron: new RegExp(`^/api/lotes/borradores/${segmento}/archivar$`), mutacion: true, fn: ({ p }) => nucleo.archivarBorrador(p[0]) },
-    { metodo: 'GET', patron: /^\/api\/recetas$/, fn: () => nucleo.recetas() },
-    { metodo: 'POST', patron: /^\/api\/recetas$/, mutacion: true, fn: ({ cuerpo }) => nucleo.crearReceta(cuerpo) },
-    // FEAT-149 F3 — POST porque llevan la receta en el cuerpo; no guardan nada (revisar) o solo leen el entorno (comprobar).
-    { metodo: 'POST', patron: /^\/api\/recetas\/revisar$/, mutacion: true, fn: ({ cuerpo }) => nucleo.revisarReceta(cuerpo) },
-    { metodo: 'POST', patron: /^\/api\/recetas\/comprobar$/, mutacion: true, fn: ({ cuerpo }) => nucleo.comprobarReceta(cuerpo) },
-    { metodo: 'GET', patron: new RegExp(`^/api/recetas/${segmento}$`), fn: ({ p }) => nucleo.receta(p[0]) },
-    { metodo: 'POST', patron: new RegExp(`^/api/recetas/${segmento}/versiones$`), mutacion: true, fn: ({ p, cuerpo }) => nucleo.versionReceta(p[0], cuerpo) },
-    // FEAT-156 — Borrar, duplicar y renombrar una receta.
-    { metodo: 'POST', patron: new RegExp(`^/api/recetas/${segmento}/borrar$`), mutacion: true, fn: ({ p }) => nucleo.borrarReceta(p[0]) },
-    { metodo: 'POST', patron: new RegExp(`^/api/recetas/${segmento}/duplicar$`), mutacion: true, fn: ({ p, cuerpo }) => nucleo.duplicarReceta(p[0], cuerpo) },
-    { metodo: 'POST', patron: new RegExp(`^/api/recetas/${segmento}/renombrar$`), mutacion: true, fn: ({ p, cuerpo }) => nucleo.renombrarReceta(p[0], cuerpo) },
-    { metodo: 'GET', patron: new RegExp(`^/api/lotes/${segmento}$`), fn: ({ p }) => nucleo.lote(p[0]) },
-    { metodo: 'GET', patron: new RegExp(`^/api/lotes/${segmento}/tareas/${segmento}/diff$`), fn: ({ p }) => nucleo.diffLote(p[0], p[1]) },
-    { metodo: 'POST', patron: new RegExp(`^/api/lotes/${segmento}/descartar$`), mutacion: true, fn: ({ p, cuerpo }) => nucleo.descartarLote(p[0], cuerpo) },
-    { metodo: 'POST', patron: new RegExp(`^/api/lotes/${segmento}/integrar$`), mutacion: true, fn: ({ p, cuerpo }) => nucleo.integrarLote(p[0], cuerpo) },
-    // FEAT-149 F4b — Responder a una tarea que espera a un humano.
-    { metodo: 'POST', patron: new RegExp(`^/api/lotes/${segmento}/tareas/${segmento}/responder$`), mutacion: true, fn: ({ p, cuerpo }) => nucleo.responderLote(p[0], p[1], cuerpo) },
     { metodo: 'GET', patron: new RegExp(`^/api/tareas/${segmento}$`), fn: ({ p }) => nucleo.tarea(p[0]) },
     { metodo: 'POST', patron: new RegExp(`^/api/tareas/${segmento}/notas$`), mutacion: true, fn: ({ p, cuerpo }) => nucleo.agregarNota(p[0], cuerpo.texto) },
     { metodo: 'POST', patron: new RegExp(`^/api/tareas/${segmento}/devolver$`), mutacion: true, fn: ({ p }) => nucleo.devolver(p[0]) },
@@ -294,10 +268,6 @@ function rutasApi(nucleo) {
     { metodo: 'POST', patron: new RegExp(`^/api/tareas/${segmento}/desarchivar$`), mutacion: true, fn: ({ p }) => nucleo.desarchivarTarea(p[0]) },
     // FEAT-069 — Proveedores: solo GET.
     { metodo: 'GET', patron: /^\/api\/proveedores$/, fn: () => nucleo.proveedores() },
-    // FEAT-154 — Reconstruir la imagen de lotes de un harness y sondear una cuenta (el resultado llega por el SSE).
-    { metodo: 'GET', patron: /^\/api\/harness\/trabajo$/, fn: () => nucleo.trabajoHarness() },
-    { metodo: 'POST', patron: /^\/api\/harness\/construir$/, mutacion: true, fn: ({ cuerpo }) => nucleo.construirImagen(cuerpo) },
-    { metodo: 'POST', patron: /^\/api\/harness\/sondear$/, mutacion: true, fn: ({ cuerpo }) => nucleo.sondearCuenta(cuerpo) },
     // FEAT-075 — Motor, modelo y esfuerzo por alma y por agente.
     { metodo: 'GET', patron: /^\/api\/motores$/, fn: () => nucleo.motores() },
     { metodo: 'POST', patron: /^\/api\/motores\/rol$/, mutacion: true, fn: ({ cuerpo }) => nucleo.guardarMotor(cuerpo) },
@@ -324,14 +294,14 @@ function rutasApi(nucleo) {
 
 /**
  * Lo que una sesión que orquesta nunca hace, en ningún modo: la configuración, la memoria de las almas, las
- * programaciones (crons que siguen solos), borrar recetas y decidir sus propias aprobaciones o frenarse.
+ * programaciones (crons que siguen solos) y decidir sus propias aprobaciones o frenarse.
  * `guardarAjustes` y `probarVoz` ni siquiera están en `rutasApi` (son de `rutasLocales`): van igual, por si algún día se mudan.
  */
 export const NUNCA_ORQUESTADOR = Object.freeze([
-  'guardarAjustes', 'probarVoz', 'guardarMotor', 'construirImagen', 'sondearCuenta',
+  'guardarAjustes', 'probarVoz', 'guardarMotor',
   'olvidar', 'recordar', 'hiloNuevo', 'promoverCuarentena', 'descartarCuarentena',
   'crearProgramacion', 'pausarProgramacion', 'seguirProgramacion', 'borrarProgramacion',
-  'borrarReceta', 'frenarOrquestacion', 'cerrarOrquestacion', 'aprobarOrquestacion', 'rechazarOrquestacion',
+  'frenarOrquestacion', 'cerrarOrquestacion', 'aprobarOrquestacion', 'rechazarOrquestacion',
   // F3 — Las notas son del usuario: la sesión contesta por `/respuestas`.
   'notaOrquestacion',
   // FEAT-128 fase 1 — Las metas las maneja el usuario.
@@ -396,11 +366,11 @@ function rutasOrquestador({ registro, quien, modo, sesion = null, tieneSesion = 
 
 /** F3 — Las herramientas del MCP que pasan por la política (nivel ejecutar). Lo demás de esas herramientas, no. */
 export const HERRAMIENTAS_CON_POLITICA = Object.freeze({
-  agy_lote: ['lanzar'], agy_fanout: ['lanzar'], cast_agent: ['cast', 'register', 'unregister', 'forget', 'importar']
+  agy_fanout: ['lanzar'], cast_agent: ['cast', 'register', 'unregister', 'forget', 'importar']
 });
 
 /**
- * F3 — Una herramienta del MCP (agy_lote, agy_fanout, cast_agent) quiere correr. Sin orquestación de `quien`,
+ * F3 — Una herramienta del MCP (agy_fanout, cast_agent) quiere correr. Sin orquestación de `quien`,
  * libre (como antes de F3). Si no: frenada 409, `operar` 403, `yolo` sigue, `pedir` 202 hasta que el usuario
  * apruebe y la sesión vuelva con `aprobacion` y la misma huella (un solo uso, 30 min).
  */
@@ -426,10 +396,9 @@ export function politicaHerramienta({ registro, quien, modo, cuerpo = {} }) {
   return r.ok ? { codigo: 202, ok: true, pendiente: r.aprobacion, mensaje: 'Espera la aprobación del usuario en la consola (vista Orquestación).' } : r;
 }
 
-/** Lo que dejó una acción para enlazar al paso en curso: la tarjeta creada o el lote lanzado. */
+/** Lo que dejó una acción para enlazar al paso en curso: la tarjeta creada. */
 export function enlaceDe(metodo, r) {
   if (metodo === 'crearTarjeta' && typeof r?.tarea?.id === 'string') return { tipo: 'tarjeta', id: r.tarea.id };
-  if (metodo === 'lanzarLote' && typeof r?.id === 'string') return { tipo: 'lote', id: r.id };
   return null;
 }
 const salioBien = (r) => !(r?.ok === false || (Number.isInteger(r?.codigo) && r.codigo >= 400));
@@ -453,23 +422,15 @@ export const NIVEL_DE_MUTACION = Object.freeze({
   devolver: 'operar', archivarTarea: 'operar', archivarTareas: 'operar', desarchivarTarea: 'operar',
   pausarProgramacion: 'operar', seguirProgramacion: 'operar', borrarProgramacion: 'operar',
   hiloNuevo: 'operar', recordar: 'operar', olvidar: 'operar', promoverCuarentena: 'operar', descartarCuarentena: 'operar',
-  // FEAT-149 — Guardar una receta no lanza nada (lanzar sigue siendo «ejecutar»).
-  crearReceta: 'operar', versionReceta: 'operar', borrarReceta: 'operar', duplicarReceta: 'operar', renombrarReceta: 'operar',
-  // FEAT-151 — Archivar un borrador no corre nada.
-  archivarBorrador: 'operar',
+
   // FEAT-128 — Las metas no corren nada (la consola no crea comandos).
   crearMeta: 'operar', editarMeta: 'operar', borrarMeta: 'operar', asignarMetaTarea: 'operar',
-  // F3 — Revisar no toca nada; Comprobar corre `docker version/inspect`.
-  revisarReceta: 'lectura', comprobarReceta: 'operar',
+
   // FEAT-162 — Frenar no corre nada; aprobar ejecuta lo que pidió la sesión.
   frenarOrquestacion: 'operar', cerrarOrquestacion: 'operar', rechazarOrquestacion: 'operar', aprobarOrquestacion: 'ejecutar', notaOrquestacion: 'operar',
-  mensaje: 'ejecutar', castear: 'ejecutar', lanzarTarjeta: 'ejecutar', partirTarjeta: 'ejecutar', lanzarLote: 'ejecutar',
+  mensaje: 'ejecutar', castear: 'ejecutar', lanzarTarjeta: 'ejecutar', partirTarjeta: 'ejecutar',
   reintentarTarea: 'ejecutar', crearProgramacion: 'ejecutar', guardarMotor: 'ejecutar', escucharTarea: 'ejecutar',
-  prepararVoz: 'ejecutar', descartarLote: 'ejecutar', integrarLote: 'ejecutar',
-  // F4b — Una respuesta reanuda el lote: corre contenedores, como lanzarlo.
-  responderLote: 'ejecutar',
-  // FEAT-154 — Construir baja de la red y cambia con qué corren los lotes; sondear gasta turnos de Haiku.
-  construirImagen: 'ejecutar', sondearCuenta: 'ejecutar'
+  prepararVoz: 'ejecutar'
 });
 
 /**

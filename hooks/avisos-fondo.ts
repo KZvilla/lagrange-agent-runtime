@@ -1,16 +1,16 @@
-import type { FanoutPanel, CuotaPanel, VentanaCuota, MensajeBanda, LoteAviso, InformeBanda } from '../types'
+import type { FanoutPanel, CuotaPanel, VentanaCuota, MensajeBanda, InformeBanda } from '../types'
 
 /**
  * FEAT-135 / FEAT-194 — Avisos de fondo: lo que termina o cambia mientras se mira otra
- * cosa (un fan-out, un lote, una cuota, un mensaje, un informe manual). Puro: cada fuente compara
+ * cosa (un fan-out, una cuota, un mensaje, un informe manual). BE-185: sin lotes (3.0.0). Puro: cada fuente compara
  * su estado anterior con el nuevo y devuelve los avisos y el estado a guardar.
  *
  * Sin estado anterior (`undefined`) la vista es la línea de base: no avisa. Así
  * un reload del mod (las variables del módulo vuelven a cero) no repite nada.
  */
 
-export type TipoAviso = 'fanout' | 'lotes' | 'cuota' | 'mensajes' | 'informes'
-export const TIPOS_AVISO: TipoAviso[] = ['fanout', 'lotes', 'cuota', 'mensajes', 'informes']
+export type TipoAviso = 'fanout' | 'cuota' | 'mensajes' | 'informes'
+export const TIPOS_AVISO: TipoAviso[] = ['fanout', 'cuota', 'mensajes', 'informes']
 export type Aviso = { tipo: TipoAviso; texto: string; timeoutMs: number }
 export type Resultado<E> = { avisos: Aviso[]; estado: E }
 
@@ -54,33 +54,6 @@ export function avisosFanout(previo: EstadoFanout | undefined, f: FanoutPanel | 
   const malas = total - ok
   const texto = `${malas ? '⚠️' : '✅'} Fan-out «${f.slug ?? '?'}»: ${ok}/${total} ok${malas ? ` · ${malas} con error` : ''}`
   return { avisos: [{ tipo: 'fanout', texto, timeoutMs: FIN_MS }], estado }
-}
-
-// ----------------------------------------------------------------- lotes
-
-const LOTE_ACTIVO = new Set(['corriendo', 'verificando', 'auditando'])
-// `descartado` e `integrado` los decide el usuario: no se avisan.
-const LOTE_AVISABLE = new Set(['para revisar', 'fallido', 'interrumpido'])
-
-export type EstadoLotes = Record<string, string>
-
-const claveDeLote = (l: LoteAviso) => `${l.id}|${l.creado ?? ''}`
-
-/** Un lote que sale de un estado activo, o uno nuevo que aparece ya terminado. */
-export function avisosLotes(previo: EstadoLotes | undefined, lotes: LoteAviso[], propia: boolean): Resultado<EstadoLotes> {
-  const estado: EstadoLotes = {}
-  const avisos: Aviso[] = []
-  for (const l of lotes) {
-    const clave = claveDeLote(l)
-    estado[clave] = l.estado
-    if (previo === undefined || propia || !LOTE_AVISABLE.has(l.estado)) continue
-    const antes = previo[clave]
-    if (antes !== undefined && !LOTE_ACTIVO.has(antes)) continue
-    const motor = l.motor ? ` (${l.motor})` : ''
-    const icono = l.estado === 'para revisar' ? '📦' : '⚠️'
-    avisos.push({ tipo: 'lotes', texto: `${icono} Lote «${l.id}»${motor}: ${l.estado} · ${l.listas}/${l.total} para revisar`, timeoutMs: FIN_MS })
-  }
-  return { avisos, estado }
 }
 
 // ----------------------------------------------------------------- cuota

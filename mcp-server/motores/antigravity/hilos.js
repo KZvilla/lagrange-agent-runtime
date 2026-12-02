@@ -101,19 +101,13 @@ function resolverAgenteDeHilo({ conversationId = null, continueSession = false, 
 }
 
 /**
- * BE-178 — El footer de `agy_plan` no debe invitar a retomar en `agy_run` un
- * hilo que nació en el contenedor de solo lectura: ese hilo vive en un volumen
- * Docker y `agy_run` corre en el host. `pie` es la línea de aislamiento que
- * devuelve `ejecutarSoloLectura`.
+ * BE-178 — El footer de `agy_plan` con el hilo para retomar. BE-185: sin la rama del hilo del contenedor de solo
+ * lectura (se retiró en 3.0.0); `pie` queda en la firma por compatibilidad con quien la llama.
  */
-function lineaDeHiloDePlan({ conversationId = null, pie = '', modoConsulta = false } = {}) {
+function lineaDeHiloDePlan({ conversationId = null, modoConsulta = false } = {}) {
   if (!conversationId) return '';
   if (modoConsulta) {
     return `\nConversation ID: \`${conversationId}\` (pass as \`conversation_id\` to ask a follow-up)`;
-  }
-  if (/^Isolation: container/m.test(pie || '')) {
-    return `\nConversation ID: \`${conversationId}\` (pass as \`conversation_id\` to refine this plan; `
-      + 'to execute it, start a new `run` with the plan text: this thread lives in the container)';
   }
   return `\nConversation ID: \`${conversationId}\` (pass as \`conversation_id\` to refine this plan, or to \`run\` to begin execution)`;
 }

@@ -84,7 +84,7 @@ const corte = (txt, desde, hasta) => txt.slice(txt.indexOf(desde), txt.indexOf(h
       && menu.includes("opcion('cast', 'casts', `Corta el cast en curso y vacía su cola (${cuantoHay('cast')})`)") && menu.includes("opcion('', 'los dos', 'Charlas y casts, de todos los chats')"));
     check('se confirma con un segundo toque', menu.includes('armado=${html`<b>¿Frenar ${nombre}? Tocá de nuevo</b><span>${detalle}</span>`}'));
     check('cuánto hay sale de los carriles', barra.includes("return partes.join(' · ') || 'nada ahora';"));
-    check('la nota dice lo que no toca', menu.includes('No toca el carril principal (/run y /plan de Telegram), los lotes ni el daemon.'));
+    check('la nota dice lo que no toca', menu.includes('No toca el carril principal (/run y /plan de Telegram) ni el daemon.'));
     check('los avisos', menu.includes("'No había nada que frenar.'") && app.includes("'No había nada que frenar.'"));
     check('la paleta', app.includes("texto: 'Frenar charlas', grupo: 'frenar'") && app.includes("texto: 'Frenar casts', grupo: 'frenar'") && app.includes("texto: 'Frenar charlas y casts', grupo: 'frenar'"));
     check('por dentro, lo mismo', menu.includes('id="cancelar"') && menu.includes('id="menu-cancelar"') && menu.includes("api('/api/cancelar'") && app.includes('if (menuCancelar.value) { menuCancelar.value = false; return; }'));

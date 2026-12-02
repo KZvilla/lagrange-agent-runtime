@@ -11,9 +11,9 @@
  * Regla: el agente propone, el usuario lanza. Las hijas son propuestas.
  *
  * FEAT-161 — El nodo `planificar` de FEAT-149 es esto mismo: cada hija puede traer
- * `archivos` y `prueba` sugeridos, que el borrador de Tuberías precarga. Son una
- * sugerencia de un modelo que leyó el repo: se filtran acá, se vuelven a validar al
- * lanzar el lote (`validarSolicitud`) y el usuario los ve marcados antes de lanzar.
+ * `archivos` y `prueba` sugeridos. Son una sugerencia de un modelo que leyó el repo
+ * y se filtran acá. BE-185: el borrador de Tuberías que los precargaba se retiró con
+ * los lotes en 3.0.0; la hija los conserva como dato.
  */
 
 const escaneo = require('../almas/escaneo.js');

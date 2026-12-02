@@ -1,6 +1,6 @@
 import { atom, read, update } from 'claude-code'
 import type { Register, EngineInterface } from 'claude-code'
-import type { FotoPanel, FanoutPanel, BandejaBanda, MetaPanel, RedPanel, CuotaPanel, LoteAviso, InformeBanda } from '../types'
+import type { FotoPanel, FanoutPanel, BandejaBanda, MetaPanel, RedPanel, CuotaPanel, InformeBanda } from '../types'
 import { filasDeFoto, textoDeFoto, textoDeMetas, avisosDeRed } from './panel-texto.ts'
 import type { AvisoRed } from './panel-texto.ts'
 import { validarGuardas, guardaQueFrena, guardasVigentes, motivoDeFreno, textoDeFreno, efectoDeGuardas } from './guardas.ts'
@@ -24,9 +24,9 @@ import { leerVoz, mensajeDeVoz, frases, fraseEn, filaDeSubtitulo, esToolDeVoz } 
 import type { VozEnCurso } from './voz-texto.ts'
 import { clasificar, sumarPaso, sumarSpawn, leerMedicion, textoDeMedicion, MEDICION_VACIA } from './haiku-medicion.ts'
 import type { Medicion } from './haiku-medicion.ts'
-import { avisosFanout, avisosLotes, avisosCuota, avisosMensajes, avisosInformes, tiposDe } from './avisos-fondo.ts'
-import type { Aviso, TipoAviso, EstadoFanout, EstadoLotes, EstadoCuota, EstadoMensajes, EstadoInformes } from './avisos-fondo.ts'
-import { modelosDelPedido, modeloPorDefecto, restantes, bajo, pregunta, decision, SEGUIR, CANCELAR, cuentasClaudeOfrecibles, opcionClaude } from './cuota-previa.ts'
+import { avisosFanout, avisosCuota, avisosMensajes, avisosInformes, tiposDe } from './avisos-fondo.ts'
+import type { Aviso, TipoAviso, EstadoFanout, EstadoCuota, EstadoMensajes, EstadoInformes } from './avisos-fondo.ts'
+import { modelosDelPedido, modeloPorDefecto, restantes, bajo, pregunta, decision, SEGUIR, CANCELAR } from './cuota-previa.ts'
 
 /**
  * Los mods de Lagrange para Claude Code, en un solo módulo: el kit admite uno
@@ -80,7 +80,7 @@ import { modelosDelPedido, modeloPorDefecto, restantes, bajo, pregunta, decision
  * y «[x] ahora no», solo entre turnos. Una vez por umbral y por ciclo de
  * compactación; sin dígitos de atajo (un «1» suelto lanzaría el fork).
  *
- * FEAT-111 — Antes de un `agy_run`, `agy_fanout` o `agy_lote` (lanzar), si la
+ * FEAT-111 — Antes de un `agy_run` o `agy_fanout`, si la
  * cuota guardada del grupo de sus modelos tiene menos del 20 % (dato de menos
  * de 30 min), pregunta «Seguir / Cancelar» con `$.ui.ask`. Sin interfaz
  * (`claude -p`) o sin dato, pasa. Va dentro del hook de FEAT-109, antes de
@@ -579,10 +579,10 @@ function iniciarRed($: EngineInterface): void {
 // ----------------------------------------------------------------- FEAT-135
 
 /**
- * Avisos de fondo con toasts (lógica en `avisos-fondo.ts`): un fan-out o un
- * lote que termina, una cuota que se libera (o la propia que cruza el 90 %) y
- * un mensaje nuevo en la banda. El fan-out y los mensajes usan sus ticks; los
- * lotes y la cuota, `panel.js avisos` cada minuto, aunque el panel esté
+ * Avisos de fondo con toasts (lógica en `avisos-fondo.ts`): un fan-out que
+ * termina, una cuota que se libera (o la propia que cruza el 90 %) y
+ * un mensaje nuevo en la banda. El fan-out y los mensajes usan sus ticks; la
+ * cuota y los informes, `panel.js avisos` cada minuto, aunque el panel esté
  * cerrado. Lo que esta sesión está esperando no se avisa: llega por la tool.
  * Hasta el primer `panel.js avisos` no se sabe qué tipos quiere el usuario
  * (`background_toasts`), así que no sale ninguno.
@@ -590,11 +590,11 @@ function iniciarRed($: EngineInterface): void {
 const PRIMEROS_AVISOS_MS = 20_000
 const TICK_AVISOS_MS = 60_000
 const PROPIA_MS = 2 * 60_000
-const TOOLS_CON_FIN = ['fanout', 'batch'] as const
+const TOOLS_CON_FIN = ['fanout'] as const
 const finesPropios = new Map<string, number>()
 let tiposAviso: Set<TipoAviso> | null = null
 let estadoFanoutAv: EstadoFanout | undefined
-let estadoLotesAv: EstadoLotes | undefined
+
 let estadoCuotaAv: EstadoCuota | undefined
 let estadoMensajesAv: EstadoMensajes | undefined
 let estadoInformesAv: EstadoInformes | undefined
@@ -648,7 +648,6 @@ async function mirarAvisos($: EngineInterface): Promise<void> {
     const r = await $.process.run(['node', `${$.plugin.root}/hooks/panel.js`, 'avisos', root ?? '.', '--pid-padre'])
     if (r.exitCode !== 0) return
     const d = JSON.parse(r.stdout) as {
-      lotes?: LoteAviso[] | null
       cuota?: CuotaPanel | null
       propia?: string | null
       tipos?: unknown
@@ -656,11 +655,7 @@ async function mirarAvisos($: EngineInterface): Promise<void> {
     }
     tiposAviso = tiposDe(d.tipos)
     const ahora = await $.clock.now()
-    if (Array.isArray(d.lotes)) {
-      const x = avisosLotes(estadoLotesAv, d.lotes, esPropia('batch', ahora))
-      estadoLotesAv = x.estado
-      avisar($, x.avisos)
-    }
+
     // Sin dato no decide: una línea de base vacía haría avisar de golpe lo que ya estaba alto.
     if (d.cuota && typeof d.cuota === 'object') {
       const x = avisosCuota(estadoCuotaAv, d.cuota, ahora, d.propia ?? null)
@@ -689,7 +684,7 @@ async function mirarAvisos($: EngineInterface): Promise<void> {
 
 function iniciarAvisos($: EngineInterface): void {
   tiposAviso = null
-  estadoFanoutAv = estadoLotesAv = estadoCuotaAv = estadoMensajesAv = estadoInformesAv = undefined
+  estadoFanoutAv = estadoCuotaAv = estadoMensajesAv = estadoInformesAv = undefined
   pedidosDespachados.clear()
   huellaInformesBanda = ''
   $.clock.after(PRIMEROS_AVISOS_MS, () => { void mirarAvisos($).catch(() => {}) })
@@ -1331,21 +1326,13 @@ async function frenoDeCuota($: EngineInterface, tool: unknown, input: unknown): 
     const ahora = await $.clock.now()
     const x = bajo(pedido.modelos, restantes(uso, ahora))
     if (!x) return null
-    // FEAT-131 — Las sondas del lote con Claude, donde las guarda el bridge (bridgeDataDirPath).
-    let cuentas: string[] = []
-    if (pedido.tool === 'batch') {
-      const explicito = await $.env.get('TELEGRAM_BRIDGE_DATA_DIR').catch(() => undefined)
-      const local = await $.env.get('LOCALAPPDATA').catch(() => undefined)
-      const dir = explicito && explicito.trim() ? explicito.trim() : (local ? `${local}/antigravity-telegram-bridge` : null)
-      cuentas = cuentasClaudeOfrecibles(pedido.tool, dir ? await leerJson($, `${dir}/lotes-sondas-claude.json`) : null, uso, ahora)
-    }
     let respuesta: string
     try {
-      respuesta = await $.ui.ask(pregunta(x, pedido.tool, pedido.modelos.length), { options: [SEGUIR, ...cuentas.map(opcionClaude), CANCELAR], header: 'Cuota agy' })
+      respuesta = await $.ui.ask(pregunta(x, pedido.tool, pedido.modelos.length), { options: [SEGUIR, CANCELAR], header: 'Cuota agy' })
     } catch {
       return null // Sin nadie a quién preguntar (claude -p) o descartado: no se retiene nada.
     }
-    const d = decision(respuesta, x, cuentas)
+    const d = decision(respuesta, x)
     return 'deny' in d ? d : null
   } catch {
     return null

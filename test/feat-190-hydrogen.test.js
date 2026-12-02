@@ -125,11 +125,6 @@ async function main() {
     }
   });
 
-  await group('lotes: el defecto es medium', () => {
-    const src = fuente('mcp-server/lotes/servicio.js');
-    check('sin config, las tareas del lote van en medium', (src.match(/config\.defaultEffort \|\| 'medium'/g) || []).length === 2
-      && !/config\.defaultEffort \|\| 'low'/.test(src));
-  });
 
   await group('consola web: los editores de roles no ofrecen xhigh en agy', () => {
     const nucleo = fuente('telegram-bridge/web/public/ui/nucleo.js');
@@ -150,9 +145,10 @@ async function main() {
     check('agy_fanout valida cada tarea antes de lanzarFanout', fan > 0 && lanzar > fan
       && /validarModeloEsfuerzo\(\['--model', modeloTarea, '--effort', effortTarea\]\)/.test(src.slice(fan, lanzar)));
     const sl = src.indexOf('async function ejecutarSoloLectura(');
-    // FEAT-202 S3 — Los motores de API van antes y no pasan por esta validación; la de agy sigue antes del contenedor.
-    const motor = src.indexOf('const ej = ejecutorSoloLectura();', sl);
-    check('ejecutarSoloLectura valida antes del contenedor (y del host)', sl > 0 && motor > sl && /validarModeloEsfuerzo\(cliArgs\)/.test(src.slice(sl, motor)));
+    // FEAT-202 S3 — Los motores de API van antes y no pasan por esta validación; la de agy sigue antes de lanzar.
+    // BE-185 — Sin contenedor (3.0.0): antes del paso de aislamiento, que para agy es el host.
+    const motor = src.indexOf('const preparado = await prepararAislamiento(', sl);
+    check('ejecutarSoloLectura valida antes de lanzar agy', sl > 0 && motor > sl && /validarModeloEsfuerzo\(cliArgs\)/.test(src.slice(sl, motor)));
   });
 
   await group('política en index.js', () => {

@@ -1075,7 +1075,7 @@ console.log('✔ Test 148 [BE-079]: el pie del bridge aclara que los tokens son 
 // Test 149 [BE-105]: una madre con hijas actuales (en Por hacer, en cola o en
 // curso) o partiéndose no se lanza como tarea común, ni por el registro ni por
 // la web; una hija terminada ya no la frena. Al cargar, una hija en Por hacer de
-// una madre cerrada sin lote se desvincula. El cliente ofrece «Preparar lote…».
+// una madre cerrada se desvincula (BE-185: sin la excepción del lote). El cliente ofrece «Ver hijas…».
 {
   const botMod = await import('../bot.js');
   const tareas = await import('../tareas.js');
@@ -1125,7 +1125,10 @@ console.log('✔ Test 148 [BE-079]: el pie del bridge aclara que los tokens son 
     const h = tareas.obtener('t_huerfana');
     assert.deepStrictEqual([h.madre, h.motivo, h.eventos.at(-1).tipo, h.eventos.at(-1).detalle], [null, 'mensaje', 'madre_cerrada', 't_madreok']);
     assert.deepStrictEqual([tareas.obtener('t_sinmadre').madre, tareas.obtener('t_sinmadre').motivo], [null, 'mensaje'], 'madre que ya no existe');
-    for (const id of ['t_lanzada', 't_delote', 't_viva']) assert.strictEqual(tareas.obtener(id).motivo, 'hija', `${id} no se toca`);
+    for (const id of ['t_lanzada', 't_viva']) assert.strictEqual(tareas.obtener(id).motivo, 'hija', `${id} no se toca`);
+    // BE-185 — El `loteId` se ignora al leer (los lotes se retiraron en 3.0.0): una hija en Por hacer de una madre
+    // cerrada se libera como cualquier otra, aunque venga de un lote viejo.
+    assert.deepStrictEqual([tareas.obtener('t_delote').madre, tareas.obtener('t_delote').motivo], [null, 'mensaje'], 't_delote se libera como las demás');
     assert.strictEqual(JSON.parse(fs.readFileSync(ruta, 'utf8')).tareas.find((x) => x.id === 't_huerfana').madre, null, 'se guardó');
 
     // Solo lectura: no se escribe.
@@ -1140,9 +1143,11 @@ console.log('✔ Test 148 [BE-079]: el pie del bridge aclara que los tokens son 
     assert(/function motivoMadre\(id, ctx\)/.test(js) && /const deMadre = motivoMadre\(t\.id, ctx\);/.test(js), 'motivoNoLanzable usa la regla de la madre');
     // FEAT-136 F3 — La tarjeta es un componente (TarjetaPorHacer): el botón de una madre es una línea.
     assert(/const madre = motivoMadre\(t\.id\);/.test(js), 'la tarjeta mira si es madre');
-    const boton = js.split('\n').find((l) => l.includes('title=${madre}') && l.includes('>Preparar batch…</button>'));
-    assert(boton, 'la tarjeta de una madre ofrece «Preparar batch…»');
-    assert(boton.includes('abrirDetalle(t.id)') && !boton.includes('data-nivel') && !boton.includes('disabled'), `«Preparar batch…» es navegación: ${boton}`);
+    // BE-185 — Sin lotes (3.0.0): el botón de la madre se llama «Ver hijas…» y sigue siendo navegación.
+    const boton = js.split('\n').find((l) => l.includes('title=${madre}') && l.includes('>Ver hijas…</button>'));
+    assert(boton, 'la tarjeta de una madre ofrece «Ver hijas…»');
+    assert(boton.includes('abrirDetalle(t.id)') && !boton.includes('data-nivel') && !boton.includes('disabled'), `«Ver hijas…» es navegación: ${boton}`);
+    assert(!js.includes('Preparar batch'), 'sin «Preparar batch…»');
     // FEAT-138 — El detalle de una madre ofrece borrar y reordenar, nunca «Lanzar».
     assert(/if \(motivoMadre\(t\.id\)\) return html`\$\{borrar\}\$\{mover\}`;/.test(js), 'el detalle de una madre no dibuja «Lanzar»');
   } finally {

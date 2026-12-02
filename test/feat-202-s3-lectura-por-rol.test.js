@@ -4,7 +4,7 @@
  *   - `elegirLlamada`: `engine`, después `motores.roles.audit|review|plan`, después agy; el motor de API es fijo y
  *     rechaza antes de lanzar lo que no soporta (V3);
  *   - `despacharLectura`: el contrato y el orden (modo manual, capacidades, preflight, aislamiento, ejecutor, uso);
- *   - `prepararAislamiento`: la instantánea para los de API, `decidir` de siempre para agy;
+ *   - `prepararAislamiento`: la instantánea para los de API; agy en el host (BE-185 retiró el contenedor en 3.0.0);
  *   - desde el servidor MCP real: un rol en Go audita sin lanzar agy (V2), y en modo manual no escribe un pedido (V5);
  *     sin rol, todo sigue en agy (V1).
  */
@@ -112,11 +112,10 @@ async function main() {
     const a = await prepararAislamiento(go, { rol: 'audit', denyPaths: ['x/**'] });
     check('API: la instantánea, con deny_paths', a.ok && a.modo === 'instantanea' && a.denyPaths.join() === 'x/**');
     const agy = motores.motorPorId('antigravity');
-    let visto = null;
-    const d = await prepararAislamiento(agy, { rol: 'audit', isolation: 'host' }, { decidir: async (o) => { visto = o; return { modo: 'host', aviso: 'ojo' }; } });
-    check('agy: pasa por decidir con el isolation pedido', d.ok && d.modo === 'host' && d.aviso === 'ojo' && visto.pedido === 'host');
-    const roto = await prepararAislamiento(agy, { rol: 'audit' }, { decidir: async () => ({ error: 'Docker roto' }) });
-    check('agy: el error de decidir sale como aislamiento', !roto.ok && roto.codigo === 'aislamiento' && roto.motivo === 'Docker roto');
+    const d = await prepararAislamiento(agy, { rol: 'audit', isolation: 'host' });
+    check('agy: isolation "host" corre en el host, con aviso de texto', d.ok && d.modo === 'host' && typeof d.aviso === 'string');
+    const cont = await prepararAislamiento(agy, { rol: 'audit', isolation: 'container' });
+    check('agy: isolation "container" sale como aislamiento (se retiró en 3.0.0)', !cont.ok && cont.codigo === 'aislamiento' && /3\.0\.0/.test(cont.motivo));
   });
 
   // Desde el servidor MCP real, con agy stubbeado y sin key de Go: lo que importa es a dónde va cada llamada.

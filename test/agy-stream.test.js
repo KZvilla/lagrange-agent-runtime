@@ -11,6 +11,22 @@
  * error.
  */
 const { check, group, report } = require('./lib/assert');
+
+// BE-185 — executeAgyStdin siempre antepone los flags de agy (el contenedor, que pedía `agregarFormatos: false`, se
+// retiró en 3.0.0). Node los tomaría como opciones propias, así que acá se quitan antes de lanzar el `-e` y se anotan
+// para comprobar que van.
+const cp = require('child_process');
+const spawnReal = cp.spawn;
+const FLAGS_AGY = new Set(['--print-timeout', '--input-format', '--output-format']);
+const flagsQuitados = [];
+cp.spawn = (bin, args, opts) => {
+  if (bin === process.execPath && Array.isArray(args)) {
+    let i = 0;
+    while (FLAGS_AGY.has(args[i])) i += 2;
+    if (i > 0) { flagsQuitados.push(args.slice(0, i)); args = args.slice(i); }
+  }
+  return spawnReal(bin, args, opts);
+};
 const { executeAgyStreaming, executeAgyStdin } = require('../mcp-server/agy-stream.js');
 
 // Imprime una lista de eventos NDJSON, uno por línea, con un delay opcional
@@ -114,10 +130,12 @@ async function main() {
   await group('stdin a través de un binario exterior', async () => {
     const script = `let s='';process.stdin.on('data',c=>s+=c);process.stdin.on('end',()=>{const e=JSON.parse(s.trim());process.stdout.write(JSON.stringify({event:'result',result:{status:'SUCCESS',response:String(e.message.content.length)}})+'\\r\\n')})`;
     const prompt = 'x'.repeat(150 * 1024);
-    const r = await executeAgyStdin(process.execPath, prompt, ['-e', script], { timeoutMinutes: 1, agregarFormatos: false });
+    const r = await executeAgyStdin(process.execPath, prompt, ['-e', script], { timeoutMinutes: 1 });
     check('no antepone flags al wrapper', r.success === true, JSON.stringify(r));
     check('entrega completo un prompt mayor a 128 KiB', r.data.response === String(prompt.length), r.data.response);
     check('acepta NDJSON con CRLF', r.data.response.length > 0);
+    const ultimos = flagsQuitados[flagsQuitados.length - 1] || [];
+    check('BE-185: antepone los formatos stream-json siempre', ultimos.join(' ').includes('--input-format stream-json --output-format stream-json'), JSON.stringify(ultimos));
   });
 
   await group('BE-049: corte por --print-timeout (exit 0 + SUCCESS + aviso en stderr)', async () => {
@@ -139,7 +157,7 @@ async function main() {
 
     // executeAgyStdin: stdin cerrado, luego imprime; sin agregar formatos (el wrapper es node).
     const scriptStdin = conAviso(`process.stdin.resume();process.stdin.on('end',()=>{${eventos.map(e => `console.log(${JSON.stringify(JSON.stringify(e))})`).join(';')}})`);
-    const d = await executeAgyStdin(process.execPath, 'prompt', ['-e', scriptStdin], { timeoutMinutes: 1, agregarFormatos: false });
+    const d = await executeAgyStdin(process.execPath, 'prompt', ['-e', scriptStdin], { timeoutMinutes: 1 });
     check('stdin: success false', d.success === false, JSON.stringify(d));
     check('stdin: parcial true', d.parcial === true);
     check('stdin: el error trae la respuesta parcial', /--- Partial response ---/.test(d.error) && d.error.includes(parcial), d.error);
@@ -173,7 +191,7 @@ async function main() {
 
     const scriptStdin = guion('process.stdin.resume(); process.stdin.on("end", () => {');
     const scriptStdinCerrado = `${scriptStdin}\n    });`;
-    const d = await executeAgyStdin(process.execPath, 'prompt', ['-e', scriptStdinCerrado], { timeoutMinutes: 1, agregarFormatos: false });
+    const d = await executeAgyStdin(process.execPath, 'prompt', ['-e', scriptStdinCerrado], { timeoutMinutes: 1 });
     check('stdin v15: success false', d.success === false, JSON.stringify(d));
     check('stdin v15: parcial true', d.parcial === true);
     check('stdin v15: el error trae la respuesta parcial', /--- Partial response ---/.test(d.error) && d.error.includes(parcial), d.error);

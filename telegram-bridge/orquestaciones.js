@@ -9,8 +9,8 @@
  * se ejecuta si el usuario aprueba. Se borran al resolverse o al vencer.
  *
  * F3 — La conversación (notas del usuario, respuestas y preguntas de la sesión)
- * y las aprobaciones `local`: las de una herramienta del MCP (agy_lote,
- * agy_fanout, cast_agent). Aprobarlas no ejecuta nada: guardan la `huella` de
+ * y las aprobaciones `local`: las de una herramienta del MCP (agy_fanout,
+ * cast_agent). Aprobarlas no ejecuta nada: guardan la `huella` de
  * los argumentos y la sesión la consume una vez al volver a pedirla.
  *
  * Mismo patrón que `tareas.js`: un solo escritor (el daemon), copia en memoria,
@@ -157,8 +157,11 @@ function pasosValidados(pasos, previos = []) {
     if (!t) return { error: `Paso ${i + 1}: falta el texto.` };
     const estado = p.estado ?? previo?.estado ?? 'pendiente';
     if (!ESTADOS_PASO.includes(estado)) return { error: `Paso ${i + 1}: el estado es ${ESTADOS_PASO.join(', ')}.` };
+    // BE-185 — Un enlace nuevo solo puede ser a una tarjeta (los lotes se retiraron en 3.0.0). Los de tipo `lote` ya
+    // guardados se conservan cuando el paso no trae enlaces nuevos, para no romper el historial.
     const enlaces = Array.isArray(p.enlaces) ? p.enlaces : previo?.enlaces || [];
-    const validos = enlaces.filter((e) => e && ['tarjeta', 'lote'].includes(e.tipo) && typeof e.id === 'string' && e.id.length <= 80).slice(0, 10)
+    const tipos = Array.isArray(p.enlaces) ? ['tarjeta'] : ['tarjeta', 'lote'];
+    const validos = enlaces.filter((e) => e && tipos.includes(e.tipo) && typeof e.id === 'string' && e.id.length <= 80).slice(0, 10)
       .map((e) => ({ tipo: e.tipo, id: e.id }));
     salida.push({ id: previo ? previo.id : `p${i + 1}_${crypto.randomBytes(2).toString('hex')}`, texto: t, estado, enlaces: validos });
   }

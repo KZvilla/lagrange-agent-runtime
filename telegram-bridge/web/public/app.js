@@ -21,8 +21,8 @@ import { proveedores as proveedoresS, VistaProveedores } from './ui/vista-provee
 import { ruta as rutaS, sujetos as sujetosS, daemon as daemonS, conexion as conexionS, foco as focoS, cajon as cajonS } from './ui/estado.js';
 import { Lateral } from './ui/lateral.js';
 import { VistaAjustes } from './ui/vista-ajustes.js';
-import { VistaTablero, tablero as tableroS, filtro as filtroS, busqueda as busquedaS, detalle as detalleS, fanout as fanoutS, lotes as lotesS, cargarTablero, programarBusqueda, tocarTablero, alCambiarTareaAbierta, cerrarDetalle, configurarTablero, olvidarDeBusqueda, BotonNuevaBarra, abrirNueva } from './ui/vista-tablero.js';
-import { VistaTuberias } from './ui/vista-tuberias.js';
+import { VistaTablero, tablero as tableroS, filtro as filtroS, busqueda as busquedaS, detalle as detalleS, fanout as fanoutS, cargarTablero, programarBusqueda, tocarTablero, alCambiarTareaAbierta, cerrarDetalle, configurarTablero, olvidarDeBusqueda, BotonNuevaBarra, abrirNueva } from './ui/vista-tablero.js';
+
 import { VistaOrquestacion, alCambiarOrquestacion } from './ui/vista-orquestacion.js';
 import { alCambiarTareaOrquestacion } from './ui/orquestacion-grafo.js';
 import { VistaProgramado, programaciones as programacionesS, corridas as corridasR, cargarProgramaciones, cargarCorridas, alCambiarProgramacion as alCambiarProgramacionUi, alBorrarProgramacion as alBorrarProgramacionUi, alCambiarCorrida } from './ui/vista-programado.js';
@@ -60,7 +60,7 @@ window.addEventListener('lagrange-native-status', (event) => {
     set foco(v) { focoS.value = v; },
     get conexion() { return conexionS.value; },
     set conexion(v) { conexionS.value = v; },
-    // FEAT-054. FEAT-136 F3 — tablero, filtro, búsqueda, detalle, fan-out y lotes: señales de ui/vista-tablero.js.
+    // FEAT-054. FEAT-136 F3 — tablero, filtro, búsqueda, detalle y fan-out: señales de ui/vista-tablero.js.
     get tablero() { return tableroS.value; },
     set tablero(v) { tableroS.value = v; },
     // FEAT-057 — `quien`: todo | alma | agente | trabajo | alma:<clave> | agente:<nombre>. FEAT-160 F4 — Propuestas y
@@ -81,8 +81,7 @@ window.addEventListener('lagrange-native-status', (event) => {
     },
     get fanout() { return fanoutS.value; },
     set fanout(v) { fanoutS.value = v; },
-    get lotes() { return lotesS.value; },
-    set lotes(v) { lotesS.value = v; },
+
     // FEAT-066. FEAT-136 F4 — programaciones y corridas: señales de ui/vista-programado.js.
     get programaciones() { return programacionesS.value; },
     set programaciones(v) { programacionesS.value = v; },
@@ -164,8 +163,7 @@ window.addEventListener('lagrange-native-status', (event) => {
     if ((m = /^\/alma\/([^/]+)$/.exec(p))) return { vista: 'charla', tipo: 'alma', id: decodeURIComponent(m[1]) };
     if ((m = /^\/agente\/([^/]+)$/.exec(p))) return { vista: 'charla', tipo: 'agente', id: decodeURIComponent(m[1]) };
     if (p === '/tablero') return { vista: 'tablero' };
-    // FEAT-156 — `/pipelines` es el nombre nuevo; `/tuberias` sigue andando.
-    if (p === '/tuberias' || p === '/pipelines') return { vista: 'tuberias' };
+
     if (p === '/programado') return { vista: 'programado' };
     if (p === '/orquestacion') return { vista: 'orquestacion' };
     if (p === '/proveedores') return { vista: 'proveedores' };
@@ -178,7 +176,7 @@ window.addEventListener('lagrange-native-status', (event) => {
 
   // FEAT-136 — La última vista se recuerda por dispositivo: abrir la consola en `/` (la desktop, el link de
   // login) vuelve adonde estaba. Solo el camino, nunca parámetros (`?t=`, `?abrir=`).
-  const RUTA_RECORDABLE = /^\/(?:(?:alma|agente)\/[^/?#]{1,120}|tablero|tuberias|pipelines|programado|orquestacion|proveedores|rendimiento|ajustes|sesiones|logs)?$/;
+  const RUTA_RECORDABLE = /^\/(?:(?:alma|agente)\/[^/?#]{1,120}|tablero|programado|orquestacion|proveedores|rendimiento|ajustes|sesiones|logs)?$/;
   const ultimaRuta = persistente('ruta.ultima', '/', { validar: (v) => typeof v === 'string' && RUTA_RECORDABLE.test(v) });
   const recordarRuta = () => { if (RUTA_RECORDABLE.test(location.pathname)) ultimaRuta.value = location.pathname; };
 
@@ -215,7 +213,7 @@ window.addEventListener('lagrange-native-status', (event) => {
   window.addEventListener('popstate', alCambiarRuta);
 
   function pintarSegmentos() {
-    const vista = ['tablero', 'tuberias', 'programado', 'orquestacion', 'proveedores', 'rendimiento', 'ajustes'].includes(estado.ruta.vista) ? estado.ruta.vista : 'charlas';
+    const vista = ['tablero', 'programado', 'orquestacion', 'proveedores', 'rendimiento', 'ajustes'].includes(estado.ruta.vista) ? estado.ruta.vista : 'charlas';
     for (const a of document.querySelectorAll('#segmentos [data-vista]')) {
       const activo = a.dataset.vista === vista;
       a.classList.toggle('activo', activo);
@@ -392,8 +390,7 @@ window.addEventListener('lagrange-native-status', (event) => {
     centro.replaceChildren();
     app.classList.toggle('sin-panel', r.vista !== 'charla');
     // FEAT-057 — El tablero usa todo el ancho: columnas y panel de detalle.
-    // FEAT-148 — Tuberías también: el grafo necesita el ancho.
-    app.classList.toggle('vista-tablero', r.vista === 'tablero' || r.vista === 'tuberias');
+    app.classList.toggle('vista-tablero', r.vista === 'tablero');
 
     if (r.vista === 'rendimiento') {
       // rendimiento-vista.js es un script clásico (sin módulos) que arma su DOM con el `el` que recibe.
@@ -404,7 +401,7 @@ window.addEventListener('lagrange-native-status', (event) => {
     }
 
     if (r.vista === 'tablero') return pintarTablero(centro);
-    if (r.vista === 'tuberias') return pintarTuberias(centro);
+
     if (r.vista === 'programado') return pintarProgramado(centro);
     if (r.vista === 'orquestacion') return pintarOrquestacion(centro);
     if (r.vista === 'proveedores') return pintarProveedores(centro);
@@ -605,7 +602,7 @@ window.addEventListener('lagrange-native-status', (event) => {
         texto: 'Nueva programación', grupo: 'programado',
         accion: () => { ir('/programado'); setTimeout(() => $('#nueva-programacion')?.click(), 50); }
       },
-      { texto: 'Ir a Pipelines', grupo: 'ir', accion: () => ir('/pipelines') },
+
       { texto: 'Ir a Proveedores', grupo: 'ir', accion: () => ir('/proveedores') },
       { texto: 'Ir a Orquestación', grupo: 'ir', accion: () => ir('/orquestacion') },
       { texto: 'Ir a Rendimiento', grupo: 'ir', accion: () => ir('/rendimiento') },
@@ -716,12 +713,6 @@ window.addEventListener('lagrange-native-status', (event) => {
     montarEn(raiz, h(VistaProveedores, { cargar: cargarProveedores }));
   }
 
-  // FEAT-148 — Tuberías: lista de lotes + el grafo (isla en TS, ui/vista-tuberias.js).
-  function pintarTuberias(centro) {
-    const raiz = raizUi();
-    centro.append(raiz);
-    montarEn(raiz, h(VistaTuberias, {}));
-  }
 
   // FEAT-162 — Lo que una sesión hace con la consola (ui/vista-orquestacion.js).
   function pintarOrquestacion(centro) {

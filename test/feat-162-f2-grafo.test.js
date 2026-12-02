@@ -14,7 +14,7 @@ const leer = (rel) => fs.readFileSync(path.join(WEB, rel), 'utf8').replace(/\r\n
   const vista = leer('public/ui/vista-orquestacion.js');
   const grafo = leer('public/ui/orquestacion-grafo.js');
   const isla = leer('public/ui/isla-grafo.js');
-  const tub = leer('public/ui/tuberias-lienzo.js');
+
   const app = leer('public/app.js');
   const montar = leer('grafo/src/montar.tsx');
   const bundle = leer('public/vendor/grafo.module.js');
@@ -29,7 +29,7 @@ const leer = (rel) => fs.readFileSync(path.join(WEB, rel), 'utf8').replace(/\r\n
 
   await group('El cargador compartido', () => {
     check('isla-grafo.js: el css una vez y el import cacheado', isla.includes("css.href = '/grafo.css';") && isla.includes("isla ??= import('../vendor/grafo.module.js')"));
-    check('Tuberías lo usa (y ya no tiene el suyo)', tub.includes("import { cargarIsla } from './isla-grafo.js';") && !tub.includes('function cargarIsla('));
+
     check('Orquestación también', grafo.includes("import { cargarIsla } from './isla-grafo.js';") && grafo.includes('m.montarOrquestacion(nodo.current, ultimos.current)'));
   });
 
@@ -45,10 +45,11 @@ const leer = (rel) => fs.readFileSync(path.join(WEB, rel), 'utf8').replace(/\r\n
   });
 
   await group('La red', () => {
-    check('solo lo enlazado, por id, con tope de 30', grafo.includes('const TOPE_VINCULADOS = 30;') && grafo.includes('`/api/tareas/${enc(e.id)}`') && grafo.includes('`/api/lotes/${enc(e.id)}`') && !grafo.includes("api('/api/tareas'"));
+    // BE-185 — Un enlace viejo a un lote no se pide (las rutas de lotes se retiraron en 3.0.0): queda como «no existe».
+    check('solo lo enlazado, por id, con tope de 30', grafo.includes('const TOPE_VINCULADOS = 30;') && grafo.includes('`/api/tareas/${enc(e.id)}`') && !grafo.includes('/api/lotes/') && !grafo.includes("api('/api/tareas'"));
     check('en paralelo y un 404 no tira el resto', grafo.includes('Promise.allSettled') && grafo.includes('noExiste: true'));
     check('nunca más de una vez cada 2 s', grafo.includes('ultimoPedido + 2000 - Date.now()'));
-    check('un lote que corre se repide cada 15 s', grafo.includes('15_000'));
+    check('sin el repedido de lotes cada 15 s', !grafo.includes('15_000'));
     check('app.js le pasa los eventos de tarjetas', app.includes("import { alCambiarTareaOrquestacion } from './ui/orquestacion-grafo.js';") && app.includes('alCambiarTarea(e.tarea); alCambiarTareaOrquestacion(e.tarea);'));
     check('y solo repide si la tarjeta está enlazada', grafo.includes("enlacesDe(o).some((e) => e.tipo === 'tarjeta' && e.id === t.id)"));
   });

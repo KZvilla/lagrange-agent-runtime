@@ -101,12 +101,12 @@ const git = (cwd, args) => execFileSync('git', ['-C', cwd, '-c', 'user.name=Test
       check('trunca un diff grande y lo avisa', /patch truncado/.test(leido) && Buffer.byteLength(leido) < 500, leido.slice(0, 200));
     });
 
-    await group('FEAT-186 — cableado del contenedor y agy_status', () => {
+    // BE-185 — Sin el contenedor (3.0.0): queda el modo de la instantánea de los motores por API en agy_status.
+    await group('FEAT-186 — agy_status', () => {
       const raizRepo = path.join(__dirname, '..');
-      const solo = fs.readFileSync(path.join(raizRepo, 'mcp-server', 'lotes', 'solo-lectura.js'), 'utf8');
       const index = fs.readFileSync(path.join(raizRepo, 'mcp-server', 'index.js'), 'utf8');
-      check('el contenedor pasa modoSnapshot', /instantaneaDeTrabajo\(\{[^}]*modoSnapshot/.test(solo), solo.slice(0, 200));
-      check('agy_status reporta el modo', /Snapshot mode: \$\{soloLectura\.modoSnapshotConfigurado\(\)\}/.test(index));
+      check('agy_status reporta el modo', /Snapshot mode: \$\{modoSnapshotConfigurado\(\)\}/.test(index));
+      check('lo toma de lib/instantanea.js', index.includes("const { modoSnapshotConfigurado } = require('./lib/instantanea.js');"));
     });
 
     await group('FEAT-186 — LAGRANGE_SNAPSHOT=completo', () => {

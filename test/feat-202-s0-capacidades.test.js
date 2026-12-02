@@ -64,7 +64,9 @@ async function main() {
       check(`${id}: perfiles es la misma referencia`, m.perfiles === m.capacidades.perfiles);
     }
     check('los cuatro motores, y nada más', Object.keys(cap.CAPACIDADES).sort().join() === Object.keys(motores.MOTORES).sort().join());
-    check('solo agy tiene imagen, stream, red y contenedor', ['imagen', 'stream', 'red', 'contenedor'].every((k) => Object.entries(cap.CAPACIDADES).filter(([, c]) => c[k]).map(([id]) => id).join() === 'antigravity'));
+    check('solo agy tiene imagen, stream y red', ['imagen', 'stream', 'red'].every((k) => Object.entries(cap.CAPACIDADES).filter(([, c]) => c[k]).map(([id]) => id).join() === 'antigravity'));
+    // BE-185 — El contenedor se retiró en 3.0.0: ningún motor lo declara (la proyección sigue mandando el campo).
+    check('ningún motor declara contenedor', Object.values(cap.CAPACIDADES).every((c) => c.contenedor === false));
     check('cupo: deepseek por saldo, los demás por ventanas', cap.CAPACIDADES.deepseek.cupo === 'saldo' && ['antigravity', 'claude', 'opencode-go'].every((id) => cap.CAPACIDADES[id].cupo === 'ventanas'));
   });
 

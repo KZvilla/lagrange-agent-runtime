@@ -66,24 +66,15 @@ terminar((async () => {
     assert.deepEqual(avisosRechazo, []);
   };
 
-  const reservada = nuevaMadre();
-  const hijaReservada = hijaDe(reservada, 'Reservada');
-  tareas.reservarFamilia([hijaReservada.id]);
-  comprobarRechazo(reservada, [hijaReservada]);
-  tareas.liberarReservaFamilia([hijaReservada.id]);
-  tareas.reservarFamilia([reservada.id]);
-  comprobarRechazo(reservada, [hijaReservada]);
-  tareas.liberarReservaFamilia([reservada.id]);
-
-  const lote = nuevaMadre();
-  const hijaLote = hijaDe(lote, 'Lote');
-  tareas.aceptarPropuesta(hijaLote.id);
-  assert(tareas.vincularLote({ madre: lote, hijas: [hijaLote], loteId: 'lote-be-038' }).ok);
-  comprobarRechazo(lote, [hijaLote]);
-  tareas.desvincularLote('lote-be-038');
-  hijaLote.loteId = 'otro-lote';
-  comprobarRechazo(lote, [hijaLote]);
-  hijaLote.loteId = null;
+  // BE-185 — Sin reservas ni vínculos de lote (los lotes se retiraron en 3.0.0): las funciones ya no existen, y el
+  // `loteId` de una tarjeta vieja se ignora (no bloquea borrar la madre).
+  for (const f of ['reservarFamilia', 'liberarReservaFamilia', 'familiaReservada', 'vincularLote', 'desvincularLote', 'cerrarFamiliaIntegrada', 'archivarFamilia']) {
+    assert.equal(typeof tareas[f], 'undefined', `${f} ya no existe`);
+  }
+  const vieja = nuevaMadre();
+  const hijaVieja = hijaDe(vieja, 'Vieja');
+  hijaVieja.loteId = 'lote-de-antes';
+  assert.equal(tareas.borrarTarjeta(vieja.id).ok, true, 'un loteId viejo no bloquea');
 
   const ejecutada = nuevaMadre();
   const hijaEjecutada = hijaDe(ejecutada, 'Ejecutada');

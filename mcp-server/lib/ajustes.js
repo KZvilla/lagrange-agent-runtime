@@ -6,7 +6,7 @@
  *   - `identidades`: `identidad_sesion` (nombre, emblema, color, voz por cuenta);
  *   - `voz`: `voice_setup`, `voz_por_perfil` y (FEAT-204) `voz_por_alma` y los dos tiempos de Voicebox;
  *   - `motores`: `motores.roles` y `fallback_agy` (las cuentas, solo lectura);
- *   - `general` (FEAT-159): `model`, `effort`, `timeout_minutes`, `readonly_isolation`,
+ *   - `general` (FEAT-159): `model`, `effort`, `timeout_minutes`,
  *     `background_toasts` y `motores.{claude,antigravity}.freno_cuota_5h` (`ajustes-general.js`).
  *
  * Guardar es un solo pedido, todo o nada, bajo el lock del archivo (el mismo
@@ -60,7 +60,7 @@ const tiempoValido = (v) => Number.isInteger(v) && v >= 0;
 function limitesDeAjustes() {
   return {
     nombre: MAX_NOMBRE, emblema: MAX_EMBLEMA, perfil: MAX_PERFIL, idiomas: [...IDIOMAS], proveedores: [...PROVEEDORES],
-    avisosFondo: [...TIPOS_AVISOS_FONDO], aislamientos: [...general.AISLAMIENTOS], modosOrquestacion: [...general.MODOS_ORQUESTACION], esfuerzos: [...general.ESFUERZOS], timeoutMax: TIMEOUT_MAX
+    avisosFondo: [...TIPOS_AVISOS_FONDO], modosOrquestacion: [...general.MODOS_ORQUESTACION], esfuerzos: [...general.ESFUERZOS], timeoutMax: TIMEOUT_MAX
   };
 }
 

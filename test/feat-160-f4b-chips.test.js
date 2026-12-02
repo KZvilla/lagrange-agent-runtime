@@ -55,8 +55,9 @@ const ui = fs.readdirSync(path.join(PUBLICO, 'ui')).filter((f) => f.endsWith('.j
   await group('Dónde va cada variante', () => {
     check('subtareas: ficha-id con FICHA_DE_SUB, y un reintento es aviso', base.includes("reintentando: 'ficha-aviso'")
       && base.includes("class=${`ficha ficha-id ${FICHA_DE_SUB[st.estado] || ''}`}"));
-    check('el «batch · …» es un botón ficha-id, en la tarjeta y en la tira', vista.includes('estado = html`<button type="button" class="ficha ficha-id"')
-      && familia.includes('<button type="button" class="ficha ficha-id" onClick='));
+    // BE-185 — El chip «batch · …» se fue con los lotes confinados (3.0.0).
+    check('sin el chip «batch · …» en la tarjeta ni en la tira', !vista.includes('estado = html`<button type="button" class="ficha ficha-id"')
+      && !familia.includes('<button type="button" class="ficha ficha-id" onClick='));
     check('notas e hijas son contadores', base.includes('<span class="ficha ficha-contador" title=') && vista.includes('<span class="ficha ficha-contador" title="Tarjetas hijas terminadas">'));
     check('chica en el detalle y en la tira de familia', vista.includes('<${ChipEstado} t=${t} chica />') && familia.includes('<${ChipEstado} t=${m} chica />'));
     check('Programado: chica solo en la cabecera del lateral', programado.includes('function ChipProgramacion({ p, chica = false })')

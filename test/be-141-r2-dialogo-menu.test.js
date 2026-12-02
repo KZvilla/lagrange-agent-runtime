@@ -24,12 +24,13 @@ group('comp-base.js', () => {
 });
 
 group('quién los usa', () => {
-  for (const f of ['tuberias-receta-acciones.js', 'harness-acciones.js', 'tablero-metas.js']) {
+  // BE-185 — Sin las recetas de Tuberías ni la imagen de lotes (3.0.0): queda tablero-metas.js.
+  for (const f of ['tablero-metas.js']) {
     const s = leer(f);
     check(`${f} usa <\${Dialogo}> y no arma su velo`, s.includes('<${Dialogo}') && !s.includes('tub-dialogo') && !s.includes('role="dialog"'));
   }
   check('tablero-tarjeta.js ya no define el menú', !leer('tablero-tarjeta.js').includes('export function MenuAcciones('));
-  check('tuberias-menu.js usa las flechas comunes', leer('tuberias-menu.js').includes('moverFocoConFlechas(e, caja.current') && !leer('tuberias-menu.js').includes("'ArrowDown'"));
+
   const metas = leer('tablero-metas.js');
   check('el «⋯» es un botón que abre el diálogo', metas.includes('class="tarjeta-mas meta-editar" aria-haspopup="dialog"') && !metas.includes("' editando'"));
   check('tablero-metas.js y tablero-tarjeta.js ≤ 210 líneas', metas.split('\n').length <= 210 && leer('tablero-tarjeta.js').split('\n').length <= 210);

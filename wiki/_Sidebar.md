@@ -6,7 +6,7 @@
 - [[Commands and Tools]]
 
 **Operations**
-- [[Fan-Out, Watch and Confined Batches|Fan-Out-and-Confined-Batches]]
+- [[Fan-Out and Watch|Fan-Out-and-Confined-Batches]]
 - [[Sessions and Messages]]
 - [[Session Summary and Usage]]
 - [[Telegram Bridge]]

@@ -1,5 +1,5 @@
 /**
- * FEAT-162 F3 — Con una orquestación abierta, agy_lote (lanzar), agy_fanout y cast_agent (cast, register,
+ * FEAT-162 F3 — Con una orquestación abierta, agy_fanout y cast_agent (cast, register,
  * unregister, forget, importar) pasan por el modo: `operar` las frena, `pedir` da una aprobación local (aprobarla
  * no ejecuta nada; la sesión la consume una vez, con la misma huella y dentro de los 30 min) y `yolo` las deja.
  * Servidor y núcleo reales sobre un estado temporal; `politica-herramientas` contra ese servidor.
@@ -46,7 +46,8 @@ const TOKEN_ORQ = 'b'.repeat(48);
   try {
     await group('Qué pasa por la política', () => {
       check('las listas del MCP y del servidor coinciden', JSON.stringify(politica.CON_POLITICA) === JSON.stringify(srv.HERRAMIENTAS_CON_POLITICA));
-      check('agy_lote lanzar sí, estado no', politica.pasaPorPolitica('agy_lote', politica.accionDe('agy_lote', {})) && !politica.pasaPorPolitica('agy_lote', politica.accionDe('agy_lote', { accion: 'estado' })));
+      // BE-185 — agy_lote se retiró en 3.0.0: ya no pasa por la política.
+      check('agy_lote ya no está', !('agy_lote' in politica.CON_POLITICA) && !politica.pasaPorPolitica('agy_lote', 'lanzar'));
       check('agy_fanout siempre', politica.pasaPorPolitica('agy_fanout', politica.accionDe('agy_fanout', {})));
       check('cast_agent cast/register sí; list/skills/exportar no', ['cast', 'register', 'unregister', 'forget', 'importar'].every((a) => politica.pasaPorPolitica('cast_agent', a))
         && ['list', 'skills', 'exportar'].every((a) => !politica.pasaPorPolitica('cast_agent', a)) && politica.accionDe('cast_agent', {}) === 'cast');
@@ -88,14 +89,7 @@ const TOKEN_ORQ = 'b'.repeat(48);
       check('otra sesión no puede consumirla', (await pedir('POST', '/api/orquestaciones/herramienta', { herramienta: 'cast_agent', accion: 'cast', huella: politica.huella(cast), aprobacion: aid }, 'Epikouros')).datos.libre === true);
     });
 
-    await group('agy_lote: el lote queda enlazado al paso en curso', async () => {
-      const lote = { accion: 'lanzar', slug: 'lote-prueba', tareas: [{ id: 't1', titulo: 'Uno' }] };
-      const p = await politica.conPolitica('agy_lote', lote, correr(), opciones);
-      const aid = /`(a_[^`]+)`/.exec(p.content[0].text)[1];
-      await conCookie('POST', `/api/orquestaciones/${o.id}/aprobaciones/${aid}/aprobar`);
-      await politica.conPolitica('agy_lote', { ...lote, aprobacion: aid }, correr(), opciones);
-      const ox = orq.obtener(o.id);
-      check('el paso en curso enlaza el lote', ox.pasos[0].enlaces.some((e) => e.tipo === 'lote' && e.id === 'lote-prueba'));
+    await group('una herramienta que falla cierra la acción en error', async () => {
       const fallo = await politica.conPolitica('agy_fanout', { tasks: [] }, correr(), opciones);
       const aid2 = /`(a_[^`]+)`/.exec(fallo.content[0].text)[1];
       await conCookie('POST', `/api/orquestaciones/${o.id}/aprobaciones/${aid2}/aprobar`);
@@ -147,8 +141,8 @@ const TOKEN_ORQ = 'b'.repeat(48);
 
     await group('index.js', () => {
       const idx = fs.readFileSync(path.join(__dirname, '..', 'mcp-server', 'index.js'), 'utf8').replace(/\r\n/g, '\n');
-      check('las tres herramientas pasan por conPolitica', idx.includes("const POLITICA_HERRAMIENTAS = new Set(['agy_lote', 'agy_fanout', 'cast_agent']);") && idx.includes('.conPolitica(name, toolArgs || {}, correr, { sesion: sesionDeBuzon() })'));
-      check('y las tres aceptan aprobacion', (idx.match(/aprobacion: \{ type: 'string', description: 'FEAT-162/g) || []).length === 3);
+      check('las dos herramientas pasan por conPolitica', idx.includes("const POLITICA_HERRAMIENTAS = new Set(['agy_fanout', 'cast_agent']);") && idx.includes('.conPolitica(name, toolArgs || {}, correr, { sesion: sesionDeBuzon() })'));
+      check('y las dos aceptan aprobacion', (idx.match(/aprobacion: \{ type: 'string', description: 'FEAT-162/g) || []).length === 2);
       check('consola manda el buzón de la sesión', idx.includes("accion(args, { sesion: sesionDeBuzon() })"));
     });
   } finally {

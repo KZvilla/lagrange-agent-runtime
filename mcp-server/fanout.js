@@ -55,10 +55,9 @@ const REINTENTOS_POR_CUOTA = 2;
 const ESPERA_BASE_MS = 20000;
 // FEAT-011. La SKILL instalada más grande pesa unos 31 KB.
 const MAX_CUERPO_SKILL = 48 * 1024;
-// En el contenedor el prompt entra como `-p "$(cat /pedido/PROMPT.md)"`
-// (lotes/docker.js, comandoInterno): un solo argumento de Linux, con techo
-// MAX_ARG_STRLEN de 128 KB. Se deja margen para el resto del comando. En el
-// host no hace falta: prompt-offload.js vuelca a archivo los prompts grandes.
+// En el contenedor de los lotes (FEAT-061; BE-185 lo retiró en 3.0.0) el prompt entraba como un solo argumento
+// de Linux, con techo MAX_ARG_STRLEN de 128 KB. El modo `contenedor` de fanout queda sin usuarios (fanout está
+// congelado); en el host no hace falta: prompt-offload.js vuelca a archivo los prompts grandes.
 const TOPE_PROMPT_CONTENEDOR = 120 * 1024;
 
 function esErrorDeCuota(texto) {

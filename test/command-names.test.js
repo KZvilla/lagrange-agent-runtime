@@ -124,7 +124,8 @@ function main() {
     // integrar es la otra salida de un lote confinado y, como descartar, la
     // decide un humano; la tool MCP no la ofrece, así que no hay otra forma de
     // pedirla desde Claude Code.
-    check('fourteen commands present', commands.length === 14, `found ${commands.length}: ${commands.join(', ')}`);
+    // 2026-12-01: baja a 13 sin `integrar-lote` (BE-185): los lotes confinados se retiraron en 3.0.0.
+    check('thirteen commands present', commands.length === 13, `found ${commands.length}: ${commands.join(', ')}`);
     check('six skills present', skills.length === 6, `found ${skills.length}: ${skills.join(', ')}`);
     check('no command carries the redundant agy- prefix',
       commands.every(c => !c.startsWith('agy-')), commands.filter(c => c.startsWith('agy-')).join(', '));

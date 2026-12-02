@@ -84,13 +84,12 @@ export function frenarPorNivel(ev) {
   avisar(motivoRemoto(), 'error');
 }
 // SEC-022 §3.1 — Las rutas que piden `ejecutar` (la misma tabla que usan el
-// servidor y el nodo): lanzar agentes, GPU, modelo y borrar lotes. El resto
-// de los POST es `operar`.
+// servidor y el nodo): lanzar agentes, GPU y modelo. El resto de los POST es
+// `operar`. BE-185: sin las rutas de lotes, recetas ni harness (3.0.0).
 export const RUTAS_EJECUTAR = [/^\/api\/almas\/[^/]+\/(mensaje|foto)$/, /^\/api\/cast$/, /^\/api\/tareas\/[^/]+\/(reintentar|escuchar)$/, /^\/api\/voz\/preparar$/,
-  /^\/api\/tarjetas\/[^/]+\/(lanzar|partir|lote)$/, /^\/api\/lotes\/[^/]+\/(descartar|integrar)$/, /^\/api\/lotes\/[^/]+\/tareas\/[^/]+\/responder$/, /^\/api\/motores\/rol$/, /^\/api\/programaciones$/,
-  /^\/api\/harness\/(construir|sondear)$/, /^\/api\/orquestaciones\/[^/]+\/aprobaciones\/[^/]+\/aprobar$/];
-// FEAT-149 F3 — Revisar una receta es un POST que no toca nada: alcanza con lectura (servidor.js lo tiene igual).
-export const RUTAS_LECTURA = [/^\/api\/recetas\/revisar$/];
+  /^\/api\/tarjetas\/[^/]+\/(lanzar|partir)$/, /^\/api\/motores\/rol$/, /^\/api\/programaciones$/,
+  /^\/api\/orquestaciones\/[^/]+\/aprobaciones\/[^/]+\/aprobar$/];
+export const RUTAS_LECTURA = [];
 export const nivelDeRuta = (ruta, cuerpo) => (RUTAS_LECTURA.some((r) => r.test(ruta)) ? 'lectura'
   : RUTAS_EJECUTAR.some((r) => r.test(ruta)) || (ruta === '/api/tarjetas' && cuerpo?.lanzar === true) ? 'ejecutar' : 'operar');
 const RUTAS_LOCALES = /^\/api\/(ajustes|claude)(\/|\?|$)/;

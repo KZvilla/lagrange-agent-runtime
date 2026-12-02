@@ -42,11 +42,12 @@ const corte = (txt, desde, hasta) => txt.slice(txt.indexOf(desde), txt.indexOf(h
 
   await group('Una acción a la vista; el resto en «⋮»', () => {
     const hacer = corte(vista, 'function TarjetaPorHacer(', 'function Tarjeta(');
-    check('Por hacer: Lanzar (una sola línea, con la propuesta) o Preparar batch… si es madre', (hacer.match(/texto="Lanzar"/g) || []).length === 1
-      && hacer.includes('title=${madre} onClick=${() => abrirDetalle(t.id)}>Preparar batch…</button>'));
+    // BE-185 — Una madre ya no prepara un lote (retirado en 3.0.0): su botón lleva a las hijas.
+    check('Por hacer: Lanzar (una sola línea, con la propuesta) o Ver hijas… si es madre', (hacer.match(/texto="Lanzar"/g) || []).length === 1
+      && hacer.includes('title=${madre} onClick=${() => abrirDetalle(t.id)}>Ver hijas…</button>'));
     check('…y en «⋮» el orden, aceptar y borrar o descartar (dos pasos)', hacer.includes('movidasDeHacer(t)') && hacer.includes("texto: 'Aceptar'")
       && hacer.includes("armado: '¿Borrar? Clic de nuevo'") && hacer.includes("armado: '¿Descartar? Clic de nuevo'"));
-    check('una tarjeta de un batch: el chip en la banda, sin acciones', hacer.includes('estado = html`<button type="button" class="ficha ficha-id"') && hacer.includes('if (!t.loteId) {'));
+    check('sin la variante de la tarjeta de un lote', !hacer.includes('t.loteId') && !hacer.includes('class="ficha ficha-id"'));
     const tarjeta = corte(vista, 'function Tarjeta(', '// ── Asignar y crear');
     const orden = ["texto=${columna === 'cola' ? 'quitar' : 'cancelar'}", 'reintentarTarea(t.id)', "texto: 'Volver a Por hacer'", "texto: t.archivada ? 'Desarchivar' : 'Archivar'"].map((x) => tarjeta.indexOf(x));
     check('el ejecutor: quitar o cancelar; en Con error, Reintentar, Volver y Archivar en ese orden', orden.every((i, k) => i > -1 && (k === 0 || i > orden[k - 1])), orden.join(' '));

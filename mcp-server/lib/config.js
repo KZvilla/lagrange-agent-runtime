@@ -164,17 +164,30 @@ function aplicarFallbackRoles(config, parsed, { global = true, stderr = process.
 }
 
 // FEAT-135 / FEAT-194 — `background_toasts`: qué avisos de fondo muestra el mod. "all"
-// (por defecto), "none" o una lista ("fanout,lotes" o ["fanout", "lotes"]).
-const TIPOS_AVISOS_FONDO = ['fanout', 'lotes', 'cuota', 'mensajes', 'informes'];
+// (por defecto), "none" o una lista ("fanout,cuota" o ["fanout", "cuota"]).
+// BE-185 — Sin `lotes`: los lotes confinados se retiraron en 3.0.0.
+const TIPOS_AVISOS_FONDO = ['fanout', 'cuota', 'mensajes', 'informes'];
+/** Los tipos que existieron y se retiraron: al leer se quitan sin invalidar la lista. */
+const TIPOS_AVISOS_RETIRADOS = ['lotes'];
 
-/** La lista de tipos, o `null` si el valor no se entiende. */
-function tiposAvisosFondo(valor) {
+/**
+ * La lista de tipos, o `null` si el valor no se entiende.
+ *
+ * BE-185 (ronda 1, F4; ronda 2, F2) — `{ filtrar: true }` es solo para LEER lo guardado: los tipos retirados (el
+ * `lotes` de antes de 3.0.0) se quitan en lugar de descartar la lista entera, así el usuario no pierde los avisos que
+ * había apagado; si no queda ninguno, vale como "none". Cualquier otro desconocido sigue invalidando la lista (rigen
+ * todos), como antes: un valor roto no apaga nada. Al ESCRIBIR se llama sin la opción y todo desconocido, `lotes`
+ * incluido, es un error: un "mensaje" mal escrito no apaga todos los avisos en silencio.
+ */
+function tiposAvisosFondo(valor, { filtrar = false } = {}) {
   if (valor === 'all') return [...TIPOS_AVISOS_FONDO];
   if (valor === 'none') return [];
   const lista = Array.isArray(valor) ? valor : typeof valor === 'string' ? valor.split(',') : null;
   if (!lista) return null;
-  const tipos = lista.map((x) => String(x).trim()).filter(Boolean);
-  if (!tipos.length || tipos.some((x) => !TIPOS_AVISOS_FONDO.includes(x))) return null;
+  const crudos = lista.map((x) => String(x).trim()).filter(Boolean);
+  if (!crudos.length) return null;
+  const tipos = filtrar ? crudos.filter((x) => !TIPOS_AVISOS_RETIRADOS.includes(x)) : crudos;
+  if (tipos.some((x) => !TIPOS_AVISOS_FONDO.includes(x))) return null;
   return [...new Set(tipos)];
 }
 
@@ -307,7 +320,7 @@ function loadConfig(cwd = process.cwd()) {
     fanoutStopCheckIntervalMs: parseInt(process.env.AGY_FANOUT_STOP_INTERVAL_MS, 10) || 2000,
     fanoutProgressLog: true,
     // SEC-020 fase 2 — Dónde corren agy_plan/agy_review/agy_audit: auto | container | host.
-    readonlyIsolation: 'auto',
+
     // FEAT-135 — Los avisos de fondo del mod (toasts).
     backgroundToasts: [...TIPOS_AVISOS_FONDO],
     permissions: {
@@ -356,8 +369,8 @@ function loadConfig(cwd = process.cwd()) {
       if (parsed.fanout_control !== undefined) config.fanoutControl = !!parsed.fanout_control;
       if (parsed.fanout_stop_check_interval_ms !== undefined) config.fanoutStopCheckIntervalMs = parsed.fanout_stop_check_interval_ms;
       if (parsed.fanout_progress_log !== undefined) config.fanoutProgressLog = !!parsed.fanout_progress_log;
-      if (['auto', 'container', 'host'].includes(parsed.readonly_isolation)) config.readonlyIsolation = parsed.readonly_isolation;
-      if (tiposAvisosFondo(parsed.background_toasts)) config.backgroundToasts = tiposAvisosFondo(parsed.background_toasts);
+      // BE-185 — `readonly_isolation` ya no se lee (el contenedor se retiró en 3.0.0); un valor guardado se ignora.
+      if (tiposAvisosFondo(parsed.background_toasts, { filtrar: true })) config.backgroundToasts = tiposAvisosFondo(parsed.background_toasts, { filtrar: true });
       if (parsed.permissions) {
         config.permissions = { ...config.permissions, ...parsed.permissions };
       }
@@ -387,8 +400,8 @@ function loadConfig(cwd = process.cwd()) {
       if (parsed.fanout_control !== undefined) config.fanoutControl = !!parsed.fanout_control;
       if (parsed.fanout_stop_check_interval_ms !== undefined) config.fanoutStopCheckIntervalMs = parsed.fanout_stop_check_interval_ms;
       if (parsed.fanout_progress_log !== undefined) config.fanoutProgressLog = !!parsed.fanout_progress_log;
-      if (['auto', 'container', 'host'].includes(parsed.readonly_isolation)) config.readonlyIsolation = parsed.readonly_isolation;
-      if (tiposAvisosFondo(parsed.background_toasts)) config.backgroundToasts = tiposAvisosFondo(parsed.background_toasts);
+      // BE-185 — `readonly_isolation` ya no se lee (el contenedor se retiró en 3.0.0); un valor guardado se ignora.
+      if (tiposAvisosFondo(parsed.background_toasts, { filtrar: true })) config.backgroundToasts = tiposAvisosFondo(parsed.background_toasts, { filtrar: true });
       if (parsed.permissions) {
         config.permissions = { ...config.permissions, ...parsed.permissions };
       }

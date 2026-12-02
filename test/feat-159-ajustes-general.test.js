@@ -1,7 +1,8 @@
 /**
  * FEAT-159 — Ajustes > General: `model`, `effort`, `timeout_minutes`,
- * `readonly_isolation`, `background_toasts` y los frenos de cuota, con una
- * sola validación para el panel y `set_config`, y su propia versión.
+ * `background_toasts` y los frenos de cuota, con una sola validación para el
+ * panel y `set_config`, y su propia versión. BE-185: sin `readonly_isolation`
+ * (el contenedor se retiró en 3.0.0): se ignora al leer y se rechaza al escribir.
  */
 const fs = require('fs');
 const os = require('os');
@@ -36,13 +37,13 @@ async function main() {
     const home = homeNuevo(BASE);
     const e = ajustes.leerAjustes({ homeDir: home });
     const g = e.general;
-    check('sin claves → todo null', g.model === null && g.effort === null && g.timeout_minutes === null && g.readonly_isolation === null && g.background_toasts === null && g.agy_auto_recoger === null && g.frenos.claude === null && g.frenos.antigravity === null, JSON.stringify(g));
+    check('sin claves → todo null', g.model === null && g.effort === null && g.timeout_minutes === null && !('readonly_isolation' in g) && g.background_toasts === null && g.agy_auto_recoger === null && g.frenos.claude === null && g.frenos.antigravity === null, JSON.stringify(g));
     check('versión propia de 16 hex', /^[0-9a-f]{16}$/.test(e.versiones.general));
-    check('límites del servidor', e.limites.avisosFondo.join() === 'fanout,lotes,cuota,mensajes,informes' && e.limites.aislamientos.join() === 'auto,container,host' && e.limites.esfuerzos.join() === 'low,medium,high' && e.limites.timeoutMax === 120, JSON.stringify(e.limites));
+    check('límites del servidor', e.limites.avisosFondo.join() === 'fanout,cuota,mensajes,informes' && !('aislamientos' in e.limites) && e.limites.esfuerzos.join() === 'low,medium,high' && e.limites.timeoutMax === 120, JSON.stringify(e.limites));
     removeFixture(home);
     const roto = homeNuevo({ ...BASE, timeout_minutes: '15', readonly_isolation: 'docker', background_toasts: 'spam', motores: { antigravity: { freno_cuota_5h: 3 } } });
     const r = ajustes.leerAjustes({ homeDir: roto });
-    check('valores rotos → null con aviso, sin tumbar la lectura', r.ok && r.general.timeout_minutes === null && r.general.readonly_isolation === null && r.general.frenos.antigravity === null && r.avisos.general.length === 4, JSON.stringify(r.avisos.general));
+    check('valores rotos → null con aviso, sin tumbar la lectura', r.ok && r.general.timeout_minutes === null && !('readonly_isolation' in r.general) && r.general.frenos.antigravity === null && r.avisos.general.length === 3, JSON.stringify(r.avisos.general));
     const aMano = homeNuevo({ model: 'gemini-9-flash-exp' });
     check('un modelo por defecto escrito a mano entra al catálogo', ajustes.leerAjustes({ homeDir: aMano }).catalogo.find((c) => c.motor === 'antigravity').modelos.some((x) => x.modelo === 'gemini-9-flash-exp'));
     for (const h of [roto, aMano]) removeFixture(h);
@@ -53,9 +54,9 @@ async function main() {
     const v = () => ajustes.leerAjustes({ homeDir: home }).versiones;
     const guardar = (general) => ajustes.guardarAjustes({ general: { versionSeccion: v().general, ...general } }, { homeDir: home });
     const antes = v();
-    let r = guardar({ readonly_isolation: 'host' });
+    let r = guardar({ orquestacion_modo: 'operar' });
     let d = leer(home);
-    check('readonly_isolation se escribe', r.ok && d.readonly_isolation === 'host', JSON.stringify(r));
+    check('orquestacion_modo se escribe', r.ok && d.orquestacion_modo === 'operar', JSON.stringify(r));
     check('lo ajeno queda intacto', d.x_otra === 1 && d.voice_setup.defaults.es.audio.profile === 'P' && d.motores.roles.alma.modelo === 'sonnet');
     check('backup', fs.existsSync(`${archivo(home)}.bak-ajustes`));
     check('las otras versiones no cambian', ['identidades', 'voz', 'motores'].every((k) => v()[k] === antes[k]));
@@ -80,8 +81,8 @@ async function main() {
     check('avisos en orden canónico', r.ok && leer(home).background_toasts.join() === 'fanout,cuota');
     r = guardar({ background_toasts: [] });
     check('ninguno → "none"', r.ok && leer(home).background_toasts === 'none');
-    r = guardar({ background_toasts: ['mensajes', 'lotes', 'cuota', 'fanout', 'informes'] });
-    check('los cinco → se borra la clave', r.ok && !('background_toasts' in leer(home)));
+    r = guardar({ background_toasts: ['mensajes', 'cuota', 'fanout', 'informes'] });
+    check('los cuatro → se borra la clave', r.ok && !('background_toasts' in leer(home)));
     r = guardar({ agy_auto_recoger: true });
     check('agy_auto_recoger true se guarda', r.ok && leer(home).agy_auto_recoger === true);
     r = guardar({ agy_auto_recoger: false });
@@ -111,8 +112,8 @@ async function main() {
     check('cambiar un rol no cambia la versión de general', r.ok && v().general === vg, JSON.stringify(r));
 
     const vieja = v().general;
-    const ext = leer(home); ext.readonly_isolation = 'container'; fs.writeFileSync(archivo(home), JSON.stringify(ext));
-    r = ajustes.guardarAjustes({ general: { versionSeccion: vieja, readonly_isolation: 'auto' } }, { homeDir: home });
+    const ext = leer(home); ext.timeout_minutes = 40; fs.writeFileSync(archivo(home), JSON.stringify(ext));
+    r = ajustes.guardarAjustes({ general: { versionSeccion: vieja, orquestacion_modo: 'pedir' } }, { homeDir: home });
     check('cambio por fuera → 409 en general', !r.ok && r.codigo === 409 && r.conflictos.includes('general'), JSON.stringify(r.conflictos));
 
     const e2 = ajustes.leerAjustes({ homeDir: home });
@@ -167,20 +168,20 @@ async function main() {
     const gen = fuente('ajustes-general.js');
     const vista = fuente('vista-ajustes.js');
     check('ajustes-general.js ≤ 210 líneas', gen.split('\n').length <= 210, String(gen.split('\n').length));
-    check('sin listas propias (llegan de limites)', !/\['fanout', 'lotes'/.test(gen) && !/\['auto', 'container'/.test(gen) && !/\['low', 'medium', 'high'\]/.test(gen) && /limites\.avisosFondo/.test(gen) && /limites\.aislamientos/.test(gen));
+    check('sin listas propias (llegan de limites)', !/\['fanout', 'lotes'/.test(gen) && !/\['auto', 'container'/.test(gen) && !/\['low', 'medium', 'high'\]/.test(gen) && /limites\.avisosFondo/.test(gen) && !/limites\.aislamientos/.test(gen));
     check('pestaña y sección editable', /\['general', 'General'\]/.test(vista) && /EDITABLES = \[[^\]]*'general'/.test(vista));
     check('el aviso de pisado por pestaña es positivo', /PISADO_DE_PESTANA/.test(vista) && !/c !== 'motores\.roles'/.test(vista));
     const { cambiosGenerales } = await import(pathToFileURL(path.join(UI, 'ajustes-general.js')).href);
-    const base = { model: null, effort: null, timeout_minutes: null, readonly_isolation: null, background_toasts: null, frenos: { claude: null, antigravity: 0.9 } };
-    const c = cambiosGenerales(base, { ...base, readonly_isolation: 'host', frenos: { claude: null, antigravity: null } });
-    check('solo viajan las claves cambiadas', JSON.stringify(c) === JSON.stringify({ readonly_isolation: 'host', frenos: { antigravity: null } }), JSON.stringify(c));
+    const base = { model: null, effort: null, timeout_minutes: null, background_toasts: null, frenos: { claude: null, antigravity: 0.9 } };
+    const c = cambiosGenerales(base, { ...base, timeout_minutes: 30, readonly_isolation: 'host', frenos: { claude: null, antigravity: null } });
+    check('solo viajan las claves cambiadas (readonly_isolation ya no viaja)', JSON.stringify(c) === JSON.stringify({ timeout_minutes: 30, frenos: { antigravity: null } }), JSON.stringify(c));
   });
 
   await group('bot.js: lo que pisa el proyecto y el entorno', () => {
     const bot = fs.readFileSync(path.join(__dirname, '..', 'telegram-bridge', 'bot.js'), 'utf8');
-    check('pisadoPorProyecto mira las claves generales y los frenos', /CLAVES_GENERALES_DE_PROYECTO = \['model', 'effort', 'timeout_minutes', 'readonly_isolation', 'background_toasts'\]/.test(bot) && /for \(const k of \['freno_cuota', 'freno_cuota_5h'\]\)/.test(bot) && /motores\.\$\{m\}\.\$\{k\}/.test(bot));
+    check('pisadoPorProyecto mira las claves generales y los frenos', /CLAVES_GENERALES_DE_PROYECTO = \['model', 'effort', 'timeout_minutes', 'background_toasts'\]/.test(bot) && /for \(const k of \['freno_cuota', 'freno_cuota_5h'\]\)/.test(bot) && /motores\.\$\{m\}\.\$\{k\}/.test(bot));
     check('el global no se cuenta como proyecto', /const vistos = new Set\(\[path\.join\(process\.env\.HOME/.test(bot));
-    check('entorno: solo las cuatro variables', /entorno: \(\) => Object\.fromEntries\(\['LAGRANGE_SOLO_LECTURA', 'AGY_MODEL', 'AGY_EFFORT', 'AGY_TIMEOUT_MINUTES'\]/.test(bot));
+    check('entorno: solo las tres variables (BE-185: sin LAGRANGE_SOLO_LECTURA)', /entorno: \(\) => Object\.fromEntries\(\['AGY_MODEL', 'AGY_EFFORT', 'AGY_TIMEOUT_MINUTES'\]/.test(bot));
   });
 
   report();

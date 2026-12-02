@@ -3,7 +3,7 @@
  *
  * `FranjaDetalle` es solo el contenedor: el `<aside id="detalle">`, el asa que
  * cambia su altura y la altura misma (persistida). Lo que va adentro lo arma
- * `Detalle` en vista-tablero.js (tarea, fan-out o lote confinado), sin cambios.
+ * `Detalle` en vista-tablero.js (tarea o fan-out), sin cambios.
  * En el teléfono (≤800 px) la franja es una hoja inferior de alto fijo: el asa
  * se oculta y queda un tirador decorativo.
  *

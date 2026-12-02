@@ -97,7 +97,8 @@ async function main() {
   let colgar = false;
   const nucleoNodo = {
     tareas: (s, q) => { llamadasNodo.push(['tareas', s, q]); return colgar ? new Promise(() => {}) : { tareas: [{ id: 'remota-1' }] }; },
-    diffLote: () => ({ diff: 'x'.repeat(150 * 1024) }),
+    // BE-185 — La respuesta grande era el diff de un lote (retirado en 3.0.0); ahora es una tarjeta con una salida larga.
+    tarea: (id) => ({ id, salida: 'x'.repeat(150 * 1024) }),
     estado: () => ({ binario: Buffer.from('no') }),
     cancelarTarea: (id) => { llamadasNodo.push(['cancelarTarea', id]); return { ok: true }; }
   };
@@ -159,8 +160,8 @@ async function main() {
       check('con los argumentos de la URL', llamadasNodo.some((l) => l[0] === 'tareas' && l[2] === 'hola'));
       const local = await crudo(base, '/api/n/local/tareas', { headers: conToken });
       check('/api/n/local/… es el núcleo local', local.json?.tareas?.[0]?.id === 'local-1');
-      const diff = await crudo(base, `/api/n/${idNodo}/lotes/l1/tareas/t1/diff`, { headers: conToken });
-      check('una respuesta de 150 KB (diffLote) llega entera', diff.json?.diff?.length === 150 * 1024);
+      const grande = await crudo(base, `/api/n/${idNodo}/tareas/t1`, { headers: conToken });
+      check('una respuesta de 150 KB (tarea) llega entera', grande.json?.salida?.length === 150 * 1024, String(grande.status));
       const bin = await crudo(base, `/api/n/${idNodo}/estado`, { headers: conToken });
       check('una respuesta binaria del nodo cruza como binario (SEC-022)', bin.status === 200 && bin.texto === 'no', String(bin.status));
       const sinNodo = await crudo(base, '/api/n/no-existe/tareas', { headers: conToken });
@@ -171,7 +172,9 @@ async function main() {
 
     await group('Lista permitida (§4.4, §7.1.3)', async () => {
       const permitidos = metodosPermitidos();
-      check('incluye los métodos de las rutas GET', ['tareas', 'tarea', 'diffLote', 'lotes', 'almas', 'logs', 'programaciones', 'proveedores', 'buscarProfunda'].every((m) => permitidos.has(m)));
+      check('incluye los métodos de las rutas GET', ['tareas', 'tarea', 'almas', 'logs', 'programaciones', 'proveedores', 'buscarProfunda'].every((m) => permitidos.has(m)));
+      // BE-185 — Los lotes se retiraron en 3.0.0: sus lecturas ya no son rutas.
+      check('sin las lecturas de lotes', !['diffLote', 'lotes'].some((m) => permitidos.has(m)));
       check('no incluye ninguna mutación', !['cancelarTarea', 'castear', 'mensaje', 'olvidar', 'escucharTarea', 'crearProgramacion', 'guardarMotor', 'lanzarLote', 'descartarLote', 'integrarLote'].some((m) => permitidos.has(m)));
       const mut = await crudo(base, `/api/n/${idNodo}/tareas/t1/cancelar`, { method: 'POST', headers: { ...conToken, 'content-type': 'application/json' }, body: '{}' });
       check('una mutación sobre un nodo que permite lectura → 403', mut.status === 403 && /permite solo lectura/.test(mut.json?.error || ''), JSON.stringify(mut.json));

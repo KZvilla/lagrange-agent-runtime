@@ -29,10 +29,7 @@ group('R1 — Menús', () => {
   check('el «⋮» separa Borrar o Descartar e ilustra sus ítems', hacer.includes("'separador',") && hacer.includes('icono: ICONO_BORRAR') && hacer.includes('icono: ICONO_ACEPTAR'));
   check('«Mover a…» separa los destinos del orden', corte(vista, 'export function MenuMover(').includes("['separador', ...movidasDeHacer(t)]"));
   check('las movidas deshabilitadas dicen por qué', vista.includes("titulo: m.no ? NO_MOVIDA[m.texto] : undefined") && vista.includes("'Ya está arriba de todo'") && vista.includes("'Ya está abajo de todo'"));
-  check('deshabilitado legible', css.includes('.menu-mover-lista button:is(:disabled, [aria-disabled="true"]) { opacity: .45; cursor: not-allowed; }')
-    && css.includes('.tub-menu-item:disabled { opacity: .45; cursor: not-allowed; }'));
-  check('los ítems del menú contextual sin mayúsculas', !regla(css, '.tub-menu-item').includes('text-transform') && regla(css, '.tub-menu-item').includes('font-size: 13px;'));
-  check('el menú contextual muestra el motivo de lo deshabilitado', leer('tuberias-menu.js').includes('${it.deshabilitado && it.motivo ? html`<span class="menu-motivo">${it.motivo}</span>` : null}'));
+  check('deshabilitado legible', css.includes('.menu-mover-lista button:is(:disabled, [aria-disabled="true"]) { opacity: .45; cursor: not-allowed; }'));
   check('el aviso flotante va abajo a la derecha', regla(css, '.aviso-flotante').includes('right: calc(20px + env(safe-area-inset-right, 0px));') && !regla(css, '.aviso-flotante').includes('translateX'));
 });
 
@@ -52,8 +49,7 @@ group('R3 — Diálogo y dos pasos', () => {
   check('el título se separa con una línea de borde a borde (solo el hijo directo)', css.includes('.dialogo > strong:first-child { display: block; margin: -2px -18px 0;'));
   check('velo más marcado y desenfocado', regla(css, '.dialogo-fondo').includes('background: rgba(0, 0, 0, .5); backdrop-filter: blur(2px);'));
   check('el nombre propuesto viene seleccionado', dlg.includes("if (primero?.matches('input[type=\"text\"], input:not([type])')) primero.select();"));
-  const rec = leer('tuberias-receta-acciones.js');
-  check('la receta usa Campo y Duplicar dice qué copia', rec.includes('<${Campo} texto="Nombre">') && !rec.includes('class="tub-campo"') && rec.includes('Copia el grafo y la configuración de cada nodo; la original no cambia.'));
+
   const dos = corte(comp, 'export function BotonDosPasos(');
   check('dos pasos: ancho estable sin minWidth', dos.includes('<span class="dos-pasos">') && !dos.includes('minWidth') && css.includes('.dos-pasos > [aria-hidden="true"] { visibility: hidden; }'));
   check('armado relleno, con la barrita de 4 s y sin ella con reduced-motion', regla(css, '.boton.armado').includes('background: var(--peligro);') && css.includes('animation: armado-tiempo 4s linear forwards;')

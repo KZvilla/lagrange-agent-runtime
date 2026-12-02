@@ -1652,20 +1652,13 @@ console.log('✔ Test 103 [FEAT-057]: registro v2, tarjetas, notas y eventos');
     assert.strictEqual((await get('/api/tareas/..%2Fx')).status, 400);
     assert.strictEqual((await get('/api/tarjetas')).status, 405, 'crear es solo POST');
 
-    // FEAT-061 fase 4: las cinco rutas de lotes heredan sesión/origen/tope y
-    // validan ids antes de tocar Docker. El lanzamiento feliz se prueba con el
-    // servicio inyectado en test/lotes-web.test.js; acá importa el HTTP real.
-    const lotesVacios = await get('/api/lotes');
-    assert.strictEqual(lotesVacios.status, 200, lotesVacios.texto);
-    assert(Array.isArray(lotesVacios.json().lotes), 'lista de lotes con forma estable');
-    assert.strictEqual((await post('/api/tarjetas/x/lote', {}, { origin: 'http://evil.example' })).status, 403, 'lanzar lote rechaza Origin ajeno');
-    assert.strictEqual((await post('/api/tarjetas/x/lote')).status, 400, 'lanzar lote valida id de tarjeta');
-    assert.strictEqual((await post('/api/tarjetas/x/lote', { relleno: 'x'.repeat(70 * 1024) })).status, 413, 'lanzar lote conserva el tope de cuerpo');
-    assert.strictEqual((await get('/api/lotes/..%2Fx')).status, 400, 'detalle valida id de lote');
-    assert.strictEqual((await get('/api/lotes/lote-inexistente')).status, 404, 'detalle inexistente');
-    assert.strictEqual((await get('/api/lotes/lote/tareas/..%2Fx/diff')).status, 400, 'diff valida id de tarea');
-    assert.strictEqual((await post('/api/lotes/lote/descartar', { confirmacion: 'lote' }, { origin: 'http://evil.example' })).status, 403, 'descarte rechaza Origin ajeno');
-    assert.strictEqual((await post('/api/lotes/lote/descartar', { confirmacion: 'otro' })).status, 400, 'descarte exige confirmación exacta');
+    // BE-185 — Las rutas de lotes, recetas y harness se retiraron en 3.0.0: ya no existen.
+    for (const ruta of ['/api/lotes', '/api/lotes/lote-x', '/api/lotes/borradores', '/api/recetas', '/api/harness/trabajo']) {
+      assert.strictEqual((await get(ruta)).status, 404, `${ruta} ya no existe`);
+    }
+    for (const ruta of ['/api/tarjetas/t_x/lote', '/api/lotes/lote/descartar', '/api/lotes/lote/integrar', '/api/recetas', '/api/harness/construir']) {
+      assert.strictEqual((await post(ruta, {})).status, 404, `${ruta} ya no existe`);
+    }
   } finally {
     if (web) await new Promise((r) => web.servidor.close(r));
     botMod.resetRuntimeState();

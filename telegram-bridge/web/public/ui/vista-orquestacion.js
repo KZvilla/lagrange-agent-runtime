@@ -45,8 +45,9 @@ const TEXTO_RESULTADO = { ok: 'hecho', error: 'falló', rechazada: 'rechazada', 
 let conGrafo = null;
 
 function Enlace({ e }) {
-  const href = e.tipo === 'tarjeta' ? `/tablero?t=${enc(e.id)}` : '/pipelines';
-  return html`<a class="orq-enlace" href=${href} data-ruta>${e.tipo === 'tarjeta' ? 'tarjeta' : 'lote'} <code>${e.id}</code></a>`;
+  // BE-185 — Un enlace viejo a un lote queda como texto: los lotes se retiraron en 3.0.0.
+  if (e.tipo !== 'tarjeta') return html`<span class="orq-enlace">lote <code>${e.id}</code></span>`;
+  return html`<a class="orq-enlace" href=${`/tablero?t=${enc(e.id)}`} data-ruta>tarjeta <code>${e.id}</code></a>`;
 }
 
 function Pasos({ o }) {

@@ -39,10 +39,9 @@ export function motivoMadre(id, ctx) {
   const { hijasDe, partiendo } = ctx;
   if (partiendo(id)) return 'Se está partiendo en hijas.';
   const actuales = hijasDe(id).filter((h) => ['por_hacer', 'en_cola', 'en_curso'].includes(h.estado)).length;
-  return actuales ? `Es madre de ${actuales} hija(s): lanzalas como batch (Preparar batch…) o de a una.` : null;
+  return actuales ? `Es madre de ${actuales} hija(s): lanzalas de a una.` : null;
 }
 export function motivoNoLanzable(t, ctx) {
-  if (t.loteId) return `Vinculada al batch ${t.loteId}.`;
   const deMadre = motivoMadre(t.id, ctx);
   if (deMadre) return deMadre;
   if (!t.sujeto) return 'Asignala a un alma o a un agente para lanzarla.';

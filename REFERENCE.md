@@ -31,7 +31,7 @@ the tool table, the parameter tables, permission fields, slash commands, compone
 | `/lagrange:usage` | Display token telemetry, context saturation, and quota health |
 | `/lagrange:bridge` | Diagnose the Telegram bridge: daemon state, which copy of the code each half runs, credentials and shared state |
 | `/lagrange:setup [track]` | Guided setup for the optional pieces — Voicebox, Telegram notifications, the bidirectional daemon, a second Claude account, native opencode (`voicebox`, `telegram`, `daemon`, `cuenta`, `opencode`) |
-| `/lagrange:integrar-lote <batch id>` | Integrate a confined batch (`batch`) into its base branch — one merge per task, only with green tests and an audit PASS |
+
 
 > **Tip:** You can also ask Claude naturally — *"Delegale a agy que resuma esta sesión"*, *"¿Qué voces tengo disponibles?"* o *"Cuando termines, ejecuta la narración con Cloud Finch"* — and it will pick the right tool automatically.
 
@@ -46,10 +46,9 @@ The tools exposed via the MCP server: `agy_*` tools (the ones whose result Antig
 | `run` | read + write | 15m | Execute a full subagent session with optional permission guardrails |
 | `image` | read + network (no edits/commands) | 10m | Generate or edit an image through agy's built-in `image-generator` subagent; copies the JPEG artifact to a durable path and returns format, dimensions and size. JPEG 1K by default; use the Gemini API for 2K/4K or PNG |
 | `fanout` | read + write | 15m/subagent | Concurrent fan-out: validates the tasks are disjoint in files, one worktree + branch each, batched with a concurrency cap and quota backoff |
-| `batch` | isolated (containers) | per task | Confined batch: each atomic task runs in its own Docker container, its commit is tested in a no-network runner and audited by a different model; nothing is merged automatically (`/lagrange:integrar-lote` does it, only with green tests and an audit PASS). With `motor: "claude@<account>"`, Claude Code writes the tasks in the same container — see [Confined batches written by Claude](https://github.com/KZvilla/lagrange-agent-runtime/wiki/Fan-Out-and-Confined-Batches#confined-batches) |
-| `plan` | isolated (container) | 15m | Step-by-step architectural / implementation plan over a read-only snapshot of the working tree; `mode: "consultation"` returns a short second opinion instead (recommendation, why, risks, what would change it, confidence) - see [Read-only isolation](https://github.com/KZvilla/lagrange-agent-runtime/wiki/Isolation-and-Security-Model#the-read-only-container) |
-| `review` | isolated (container) | 20m | Adversarial code review on git diffs or specific files, over the same snapshot |
-| `audit` | isolated (container) | 25m | Rigorous adversarial audit with severity rubric (BLOCKER, MAJOR, MINOR), over the same snapshot; always forces `sandbox=false`. With `agy_modo: "manual"` (FEAT-192) these three tools write a request and return its id (`audit` in the cross-harness queue `.lagrange/auditorias/`, FEAT-195, which any other session can take; `review` and `plan` under `.lagrange/agy/`); you run it in your agy (`/lagrange-audit <id>` and friends, from `npm run agy:plugin`) and collect the report with `request_id: "<id>"` (`wait_seconds` up to 600) |
+| `plan` | read-only (asked, not enforced) | 15m | Step-by-step architectural / implementation plan; `mode: "consultation"` returns a short second opinion instead (recommendation, why, risks, what would change it, confidence). agy runs on the host (the read-only container was retired in 3.0.0) - see [Isolation and Security Model](https://github.com/KZvilla/lagrange-agent-runtime/wiki/Isolation-and-Security-Model) |
+| `review` | read-only (asked, not enforced) | 20m | Adversarial code review on git diffs or specific files |
+| `audit` | read-only (asked, not enforced) | 25m | Rigorous adversarial audit with severity rubric (BLOCKER, MAJOR, MINOR); always forces `sandbox=false`. With `agy_modo: "manual"` (FEAT-192) these three tools write a request and return its id (`audit` in the cross-harness queue `.lagrange/auditorias/`, FEAT-195, which any other session can take; `review` and `plan` under `.lagrange/agy/`); you run it in your agy (`/lagrange-audit <id>` and friends, from `npm run agy:plugin`) and collect the report with `request_id: "<id>"` (`wait_seconds` up to 600) |
 | `research` | no-edit (prompt) | 20m | Deep web research with cited sources — requires the `network` capability, errors out if denied |
 | `session_summary` | no-edit (prompt) | 15m | Parse session JSONL and generate structured summary doc with Gemini |
 | `voice_stream` | conversational | persistent (no fixed timeout) | Manage a long-lived, streaming `agy.exe` process for low-latency voice chat ("Modo Charla") — the backend behind `voice-chat/` |
@@ -59,7 +58,7 @@ The tools exposed via the MCP server: `agy_*` tools (the ones whose result Antig
 | `voice_model` | GPU memory | — | Start Voicebox headless (or OmniVoice with `engine: "omnivoice"`), and pin / release / unload the TTS model in VRAM across both (`status` is read-only) |
 | `usage` | — | — | Session token telemetry, context window saturation, model limits, quota health |
 | `status` | — | — | Binary path, CLI version, active model/effort defaults, permission policies |
-| `set_config` | — | — | Persist model, effort, timeout, permissions, the versioned `voice_setup` block, the voice of a session identity (`identidad_voz`), engines (`motores`, `fallback_agy`), `readonly_isolation`, `orquestacion_modo`, `agy_modo` (FEAT-191: `manual` = Lagrange never launches agy), fan-out display flags and Voicebox/OmniVoice tuning |
+| `set_config` | — | — | Persist model, effort, timeout, permissions, the versioned `voice_setup` block, the voice of a session identity (`identidad_voz`), engines (`motores`, `fallback_agy`), `orquestacion_modo`, `agy_modo` (FEAT-191: `manual` = Lagrange never launches agy), fan-out display flags and Voicebox/OmniVoice tuning |
 | `telegram_notify` | outbound | - | Push a notification (with optional file attachment) to your phone - see [Telegram Bridge Setup](https://github.com/KZvilla/lagrange-agent-runtime/wiki/Telegram-Bridge#setup) |
 | `telegram_ask` | Human-in-the-Loop | 5m | Ask a question with tappable choice buttons and block until you answer on your phone |
 | `telegram_send_voice` | outbound audio | — | Send an audio file (or the latest Voicebox generation) as a native voice note |
@@ -69,7 +68,7 @@ The tools exposed via the MCP server: `agy_*` tools (the ones whose result Antig
 | `audit_queue` | local files | single check (`wait_seconds` up to 600) | Cross-harness audit queue under `.lagrange/auditorias/`, for manual mode (FEAT-195): one session asks (`request`), another one — in the harness the user picks — takes it (`take`), audits it and delivers the report (`submit`); the asker collects it (`collect`). Nobody audits their own request; one auditor at a time (`force`, `release`). `list` shows what you can audit, or what you asked for. Inside agy (FEAT-196, `npm run agy:plugin -- --mcp`) it is one of the only three tools Lagrange exposes, with `status` and `usage`; there `request` always uses the queue and the identity is the agy conversation |
 | `message` | local, via the daemon | up to 10m (`wait`) | Messages between Claude Code sessions on this machine or on other nodes: list them, send, read, reply, with an optional wait for the answer — see [Messages between sessions](https://github.com/KZvilla/lagrange-agent-runtime/wiki/Sessions-and-Messages#messages) |
 | `soul` | local files | — | Manage Souls independently from acoustic profiles: list, inspect, explicitly seed and prune identity/memory files; install the tool-less `lagrange-alma` agent — see [Souls](https://github.com/KZvilla/lagrange-agent-runtime/wiki/Souls) |
-| `console` | local, via the web console | up to 10m (`wait`) | Orchestrate the web console from the session: board, batches and recipes through its REST API, with a plan the user watches live. What it may do depends on `orquestacion_modo`: `operar` never launches, `pedir` (default) holds every launch, integration or discard until you approve it in the console, `yolo` does not ask. Settings, Soul memory and schedules are never reachable |
+| `console` | local, via the web console | up to 10m (`wait`) | Orchestrate the web console from the session: the board through its REST API, with a plan the user watches live. What it may do depends on `orquestacion_modo`: `operar` never launches, `pedir` (default) holds every launch, integration or discard until you approve it in the console, `yolo` does not ask. Settings, Soul memory and schedules are never reachable |
 | `knowledge` | local files | — | The project's shared knowledge base (`~/.claude/lagrange-conocimiento/`, Open Knowledge Format), common to every account and session: recent log, search, read, write notes, mark a note as confirmed by the user. What it returns is data written by other sessions; secrets are redacted |
 
 ### `run` — Full Parameters
@@ -216,7 +215,7 @@ Denying `"network"` tells the subagent not to search or fetch URLs (a prompt gua
 | | `commands/usage.md` | `/lagrange:usage` |
 | | `commands/bridge.md` | `/lagrange:bridge` |
 | | `commands/setup.md` | `/lagrange:setup [track]` |
-| | `commands/integrar-lote.md` | `/lagrange:integrar-lote <batch id>` |
+
 | **Tests** | `test/` | Dependency-free suites that drive the MCP server over real stdio with `agy` stubbed — `npm test`, or `npm run gates` for every gate at once |
 | **Voice Chat** | `voice-chat/text_loop.py` / `voice_loop.py` | Real-Time Voice Mode companion scripts (console / real mic + VAD) |
 | **Distribution** | `.claude-plugin/marketplace.json` | Marketplace manifest - the recommended install channel |

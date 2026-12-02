@@ -3,15 +3,17 @@
 Lagrange runs agents that can execute commands and write files on your machine. This page says plainly what
 contains them and what does not.
 
-## Three levels, from weakest to strongest
+## What contains an agent
 
 | Level | Used by | What it really stops |
 |---|---|---|
 | **Prompt guardrails** | `run`, `image`, `research`, `session_summary`, fan-out subagents | Nothing by force. `allow`, `deny`, `deny_paths`, `deny_commands` are written into the prompt as instructions |
 | **Git worktree** | `fanout` | Collisions between parallel subagents in your checkout. **Not** writes elsewhere: agy writes to absolute paths outside the worktree |
-| **Container** | `plan`, `review`, `audit`, `batch` | Writes to your repository, access to your home directory and host processes, and network beyond an allowlist |
+| **Tool-limited agent or engine** | `cast_agent`, `run` with a read-only `agent`, `engine: "deepseek"` / `"opencode-go"` on `plan`, `review`, `audit` | Whatever the agent or engine has no tool for: an API engine reads a snapshot with no shell, no writes and no network |
 
-Only the last one is a boundary. The first two are hygiene that reduces the blast radius of a well-behaved model.
+The first two are hygiene that reduces the blast radius of a well-behaved model. **3.0.0 retired the Docker
+container** that used to run `plan`, `review`, `audit` and the confined `batch`: it re-injected agy's OAuth token
+into the container, which conflicts with Antigravity's terms of service. agy now always runs on the host.
 
 ### Why the guardrails are not a boundary
 
@@ -35,34 +37,22 @@ never enables it for audits.
 The default `deny_commands` includes `pkill*`, `taskkill /IM*` and friends for that reason: killing processes by
 name takes down the bridge daemon and the MCP servers along with whatever the agent meant to stop.
 
-## The read-only container
+## The read-only container (retired in 3.0.0)
 
-With `readonly_isolation: "auto"` (the default), plans, reviews and audits run in Docker once the batch
-infrastructure is installed:
+Until 2.34.0, `readonly_isolation` ran plans, reviews and audits in Docker over a read-only snapshot, and `batch`
+ran confined tasks there. Both re-injected agy's OAuth token into the container, so 3.0.0 removed them:
 
-- an `--internal` network whose only exit is an **allowlist proxy**;
-- a **decoy token** inside — the real credential lives in the proxy, which swaps it in only for the exact API call;
-- a read-only root, no MCP servers, none of your home directory;
-- your project as a **snapshot**: tracked and untracked files as they are on disk, minus gitignored files and
-  anything matching `deny_paths`. No `.git`; the branch, status, recent commits and diffs are provided as files.
+- `isolation` is no longer a parameter of `plan`, `review` and `audit`; asking for `"container"` is an error, and
+  `"host"` (or nothing) runs on the host and says `Isolation: host`.
+- `readonly_isolation` is ignored when read and refused when written (`set_config`, Ajustes).
+- `batch`, the `integrar-lote` command and `npm run lotes` are gone. [[ADR-001|ADR-001-Contain-dont-prohibit]] and
+  [[ADR-002|ADR-002-Isolation-is-verified-not-assumed]] stay as history.
 
-The first time the container works, a marker is written and `auto` **never silently falls back to the host
-again** — a stopped Docker becomes an error, not a downgrade. `"container"` makes that strict from the start;
-`"host"` turns it off.
-
-| `readonly_isolation` | Behavior |
-|---|---|
-| `"auto"` (default) | Container when the batch infrastructure is installed and healthy. The first success writes the marker; after that, a missing image or a stopped Docker is an error, not a silent downgrade. |
-| `"container"` | Always the container; error if it is not available. `isolation: "host"` is refused. |
-| `"host"` | agy on the host, where it can run commands and write files. |
-
-The container keeps **one Docker volume per thread** so `conversation_id` works across calls; threads last 24 hours.
-A thread started on the host cannot be resumed in the container. Setup adds a token refresh, a proxy and a network
-per call, about half a minute; it needs `npm run lotes -- imagenes` and `npm run lotes -- login` first.
+The snapshot itself survives for the API engines (`engine: "deepseek"` / `"opencode-go"`): tracked and untracked
+files as they are on disk, minus gitignored files and anything matching `deny_paths`.
 
 **Deadlines have three owners.** `review` defaults to a 20-minute CLI deadline and a 21-minute process
-watchdog; `audit` uses 25/26 minutes. The confined batch auditor uses 25/26 but runs behind persistent batch
-state. An MCP host may impose a shorter transport deadline; Lagrange honors `notifications/cancelled` and terminates
+watchdog; `audit` uses 25/26 minutes. An MCP host may impose a shorter transport deadline; Lagrange honors `notifications/cancelled` and terminates
 the process tree, but a client that silently drops its request cannot be inferred from a quiet JSON-mode model.
 Raise the host deadline or use a persistent/background path instead of retrying blindly.
 
@@ -71,14 +61,7 @@ partial response and the conversation thread, so a plan, review or audit can be 
 `conversation_id` instead of starting over. A model or agent error after partial output is reported separately as a
 `--- Partial response ---` block, without treating it as a timeout.
 
-## Confined batches
-
-The same container boundary runs `batch`. Each task gets its own container, its commit is tested in a no-network
-runner and audited by a different model; nothing is merged automatically. Integration and discard are explicit
-human decisions. See [[Fan-Out, Watch and Confined Batches|Fan-Out-and-Confined-Batches]].
-
-`research` (needs the open web) and `session_summary` (its input is your own session log) still run on the
-host. They, like plan, review and audit, compare `git status` before and after and report every change they
+`run`, `plan`, `review`, `audit`, `research` and `session_summary` run agy on the host. They compare `git status` before and after and report every change they
 caused; nothing is reverted.
 
 ## Engines without tools

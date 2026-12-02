@@ -44,13 +44,11 @@ the Gemini API is the route (not wired into Lagrange yet). See [[Known Limitatio
 | Tool | Command | What it does |
 |---|---|---|
 | `fanout` | `/lagrange:fanout` | Several agy subagents at once, one git worktree each, only if their files are disjoint |
-| `batch` | — | A **confined batch**: each task in its own container, tested in a no-network runner and audited by a different model |
-| — | `/lagrange:integrar-lote` | Merges a confined batch into its base branch, only with green tests and an audit PASS |
-| — | `/lagrange:watch` | Local viewer for fan-outs, agents, Souls and batches |
+| — | `/lagrange:watch` | Local viewer for fan-outs, agents, Souls and voice profiles |
 
-A worktree keeps parallel subagents from colliding; it does **not** stop them writing elsewhere. Only `batch`
-contains them. See [[Fan-Out, Watch and Confined Batches|Fan-Out-and-Confined-Batches]] and
-[[Isolation and Security Model]].
+A worktree keeps parallel subagents from colliding; it does **not** stop them writing elsewhere. The confined
+`batch` and the `integrar-lote` command were retired in 3.0.0. See [[Fan-Out and Watch|Fan-Out-and-Confined-Batches]]
+and [[Isolation and Security Model]].
 
 ## Persistent agents and Souls
 

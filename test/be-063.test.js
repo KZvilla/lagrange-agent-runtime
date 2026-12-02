@@ -124,11 +124,10 @@ const RED = [{ id: 'local', permite: 'ejecutar' }, { id: 'n1', permite: 'operar'
       escuchar: ["'data-escuchar': t.id", 'data-escuchar=${t.id}'],
       'volver a heredar': ["text: 'Volver a heredar'", '>Volver a heredar<'],
       'partir en tarjetas': ["text: 'Partir en tarjetas…'", '>Partir en tarjetas…</button>'],
-      // BE-105 — El del formulario ejecuta; el de la tarjeta de una madre solo abre el detalle.
-      'preparar lote': ["text: 'Preparar batch…', disabled", "'Configurar workers confinados'"],
+
       lanzar: ["text: 'Lanzar',", 'texto="Lanzar"'],
       'guardar y lanzar': ["text: 'Guardar y lanzar'", '>Guardar y lanzar</button>'],
-      'descartar lote': ["text: 'Descartar batch'", 'texto="Descartar batch"'],
+
       'nueva programación': ["text: '+ Nueva programación'", '>+ Nueva programación'],
       'programar para (panel del sujeto)': ['href: `/programado?nueva=', 'href=${`/programado?nueva='],
       'programar (enviar el formulario)': ["text: 'Programar' }", '>Programar</button>'],
@@ -154,9 +153,8 @@ const RED = [{ id: 'local', permite: 'ejecutar' }, { id: 'n1', permite: 'operar'
       'quitar / cancelar (tablero)': ["text: columna === 'cola' ? 'quitar' : 'cancelar'", "texto=${columna === 'cola' ? 'quitar' : 'cancelar'}"],
       borrar: ["text: 'Borrar'", 'texto="Borrar"']
     };
-    // BE-105 — El «Preparar lote…» de la tarjeta de una madre abre el detalle: navegación, sin marca.
-    const deTarjeta = lineaCon(["text: 'Preparar batch…'", '>Preparar batch…</button>']).filter((l) => !l.includes('disabled'));
-    check(`preparar lote (tarjeta de una madre): sin marca (${deTarjeta.length})`, deTarjeta.length === 1 && !deTarjeta[0].includes('data-nivel'), deTarjeta.join('\n'));
+    // BE-185 — Los lotes confinados se retiraron en 3.0.0: ni «Preparar batch…» ni «Descartar batch».
+    check('sin los controles de lote', !/Preparar batch|Descartar batch|Configurar workers confinados/.test(cliente));
     for (const [nombre, patrones] of Object.entries(deOperar)) {
       const lineas = lineaCon(patrones);
       check(`${nombre}: sin marca (${lineas.length})`, lineas.length > 0 && lineas.every((l) => !l.includes('data-nivel')), lineas.join('\n'));

@@ -1,6 +1,10 @@
 # ADR-001: Contain, don't prohibit
 
-**Status:** Accepted (mitigated in v0.46.0) · **Origin:** SEC-020, building on the confined batches of FEAT-061
+**Status:** Retired in 3.0.0 (BE-185), kept as history · **Origin:** SEC-020, building on the confined batches of FEAT-061
+
+> **Retired in 3.0.0.** The read-only container and the confined batches re-injected agy's OAuth token into Docker,
+> which conflicts with Antigravity's terms of service. agy now always runs on the host; see
+> [[Isolation and Security Model]]. What follows is the original decision.
 
 ## Context
 

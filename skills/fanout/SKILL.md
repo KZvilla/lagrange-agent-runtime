@@ -13,7 +13,7 @@ user-invocable: false
 - **The tasks overlap in files.** The validator rejects the batch, and it is right: in series they finish sooner than a merge conflict gets resolved.
 - **Fewer than three tasks.** The fixed cost of worktrees, review, and integration does not pay off. Use `run`.
 - **Exploratory work.** Fan-out assumes a closed plan. If you cannot yet say which files each part touches, it is not decomposed: use `plan` first.
-- **You want each task tested and audited for you.** `batch` takes the same task shape, runs each task in a container, runs the tests without network, and audits each commit with a different model. Prefer it when confinement or a verdict per task matters more than speed; nothing is merged automatically there either.
+- **You want each task tested and audited for you.** There is no tool for that since 3.0.0 (the confined `batch` was retired): run `fanout`, then the tests and an `audit` per task yourself.
 
 ## What the worktree isolates
 
@@ -68,7 +68,7 @@ Each subagent starts with no conversation, no knowledge of the plan, and no idea
 
 Optional. It names an installed skill, from the catalog that `cast_agent` lists with `action: "skills"`. Its body enters the subagent's prompt as **guidance**, between the rules and the task and subordinate to the rules: if the skill says "run the tests", the rules win. It gives a task a role or a style. It grants no permission, nothing enforces it, and it is not a `cast_agent`: no identity, thread, or memory.
 
-The batch is rejected before creating worktrees if the skill does not exist, is empty, or is larger than 48 KB. `batch` accepts the same field and also rejects a skill that mentions an absolute host path, or a final prompt above 120 KB.
+The batch is rejected before creating worktrees if the skill does not exist, is empty, or is larger than 48 KB.
 
 ## The cycle
 

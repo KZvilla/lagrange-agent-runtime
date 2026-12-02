@@ -1,7 +1,6 @@
 /**
- * FEAT-148 — La forma de `tuberia` que devuelve GET /api/lotes/:id
- * (`proyectarTuberia` en mcp-server/lotes/receta-lote.js). La isla solo la pinta:
- * nunca deriva estados.
+ * FEAT-148 — La forma de `tuberia` que devolvía GET /api/lotes/:id (BE-185 retiró los lotes en 3.0.0). La isla
+ * del grafo se queda por Orquestación; solo pinta, nunca deriva estados.
  */
 export type EstadoEtapa = 'pendiente' | 'corriendo' | 'esperando' | 'ok' | 'falla' | 'omitida';
 export type TipoEtapa = 'escribir' | 'verificar' | 'auditar' | 'humano';

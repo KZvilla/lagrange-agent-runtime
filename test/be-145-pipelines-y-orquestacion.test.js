@@ -11,19 +11,11 @@ const W = path.join(__dirname, '..', 'telegram-bridge', 'web');
 const leer = (rel) => fs.readFileSync(path.join(W, rel), 'utf8').replace(/\r\n/g, '\n');
 const css = leer('public/app.css');
 
-group('Pipelines', () => {
-  const estilos = leer('grafo/src/estilos.css');
-  check('Auditar en ámbar en la fuente del grafo y en la paleta', estilos.includes('.gn-auditar .gn-cabecera { background: var(--t2-fondo); color: var(--t2); }')
-    && estilos.includes('.gn-tramo-auditar { background: color-mix(in srgb, var(--t2) 55%') && css.includes('.tub-paleta-punto.gn-auditar { background: var(--t2); }'));
-  check('el artefacto generado coincide (grafo:build corrido)', leer('public/grafo.css').includes('.gn-tramo-auditar{background:color-mix(in srgb,var(--t2) 55%,transparent)}') || leer('public/grafo.css').includes('var(--t2) 55%'));
-  check('el candado dice qué fija', leer('grafo/src/montar.tsx').includes("'🔒 Disposición fija'"));
-  const lateral = leer('public/ui/tuberias-lateral.js');
-  check('«plantilla» una vez, con la nota arriba', lateral.includes("r.descripcion ? 'plantilla' :") && lateral.includes('Las plantillas se duplican para cambiarlas.') && !lateral.includes('plantilla · se duplica'));
-  check('Terminados con tope y «ver todos»', lateral.includes('const TERMINADOS_VISIBLES = 5;') && lateral.includes('`ver todos (${terminados.length})`'));
-  check('el título del batch completo al pasar y en dos líneas (solo ahí)', lateral.includes('title=${l.titulo ? `${l.titulo} · ${l.id}` : l.id}')
-    && css.includes('.tub-lote-fila .recorte { display: -webkit-box;') && css.includes('.recorte { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }'));
-  check('«Editar una copia…» en una incorporada', leer('public/ui/tuberias-receta-acciones.js').includes("texto: r.incorporada ? 'Editar una copia…' : 'Editar'"));
+// BE-185 — Sin el grupo de Pipelines: la vista se retiró con los lotes en 3.0.0. La isla del grafo se queda por
+// Orquestación (su artefacto lo vigila feat-162-f2-grafo).
+group('Lo que queda de BE-145 fuera de Pipelines', () => {
   check('un enlace-botón sin subrayado', css.includes('a.boton { text-decoration: none; }'));
+  check('el título recortado sigue siendo una sola línea fuera de las listas', css.includes('.recorte { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }'));
 });
 
 group('Orquestación', () => {

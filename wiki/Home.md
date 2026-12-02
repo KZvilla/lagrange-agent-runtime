@@ -18,7 +18,7 @@ disagree. The [README](https://github.com/KZvilla/lagrange-agent-runtime#readme)
 | Set defaults, permissions and engines | [[Configuration]] |
 | Know what you can call | [[Commands and Tools]] |
 | Generate or edit an image | [[Commands and Tools]] |
-| Run work in parallel or in containers | [Fan-Out, Watch and Confined Batches](Fan-Out-and-Confined-Batches) |
+| Run work in parallel | [Fan-Out and Watch](Fan-Out-and-Confined-Batches) |
 | Keep a reviewer with memory across sessions | [[Persistent Agents]] |
 | Give a voice a durable identity and memory | [[Souls]] |
 | Send messages between sessions or read another account's memory | [[Sessions and Messages]] |

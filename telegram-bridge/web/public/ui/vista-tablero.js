@@ -1,14 +1,14 @@
 /*
  * FEAT-136 F3 — El tablero (FEAT-054/057/059/061/068/098/105/108) en
- * componentes: filtros y búsqueda, columnas, tarjetas, lotes de fan-out y
- * confinados, el formulario de tarjeta nueva y el detalle.
+ * componentes: filtros y búsqueda, columnas, tarjetas, lotes de fan-out, el
+ * formulario de tarjeta nueva y el detalle. BE-185: sin los lotes confinados (3.0.0).
  *
  * Estado en señales (`app.js` las usa con accesores en `estado`):
  *   - `tablero`: lista | { error } | null. El SSE la muta en su lugar
  *     (`alCambiarTarea` en app.js) y avisa con `tocarTablero()`.
  *   - `filtro`: persiste por dispositivo. `busqueda`: lo que encontró el
  *     servidor (D9). `detalle`: la tarjeta abierta (vive también en `?t=`).
- *   - `fanout` y `lotes`: el sondeo cada 10 s mientras el tablero está a la vista.
+ *   - `fanout`: el sondeo cada 10 s mientras el tablero está a la vista.
  *   - El borrador de la tarjeta nueva persiste.
  * Las tarjetas y el detalle llevan `key`: un evento no desarma un «¿seguro?»
  * ni lo que se está escribiendo (antes, slots y huellas a mano).
@@ -20,8 +20,7 @@ import { api, avisar, duracion, relativo, tono, nodo, alcanza, motivoRemoto } fr
 import { fechaCorta } from './fechas.js';
 import { Icono, Reloj, BotonDosPasos, Avatar, MenuAcciones, Campo } from './comp-base.js';
 import { Resultado } from './resultado.js';
-import { elegirLote, elegirBorrador } from './vista-tuberias.js';
-import { VerDiff, detenerTareaLote, integrarLote, descartarLote } from './lote-acciones.js';
+
 import { PieDeMemoria, BotonEscuchar, LineaDeTiempo, Parcial, reintentable } from './vista-charla.js';
 import { ruta, sujetos, daemon } from './estado.js';
 import { persistente } from './persistencia.js';
@@ -74,7 +73,6 @@ export function tocarTablero() {
 }
 export const detalle = signal(null);
 export const fanout = signal(null);
-export const lotes = signal(null);
 /** FEAT-160 F3 — El formulario de tarjeta nueva, abierto o no: el botón vive en el encabezado y el formulario abajo. */
 const nuevaAbierta = signal(false);
 const nueva = persistente('tablero.nueva', { titulo: '', pedido: '' }, {
@@ -99,16 +97,12 @@ export async function cargarFanout() {
   if (fanoutEnVuelo) return;
   fanoutEnVuelo = true;
   try {
-    const [f, l] = await Promise.allSettled([api('/api/fanout'), api('/api/lotes')]);
-    fanout.value = f.status === 'fulfilled' ? f.value : { error: f.reason.message };
-    lotes.value = l.status === 'fulfilled' ? l.value : { error: l.reason.message };
+    fanout.value = await api('/api/fanout');
   } catch (err) {
     fanout.value = { error: err.message };
   } finally {
     fanoutEnVuelo = false;
   }
-  const d = detalle.value;
-  if (d?.id.startsWith('c:') || d?.tarea?.loteId) cargarDetalle();
 }
 // Los archivos de estado del fan-out los escribe el MCP: no hay aviso por SSE.
 setInterval(() => {
@@ -150,9 +144,9 @@ export function olvidarDeBusqueda(id) {
 // ── Detalle ───────────────────────────────────────────────────────────────
 let detalleSeq = 0;
 export function abrirDetalle(id, { url = true } = {}) {
-  if (detalle.value?.id !== id) detalle.value = { id, tarea: null, lote: null, error: null };
+  if (detalle.value?.id !== id) detalle.value = { id, tarea: null, error: null };
   if (url) history.replaceState(null, '', `/tablero?t=${enc(id)}`);
-  // BE-144 — Al título (tabindex=-1, sin anillo con el mouse); fan-out y lote, que no lo tienen enfocable, a la ✕.
+  // BE-144 — Al título (tabindex=-1, sin anillo con el mouse); el fan-out, que no lo tiene enfocable, a la ✕.
   // BE-149 — El título llega con la tarea: se vuelve a intentar al cargarla, si el foco sigue en la ✕ o suelto.
   const enfocar = () => (document.querySelector('#detalle .detalle-titulo[tabindex]') || document.querySelector('#detalle .detalle-cerrar'))?.focus();
   requestAnimationFrame(enfocar);
@@ -170,10 +164,9 @@ export async function cargarDetalle() {
   const seq = ++detalleSeq;
   const vigente = () => seq === detalleSeq && detalle.value?.id === d.id;
   try {
-    const esLote = d.id.startsWith('c:');
-    const r = await api(esLote ? `/api/lotes/${enc(d.id.slice(2))}` : `/api/tareas/${enc(d.id)}`);
+    const r = await api(`/api/tareas/${enc(d.id)}`);
     if (!vigente()) return;
-    detalle.value = esLote ? { ...detalle.value, lote: r.lote, error: null } : { ...detalle.value, tarea: r.tarea, error: null };
+    detalle.value = { ...detalle.value, tarea: r.tarea, error: null };
   } catch (err) {
     if (!vigente()) return;
     detalle.value = { ...detalle.value, tarea: null, error: err.message };
@@ -222,20 +215,7 @@ function loteDeTablero(l) {
   else if (l.estado === 'terminado' || (l.tareas.length && ok === l.tareas.length)) columna = 'ok';
   return { ...l, lote: true, id: `f:${l.workspace.id}:${l.slug}`, columna, ok, errores };
 }
-// BE-098 — Un lote confinado también escribe el estado de fan-out: su vista es la del lote.
-export const esFanoutDeLote = (f, confinados) => confinados.some((c) => c.id === f.slug && String(c.workspace?.id) === String(f.workspace?.id));
-const lotesConfinados = () => (Array.isArray(lotes.value?.lotes) ? lotes.value.lotes : []);
-const loteConfinadoPorId = (id) => lotesConfinados().find((l) => l.id === id) || null;
-const lotesDeTablero = () => (Array.isArray(fanout.value?.lotes) ? fanout.value.lotes : [])
-  .filter((f) => !esFanoutDeLote(f, lotesConfinados()))
-  .map(loteDeTablero);
-function loteConfinadoDeTablero(l) {
-  const activos = ['corriendo', 'verificando', 'auditando'];
-  const columna = activos.includes(l.estado) ? 'curso' : ['para revisar', 'esperando humano', 'descartado', 'integrado'].includes(l.estado) ? 'ok' : 'mal';
-  return { ...l, slug: l.id, lote: true, confinado: true, idApi: l.id, id: `c:${l.id}`, columna,
-    ok: l.tareas.filter((t) => t.commitCorto).length, errores: l.tareas.filter((t) => /fall|error|interrump/.test(t.estado)).length };
-}
-const lotesConfinadosDeTablero = () => lotesConfinados().filter((l) => !l.madreId && l.estado !== 'descartado').map(loteConfinadoDeTablero);
+const lotesDeTablero = () => (Array.isArray(fanout.value?.lotes) ? fanout.value.lotes : []).map(loteDeTablero);
 const enCursoSub = (st) => st.estado === 'corriendo' || st.estado === 'reintentando';
 
 // ── Sujetos y familia ──────────────────────────────────────────────────────
@@ -298,8 +278,15 @@ async function borrarTarjeta(t, aviso) {
   const r = await accion(`/api/tarjetas/${enc(t.id)}/borrar`, {}, aviso);
   if (r && detalle.value?.id === t.id) cerrarDetalle();
 }
-// FEAT-148 G2.5 — La acción vive en lote-acciones.js (la comparte Tuberías); el tablero recarga su sondeo.
-const detenerSubtarea = (l, st) => detenerTareaLote(l, st, cargarFanout);
+/**
+ * Pide detener una subtarea de un fan-out mientras escribe (BE-098): deja un pedido que el fan-out lee en su próximo
+ * chequeo; la subtarea se corta ahí. BE-185: vivía en `lote-acciones.js`, que se fue con los lotes confinados.
+ */
+async function detenerSubtarea(l, st) {
+  const r = await accion('/api/fanout/detener', { workspaceId: l.workspace.id, lote: l.slug, tarea: st.id }, `Se pidió detener ${st.id}: el batch la corta en su próximo chequeo.`);
+  if (r) await cargarFanout();
+  return r;
+}
 
 // ── FEAT-138: mover tarjetas ──────────────────────────────────────────────
 const EJECUTAR = { lanzar: (t) => lanzarTarjeta(t.id) };
@@ -363,7 +350,7 @@ const hayOcultasEnHacer = () => columnaHacer().some((x) => !pasaFiltros(x));
 export const validarDestino = (t, desde, hasta) => reglas.validarDestino(t, desde, hasta, ctx());
 
 /** FEAT-160 F3 — Solo se arrastra lo de Por hacer (reordenar o lanzar): las otras columnas las mueve el ejecutor. */
-export const arrastrable = (t) => !motivoSinMover() && !t.loteId && t.estado === 'por_hacer';
+export const arrastrable = (t) => !motivoSinMover() && t.estado === 'por_hacer';
 
 /** La confirmación de un arrastre que lanza o cancela: `{ t, tr, desde, hasta }`. */
 export const confirmacion = signal(null);
@@ -451,11 +438,10 @@ function TarjetaLote({ l }) {
     titulo=${l.slug} mono alAbrir=${() => abrirDetalle(l.id)} estado=${html`<span class="ficha ficha-id">${l.ok}/${l.tareas.length}</span>`}
     cuerpo=${html`<${Barra} partes=${barraDeLote(l)} />
       <div class="chips-sub">${l.tareas.map((st) => html`<${ChipSubtarea} key=${st.id} st=${st} />`)}</div>
-      <div class="tarjeta-meta">${[l.workspace.nombre, l.confinado ? `confinado · ${l.estado}` : 'desde Claude Code', relativo(l.actualizado)].filter(Boolean).join(' · ')}</div>`} />`;
+      <div class="tarjeta-meta">${[l.workspace.nombre, 'desde Claude Code', relativo(l.actualizado)].filter(Boolean).join(' · ')}</div>`} />`;
 }
 
 function TarjetaPorHacer({ t }) {
-  const lote = t.loteId ? loteConfinadoPorId(t.loteId) : null;
   const motivo = motivoNoLanzable(t);
   const propuesta = esPropuesta(t);
   const madre = motivoMadre(t.id);
@@ -464,14 +450,13 @@ function TarjetaPorHacer({ t }) {
   const arr = propsArrastre(t);
   let estado = null;
   if (propuesta) estado = html`<span class="ficha ficha-propuesta">${autorEsSujeto(t) ? 'Propuesta' : html`Propuesta · ${autorDe(t.creadaPor)}`}</span>`;
-  else if (t.loteId) estado = html`<button type="button" class="ficha ficha-id" onClick=${() => abrirDetalle(`c:${t.loteId}`)}>batch · ${lote?.estado || 'sin datos'}</button>`;
-  // FEAT-160 F3b — Una sola acción a la vista; el orden, aceptar y borrar van en «⋮». Una tarjeta de un batch no tiene.
+  // FEAT-160 F3b — Una sola acción a la vista; el orden, aceptar y borrar van en «⋮».
   let principal = null;
   let secundarias = [];
-  if (!t.loteId) {
+  {
     principal = madre
       // BE-105 — Una madre con hijas no se lanza sola: lleva al detalle (navegación, sin data-nivel).
-      ? html`<button type="button" class="boton primario chico" title=${madre} onClick=${() => abrirDetalle(t.id)}>Preparar batch…</button>`
+      ? html`<button type="button" class="boton primario chico" title=${madre} onClick=${() => abrirDetalle(t.id)}>Ver hijas…</button>`
       : html`<${BotonAccion} clase="boton primario chico" data-nivel="ejecutar" texto="Lanzar" disabled=${Boolean(motivo)} title=${motivo || (propuesta ? 'Lanzarla también la acepta' : 'Entra a la cola ahora')} alHacer=${() => lanzarTarjeta(t.id)} />`;
     // BE-142 — Una función: el menú la llama al abrirse y lee la columna de ese momento (la tarjeta no se redibuja
     // cuando entra otra a Por hacer).
@@ -488,7 +473,7 @@ function TarjetaPorHacer({ t }) {
     alClic=${abrirConClic(t.id)} alPresionar=${arr.alPresionar} asa=${arr.asa} marca=${sel.marca} titulo=${tituloDe(t)} alAbrir=${() => abrirDetalle(t.id)} estado=${estado}
     cuerpo=${html`<${EnlaceMadre} t=${t} />
       ${t.titulo ? html`<div class="tarjeta-pedido">${t.pedido}</div>` : null}
-      ${motivo && !madre && !t.loteId ? html`<div class="tarjeta-motivo">${motivo}</div>` : null}`}
+      ${motivo && !madre ? html`<div class="tarjeta-motivo">${motivo}</div>` : null}`}
     quien=${html`<${Quien} t=${t} s=${t.sujeto} />`} principal=${principal} secundarias=${secundarias} />`;
 }
 
@@ -693,7 +678,7 @@ function Columnas() {
   const porColumna = new Map(COLUMNAS.map((c) => [c.id, []]));
   for (const t of Array.isArray(lista) ? lista.filter((x) => pasaFiltros(x, f, b, m)) : []) porColumna.get(columnaDeEstado(t.estado)).push(t);
   for (const l of lotesDeTablero().filter((x) => pasaFiltros(x, f, b, m))) porColumna.get(l.columna).push(l);
-  for (const l of lotesConfinadosDeTablero().filter((x) => pasaFiltros(x, f, b, m))) porColumna.get(l.columna).push(l);
+
   const clave = (x, ...campos) => String(campos.map((c) => x[c]).find(Boolean) || '');
   const pintar = (x) => (x.lote ? html`<${TarjetaLote} key=${x.id} l=${x} />` : x.estado === 'por_hacer' ? html`<${TarjetaPorHacer} key=${x.id} t=${x} />` : html`<${Tarjeta} key=${x.id} t=${x} />`);
   // FEAT-138 — Mientras se arrastra, cada columna dice si acepta la tarjeta.
@@ -830,7 +815,7 @@ function CarruselColumnas() {
   void mostrar.value;
   const lista = tareasDelTablero();
   // Lo mismo que cuenta cada columna: tareas y lotes que pasan los filtros.
-  const lotesVisibles = [...lotesDeTablero(), ...lotesConfinadosDeTablero()].filter((l) => pasaFiltros(l));
+  const lotesVisibles = lotesDeTablero().filter((l) => pasaFiltros(l));
   const cuenta = (id) => lista.filter((x) => columnaDeEstado(x.estado) === id && pasaFiltros(x)).length + lotesVisibles.filter((l) => l.columna === id).length;
   const actual = columnaVista.value;
   return html`<div class="columnas-envoltura" ref=${envoltura}>
@@ -862,7 +847,7 @@ function BarraFiltros() {
   const nombres = new Set();
   for (const t of tareasDelTablero()) if (t.proyecto) nombres.add(t.proyecto);
   for (const l of Array.isArray(fanout.value?.lotes) ? fanout.value.lotes : []) nombres.add(l.workspace.nombre);
-  const todosLotes = [...lotesDeTablero(), ...lotesConfinadosDeTablero()];
+  const todosLotes = lotesDeTablero();
   const ocultos = lotesOcultos(todosLotes, filtro.value, busqueda.value, mostrar.value);
   // FEAT-160 F5b — «Ver N tarjetas» en la hoja de filtros: tareas y lotes que pasan los filtros.
   const visibles = tareasDelTablero().filter((x) => pasaFiltros(x)).length + todosLotes.filter((l) => pasaFiltros(l)).length;
@@ -874,8 +859,7 @@ function NotaTablero() {
   const f = fanout.value;
   if (f?.error) partes.push(`Fan-out: ${f.error}`);
   else if (f?.lentos?.length) partes.push(`Fan-out sin respuesta de ${f.lentos.join(', ')}.`);
-  if (lotes.value?.error) partes.push(`Lotes confinados: ${lotes.value.error}`);
-  else if (lotes.value?.ilegibles) partes.push(`${lotes.value.ilegibles} registro(s) de batch ilegible(s) en disco.`);
+
   if (busqueda.value.error) partes.push(`Búsqueda: ${busqueda.value.error}`);
   return html`<div class="tablero-nota tenue" id="tablero-nota" aria-live="polite">${partes.join(' ')}</div>`;
 }
@@ -989,94 +973,6 @@ function FormularioPartir({ t }) {
   </div>`;
 }
 
-/** FEAT-061 — Preparar un lote confinado con las hijas de una madre. */
-function FormularioLote({ t, hijas }) {
-  const d = daemon.value;
-  const [abierto, setAbierto] = useState(false);
-  const [modelo, setModelo] = useState(d?.modelo || 'gemini-4-hydrogen');
-  const [effort, setEffort] = useState(d?.esfuerzo || 'medium');
-  const [concurrencia, setConcurrencia] = useState(String(Math.min(3, hijas.length || 1)));
-  const [timeout, setTimeoutMin] = useState('45');
-  const [campos, setCampos] = useState({});
-  const [lanzando, setLanzando] = useState(false);
-  if (t.motivo === 'hija') return null;
-  if (t.loteId) {
-    const lote = loteConfinadoPorId(t.loteId);
-    return html`<div class="detalle-bloque"><div class="meta">Batch asociado · ${lote?.estado || 'sin datos'} · ${t.loteId}</div>
-      <button type="button" class="boton" onClick=${() => abrirDetalle(`c:${t.loteId}`)}>Ver batch</button></div>`;
-  }
-  if (!hijas.length) return null;
-  let motivo = null;
-  if (hijas.some((h) => h.propuesta)) motivo = 'Aceptá o descartá todas las propuestas antes de lanzar.';
-  else if (hijas.some((h) => h.estado !== 'por_hacer')) motivo = 'Todas las hijas deben seguir en Por hacer.';
-  else if (hijas.some((h) => h.sujeto?.tipo !== 'agente' || !h.workspaceId)) motivo = 'Todas las hijas deben estar asignadas a un agente y proyecto.';
-  else if (new Set(hijas.map((h) => h.workspaceId)).size !== 1) motivo = 'Todas las hijas deben usar el mismo proyecto.';
-  else if (t.workspaceId && t.workspaceId !== hijas[0].workspaceId) motivo = 'El proyecto de la madre no coincide con el de sus hijas.';
-  const campo = (id) => campos[id] || { archivos: '', prueba: '', timeoutPrueba: '10' };
-  const editar = (id, k, v) => setCampos({ ...campos, [id]: { ...campo(id), [k]: v } });
-  const textoCuota = () => {
-    const lista = acc.proveedores();
-    if (!Array.isArray(lista)) return 'Cuota: sin datos.';
-    const salud = lista.find((p) => p.id === 'antigravity')?.uso?.cuota;
-    if (!salud) return 'Cuota: sin datos.';
-    return salud === 'HEALTHY' ? 'Cuota: sin 429 recientes.' : `Cuota: ${salud}.`;
-  };
-  const abrir = () => { setAbierto(true); if (!acc.proveedores()) acc.cargarProveedores(); };
-  const lanzar = async () => {
-    const entradas = [];
-    try {
-      for (const h of hijas) {
-        const c = campo(h.id);
-        const archivos = c.archivos.split(/\r?\n/).map((x) => x.trim()).filter(Boolean);
-        if (!archivos.length || archivos.length > 32) throw new Error(`${tituloDe(h)} necesita entre 1 y 32 rutas.`);
-        let prueba = null;
-        if (c.prueba.trim()) {
-          const argv = JSON.parse(c.prueba);
-          if (!Array.isArray(argv) || !argv.length) throw new Error(`La prueba de ${tituloDe(h)} debe ser un array JSON.`);
-          prueba = { argv, timeout_minutes: Number(c.timeoutPrueba) };
-        }
-        entradas.push({ id: h.id, archivos, prueba });
-      }
-    } catch (err) { avisar(err.message, 'error'); return; }
-    setLanzando(true);
-    try {
-      const r = await api(`/api/tarjetas/${enc(t.id)}/lote`, { hijas: entradas, modelo: modelo.trim(), effort, concurrencia: Number(concurrencia), timeout_minutes: Number(timeout) });
-      avisar('Batch lanzado. Podés cerrar la pestaña: el daemon continúa trabajando.');
-      await cargarFanout();
-      abrirDetalle(`c:${r.id}`);
-    } catch (err) { avisar(err.message, 'error'); setLanzando(false); }
-  };
-  return html`<div class="detalle-bloque lote-preparar">
-    <button type="button" class="boton primario" data-nivel="ejecutar" hidden=${abierto} disabled=${Boolean(motivo)} title=${motivo || 'Configurar workers confinados'} onClick=${abrir}>Preparar batch…</button>
-    ${motivo ? html`<span class="tenue motivo">${motivo}</span>` : null}
-    <a class="boton chico" href=${`/pipelines?borrador=${enc(t.id)}`} data-ruta onClick=${() => elegirBorrador(t.id)}>Preparar en Pipelines →</a>
-    <${Ayuda} etiqueta="Preparar batch" texto="Crea ramas y worktrees. Las asignaciones del tablero no se montan dentro del contenedor y nada se integra automáticamente." />
-    ${abierto ? html`<div class="form-lote">
-      <p class="tenue">${hijas.length} workers · hasta ${hijas.length} auditorías. El modelo, esfuerzo, concurrencia y topes efectivos son los configurados abajo.</p>
-      <div class="campo-doble">
-        <${Campo} texto="Modelo"><input type="text" maxlength="64" value=${modelo} onInput=${(e) => setModelo(e.currentTarget.value)} /><//>
-        <${Campo} texto="Esfuerzo"><select value=${effort} onChange=${(e) => setEffort(e.currentTarget.value)}>${['low', 'medium', 'high'].map((v) => html`<option key=${v} value=${v}>${v}</option>`)}</select><//>
-        <${Campo} texto="Concurrencia · máximo 3"><input type="number" min="1" max="3" value=${concurrencia} onInput=${(e) => setConcurrencia(e.currentTarget.value)} /><//>
-        <${Campo} texto="Tope por worker · minutos"><input type="number" min="1" max="45" value=${timeout} onInput=${(e) => setTimeoutMin(e.currentTarget.value)} /><//>
-      </div>
-      <div class="tenue">${textoCuota()}</div>
-      ${hijas.map((h) => html`<fieldset key=${h.id} class="lote-worker"><legend>${tituloDe(h)}</legend>
-        <div class="tenue">${h.sujeto?.nombre || 'sin agente'} · ejecuta el modelo común dentro del contenedor</div>
-        <${Campo} texto="Archivos autorizados · uno por línea">
-          <textarea rows="4" placeholder=${'src/archivo.js\ntest/archivo.test.js'} aria-label=${`Archivos autorizados para ${tituloDe(h)}`} value=${campo(h.id).archivos} onInput=${(e) => editar(h.id, 'archivos', e.currentTarget.value)}></textarea><//>
-        <div class="campo-doble">
-          <${Campo} texto="Prueba opcional · argv JSON"><input type="text" placeholder='["npm","test"]' aria-label=${`Prueba opcional para ${tituloDe(h)}`} value=${campo(h.id).prueba} onInput=${(e) => editar(h.id, 'prueba', e.currentTarget.value)} /><//>
-          <${Campo} texto="Tope de prueba · minutos"><input type="number" min="1" max="15" aria-label=${`Tope de prueba para ${tituloDe(h)}`} value=${campo(h.id).timeoutPrueba} onInput=${(e) => editar(h.id, 'timeoutPrueba', e.currentTarget.value)} /><//>
-        </div>
-      </fieldset>`)}
-      <div class="form-fila acciones">
-        <button type="button" class="boton fantasma" onClick=${() => setAbierto(false)}>Cancelar</button>
-        <button type="button" class="boton primario" disabled=${lanzando} onClick=${lanzar}>Lanzar ${hijas.length} workers confinados</button>
-      </div>
-    </div>` : null}
-  </div>`;
-}
-
 function CompositorNota({ id }) {
   const [texto, setTexto] = useState('');
   const [enviando, setEnviando] = useState(false);
@@ -1109,8 +1005,8 @@ function AccionesDeDetalle({ t }) {
   if (t.estado === 'por_hacer') {
     const motivo = motivoNoLanzable(t);
     const borrar = html`<${BotonDosPasos} clase="boton peligro" texto="Borrar" armado="¿Borrar? Clic de nuevo" alConfirmar=${() => borrarTarjeta(t, 'Tarjeta borrada.')} />`;
-    // FEAT-138 — Reordenar también desde el detalle (no en una tarjeta de un lote).
-    const mover = t.loteId ? null : html`<${MenuMover} t=${t} clase="boton" />`;
+    // FEAT-138 — Reordenar también desde el detalle.
+    const mover = html`<${MenuMover} t=${t} clase="boton" />`;
     if (t.propuesta) {
       return html`<${BotonDosPasos} clase="boton peligro" texto="Descartar" armado="¿Descartar? Clic de nuevo" alConfirmar=${() => borrarTarjeta(t, 'Propuesta descartada.')} />
         <${BotonAccion} texto="Aceptar" alHacer=${() => aceptarPropuesta(t.id)} />
@@ -1118,7 +1014,7 @@ function AccionesDeDetalle({ t }) {
         <${MotivoPie} t=${t} motivo=${motivo} />
         <${BotonAccion} clase="boton primario derecha" data-nivel="ejecutar" texto="Lanzar" disabled=${Boolean(motivo)} title=${motivo || 'Lanzarla también la acepta'} alHacer=${() => lanzarTarjeta(t.id)} />`;
     }
-    // BE-105 — Una madre se lanza desde su formulario de lote, que ya dice por qué.
+    // BE-105 — Una madre no se lanza: se lanzan sus hijas (BE-185 retiró el formulario de lote).
     if (motivoMadre(t.id)) return html`${borrar}${mover}`;
     return html`${borrar}${mover}<${MotivoPie} t=${t} motivo=${motivo} />
       <${BotonAccion} clase="boton primario derecha" data-nivel="ejecutar" texto="Lanzar" disabled=${Boolean(motivo)} title=${motivo || 'Entra a la cola ahora'} alHacer=${() => lanzarTarjeta(t.id)} />`;
@@ -1164,7 +1060,7 @@ function DetalleTarea({ d }) {
   }
   const familia = madreDe(t) || enCurso || hijas.length || porHacer;
   const fam = reglas.familiaDe(t, tareasDelTablero());
-  const loteMadre = fam?.madre?.loteId ? { id: fam.madre.loteId, estado: loteConfinadoPorId(fam.madre.loteId)?.estado } : null;
+
   // FEAT-160 F6 — Los bloques de siempre, con sus condiciones de siempre, repartidos en zonas (app.css: .zonas-*).
   const bEdicion = porHacer ? html`<${EdicionPorHacer} key=${t.id} t=${t} />` : null;
   const bDatos = porHacer ? null : html`<div class="detalle-bloque"><dl class="grilla">
@@ -1181,7 +1077,7 @@ function DetalleTarea({ d }) {
     <${EnlaceMadre} t=${t} />
     ${enCurso ? html`<div class="partiendo"><span class="meta">Partiendo con ${enCurso.sujeto?.nombre || 'un agente'}… </span><button type="button" class="accion" onClick=${() => abrirDetalle(enCurso.id)}>ver</button></div>` : null}
     ${hijas.length ? html`<${Titulo}>Tarjetas hijas · ${terminadas(hijas)}/${hijas.length} terminadas<//><${Barra} partes=${barraDeHijas(hijas)} />` : null}
-    ${porHacer ? html`<${FormularioLote} key=${`l-${t.id}`} t=${t} hijas=${hijas} />` : null}
+
   </div>` : null;
   const bActividad = conActividad ? html`<div class="detalle-bloque"><${Titulo}>Actividad<//><${LineaDeTiempo} t=${t} />
     ${t.estado === 'en_curso' ? html`<${Parcial} id=${t.id} />` : null}
@@ -1204,7 +1100,7 @@ function DetalleTarea({ d }) {
   return html`
     <div class=${`detalle-cabecera con-tono col-${columnaDeEstado(t.estado)}`}>
       <div class="detalle-fila"><h2 class="detalle-titulo" tabindex="-1" title=${tituloDe(t)}>${tituloDe(t)}</h2><${ChipEstado} t=${t} chica /><span class="tenue detalle-sub">${sub}</span><${BotonCerrar} /></div>
-      <${TiraFamilia} f=${fam} abrir=${abrirDetalle} ChipEstado=${ChipEstado} lote=${loteMadre} />
+      <${TiraFamilia} f=${fam} abrir=${abrirDetalle} ChipEstado=${ChipEstado} />
     </div>
     <div class=${`detalle-cuerpo ${zonas} ${t.sujeto?.tipo === 'alma' ? tono(t.sujeto.clave) : ''}`}>
       ${porHacer ? html`<${Zona}>${bEdicion}<//><${Zona}>${bAsignar}${bPartir}${bFamilia}${bMeta}${bNotas}${bHistorial}<//>`
@@ -1216,13 +1112,7 @@ function DetalleTarea({ d }) {
 function DetalleFanout({ id }) {
   const l = lotesDeTablero().find((x) => x.id === id);
   if (!l) {
-    // BE-098 — Un `f:` que es de un lote confinado se ve como lote.
-    const partes = /^f:(.+):([^:]+)$/.exec(id);
-    const cargando = fanout.value === null || lotes.value === null;
-    if (partes && !cargando && esFanoutDeLote({ slug: partes[2], workspace: { id: partes[1] } }, lotesConfinados())) {
-      queueMicrotask(() => abrirDetalle(`c:${partes[2]}`));
-      return null;
-    }
+    const cargando = fanout.value === null;
     return html`<div class="detalle-cabecera"><div class="detalle-fila"><span class="ficha ficha-chica">fan-out</span><${BotonCerrar} /></div></div>
       <div class="detalle-cuerpo"><p class="meta">${cargando ? 'cargando…' : 'Ese batch ya no aparece: terminó hace más de 24 h o se borró su estado.'}</p></div>`;
   }
@@ -1243,65 +1133,11 @@ function DetalleFanout({ id }) {
     </div>`;
 }
 
-function DetalleLoteConfinado({ d }) {
-  const l = d.lote;
-  if (!l) {
-    return html`<div class="detalle-cabecera"><div class="detalle-fila"><span class="ficha ficha-chica">batch confinado</span><${BotonCerrar} /></div></div>
-      <div class="detalle-cuerpo"><p class=${d.error ? 'error' : 'meta'}>${d.error || 'cargando…'}</p></div>`;
-  }
-  const activos = ['corriendo', 'verificando', 'auditando'];
-  const clase = activos.includes(l.estado) ? 'ficha-curso' : ['para revisar', 'esperando humano', 'integrado'].includes(l.estado) ? 'ficha-ok' : 'ficha-mal';
-  const destino = l.ramaBase || 'la rama base';
-  const conCommit = l.tareas.filter((t) => t.commit).length;
-  const integrar = async () => { if (await integrarLote(l, cargarFanout)) cerrarDetalle(); };
-  const descartar = async () => { if (await descartarLote(l, cargarFanout)) cerrarDetalle(); };
-  return html`<div class="detalle-cabecera">
-      <div class="detalle-fila"><h2 class="detalle-titulo mono" title=${l.id}>${l.id}</h2><span class=${`ficha ficha-chica ${clase}`}><span class="ficha-punto" aria-hidden="true"></span>${l.estado}</span><${BotonCerrar} /></div></div>
-    <div class="detalle-cuerpo zonas-2"><div class="zona">
-      <div class="detalle-bloque"><dl class="grilla">
-        <dt>Proyecto</dt><dd>${l.workspace.nombre}</dd>
-        ${l.ramaBase ? html`<dt>Rama base</dt><dd>${l.ramaBase}</dd>` : null}
-        ${l.integracion ? html`<dt>Integrado</dt><dd>en ${l.integracion.rama} · ${l.integracion.despuesCorto}${l.integracion.cuando ? ` · ${fechaCorta(l.integracion.cuando)}` : ''}</dd>` : null}
-        <dt>Modelo</dt><dd>${l.modelo || '—'}</dd><dt>Creado</dt><dd>${fechaCorta(l.creado) || '—'}</dd><dt>Actualizado</dt><dd>${fechaCorta(l.actualizado) || '—'}</dd>
-      </dl></div>
-      <div class="detalle-bloque"><a class="boton chico" href="/pipelines" data-ruta onClick=${() => elegirLote(l.id)}>Ver en Pipelines</a></div>
-</div>
-      <div class="zona"><div class="detalle-bloque"><${Titulo}>Workers confinados <${Ayuda} etiqueta="Workers" texto=${`${l.estado === 'corriendo' ? 'Detener deja un pedido que el batch lee en su próximo chequeo; la tarea se corta ahí, no al instante. ' : ''}Pruebas y auditorías son evidencia consultiva. Nada se integra automáticamente: la integración la decide un humano.`} /><//><div class="lote-workers">${l.tareas.map((st) => html`<section key=${st.id} class="lote-tarea">
-        <div class="detalle-fila"><strong class="mono recorte">${st.id}</strong><span class="ficha ficha-id ficha-chica derecha">${st.estado}</span></div>
-        ${st.rama ? html`<div class="mono tenue detalle-sub">${st.rama}</div>` : null}
-        ${st.commitCorto ? html`<div class="mono tenue">commit ${st.commitCorto}</div>` : null}
-        ${st.error ? html`<pre class="salida-lote error">${st.error}</pre>` : null}
-        ${l.estado === 'corriendo' && st.estado === 'corriendo'
-          // BE-098 — Detener vive acá; solo mientras escriben (en verificando/auditando ya no hay qué cortar).
-          ? html`<${BotonDosPasos} clase="boton peligro chico" texto="Detener" armado="¿Detener? Clic de nuevo" alConfirmar=${() => detenerSubtarea({ workspace: l.workspace, slug: l.id }, st)} />` : null}
-        ${st.prueba && st.prueba.estado !== 'pendiente' ? html`<${Titulo}>Prueba · ${st.prueba.estado}${st.prueba.exitCode == null ? '' : ` · exit ${st.prueba.exitCode}`}<//>
-          ${st.prueba.argv ? html`<div class="mono tenue">${JSON.stringify(st.prueba.argv)}</div>` : null}
-          ${st.prueba.salida ? html`<pre class="salida-lote">${st.prueba.salida}</pre>` : null}` : null}
-        ${st.auditoria && st.auditoria.estado !== 'pendiente' ? html`<${Titulo}>Auditoría · ${st.auditoria.veredicto || st.auditoria.estado}<//>
-          ${st.auditoria.reporte ? html`<pre class="salida-lote">${st.auditoria.reporte}</pre>` : null}
-          ${st.auditoria.error ? html`<pre class="salida-lote error">${st.auditoria.error}</pre>` : null}` : null}
-        ${st.commit ? html`<${VerDiff} l=${l} st=${st} />` : null}
-      </section>`)}</div></div>
-      ${l.estado === 'para revisar' && l.integrable && !l.integrable.ok ? html`<div class="detalle-bloque"><${Titulo}>Por qué no se puede integrar<//>${l.integrable.motivos.map((m, i) => html`<div key=${i} class="meta">${m}</div>`)}</div>` : null}</div>
-    </div>
-    <div class="detalle-pie">
-      ${l.madreId ? html`<button type="button" class="boton" onClick=${() => abrirDetalle(l.madreId)}>Ver tarjeta madre</button>` : null}
-      ${l.estado === 'para revisar' && l.integrable
-        // FEAT-108 — Integrar solo con prueba verde y PASS en cada tarea (lo decide el servidor).
-        ? (l.integrable.ok
-          ? html`<${BotonDosPasos} clase="boton primario" data-nivel="ejecutar" texto=${`Integrar en ${destino}`} armado=${`¿Mergear ${conCommit} tarea${conCommit === 1 ? '' : 's'} en ${destino}? Clic de nuevo`} alConfirmar=${integrar} />`
-          : html`<button type="button" class="boton primario" data-nivel="ejecutar" disabled title=${l.integrable.motivos.join('\n')}>Integrar en ${destino}</button>`)
-        : null}
-      ${['para revisar', 'fallido', 'interrumpido', 'esperando humano'].includes(l.estado)
-        ? html`<${BotonDosPasos} clase="boton peligro derecha" data-nivel="ejecutar" texto="Descartar batch" armado="¿Borrar ramas y worktrees? Clic de nuevo" alConfirmar=${descartar} />` : null}
-    </div>`;
-}
-
 function Detalle() {
   const d = detalle.value;
   let cuerpo = null;
   if (d?.id.startsWith('f:')) cuerpo = html`<${DetalleFanout} key=${d.id} id=${d.id} />`;
-  else if (d?.id.startsWith('c:')) cuerpo = html`<${DetalleLoteConfinado} key=${d.id} d=${d} />`;
+
   else if (d) cuerpo = html`<${DetalleTarea} key=${d.id} d=${d} />`;
   return html`<${FranjaDetalle} abierta=${Boolean(d)}>${cuerpo}<//>`;
 }

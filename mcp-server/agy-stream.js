@@ -21,20 +21,10 @@
 const { spawn } = require('child_process');
 const readline = require('readline');
 const { offloadLargePrompt } = require('./prompt-offload.js');
-const path = require('node:path');
 const { opcionesDeAgy } = require('./motores/antigravity/opciones.js');
 
-/**
- * FEAT-191 — `wsl -e docker …` no es agy: lo usan los lotes (también los de Claude, que en
- * modo manual sí corren). El agy de un contenedor lo frenan los constructores de argv de
- * `lotes/docker.js`; el modo manual no aplica al lanzador.
- * BE-181 (F14) — Pero la marca ya no sale solo del nombre del binario: tiene que ser
- * `wsl -e docker` y el argv no puede arrancar agy (`arrancaAgy`, la misma regla que usa `crearDocker`).
- * Un contenedor de agy pasa por la guardia acá, lo haya armado o no un constructor de `lotes/docker.js`.
- */
-const { arrancaAgy } = require('./lotes/docker.js');
-const esLanzadorDeContenedor = (binario, args = []) => /^wsl(\.exe)?$/i.test(path.basename(String(binario || '')))
-  && args[0] === '-e' && args[1] === 'docker' && !arrancaAgy(args.slice(2));
+// BE-185 — Sin excepción para el lanzador de contenedores: el contenedor se retiró en 3.0.0 y todo spawn pasa por el freno del
+// modo manual (`opcionesDeAgy`).
 const { detectarCortePorTimeout, mensajeCorte } = require('./motores/antigravity/corte.js');
 
 /**
@@ -173,16 +163,12 @@ function executeAgyStdin(binario, prompt, args, options = {}) {
   const trazar = (evento, campos = '') => escribirLog(`[antigravity-mcp] trace=${traceId} event=${evento}${campos ? ` ${campos}` : ''}\n`);
 
   const argsCli = [...args];
-  // En el camino local este helper es quien invoca agy y por lo tanto posee
-  // ambos relojes. En el camino contenedor (`agregarFormatos:false`) los args
-  // pertenecen a wsl/docker; allí argvAuditor inserta el límite dentro del
-  // comando de agy y anteponerlo aquí se lo entregaría al ejecutable equivocado.
-  if (options.agregarFormatos !== false && !argsCli.includes('--print-timeout')) {
+  // Este helper es quien invoca agy y por lo tanto posee ambos relojes. BE-185: sin el camino del contenedor
+  // (`agregarFormatos: false`, los args de wsl/docker), que se retiró en 3.0.0.
+  if (!argsCli.includes('--print-timeout')) {
     argsCli.unshift('--print-timeout', `${timeoutMinutes}m`);
   }
-  const finalArgs = options.agregarFormatos === false
-    ? argsCli
-    : ['--input-format', 'stream-json', '--output-format', 'stream-json', ...argsCli];
+  const finalArgs = ['--input-format', 'stream-json', '--output-format', 'stream-json', ...argsCli];
 
   return new Promise((resolve) => {
     const acumulador = crearAcumuladorStream();
@@ -207,7 +193,7 @@ function executeAgyStdin(binario, prompt, args, options = {}) {
 
     let child;
     try {
-      child = spawn(binario, finalArgs, opcionesDeAgy({ cwd, env: { ...process.env }, contenedor: esLanzadorDeContenedor(binario, finalArgs) }));
+      child = spawn(binario, finalArgs, opcionesDeAgy({ cwd, env: { ...process.env } }));
     } catch (err) {
       trazar('spawn_error');
       terminar({ success: false, error: `Failed to spawn ${binario}: ${err.message}`, stdout: '', stderr: '' });
@@ -357,13 +343,9 @@ function executeAgyStreaming(binario, args, options = {}) {
   // auditoría adversarial, agy_audit, 2026-09-09: la primera versión pasaba
   // `args` directo a `spawn`, sin volcar prompts por encima del límite).
   const { args: descargados, cleanup: limpiarPrompt } = offloadLargePrompt(args);
-  // `agregarOutputFormat: false` es para cuando el binario que se spawnea NO es
-  // agy sino algo que lo envuelve —el `wsl -e docker run …` del ejecutor de
-  // lotes (FEAT-061)—: ahí el flag ya viaja en el comando de adentro, y
-  // agregarlo acá se lo pasaría a `wsl`, que no sabe qué hacer con él. Por
-  // defecto `true`: sin la opción, esto se comporta igual que siempre.
-  const agregarOutputFormat = options.agregarOutputFormat !== false;
-  const finalArgs = (!agregarOutputFormat || descargados.includes('--output-format'))
+  // BE-185 — Sin `agregarOutputFormat: false`: era para el ejecutor de lotes en contenedor (FEAT-061), que se
+  // retiró en 3.0.0. El binario que se spawnea es siempre agy.
+  const finalArgs = descargados.includes('--output-format')
     ? [...descargados]
     : [...descargados, '--output-format', 'stream-json'];
 
@@ -375,7 +357,7 @@ function executeAgyStreaming(binario, args, options = {}) {
 
     let child;
     try {
-      child = spawn(binario, finalArgs, opcionesDeAgy({ cwd, env: { ...process.env }, contenedor: esLanzadorDeContenedor(binario, finalArgs) }));
+      child = spawn(binario, finalArgs, opcionesDeAgy({ cwd, env: { ...process.env } }));
     } catch (err) {
       limpiarPrompt();
       return resolve({ success: false, error: `Failed to spawn ${binario}: ${err.message}`, stdout: '', stderr: '' });
@@ -486,4 +468,4 @@ function executeAgyStreaming(binario, args, options = {}) {
   });
 }
 
-module.exports = { crearAcumuladorStream, executeAgyStdin, executeAgyStreaming, esLanzadorDeContenedor };
+module.exports = { crearAcumuladorStream, executeAgyStdin, executeAgyStreaming };

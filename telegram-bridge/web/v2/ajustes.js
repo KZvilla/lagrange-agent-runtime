@@ -27,7 +27,8 @@ const familiasImagen = () => perfilesImagen().FAMILIAS;
 
 const PRINCIPAL = 'principal';
 const RE_CUENTA = /^[a-z0-9][a-z0-9-]{0,31}$/;
-const CLAVES_GENERAL = Object.freeze(['model', 'effort', 'timeout_minutes', 'readonly_isolation', 'background_toasts', 'orquestacion_modo', 'agy_modo', 'agy_auto_recoger', 'frenos']);
+// BE-185 — Sin `readonly_isolation` (el contenedor se retiró en 3.0.0): el PUT la rechaza con un motivo claro.
+const CLAVES_GENERAL = Object.freeze(['model', 'effort', 'timeout_minutes', 'background_toasts', 'orquestacion_modo', 'agy_modo', 'agy_auto_recoger', 'frenos']);
 const CLAVES_MOTORES = Object.freeze(['fallback_agy']);
 // FEAT-204
 const CLAVES_VOZ = Object.freeze(['voice_setup', 'voz_por_perfil', 'voz_por_alma', 'voicebox_idle_unload_minutes', 'voicebox_idle_shutdown_minutes']);
@@ -77,7 +78,6 @@ function generalV2(g, motoresConFreno) {
     model: texto(o.model),
     effort: texto(o.effort, 16),
     timeout_minutes: numero(o.timeout_minutes),
-    readonly_isolation: texto(o.readonly_isolation, 16),
     background_toasts: Array.isArray(o.background_toasts) ? listaDeTextos(o.background_toasts) : (o.background_toasts === 'none' ? 'none' : null),
     orquestacion_modo: texto(o.orquestacion_modo, 16),
     agy_modo: texto(o.agy_modo, 16),
@@ -90,7 +90,6 @@ function generalV2(g, motoresConFreno) {
 function limitesV2(l) {
   const o = esObjeto(l) ? l : {};
   return {
-    aislamientos: listaDeTextos(o.aislamientos),
     modosOrquestacion: listaDeTextos(o.modosOrquestacion),
     esfuerzos: listaDeTextos(o.esfuerzos),
     timeoutMax: numero(o.timeoutMax),
@@ -444,6 +443,9 @@ export function validarPedidoV2(cuerpo) {
   }
   if (cuerpo.general !== undefined) {
     if (!esObjeto(cuerpo.general)) return error(400, 'general tiene que ser un objeto.', 'general');
+    if (cuerpo.general.readonly_isolation !== undefined) {
+      return error(400, 'readonly_isolation se retiró en 3.0.0: el contenedor de solo lectura ya no existe y agy corre siempre en el host.', 'general.readonly_isolation');
+    }
     for (const k of Object.keys(cuerpo.general)) {
       if (k === 'versionSeccion') continue;
       if (!CLAVES_GENERAL.includes(k)) return error(400, `general.${k} no está permitido.`, `general.${k}`);

@@ -77,7 +77,7 @@ body { margin: 0; background: var(--fondo); color: var(--texto); font: 14px/1.5 
 a { color: var(--acento); }
 button, select, textarea { font: inherit; color: inherit; }
 /* BE-141 — La regla de todos los <select>: uno nuevo se ve bien sin clase ni ancestro. Los contextos solo
-   redefinen lo que difiere (ancho, padding, fondo de Tuberías). */
+   redefinen lo que difiere (ancho, padding, el fondo del campo compacto). */
 select { background: var(--realce); color: var(--texto); border: 1px solid var(--borde-fuerte); border-radius: 6px; padding: 4px 8px; font-size: 13px; max-width: 100%; }
 select:disabled { opacity: .55; cursor: not-allowed; }
 /* BE-141 — La barra de progreso de comp-base.js (`BarraProgreso`). */
@@ -158,12 +158,6 @@ input[type="radio"], input[type="checkbox"] { accent-color: var(--acento); }
 .proveedor-notas-titulo .tenue { font-size: 12px; }
 .proveedor-notas ul { margin: 0; padding-left: 18px; display: flex; flex-direction: column; gap: 6px; font-size: 13px; line-height: 1.45; color: var(--texto-2); }
 .proveedor-bloque { display: flex; flex-direction: column; gap: 10px; }
-/* FEAT-154 — La imagen de lotes de cada harness y el trabajo de reconstruir o sondear. */
-.proveedor-imagen { display: flex; flex-direction: column; gap: 8px; }
-.harness-trabajo { display: flex; flex-direction: column; gap: 10px; flex-shrink: 0; padding: 14px 16px; margin-bottom: 16px; }
-.harness-salida { margin: 0; max-height: 260px; overflow: auto; padding: 8px 10px; background: var(--codigo); border: 1px solid var(--borde); border-radius: 6px; font-size: 12px; line-height: 1.45; white-space: pre-wrap; overflow-wrap: anywhere; }
-.tub-campo-radio { display: flex; align-items: center; gap: 8px; font-size: 13px; cursor: pointer; }
-.sonda-fila { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
 .proveedor-bloque p { margin: 0; font-size: 13px; }
 .comando-copiable { display: flex; align-items: center; gap: 10px; background: var(--codigo); border: 1px solid var(--borde); border-radius: 6px; padding: 6px 6px 6px 12px; }
 .comando-copiable code { flex: 1; font-size: 14px; }
@@ -781,11 +775,8 @@ body.arrastrando .tablero-cuerpo .columna { align-self: stretch; max-height: non
 .derecha { margin-left: auto; }
 .recorte { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
 /* BE-145 — El título de un batch en dos líneas (solo acá: .recorte sigue siendo de una). */
-.tub-lote-fila { align-items: flex-start; }
-.tub-lote-fila .recorte { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; white-space: normal; overflow-wrap: anywhere; }
 /* BE-145 — Un enlace con forma de botón no lleva subrayado. */
 a.boton { text-decoration: none; }
-.tub-nota-plantillas { margin: 0 8px 6px; font-size: 12px; }
 .sin-asignar { color: var(--t2); }
 /* BE-144 — Por hacer vacío: el mismo recuadro que las otras columnas, con la invitación a empezar. */
 .vacio-hacer { text-align: left; line-height: 1.5; }
@@ -811,7 +802,6 @@ a.boton { text-decoration: none; }
 .tarjeta-mas { flex: none; width: fit-content; margin: -1px -4px 0 0; padding: 0 3px; border: 0; border-radius: 4px; background: transparent; color: var(--tenue); font: 700 15px/1.2 var(--sans); cursor: pointer; }
 .tarjeta-mas:hover, .tarjeta-mas:focus-visible, .menu-mover.abierto > .tarjeta-mas { color: var(--texto); background: var(--realce); }
 /* BE-142 — El motivo de una opción que no se puede elegir, debajo de ella. */
-.tub-campo-radio .tub-aviso-txt { display: block; font-size: 12px; }
 .tarjeta-cuerpo { display: flex; flex-direction: column; gap: 7px; padding: 9px 12px 10px; min-width: 0; }
 .tarjeta-quien { display: flex; align-items: center; gap: 6px; font-size: 12px; min-width: 0; }
 .tarjeta-quien .avatar { width: 20px; height: 20px; font-size: 10px; flex: none; }
@@ -914,8 +904,6 @@ button.ficha:hover, button.ficha:focus-visible { border-color: var(--ficha-tono)
 .zona { display: flex; flex-direction: column; gap: 18px; min-width: 0; }
 .zonas-2 .subtareas { display: grid; grid-template-columns: repeat(auto-fill, minmax(280px, 1fr)); gap: 8px; }
 .zonas-2 .subtarea { flex-wrap: wrap; padding: 8px 10px; border: 1px solid var(--borde); border-radius: 8px; background: var(--panel); }
-.lote-workers { display: flex; gap: 12px; overflow-x: auto; align-items: flex-start; padding-bottom: 4px; }
-.lote-workers > .lote-tarea { flex: 0 0 300px; min-width: 0; }
 @media (max-width: 1100px) {
   .detalle-cuerpo.zonas-3 { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
   .detalle-cuerpo.zonas-3 > .zona:last-child { grid-column: 1; }
@@ -989,8 +977,6 @@ button.ficha:hover, button.ficha:focus-visible { border-color: var(--ficha-tono)
   /* FEAT-160 F6 — En la hoja, una sola columna y los workers apilados. */
   .detalle-cuerpo.zonas-3, .detalle-cuerpo.zonas-2, .detalle-cuerpo.zonas-2-lateral { grid-template-columns: minmax(0, 1fr); }
   .detalle-cuerpo.zonas-3 > .zona:last-child { grid-column: auto; }
-  .lote-workers { flex-direction: column; overflow-x: visible; }
-  .lote-workers > .lote-tarea { flex: none; width: 100%; box-sizing: border-box; }
 }
 /* FEAT-160 F5b — La hoja inferior del teléfono (alta y filtros; ui/hoja.js). Solo existe en el carrusel. El velo es
    hermano del diálogo; encima del cajón (25) y debajo de la paleta (30). */
@@ -1125,40 +1111,6 @@ details.orq-terminada > .orq-tarjeta > .orq-cabecera > :is(.orq-quien, h2) { dis
 .enlace-madre { align-self: flex-start; font-size: 12px; color: var(--meta); text-align: left; overflow-wrap: anywhere; }
 .form-partir { display: flex; flex-direction: column; gap: 10px; background: var(--fondo); border: 1px solid var(--acento); border-radius: 8px; padding: 10px; }
 .form-partir select { padding: 6px 8px; width: 100%; }
-.form-lote { display: flex; flex-direction: column; gap: 12px; }
-.form-lote input, .form-lote select, .form-lote textarea { width: 100%; background: var(--realce); border: 1px solid var(--borde-fuerte); border-radius: 6px; padding: 6px 8px; color: var(--texto); }
-.form-lote textarea { resize: vertical; font-family: var(--mono); font-size: 12px; }
-.lote-worker { border: 1px solid var(--borde); border-radius: 8px; padding: 10px; display: flex; flex-direction: column; gap: 8px; min-width: 0; }
-.lote-worker legend { padding: 0 5px; font-weight: 600; }
-.lote-tarea { border: 1px solid var(--borde); border-radius: 8px; padding: 10px; display: flex; flex-direction: column; gap: 7px; }
-/* FEAT-148 — Vista Tuberías: lista, cabecera de acciones, isla del grafo (sus nodos van en grafo.css), inspector y tabla. */
-.tuberias { flex: 1; min-height: 0; display: flex; flex-wrap: wrap; align-content: stretch; --tub-tuyo: var(--t2); }
-.tub-lateral { flex: 1 1 230px; max-width: 290px; min-width: 0; box-sizing: border-box; padding: 14px 10px; border-right: 1px solid var(--borde); background: var(--superficie); overflow-y: auto; }
-.tub-principal { flex: 999 1 560px; min-width: 0; min-height: 0; padding: 16px 20px; display: flex; flex-direction: column; gap: 14px; box-sizing: border-box; overflow-y: auto; }
-.tub-cabecera { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 14px; }
-.tub-cabecera h1 { margin: 0; font-size: 20px; font-weight: 500; }
-.tub-acciones { margin-left: auto; display: flex; flex-wrap: wrap; gap: 8px; }
-.tub-chip { display: inline-flex; padding: 2px 10px; border-radius: 999px; border: 1px solid currentColor; font-size: 13px; }
-.tub-isla { flex: none; display: flex; flex-direction: column; }
-.tub-filtro select { width: 100%; margin: 0 0 6px; background: var(--fondo); border: 1px solid var(--borde); border-radius: 6px; padding: 6px 8px; color: var(--texto-2); font: inherit; font-size: 13px; }
-.tub-grupo { margin: 10px 8px 6px; font-size: 12px; font-weight: 600; color: var(--meta); text-transform: uppercase; letter-spacing: .07em; }
-.tub-lotes { list-style: none; margin: 0 0 8px; padding: 0; display: flex; flex-direction: column; gap: 2px; }
-/* FEAT-156 — La barra lateral scrollea sola (no empuja el lienzo) y sus secciones se pliegan. */
-.tuberias > .tub-lateral { max-height: 100%; align-self: stretch; }
-.tub-seccion { display: flex; flex-direction: column; }
-.tub-grupo-boton { all: unset; cursor: pointer; display: inline-flex; align-items: center; gap: 6px; font: inherit; color: inherit; letter-spacing: inherit; text-transform: inherit; border-radius: 4px; }
-.tub-grupo-boton:focus-visible { outline: 2px solid var(--acento, var(--t4)); outline-offset: 2px; }
-.tub-grupo-fijo { display: inline-flex; align-items: center; gap: 6px; }
-.tub-cuenta { padding: 0 7px; border-radius: 999px; background: var(--realce); color: var(--meta); font-family: var(--mono); font-size: 11px; letter-spacing: 0; text-transform: none; }
-.tub-receta { position: relative; }
-.tub-receta-mas { position: absolute; right: 6px; top: 8px; width: 24px; height: 24px; border: 1px solid var(--borde); border-radius: 5px; background: var(--superficie); color: var(--texto); cursor: pointer; opacity: 0; }
-.tub-receta:hover .tub-receta-mas, .tub-receta-mas:focus-visible, .tub-receta-mas[aria-expanded="true"] { opacity: 1; }
-@media (hover: none) { .tub-receta-mas { opacity: 1; } }
-.tub-ver-todas { margin: 0 8px 8px; font-size: 12px; }
-/* FEAT-164 — El pie de Recipes: «ver todas» a la izquierda y «+ Recipe vacía» a la derecha. */
-.tub-recetas-pie { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 4px 12px; margin: 0 8px 8px; font-size: 12px; }
-.tub-recetas-pie .tub-ver-todas { margin: 0; }
-.tub-receta-vacia { margin-left: auto; }
 /* BE-141 — El diálogo modal de comp-base.js (`Dialogo`). */
 /* BE-143 — Un velo más marcado y desenfocado: en el tema claro el diálogo se despegaba poco de lo que tapa. */
 .dialogo-fondo { position: fixed; inset: 0; z-index: 60; display: flex; align-items: center; justify-content: center; background: rgba(0, 0, 0, .5); backdrop-filter: blur(2px); }
@@ -1171,112 +1123,11 @@ details.orq-terminada > .orq-tarjeta > .orq-cabecera > :is(.orq-quien, h2) { dis
 .dialogo-pie { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
 .dialogo-hueco { flex: 1; }
 .dialogo-sub { margin-top: -4px; font-size: 12px; }
-.tub-aviso-txt { color: var(--t2); }
 .derecha-fila { justify-content: flex-end; }
-/* FEAT-156 — La paleta de nodos: grupos, búsqueda y una línea por tipo. */
-.tub-paleta { position: fixed; z-index: 55; width: min(360px, calc(100vw - 16px)); max-height: min(70vh, 520px); overflow-y: auto; box-sizing: border-box; padding: 8px; border: 1px solid var(--borde); border-radius: 10px; background: var(--superficie); box-shadow: 0 16px 40px rgba(0, 0, 0, .45); display: flex; flex-direction: column; gap: 6px; }
-.tub-paleta-buscar { width: 100%; box-sizing: border-box; }
-.tub-paleta-grupo { display: flex; flex-direction: column; gap: 1px; }
-.tub-paleta-g { padding: 4px 6px 2px; font-size: 11px; font-weight: 600; color: var(--meta); text-transform: uppercase; letter-spacing: .07em; }
-.tub-paleta-item { display: grid; grid-template-columns: 10px 84px 1fr; align-items: center; gap: 8px; padding: 6px 8px; border: 0; border-radius: 6px; background: transparent; color: var(--texto); font: inherit; font-size: 13px; text-align: left; cursor: pointer; }
-.tub-paleta-item .tenue { font-size: 12px; }
-.tub-paleta-item.activo, .tub-paleta-item:focus-visible { background: var(--realce); outline: 1px solid var(--borde); }
-.tub-paleta-punto { width: 9px; height: 9px; border-radius: 50%; background: var(--meta); }
-.tub-paleta-punto.gn-escribir { background: var(--t0); } .tub-paleta-punto.gn-verificar { background: var(--t1); } .tub-paleta-punto.gn-auditar { background: var(--t2); }
-.tub-paleta-punto.gn-advisor { background: var(--t3); } .tub-paleta-punto.gn-semaforo, .tub-paleta-punto.gn-juntar { background: var(--t2); } .tub-paleta-punto.gn-consulta, .tub-paleta-punto.gn-humano { background: var(--texto); }
-.tub-lote { all: unset; box-sizing: border-box; width: 100%; cursor: pointer; display: flex; flex-direction: column; gap: 5px; padding: 9px 10px; border-radius: 8px; border: 1px solid transparent; }
-.tub-lote:hover { background: var(--realce); }
-.tub-lote:focus-visible { outline: 2px solid var(--acento); outline-offset: 1px; }
-.tub-lote.elegido { background: var(--realce); border: 2px solid var(--acento); padding: 8px 9px; }
-.tub-lote-fila { display: flex; align-items: center; gap: 8px; min-width: 0; font-size: 14px; }
-.tub-lote-fila .tub-est { font-size: 12px; white-space: nowrap; }
-.tub-lote-sub { font-size: 12px; color: var(--meta); overflow-wrap: anywhere; }
-.tub-barrita { display: flex; gap: 3px; }
-.tub-barrita i { flex: 0 0 24px; height: 5px; border-radius: 2px; background: var(--borde-fuerte); }
-.tub-barrita i.tub-est-ok { background: var(--ok); }
-.tub-barrita i.tub-est-corriendo { background: var(--acento); }
-.tub-barrita i.tub-est-esperando { background: var(--tub-tuyo); }
-.tub-barrita i.tub-est-falla { background: var(--error); }
-.tub-barrita i.tub-est-omitida { background: var(--borde); opacity: .6; }
 
-/* Estado con ícono: el color nunca va solo; ámbar = tu decisión, rojo = falla. */
-.tub-est { display: inline-flex; align-items: center; gap: 5px; color: var(--meta); }
-.tub-est-ok { color: var(--ok); }
-.tub-est-corriendo { color: var(--acento); }
-.tub-est-esperando { color: var(--tub-tuyo); }
-.tub-est-falla { color: var(--error); }
-.tub-est-omitida { color: var(--tenue); }
-.tub-icono { display: inline-block; width: 1em; text-align: center; }
-.tub-icono.gira { animation: tub-gira 1.4s linear infinite; }
-@keyframes tub-gira { to { transform: rotate(360deg); } }
-
-/* Inspector: estructura fija (resumen / por tarea / excluidas / nota). */
-.tub-inspector { flex: 0 0 380px; max-width: 100%; box-sizing: border-box; border-left: 1px solid var(--borde); background: var(--superficie); padding: 16px 18px; display: flex; flex-direction: column; gap: 14px; overflow-y: auto; font-size: 13px; }
-.tub-insp-titulo { font-size: 17px; }
-.tub-fila { display: flex; align-items: baseline; gap: 8px; min-width: 0; }
-.tub-insp-bloque { display: flex; flex-direction: column; gap: 8px; }
-.tub-insp-bloque h3 { margin: 0; font-size: 12px; font-weight: 600; color: var(--meta); text-transform: uppercase; letter-spacing: .07em; }
-.tub-insp-tarea { display: flex; flex-direction: column; gap: 6px; padding: 10px 12px; border: 1px solid var(--borde); border-radius: 8px; }
-/* FEAT-149 F4b — Tareas que esperan tu respuesta, arriba del lienzo. */
-.tub-esperas { display: flex; flex-direction: column; gap: 10px; }
-.tub-espera { display: flex; flex-direction: column; gap: 8px; padding: 12px 14px; border: 1px solid var(--realce); border-left-width: 4px; border-radius: 8px; }
-.tub-espera p { margin: 0; }
-.tub-espera textarea { width: 100%; box-sizing: border-box; }
-/* FEAT-149 F4c — Ramas de una tarea, conflicto al juntar y los modos del Juntar en el inspector. */
-.tub-ramas { display: flex; flex-wrap: wrap; gap: 6px; margin: 0; }
-.tub-rama { padding: 1px 8px; border: 1px solid var(--borde); border-radius: 999px; font-family: var(--mono); font-size: 12px; }
-.tub-conflicto { display: flex; flex-direction: column; gap: 6px; padding: 8px 10px; border: 1px solid var(--t2); border-radius: 8px; background: var(--t2-fondo); }
-.tub-conflicto p { margin: 0; }
-.tub-conflicto-archivo summary { cursor: pointer; }
-.tub-conflicto-archivo pre { max-height: 220px; overflow: auto; }
-.tub-modos { display: flex; flex-direction: column; gap: 4px; margin: 0; font-size: 12px; }
-.tub-modos div { padding: 5px 8px; border: 1px solid var(--borde-suave); border-radius: 6px; }
-.tub-modos div.activo { border-color: var(--acento, var(--t4)); }
-.tub-modos dt { font-weight: 600; }
-.tub-modos dd { margin: 0; color: var(--tenue); }
-.tub-falla-txt { color: var(--error); }
-.tub-insp-tarea.tub-est-falla { border-color: color-mix(in srgb, var(--error) 50%, var(--borde)); background: color-mix(in srgb, var(--error) 6%, transparent); color: inherit; }
-.tub-insp-tarea.tub-est-ok, .tub-insp-tarea.tub-est-corriendo, .tub-insp-tarea.tub-est-esperando, .tub-insp-tarea.tub-est-omitida { color: inherit; }
-.tub-extracto { margin: 0; color: var(--texto-2); line-height: 1.45; }
-.tub-plegable summary { cursor: pointer; color: var(--acento); font-size: 13px; }
-.tub-motivo { margin: 0; color: var(--texto-2); }
-.tub-nota { margin-top: auto; font-size: 12px; }
-
-/* Tabla de tareas (reemplaza la cola). */
-.tub-tabla { border: 1px solid var(--borde); border-radius: 10px; background: var(--superficie); font-size: 13px; }
-.tub-tabla-cab, .tub-tabla-fila { display: grid; grid-template-columns: minmax(120px, 1.2fr) 90px repeat(3, minmax(0, 1fr)) 90px; align-items: center; }
-.tub-tabla-cab > span, .tub-tabla-fila > span { padding: 8px 12px; min-width: 0; }
-.tub-tabla-cab { font-size: 12px; color: var(--meta); }
-.tub-tabla-fila { border-top: 1px solid var(--borde-suave); }
-.tub-tabla-fila > .tub-diff { display: contents; }
-.tub-tabla-fila > .tub-diff > .accion { padding: 8px 12px; justify-self: start; }
-.tub-tabla-fila > .tub-diff > .tenue { padding: 8px 12px; }
-.tub-tabla-fila > .tub-diff > .salida-lote { grid-column: 1 / -1; margin: 0 12px 10px; }
-
-/* G3 — Borrador: edición en el inspector y la tabla; lo fijo por arquitectura se ve como restricción, no como campo apagado. */
-.tub-guardado { font-size: 12px; }
-.tub-id { font-size: 12px; }
-.tub-ancho { flex-basis: 100%; }
-.tub-aviso { display: block; margin-top: 4px; font-size: 12px; color: var(--t2); }
+/* BE-141 — El campo compacto de comp-base.js (`.tub-campo`; el nombre viene de la vista Tuberías, retirada en 3.0.0). */
 .tub-campo { display: flex; flex-direction: column; gap: 4px; font-size: 12px; color: var(--meta); }
-.tub-campo select, .tub-campo input, .tub-tabla-borrador textarea, .tub-tabla-borrador input { box-sizing: border-box; width: 100%; background: var(--fondo); border: 1px solid var(--borde-fuerte); border-radius: 6px; padding: 6px 8px; color: var(--texto); font: inherit; font-size: 13px; }
-.tub-tabla-borrador textarea { font-family: var(--mono); font-size: 12px; resize: vertical; }
-.tub-tabla-borrador input[type="text"] { font-family: var(--mono); font-size: 12px; }
-.tub-par { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
-.tub-fijo { display: grid; grid-template-columns: max-content 1fr; gap: 2px 10px; padding: 8px 10px; border: 1px dashed var(--borde-fuerte); border-radius: 8px; font-size: 13px; }
-.tub-fijo > span { color: var(--meta); }
-.tub-fijo > small { grid-column: 1 / -1; color: var(--tenue); font-size: 12px; }
-.tub-tabla-borrador .tub-tabla-cab, .tub-tabla-borrador .tub-tabla-fila { grid-template-columns: minmax(120px, 1fr) minmax(0, 2fr) minmax(0, 2fr) 140px; align-items: start; }
-
-@media (max-width: 800px) {
-  .tub-lateral { max-width: none; flex-basis: 100%; border-right: 0; border-bottom: 1px solid var(--borde); max-height: 38vh; }
-  .tub-principal { padding: 12px; }
-  .tub-inspector { flex-basis: 100%; border-left: 0; border-top: 1px solid var(--borde); }
-  .tub-tabla-cab { display: none; }
-  .tub-tabla-fila { grid-template-columns: 1fr 1fr; }
-}
-@media (prefers-reduced-motion: reduce) { .tub-icono.gira { animation: none; } }
-.salida-lote { max-height: 320px; overflow: auto; white-space: pre; font-size: 11px; background: var(--realce); border: 1px solid var(--borde); border-radius: 6px; padding: 8px; }
+.tub-campo select, .tub-campo input { box-sizing: border-box; width: 100%; background: var(--fondo); border: 1px solid var(--borde-fuerte); border-radius: 6px; padding: 6px 8px; color: var(--texto); font: inherit; font-size: 13px; }
 .partiendo { display: flex; align-items: center; gap: 6px; font-size: 13px; }
 .seg.sub-pendiente, .punto.sub-pendiente { background: var(--borde); }
 .subtarea .tarjeta-abrir { font-weight: 400; }
@@ -1483,101 +1334,10 @@ circle.rendimiento-serie.serie-1 { fill: var(--ok); }
 /* FEAT-136 — Las raíces de los componentes no agregan una caja: el layout sigue siendo el de siempre. */
 .raiz-ui { display: contents; }
 /* FEAT-149 F1 — Recetas: procedencia de cada valor, campos de receta, paneles plegables y el lienzo a todo el alto. */
-.tub-isla { flex: 1 1 auto; min-height: 420px; }
-.tub-origen { display: inline-block; flex: none; padding: 0 6px; border-radius: 4px; font-size: 11px; line-height: 18px; font-weight: 500; }
-.tub-origen-receta { background: var(--t4-fondo); color: var(--t4); }
-.tub-origen-repo { background: var(--t1-fondo); color: var(--t1); }
-.tub-origen-tarea { background: var(--superficie); color: var(--meta); border: 1px solid var(--borde); }
-.tub-origen-lote { background: var(--t2-fondo); color: var(--t2); }
-.tub-receta { display: inline-flex; align-items: center; gap: 8px; font-size: 13px; }
-.tub-receta select { background: var(--fondo); }
-.tub-cambios { color: var(--t2); font-size: 13px; }
-.tub-guardar-receta { display: inline-flex; flex-wrap: wrap; gap: 6px; align-items: center; }
-.tub-guardar-receta input { width: 130px; background: var(--fondo); border: 1px solid var(--borde-fuerte); border-radius: 6px; padding: 5px 8px; color: var(--texto); font: inherit; font-size: 13px; }
-.tub-campo-receta { display: flex; flex-direction: column; gap: 5px; }
-.tub-campo-receta.cambiado { padding: 8px; border: 1px solid color-mix(in srgb, var(--t2) 45%, transparent); border-radius: 8px; background: color-mix(in srgb, var(--t2) 8%, transparent); }
-.tub-campo-cab { display: flex; align-items: center; gap: 6px; font-size: 12px; color: var(--meta); text-transform: uppercase; letter-spacing: .06em; }
-.tub-campo-cab .tub-origen { text-transform: none; letter-spacing: 0; }
-.tub-campo-receta input[type="text"], .tub-campo-receta textarea { width: 100%; box-sizing: border-box; background: var(--fondo); border: 1px solid var(--borde-fuerte); border-radius: 6px; padding: 6px 8px; color: var(--texto); font-family: var(--mono); font-size: 12px; }
-.tub-campo-receta textarea { resize: vertical; }
-.tub-campo-receta select { width: 100%; box-sizing: border-box; background: var(--fondo); }
-.tub-campo-pie { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 12px; font-size: 12px; }
 .enlace { background: none; border: 0; padding: 0; cursor: pointer; font: inherit; font-size: 12px; color: var(--acento); text-decoration: underline; text-underline-offset: 2px; }
 .enlace:hover { color: var(--texto); }
 .enlace:focus-visible { outline: 2px solid var(--acento); outline-offset: 2px; border-radius: 2px; }
-.tub-comandos { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 6px; }
-.tub-comandos label { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; font-size: 13px; cursor: pointer; }
-.tub-pasos { margin: 0; padding-left: 18px; display: flex; flex-direction: column; gap: 8px; }
-.tub-pasos .tub-fila { gap: 8px; }
-.tub-panel { flex: none; border: 1px solid var(--borde); border-radius: 10px; background: var(--superficie); }
-.tub-panel > summary { display: flex; align-items: center; gap: 10px; padding: 9px 14px; cursor: pointer; list-style: none; font-size: 13px; }
-.tub-panel > summary::-webkit-details-marker { display: none; }
-.tub-panel > summary b { font-size: 12px; font-weight: 600; color: var(--texto-2); text-transform: uppercase; letter-spacing: .07em; }
-.tub-panel > summary b::before { content: '▸ '; color: var(--meta); }
-.tub-panel[open] > summary b::before { content: '▾ '; }
-.tub-panel[open] > summary { border-bottom: 1px solid var(--borde-suave); }
-.tub-panel > summary:focus-visible { outline: 2px solid var(--acento); outline-offset: -2px; border-radius: 10px; }
-.tub-panel > .tub-tabla { border: 0; border-radius: 0 0 10px 10px; }
-/* FEAT-149 F2 — Vueltas del bucle en el inspector. */
-.tub-vueltas { display: flex; flex-direction: column; gap: 4px; font-size: 13px; }
-.tub-vueltas b { color: var(--texto); font-weight: 600; }
-/* FEAT-150 — El inspector como cajón inferior en pantallas angostas; en anchas, transparente. */
-.tub-cajon { display: contents; }
-.tub-cajon-barra { display: none; }
-@media (max-width: 800px) {
-  .tub-cajon { display: flex; flex-direction: column; position: fixed; left: 0; right: 0; bottom: 0; z-index: 30; max-width: 900px; margin: 0 auto; max-height: 55vh; background: var(--superficie); border: 1px solid var(--borde-fuerte); border-bottom: 0; border-radius: 14px 14px 0 0; box-shadow: 0 -10px 30px var(--sombra); }
-  .tub-cajon.completo { max-height: calc(100vh - 24px); height: calc(100vh - 24px); }
-  .tub-cajon-barra { all: unset; flex: none; display: flex; align-items: center; justify-content: center; height: 44px; cursor: pointer; }
-  .tub-cajon-barra span { width: 44px; height: 5px; border-radius: 3px; background: var(--borde-fuerte); }
-  .tub-cajon-barra:focus-visible { outline: 2px solid var(--acento); outline-offset: -4px; border-radius: 14px 14px 0 0; }
-  .tub-cajon > .tub-inspector { flex: 1 1 auto; min-height: 0; border: 0; padding-top: 0; }
-  .tub-cajon .boton.chico, .tub-cajon .boton { min-height: 44px; min-width: 44px; }
-}
-/* FEAT-149 F3 — Editor de recetas. */
-.tub-titulo-receta { font: inherit; font-size: 20px; font-weight: 500; min-width: 0; flex: 0 1 320px; background: transparent; color: var(--texto); border: 1px solid transparent; border-radius: 6px; padding: 2px 6px; }
-.tub-titulo-receta:hover, .tub-titulo-receta:focus { border-color: var(--borde-fuerte); background: var(--fondo); outline: none; }
-.tub-biblioteca { margin: 0; display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; font-size: 12px; }
 .tub-campo textarea { box-sizing: border-box; width: 100%; background: var(--fondo); border: 1px solid var(--borde-fuerte); border-radius: 6px; padding: 6px 8px; color: var(--texto); font: 12px var(--mono); resize: vertical; }
-.tub-pasos li { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; font-size: 13px; }
-.tub-pasos li > small { flex-basis: 100%; }
-.tub-paso-acciones { margin-left: auto; display: inline-flex; gap: 4px; }
-.tub-editor form.tub-par { align-items: end; }
-.tub-problemas { list-style: none; margin: 0; padding: 8px 14px; display: flex; flex-direction: column; gap: 6px; font-size: 13px; }
-.tub-insp-bloque .tub-problemas { padding: 0; }
-.tub-problemas li > span[aria-hidden] { display: inline-block; width: 1.2em; text-align: center; font-weight: 600; }
-.tub-prob-error > span[aria-hidden] { color: var(--error); }
-.tub-prob-aviso > span[aria-hidden] { color: var(--t2); }
-.tub-prob-info > span[aria-hidden], .tub-prob-ok > span[aria-hidden] { color: var(--meta); }
-.tub-prob-ok > span[aria-hidden] { color: var(--ok); }
-.tub-comprobar { border-top: 1px solid var(--borde-suave); padding: 6px 14px 12px; }
-.tub-comprobar h3 { margin: 8px 0 0; font-size: 12px; font-weight: 600; color: var(--meta); text-transform: uppercase; letter-spacing: .07em; }
-.tub-comprobar .tub-problemas { padding: 6px 0; }
-.tub-comprobar p { margin: 6px 0 0; font-size: 13px; }
-.tub-panel-nota { margin: 0; padding: 8px 14px; font-size: 13px; }
-/* Badges en mayúsculas y con borde: comunican, no se funden con la vista. */
-.tub-origen { border: 1px solid currentColor; font-size: 10px; font-weight: 700; line-height: 16px; text-transform: uppercase; letter-spacing: .06em; }
-.tub-origen-tarea { background: var(--realce); color: var(--texto-2); }
-.tub-chip { font-size: 11px; font-weight: 700; text-transform: uppercase; letter-spacing: .06em; }
-
-/* FEAT-149 F4a — Editor de grafos: menú contextual flotante (role=menu), predicados de una arista,
-   salidas de un nodo y casillas. Las acciones del menú son botones: mayúsculas, como el resto. */
-.tub-menu { position: fixed; z-index: 40; min-width: 230px; max-width: min(320px, calc(100vw - 16px)); background: var(--panel); border: 1px solid var(--borde-fuerte); border-radius: 8px; box-shadow: 0 12px 32px var(--sombra); padding: 6px; display: flex; flex-direction: column; gap: 2px; }
-.tub-menu-titulo { padding: 4px 8px 6px; font-family: var(--mono); font-size: 11px; color: var(--tenue); text-transform: uppercase; letter-spacing: .06em; border-bottom: 1px solid var(--borde-suave); margin-bottom: 4px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-/* BE-143 — Los ítems de menú no son botones: sin mayúsculas, como los del «⋮». */
-.tub-menu-item { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 2px 12px; min-height: 36px; padding: 6px 10px; border: 0; border-radius: 6px; background: transparent; color: var(--texto); font: inherit; font-size: 13px; font-weight: 500; text-align: left; cursor: pointer; }
-.tub-menu-item .menu-motivo { flex-basis: 100%; font-size: 12px; font-weight: 400; color: var(--tenue); white-space: normal; }
-.tub-menu-item:hover:not(:disabled), .tub-menu-item:focus-visible { background: var(--realce); outline: none; }
-.tub-menu-item:focus-visible { box-shadow: inset 0 0 0 2px var(--acento); }
-.tub-menu-item:disabled { opacity: .45; cursor: not-allowed; }
-.tub-menu-item.peligro { color: var(--peligro); }
-.tub-menu-item kbd { font-family: var(--mono); font-size: 11px; font-weight: 400; text-transform: none; letter-spacing: 0; color: var(--tenue); }
-.tub-menu-sep { border: 0; border-top: 1px solid var(--borde-suave); margin: 4px 2px; }
-.tub-predicados { width: 100%; border-collapse: collapse; font-size: 13px; margin: 4px 0 10px; }
-.tub-predicados th { text-align: left; font-family: var(--mono); font-size: 11px; color: var(--tenue); text-transform: uppercase; letter-spacing: .06em; padding: 4px 6px; border-bottom: 1px solid var(--borde-suave); }
-.tub-predicados td { padding: 6px; vertical-align: top; border-bottom: 1px solid var(--borde-suave); }
-.tub-salida { display: flex; flex-direction: column; gap: 2px; margin-bottom: 6px; }
-.tub-check { display: flex; align-items: flex-start; gap: 8px; font-size: 13px; margin-top: 8px; }
-.tub-lienzo-libre .gn-lienzo, .tub-isla .gn-lienzo { -webkit-touch-callout: none; }
 /* FEAT-169 F4 — La vista Sesiones: dos paneles del mismo ancho, «En vivo» e «Historial» (con pestañas). Las tablas
    no se estiran a todo el ancho de la pantalla: el panel las acota. */
 .pagina-sesiones { gap: 16px; }

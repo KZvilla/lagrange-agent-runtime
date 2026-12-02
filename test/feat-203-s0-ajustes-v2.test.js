@@ -209,8 +209,9 @@ async function main() {
     check('claude: el alias vale', v.general.frenos.claude === 0.7);
     check('antigravity con freno 2: null', v.general.frenos.antigravity === null);
     check('opencode-go con el alias: null (no lo acepta)', v.general.frenos['opencode-go'] === null);
-    check('general sin campos de más', v.general.model === 'gemini-3.8-flash' && v.general.readonly_isolation === 'host' && !('avisos' in v.general));
-    check('limites: los cinco', JSON.stringify(Object.keys(v.limites).sort()) === JSON.stringify(['aislamientos', 'avisosFondo', 'esfuerzos', 'modosOrquestacion', 'timeoutMax']));
+    // BE-185 — Sin readonly_isolation ni aislamientos (el contenedor se retiró en 3.0.0): un valor viejo en el archivo no sale.
+    check('general sin campos de más', v.general.model === 'gemini-3.8-flash' && !('readonly_isolation' in v.general) && !('avisos' in v.general));
+    check('limites: los cuatro', JSON.stringify(Object.keys(v.limites).sort()) === JSON.stringify(['avisosFondo', 'esfuerzos', 'modosOrquestacion', 'timeoutMax']));
 
     const fantasma = await (await rutas(await nucleoCon({ config: { motores: {} }, home: homeNuevo({ fallback_agy: 'claude@fantasma' }), guardados: [] })))('GET', '/api/v2/ajustes');
     check('claude@fantasma: fallback_agy null', fantasma.motores.fallback_agy === null);

@@ -103,7 +103,7 @@ export function MenuCancelar() {
       ${opcion('alma', 'charlas', `Corta la charla en curso y vacía su cola (${cuantoHay('alma')})`)}
       ${opcion('cast', 'casts', `Corta el cast en curso y vacía su cola (${cuantoHay('cast')})`)}
       ${opcion('', 'los dos', 'Charlas y casts, de todos los chats')}
-      <p class="menu-nota">No toca el carril principal (/run y /plan de Telegram), los lotes ni el daemon.</p>
+      <p class="menu-nota">No toca el carril principal (/run y /plan de Telegram) ni el daemon.</p>
     </div>
   </div>`;
 }
@@ -131,7 +131,7 @@ export function AvisoRemoto() {
   if (!esRemoto() || nodos.value.length <= 1) return null;
   const n = nodo.value === 'todos' ? { nombre: 'Todos', conectado: true } : nodos.value.find((x) => x.id === nodo.value);
   const permite = permiteRemoto();
-  const deshabilitado = { lectura: ' Las acciones quedan deshabilitadas.', operar: ' Lanzar agentes, la voz, los lotes y el modelo quedan deshabilitados.' }[permite] || '';
+  const deshabilitado = { lectura: ' Las acciones quedan deshabilitadas.', operar: ' Lanzar agentes, la voz y el modelo quedan deshabilitados.' }[permite] || '';
   return html`<div id="aviso-remoto" class="aviso-remoto" role="note">${ruta.value.vista === 'rendimiento'
     ? 'Rendimiento del daemon local conectado. El nodo seleccionado no cambia la fuente de estas métricas.'
     : `Viendo el nodo ${n?.nombre || nodo.value}${n?.conectado ? '' : ' (desconectado)'}: permite ${permite}.${deshabilitado}`}</div>`;

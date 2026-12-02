@@ -1,6 +1,6 @@
 /**
  * FEAT-162 — Las acciones de la herramienta MCP `consola`: una sesión orquesta la
- * consola web (tablero, partir, lotes) por su API, con un plan que se ve en vivo
+ * consola web (tablero, partir) por su API, con un plan que se ve en vivo
  * en la vista Orquestación. Devuelve `{ ok, texto }`; el texto es para el modelo.
  *
  * F3 — La conversación con el usuario (`responder`, `preguntar`, las notas que
@@ -57,9 +57,8 @@ async function accion(args = {}, opciones = {}) {
   if (!ACCIONES.includes(a)) return { ok: false, texto: `Acción desconocida: ${a} (${ACCIONES.join(', ')}).` };
   try {
     if (a === 'estado') {
-      const [t, l, ab] = await Promise.all([
+      const [t, ab] = await Promise.all([
         api.pedir('GET', '/api/tareas', undefined, opciones),
-        api.pedir('GET', '/api/lotes', undefined, opciones),
         abiertaDe(opciones)
       ]);
       const notas = notasSinVer(ab.o);
@@ -70,7 +69,7 @@ async function accion(args = {}, opciones = {}) {
         // Solo después de mostrarlas se marcan vistas (un POST explícito; ningún GET mueve el cursor).
         await api.pedir('POST', `/api/orquestaciones/${encodeURIComponent(ab.o.id)}/visto`, { hasta: notas.at(-1).id }, opciones);
       }
-      partes.push('', textoRoles(opciones), '', api.resumirTablero(t.datos?.tareas, l.datos?.lotes));
+      partes.push('', textoRoles(opciones), '', api.resumirTablero(t.datos?.tareas));
       return { ok: true, texto: partes.join('\n') };
     }
     if (a === 'rutas') {
@@ -78,7 +77,7 @@ async function accion(args = {}, opciones = {}) {
       if (r.status !== 200) return { ok: false, texto: r.datos?.error || `HTTP ${r.status}` };
       const filas = r.datos.rutas.filter((x) => x.permitido !== 'no').map((x) => `${x.metodo} ${x.ruta} · ${x.nucleo} · ${x.nivel}${x.permitido === 'sí' ? '' : ` · ${x.permitido}`}`);
       return { ok: true, texto: [`Modo ${r.datos.modo}. Rutas que podés usar con \`llamar\` (el cuerpo de los POST es JSON):`, ...filas, '',
-        'Con una orquestación abierta, batch launch, fanout y cast_agent (cast, register, unregister, forget, import) también pasan por este modo.', '', textoRoles(opciones)].join('\n') };
+        'Con una orquestación abierta, fanout y cast_agent (cast, register, unregister, forget, import) también pasan por este modo.', '', textoRoles(opciones)].join('\n') };
     }
     if (a === 'abrir') {
       const r = await api.pedir('POST', '/api/orquestaciones', { titulo: args.titulo, pasos: args.pasos || [] }, opciones);

@@ -21,7 +21,9 @@ group('regla base de los selectores', () => {
     soloSelect.length >= 5 && soloSelect.every((l) => !l.includes('background: var(--realce)') && !l.includes('border: 1px solid var(--borde-fuerte)')),
     soloSelect.filter((l) => l.includes('var(--realce)') || l.includes('var(--borde-fuerte)')).join(' | '));
   check('el compositor sigue en su color', /^\.compositor-fila select \{ color: inherit;/m.test(css));
-  check('los de las recetas con el fondo de Tuberías', /^\.tub-campo-receta select \{[^}]*background: var\(--fondo\)/m.test(css));
+  // BE-185 — Las recetas de Tuberías se retiraron en 3.0.0; el campo compacto (`.tub-campo`) conserva su fondo.
+  check('los del campo compacto con su fondo', /^\.tub-campo select, \.tub-campo input \{[^}]*background: var\(--fondo\)/m.test(css));
+  check('sin el CSS de las recetas', !css.includes('.tub-campo-receta'));
 });
 
 report();

@@ -116,7 +116,8 @@ async function main() {
     check('un perfil que antigravity no tiene, rechaza', !raro.success && lanzados === 1);
     const excepcion = await motores.despacharAgy({ pedido: { herramienta: 'agy_image', perfil: 'sin-tools' }, lanzar, manual: false });
     check('una excepción no entra por la puerta', !excepcion.success && /image-generator/.test(excepcion.error) && lanzados === 1);
-    check('la lista cerrada: image, voice_stream, fanout y lote', Object.keys(motores.EXCEPCIONES_AGY).sort().join(',') === 'agy_fanout,agy_image,agy_lote,agy_voice_stream');
+    // BE-185 — Sin agy_lote (3.0.0).
+    check('la lista cerrada: image, voice_stream y fanout', Object.keys(motores.EXCEPCIONES_AGY).sort().join(',') === 'agy_fanout,agy_image,agy_voice_stream');
   });
 
   await group('D8 · ningún lanzamiento de agy fuera de la puerta y de la lista', () => {
@@ -151,7 +152,7 @@ async function main() {
     }
     check('todo lanzamiento pasa por la puerta o está en la lista', fuera.length === 0, fuera.join(', '));
     check('la puerta tiene sus dos ejecutores', puertas === 2, String(puertas));
-    check('las excepciones marcadas son de la lista (image, fanout, lote)', excepciones >= 3, String(excepciones));
+    check('las excepciones marcadas son de la lista (image y fanout)', excepciones >= 2, String(excepciones));
     const narracion = fs.readFileSync(path.join(MCP, 'tools', 'narration.js'), 'utf8');
     check('narrate y say usan la puerta con el perfil sin-tools', /lanzarAgy\(\{ herramienta: 'agy_narrate', perfil: 'sin-tools' \}/.test(narracion) && /lanzarAgy\(\{ herramienta: 'agy_say', perfil: 'sin-tools' \}/.test(narracion));
   });

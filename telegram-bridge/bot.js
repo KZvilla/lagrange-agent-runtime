@@ -105,7 +105,7 @@ import { ARCHIVO_API_V2, nuevoToken as nuevoTokenV2, escribirCredencial as escri
 import { crearNucleoWeb } from './web/nucleo.js';
 import { crearSesionesClaudeWeb, inspeccionarParada } from './sesiones-claude-web.js';
 import { crearMetasWeb } from './web/metas-web.js';
-import { crearTrabajosHarness } from './web/harness.js';
+
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -145,19 +145,7 @@ const almasDiario = requireCjs('../mcp-server/almas/diario.js');
 // FEAT-059 — El pedido que convierte un cast en una orquestación.
 const orquestador = requireCjs('../mcp-server/agents/orquestador.js');
 const fanoutEstado = requireCjs('../mcp-server/fanout-estado.js');
-const { crearRegistro: crearRegistroLotes, ESTADOS_ACTIVOS: ESTADOS_ACTIVOS_LOTES, ESPERANDO_HUMANO: ESPERANDO_HUMANO_LOTES } = requireCjs('../mcp-server/lotes/registro.js');
-const { crearServicioLotes, motorDelPedido, elegirJuezPorCuota } = requireCjs('../mcp-server/lotes/servicio.js');
-// FEAT-154 — Imágenes de los harness (versión fijada y construida, reconstruir) y las sondas de Claude.
-const imagenesLotes = requireCjs('../mcp-server/lotes/imagenes.js');
-const { correrSondas: correrSondasClaude } = requireCjs('../mcp-server/lotes/sondas-claude.js');
-const lotesDocker = requireCjs('../mcp-server/lotes/docker.js');
-const { diffCommit } = requireCjs('../mcp-server/lotes/diff.js');
-const { descartarLote } = requireCjs('../mcp-server/lotes/descartar.js');
-const { integrarLote, evaluarIntegrable } = requireCjs('../mcp-server/lotes/integrar.js');
-// FEAT-148 — La tubería del lote, proyectada para el diagrama de la consola.
-const { proyectarTuberia, resumenTuberia, estimarDuracion } = requireCjs('../mcp-server/lotes/receta-lote.js');
-const { recolectar: recolectarLotes } = requireCjs('../mcp-server/lotes/recolector.js');
-const { executeAgyStdin, executeAgyStreaming } = requireCjs('../mcp-server/agy-stream.js');
+const { executeAgyStreaming } = requireCjs('../mcp-server/agy-stream.js');
 const { terminateTree } = requireCjs('../mcp-server/lib/process-tree.js');
 const { crearAlmacenUso } = requireCjs('../mcp-server/lib/uso.js');
 
@@ -1780,8 +1768,8 @@ export async function lanzarTarjetaWeb(tarjetaId, ctx) {
   const t = registroTareas.obtener(tarjetaId);
   if (!t) return { ok: false, codigo: 404, error: 'No existe esa tarjeta.' };
   if (t.estado !== registroTareas.POR_HACER) return { ok: false, codigo: 409, error: 'La tarjeta ya se lanzó.' };
-  if (t.loteId || registroTareas.familiaReservada(t.id)) return { ok: false, codigo: 409, error: 'La tarjeta está vinculada o reservada para un lote.' };
-  // BE-105 — Una madre con hijas actuales se lanza como lote, no como tarea común.
+
+  // BE-105 — Una madre con hijas actuales no se lanza como tarea común: se lanzan sus hijas.
   const motivoMadre = registroTareas.motivoMadre(t.id);
   if (motivoMadre) return { ok: false, codigo: 409, error: motivoMadre };
   let r;
@@ -3159,7 +3147,7 @@ export async function partirTarjetaWeb(tarjetaId, { agente, workspaceId = null }
   if (!t) return { ok: false, codigo: 404, error: 'No existe esa tarjeta.' };
   if (t.estado !== registroTareas.POR_HACER) return { ok: false, codigo: 409, error: 'Solo se parte una tarjeta de Por hacer.' };
   if (t.propuesta) return { ok: false, codigo: 409, error: 'Es una propuesta: aceptala antes de partirla.' };
-  if (t.loteId || registroTareas.familiaReservada(t.id)) return { ok: false, codigo: 409, error: 'La tarjeta está vinculada o reservada para un lote.' };
+
   if (typeof agente !== 'string' || !agente) return { ok: false, codigo: 400, error: 'Elegí qué agente la parte.' };
   const validacion = validarCastDesdeChat(agente);
   if (!validacion.ok) return { ok: false, codigo: 400, error: validacion.mensaje };
@@ -5577,20 +5565,13 @@ const HOSTS_WEB = Object.freeze(['127.0.0.1', 'localhost', '::1']);
 // FEAT-069 — Uno por daemon: su caché de red (6 h, o 10 min tras un fallo)
 // vale entre pedidos de la consola. Se crea al primer uso, no al importar.
 let proveedores = null;
-// FEAT-154 — La imagen construida de cada harness, leída con el Docker de los lotes (con caché de 60 s). Se crea
-// junto al servicio de lotes; antes de eso (o sin Docker) la tarjeta dice que no se pudo leer.
-let lectorImagenes = null;
+
 function proveedoresWeb() {
-  // FEAT-137 — Claude Code es el segundo: el binario de `motores.claude.bin` (o el del PATH), la
-  // versión que fija la imagen de lotes y las sondas de lotes de cada cuenta.
+  // FEAT-137 — Claude Code es el segundo: el binario de `motores.claude.bin` (o el del PATH). BE-185: sin la imagen ni
+  // las sondas de lotes (3.0.0).
   return { lista: () => (proveedores ??= crearProveedores({
     versionInstalada: getAgyVersion,
-    ...requireCjs('../mcp-server/lib/proveedores-claude.js').depsDeClaude({ cargarConfig: configDelFreno, dataDir: bridgeDataDirPath() }),
-    versionLagrange: VERSION_LAGRANGE,
-    imagenHarness: async (harness) => {
-      if (!lectorImagenes) throw new Error('el servicio de lotes no está disponible');
-      return lectorImagenes.leer(harness);
-    }
+    ...requireCjs('../mcp-server/lib/proveedores-claude.js').depsDeClaude({ cargarConfig: configDelFreno })
   })).lista() };
 }
 
@@ -5695,7 +5676,7 @@ function motoresWeb() {
 // escritor validado de `mcp-server/lib/ajustes.js` (perezoso: el test 35
 // copia una lista fija de `lib/`).
 // FEAT-159 — Las claves de Ajustes > General que un antigravity.json de proyecto puede pisar.
-const CLAVES_GENERALES_DE_PROYECTO = ['model', 'effort', 'timeout_minutes', 'readonly_isolation', 'background_toasts'];
+const CLAVES_GENERALES_DE_PROYECTO = ['model', 'effort', 'timeout_minutes', 'background_toasts'];
 
 /**
  * FEAT-166 — Lo que la consola sabe de DeepSeek: si hay key (síncrono, del
@@ -5765,8 +5746,8 @@ function ajustesWeb() {
       return salida;
     },
     // FEAT-159 — Variables de entorno de este proceso que cambian lo que rige.
-    // `LAGRANGE_SOLO_LECTURA` le gana al archivo; `AGY_*` solo valen si el archivo no trae la clave.
-    entorno: () => Object.fromEntries(['LAGRANGE_SOLO_LECTURA', 'AGY_MODEL', 'AGY_EFFORT', 'AGY_TIMEOUT_MINUTES']
+    // `AGY_*` solo valen si el archivo no trae la clave. BE-185: `LAGRANGE_SOLO_LECTURA` ya no se lee (3.0.0).
+    entorno: () => Object.fromEntries(['AGY_MODEL', 'AGY_EFFORT', 'AGY_TIMEOUT_MINUTES']
       .filter((k) => process.env[k]).map((k) => [k, String(process.env[k]).slice(0, 128)]))
   };
 }
@@ -5983,79 +5964,13 @@ export function arrancarWeb({
 }
 
 /**
- * FEAT-089 §6.1 — El núcleo de la consola sin HTTP: canal, lotes y todo lo que
+ * FEAT-089 §6.1 — El núcleo de la consola sin HTTP: canal y todo lo que
  * leen las rutas, más el cableado del canal (respuestas de la cola y cambios de
  * tareas y programaciones). Un nodo lo arma sin servir web y reenvía los
  * eventos del canal al servidor. `cerrar()` deshace el cableado.
  */
 export function armarNucleo({ logFile = path.join(__dirname, 'daemon.log') } = {}) {
   const canal = crearCanalWeb();
-  const registroLotes = crearRegistroLotes({ dir: bridgeDataDirPath() });
-  registroLotes.marcarInterrumpidos();
-  const almacenUso = crearAlmacenUso();
-  const modeloLotes = modeloPorDefecto();
-  const dockerLotes = lotesDocker.crearDocker({});
-  lectorImagenes = imagenesLotes.crearLectorImagenes({ docker: dockerLotes });
-  const raizCopiasLotes = path.join(process.env.LOCALAPPDATA || path.join(os.homedir(), 'AppData', 'Local'), 'lagrange', 'lotes');
-  const servicioLotes = crearServicioLotes({
-    registro: registroLotes,
-    // FEAT-158 — El Juez por defecto con presupuesto (Sonnet si el grupo Claude/GPT tiene margen).
-    elegirJuez: elegirJuezPorCuota,
-    docker: dockerLotes,
-    raizCopias: raizCopiasLotes,
-    config: {
-      defaultModel: modeloLotes.model,
-      defaultEffort: modeloLotes.effortPorDefecto,
-      fanoutStatusline: true,
-      fanoutControl: true,
-      fanoutProgressLog: true,
-      // FEAT-148 G3 — `claude@<cuenta>` desde la consola: las cuentas declaradas se releen en
-      // cada pedido, como en el MCP (sin esto, todo lote con Claude lanzado desde la web se rechazaba).
-      get motores() { return configDelFreno()?.motores; }
-    },
-    // FEAT-131 — Lo mismo que el MCP: dónde están las sondas de Claude y el uso por cuenta.
-    dirDatos: bridgeDataDirPath(),
-    registrarLlamada: registrarUsoBot,
-    ejecutarStream: executeAgyStreaming,
-    ejecutarStdin: executeAgyStdin,
-    terminarCliente: terminateTree,
-    registrarUso: (...args) => almacenUso.registrar(...args),
-    // FEAT-107 — Lotes lanzados desde la consola: con un grupo agotado no arrancan.
-    revisarCuota: (modelo) => requireCjs('../mcp-server/lib/cuota-agy.js').cuotaDeModelo(modelo),
-    log: (linea) => console.error(`[lotes] ${redactSecrets(linea)}`)
-  });
-  // BE-104 — Asíncrono: descartar desde la consola no frena el daemon.
-  const gitLotes = (repo, args, { permitirFallo = false } = {}) => new Promise((resolve, reject) => {
-    const hijo = execFile('git', ['-C', repo, ...args], { encoding: 'utf8', windowsHide: true }, (err, salida) => {
-      if (!err) return resolve(salida);
-      if (permitirFallo) return resolve(null);
-      reject(err);
-    });
-    hijo.stdin?.end();
-  });
-  // FEAT-154 — Reconstruir imágenes y sondear cuentas desde la consola (uno a la vez; la salida va por el SSE).
-  const aWslLotes = lotesDocker.crearTraductorDeRutas({});
-  const trabajosHarness = crearTrabajosHarness({
-    canal,
-    chatId: CHAT_WEB_LOCAL,
-    imagenes: imagenesLotes,
-    lector: lectorImagenes,
-    docker: dockerLotes,
-    aWsl: aWslLotes,
-    dirDatos: bridgeDataDirPath(),
-    lotesQueImpiden: () => registroLotes.listar()
-      .filter((l) => [...ESTADOS_ACTIVOS_LOTES, ESPERANDO_HUMANO_LOTES].includes(l.estado)).map((l) => l.id),
-    ultimaDe: async (harness) => {
-      const lista = await proveedoresWeb().lista();
-      return lista.find((p) => p.id === (harness === 'agy' ? 'antigravity' : 'claude'))?.ultima || null;
-    },
-    validarCuenta: (cuenta) => motorDelPedido(`claude@${cuenta}`, { motores: configDelFreno()?.motores }),
-    sondar: (cuenta) => correrSondasClaude({
-      docker: dockerLotes, aWsl: aWslLotes, ejecutarStream: executeAgyStreaming, terminarCliente: terminateTree,
-      cuenta, dirDatos: bridgeDataDirPath(), raizCopias: raizCopiasLotes
-    }),
-    redactar: redactSecrets
-  });
   // FEAT-128 — Las metas del tablero: la foto para la terminal sale con rebote, nunca dentro del SSE de tareas.
   const metasWeb = crearMetasWeb({
     workspaces: () => getKnownWorkspaces(),
@@ -6116,7 +6031,6 @@ export function armarNucleo({ logFile = path.join(__dirname, 'daemon.log') } = {
       redactar: redactSecrets
     }),
     proveedores: proveedoresWeb(),
-    harness: trabajosHarness,
     motores: motoresWeb(),
     ajustes: ajustesWeb(),
     deepseek: deepseekWeb(),
@@ -6139,32 +6053,6 @@ export function armarNucleo({ logFile = path.join(__dirname, 'daemon.log') } = {
     // FEAT-162 F3 — Una nota del usuario al buzón de la sesión que orquesta. Sin registro de mensajes, no se entrega.
     entregarNota: (sesion, datos) => (mensajesDeOrquestacion ? mensajesDeOrquestacion.entregarDeConsola(sesion, datos) : { ok: false, codigo: 503, error: 'Sin registro de mensajes.' }),
     metas: metasWeb,
-    lotes: {
-      servicio: servicioLotes,
-      registro: registroLotes,
-      validarId: lotesDocker.validarId,
-      diff: diffCommit,
-      descartar: descartarLote,
-      // FEAT-108 — Integrar usa su propio git (necesita el código de salida de merge-tree).
-      integrar: integrarLote,
-      evaluarIntegrable,
-      proyectarTuberia,
-      resumenTuberia,
-      // FEAT-149 — Recetas del lote (mismo directorio de datos que lee agy_lote) y comandos del repo.
-      recetas: requireCjs('../mcp-server/lotes/recetas.js').crearAlmacenRecetas(bridgeDataDirPath()),
-      comandosRepo: requireCjs('../mcp-server/lotes/comandos-repo.js'),
-      // F3 — Problemas de una receta (puros), estimación por lotes anteriores y cuota guardada de agy.
-      libRecetas: requireCjs('../mcp-server/lotes/recetas.js'),
-      estimarDuracion,
-      cuotaDeModelo: (modelo) => requireCjs('../mcp-server/lib/cuota-agy.js').cuotaDeModelo(modelo),
-      git: gitLotes,
-      recolectarRestos: () => recolectarLotes({
-        docker: dockerLotes,
-        lotesCorriendo: registroLotes.listar().filter((l) => ['corriendo', 'verificando', 'auditando'].includes(l.estado)).map((l) => l.id),
-        raizCopias: raizCopiasLotes
-      }),
-      log: (linea) => console.error(`[lotes] ${redactSecrets(linea)}`)
-    },
     tareas: registroTareas,
     estadoDaemon: () => {
       const { model, effortPorDefecto } = modeloPorDefecto();
@@ -6183,8 +6071,6 @@ export function armarNucleo({ logFile = path.join(__dirname, 'daemon.log') } = {
   });
 
   // El canal por donde llegan las respuestas parciales de la cola.
-  // FEAT-108 — Lo que el CLI integró o descartó mientras el daemon no miraba.
-  nucleo.reconciliarLotes();
   conectarCanalWeb(canal);
   // FEAT-053 — Cada cambio del registro llega a las pestañas, sin los
   // textos largos (el cliente los pide cuando los necesita). FEAT-057: la
@@ -6205,28 +6091,10 @@ export function armarNucleo({ logFile = path.join(__dirname, 'daemon.log') } = {
       ? { tipo: 'programacion_borrada', id: p.id }
       : { tipo: 'programacion', programacion: p });
   });
-  // FEAT-149 F4b — Lotes que esperan a un humano: se reanudan los que ya tienen respuesta (red de seguridad
-  // de la consola: el repo tomado por otro lote, un proceso que murió) y se avisa por Telegram una vez.
-  let avisando = false;
-  const barrerEsperas = () => {
-    servicioLotes.reanudarPendientes().catch((err) => console.error(`[lotes] Reanudar: ${redactSecrets(err?.message || String(err))}`));
-    // BE-124 — Un barrido a la vez: el aviso espera la respuesta de Telegram antes de marcarse.
-    if (avisando) return;
-    avisando = true;
-    avisarEsperasHumanas(registroLotes)
-      .catch((err) => console.error(`[lotes] Avisar esperas: ${redactSecrets(err?.message || String(err))}`))
-      .finally(() => { avisando = false; });
-  };
-  const primerBarrido = setTimeout(barrerEsperas, 15_000);
-  primerBarrido.unref?.();
-  const barridoEsperas = setInterval(barrerEsperas, 60_000);
-  barridoEsperas.unref?.();
   let cerrado = false;
   const cerrar = () => {
     if (cerrado) return;
     cerrado = true;
-    clearTimeout(primerBarrido);
-    clearInterval(barridoEsperas);
     metasWeb.cerrar();
     bajaTareas();
     bajaOrquestaciones();
@@ -6234,67 +6102,6 @@ export function armarNucleo({ logFile = path.join(__dirname, 'daemon.log') } = {
     if (canalWeb === canal) conectarCanalWeb(null);
   };
   return { nucleo, canal, cerrar, logFile };
-}
-
-/**
- * FEAT-149 F4b — Un aviso por Telegram por cada tarea que empieza a esperar a un humano (una vez por espera:
- * la clave lleva el momento en que empezó). Lo recordado vive en el directorio de datos, así un reinicio no
- * repite avisos. En un nodo no se avisa: el lote lo ve el servidor. Responder es desde la consola.
- */
-async function avisarEsperasHumanas(registro) {
-  if (rolDaemon === 'nodo') return;
-  const archivo = path.join(bridgeDataDirPath(), 'lotes-avisos-humano.json');
-  let guardado = [];
-  try { guardado = JSON.parse(fs.readFileSync(archivo, 'utf8')); } catch {}
-  const vistos = Array.isArray(guardado) ? guardado : (Array.isArray(guardado?.vistos) ? guardado.vistos : []);
-  const nuevos = [];
-  for (const lote of registro.listar()) {
-    if (lote.estado !== 'esperando humano') continue;
-    for (const t of lote.tareas || []) {
-      if (t.humano?.estado !== 'esperando') continue;
-      const clave = `${lote.id}/${t.id}/${t.humano.desde}`;
-      if (!vistos.includes(clave)) nuevos.push({ clave, lote, t });
-    }
-  }
-  if (!nuevos.length) return;
-  const bot = botParaSalida(listaDeBots(), { alma: null });
-  const chat = bot ? chatPorDefecto(bot) : null;
-  if (!bot || !chat) return;
-  await avisarPendientes({ archivo, nuevos, enviar: (texto) => replyWithSmartChunks(ctxSintetico({ bot: bot.botId, chat: Number(chat) }), texto) });
-}
-
-const MAX_INTENTOS_AVISO = 3;
-
-/**
- * BE-124 — Un aviso cuenta como hecho solo si Telegram devolvió el mensaje (`notifyChat` se traga los errores y
- * devuelve null). Lo que no salió se reintenta en el próximo barrido, hasta `MAX_INTENTOS_AVISO` veces por clave.
- * Exportada para el test: `enviar(texto)` devuelve la lista de mensajes enviados.
- */
-export async function avisarPendientes({ archivo, nuevos, enviar, log = console }) {
-  let guardado = {};
-  try { guardado = JSON.parse(fs.readFileSync(archivo, 'utf8')); } catch {}
-  // El formato anterior era la lista de claves avisadas.
-  const vistos = Array.isArray(guardado) ? guardado : (Array.isArray(guardado?.vistos) ? guardado.vistos : []);
-  const intentos = !Array.isArray(guardado) && guardado?.intentos && typeof guardado.intentos === 'object' ? guardado.intentos : {};
-  for (const { clave, lote, t } of nuevos) {
-    if (vistos.includes(clave) || (intentos[clave] || 0) >= MAX_INTENTOS_AVISO) continue;
-    const decision = t.consejo?.decision ? ` El Advisor dijo ${t.consejo.decision}.` : '';
-    const texto = `🙋 Lote *${lote.id}*: la tarea *${t.id}* espera tu respuesta.${decision} Respondé desde la consola (Tuberías).`;
-    let enviados = [];
-    try { enviados = await enviar(texto); } catch (err) { log.error(`[lotes] ${lote.id}: no se pudo avisar por Telegram: ${redactSecrets(err?.message || String(err))}`); }
-    const ok = Array.isArray(enviados) && enviados.length > 0 && enviados.every((m) => m && m.message_id != null);
-    if (ok) {
-      vistos.push(clave);
-      delete intentos[clave];
-      log.log(`[lotes] ${lote.id}/${t.id}: aviso de espera enviado por Telegram.`);
-    } else {
-      intentos[clave] = (intentos[clave] || 0) + 1;
-      log.error(`[lotes] ${lote.id}/${t.id}: el aviso de espera no salió (intento ${intentos[clave]} de ${MAX_INTENTOS_AVISO}).`);
-    }
-  }
-  const vivos = new Set(nuevos.map((x) => x.clave));
-  for (const k of Object.keys(intentos)) if (!vivos.has(k)) delete intentos[k];
-  try { fs.writeFileSync(archivo, JSON.stringify({ vistos: vistos.slice(-200), intentos })); } catch {}
 }
 
 /**

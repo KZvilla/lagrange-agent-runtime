@@ -1,6 +1,6 @@
 /**
  * FEAT-162 F3 — Con una orquestación abierta, las herramientas del MCP que equivalen a un «ejecutar» de la consola
- * (agy_lote lanzar, agy_fanout, cast_agent cast/register/unregister/forget/importar) pasan por el mismo modo que la
+ * (agy_fanout, cast_agent cast/register/unregister/forget/importar) pasan por el mismo modo que la
  * API: `operar` las frena, `pedir` devuelve una aprobación pendiente y `yolo` las deja; todas quedan en el registro.
  *
  * Lo aprobado es exactamente lo que corre: la consola guarda la `huella` (sha256 de los argumentos con las claves
@@ -20,12 +20,12 @@ const ACCION_PUBLICA = Object.freeze({ lanzar: 'launch', importar: 'import' });
 
 /** Lo que pasa por la política, por herramienta (la misma tabla que `HERRAMIENTAS_CON_POLITICA` del servidor). */
 const CON_POLITICA = Object.freeze({
-  agy_lote: ['lanzar'], agy_fanout: ['lanzar'], cast_agent: ['cast', 'register', 'unregister', 'forget', 'importar']
+  agy_fanout: ['lanzar'], cast_agent: ['cast', 'register', 'unregister', 'forget', 'importar']
 });
 
 /** La acción de cada herramienta como la ve la política. agy_fanout siempre lanza. */
 function accionDe(nombre, args = {}) {
-  if (nombre === 'agy_lote') return String(args.accion || 'lanzar');
+
   if (nombre === 'agy_fanout') return 'lanzar';
   if (nombre === 'cast_agent') return String(args.action || 'cast');
   return '';
@@ -57,7 +57,7 @@ function resumir(nombre, accion, args = {}) {
   }
   const tareas = Array.isArray(args.tareas) ? args.tareas : Array.isArray(args.tasks) ? args.tasks : [];
   const titulos = tareas.slice(0, 3).map((t) => corto(t?.titulo || t?.title || t?.id || t?.prompt, 50)).join('; ');
-  return `${nombre === 'agy_lote' ? `lote ${corto(args.slug, 40)}` : 'fan-out'}: ${tareas.length} tarea${tareas.length === 1 ? '' : 's'}${titulos ? ` (${titulos}${tareas.length > 3 ? '…' : ''})` : ''}`;
+  return `fan-out: ${tareas.length} tarea${tareas.length === 1 ? '' : 's'}${titulos ? ` (${titulos}${tareas.length > 3 ? '…' : ''})` : ''}`;
 }
 
 const sinPolitica = { seguir: true, cerrar: async () => {} };
@@ -106,7 +106,7 @@ async function antesDeHerramienta(nombre, args = {}, opciones = {}) {
 
 /**
  * Envuelve una llamada a herramienta: consulta la política, corre `correr()` si corresponde y cierra la acción con
- * su resultado (el lote lanzado queda enlazado al paso en curso).
+ * su resultado.
  */
 async function conPolitica(nombre, args, correr, opciones = {}) {
   const p = await antesDeHerramienta(nombre, args, opciones);
@@ -118,8 +118,7 @@ async function conPolitica(nombre, args, correr, opciones = {}) {
     await p.cerrar('error');
     throw err;
   }
-  const enlace = nombre === 'agy_lote' && !resultado?.isError && args.slug ? { tipo: 'lote', id: String(args.slug).trim() } : null;
-  await p.cerrar(resultado?.isError ? 'error' : 'ok', enlace);
+  await p.cerrar(resultado?.isError ? 'error' : 'ok', null);
   return resultado;
 }
 
