@@ -7,7 +7,7 @@
 | **Antigravity CLI** | `agy` on your `PATH`, logged in (`agy auth login`) |
 | **Node.js** | ≥ 18 for the MCP tools; ≥ 20.12 if you run the Telegram bridge |
 | **Claude Code** or **Codex** | The host that loads the plugin |
-| **Docker** *(optional, recommended)* | Needed for the read-only container and confined batches — see [[Isolation and Security Model]] |
+
 
 ## Claude Code
 

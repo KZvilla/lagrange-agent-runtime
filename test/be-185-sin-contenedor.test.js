@@ -146,6 +146,11 @@ async function main() {
       check('background_toasts "lotes": error', r.result && r.result.isError === true, texto(r));
       r = await server.callTool('set_config', { background_toasts: 'fanout,cuota' });
       check('background_toasts válido: se guarda', r.result && !r.result.isError, texto(r));
+      // Auditoría f9ad11 (F1) — `status` interpolaba el módulo del contenedor ya borrado y respondía -32603.
+      r = await server.callTool('status', {});
+      check('status responde sin error', !r.error && r.result && !r.result.isError, JSON.stringify(r.error || texto(r)).slice(0, 300));
+      check('status: sin la línea del aislamiento', !/Read-only isolation/.test(texto(r)), texto(r).slice(0, 600));
+      check('status: la del snapshot sigue', /Snapshot mode: /.test(texto(r)), texto(r).slice(0, 600));
     } finally {
       await server.stop();
       fs.rmSync(home, { recursive: true, force: true });

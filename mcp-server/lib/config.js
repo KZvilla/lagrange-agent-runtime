@@ -319,8 +319,6 @@ function loadConfig(cwd = process.cwd()) {
     fanoutControl: true,
     fanoutStopCheckIntervalMs: parseInt(process.env.AGY_FANOUT_STOP_INTERVAL_MS, 10) || 2000,
     fanoutProgressLog: true,
-    // SEC-020 fase 2 — Dónde corren agy_plan/agy_review/agy_audit: auto | container | host.
-
     // FEAT-135 — Los avisos de fondo del mod (toasts).
     backgroundToasts: [...TIPOS_AVISOS_FONDO],
     permissions: {

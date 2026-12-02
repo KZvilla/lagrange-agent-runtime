@@ -45,8 +45,8 @@ wiki renders them.
 ## How changes are made
 
 Non-trivial work follows **plan → audit of the plan → implementation on a branch → audit of the implementation →
-pull request**. The audits are adversarial (`/lagrange:audit`) and run in the read-only container; a FAIL is fixed
-before moving on, not argued with.
+pull request**. The audits are adversarial (`/lagrange:audit`, or another session through `audit_queue`); a FAIL is
+fixed before moving on, not argued with.
 
 ## Item IDs
 

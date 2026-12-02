@@ -14,11 +14,13 @@ other hosts keep the command hooks; Codex never sees the module.
   A toast tells you once when a node drops, comes back, runs another version, or the daemon stops answering —
   20 s after the session starts and every 5 minutes, panel open or not.
 - **Background toasts (FEAT-135).** A toast when something finishes or changes while you look elsewhere: a fan-out
-  in this repo or a confined batch from any session, an exhausted quota window that freed up, this account crossing
+  in this repo, an exhausted quota window that freed up, this account crossing
   90 % of its 5-hour window (once per window), and a new message. What the current session is waiting on is not
-  announced; it arrives as the tool result. No toast on start or after a mod reload. Batches and quota are checked
+  announced; it arrives as the tool result. No toast on start or after a mod reload. Quota is checked
   every minute through `panel.js avisos`, which returns ids, states and counts only. Pick the kinds with
-  `set_config background_toasts` (`all`, `none`, or a list of `fanout`, `lotes`, `cuota`, `mensajes`).
+  `set_config background_toasts` (`all`, `none`, or a list of `fanout`, `cuota`, `mensajes`, `informes`). The
+  `lotes` kind went away with the confined batches in 3.0.0: a saved list that still has it keeps the rest, and
+  writing it is an error.
 - **What could run on Haiku 5.5 (FEAT-117, measurement only).** The mod classifies every model request — a
   main-loop step that only chains read-only tools, any other main-loop step, or a subagent step by type — and adds
   up steps, tokens, cache reads and models across sessions. `/lagrange-haiku` shows the table and the share of
@@ -26,8 +28,7 @@ other hosts keep the command hooks; Codex never sees the module.
   the context uncached. The `agy` subagent itself runs on Haiku because it only relays to agy's tools.
 - **Claude Code in the Providers view (FEAT-137).** The web console's *Proveedores* tab shows the Claude Code
   version Lagrange runs, the latest release with the notes in between, and `claude update` to copy. Lagrange never
-  runs Claude's updater. The card also shows the version the confined-batch image pins and whether each account's
-  batch probes are current.
+  runs Claude's updater.
 - **Summary with full context (FEAT-103).** `/lagrange-resumen [full|decisions|changes|debugging|handoff]` first
   shows how much context it would reread; `/lagrange-resumen <focus> si` runs it with `$.model.fork` (the session's
   own model and prompt cache) and saves the document to `~/.claude/session-summaries/<date>-<id>-fork.md`. Only the

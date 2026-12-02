@@ -148,8 +148,9 @@ The Reference has the full list in the
 ```
 
 Those are the defaults. Read [[Isolation and Security Model]] before relying on them: on your machine they are
-**instructions to the model**, not a barrier. Inside the read-only container, `deny_paths` becomes real — the
-matching files are not copied in at all.
+**instructions to the model**, not a barrier. With an API engine (`engine: "deepseek"` or `"opencode-go"` on
+`plan`, `review` and `audit`), `deny_paths` becomes real — the matching files are left out of the read-only
+snapshot. (The Docker container that did the same for agy was retired in 3.0.0.)
 
 The policy applies to every delegating tool except `image`: `run` plus the no-edit ones (`plan`,
 `review`, `audit`, `research`, `session_summary`). The no-edit tools always tell the subagent not to
