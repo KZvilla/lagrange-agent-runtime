@@ -6,6 +6,8 @@
  *
  *   <dir del alma>/hilos/<uuid>.jsonl
  *   línea 1: { v: 1, creado, prompt_tokens }   (cabecera)
+ *   FEAT-230: la cabecera puede traer además `costo_usd` (la suma de lo descontado por los turnos que lo informaron),
+ *   `turnos_con_costo` y `ultimo: { costo_usd, cache_tokens, prompt_tokens }`. Una cabecera sin ellos vale igual (`v` sigue en 1).
  *   después: { role: 'user'|'assistant', content } por línea; FEAT-215: un `user` puede traer
  *   `imagenes: [{ ruta, tipo, texto }]`, las que vio el alma en ese turno. Nunca viajan a la API como están
  *   (`paraEnviar`).
@@ -84,22 +86,39 @@ function hiloVigente(clave, id, env = process.env) {
   return Boolean(h && !(Number(h.cabecera.prompt_tokens) > TOPE_HILO_TOKENS));
 }
 
+const numeroONull = (v) => (typeof v === 'number' && Number.isFinite(v) && v >= 0 ? v : null);
+
+/** FEAT-230 — La cabecera nueva: suma el costo del turno, si vino, y guarda el último. */
+function cabeceraCon(previa, { promptTokens, costoUsd, cacheTokens }) {
+  const p = previa || {};
+  const costo = numeroONull(costoUsd);
+  const sumaPrevia = numeroONull(p.costo_usd) ?? 0;
+  const turnosPrevios = Number.isInteger(p.turnos_con_costo) && p.turnos_con_costo >= 0 ? p.turnos_con_costo : 0;
+  const cabecera = {
+    v: 1,
+    creado: p.creado || new Date().toISOString(),
+    prompt_tokens: Number.isFinite(promptTokens) ? promptTokens : (p.prompt_tokens || 0)
+  };
+  if (costo !== null || turnosPrevios) {
+    cabecera.costo_usd = costo !== null ? sumaPrevia + costo : sumaPrevia;
+    cabecera.turnos_con_costo = turnosPrevios + (costo !== null ? 1 : 0);
+  }
+  cabecera.ultimo = { costo_usd: costo, cache_tokens: numeroONull(cacheTokens), prompt_tokens: numeroONull(promptTokens) };
+  return cabecera;
+}
+
 /**
  * Agrega un turno (`user` y `assistant` juntos, así alternan siempre) y anota
  * el `prompt_tokens` real de la respuesta. Crea el archivo si no existe o no
  * era válido. Bajo el lock del archivo: dos turnos del mismo alma no se pisan.
  * Lanza si el id es inválido o el lock no se consigue; quien llama decide.
  */
-function agregarTurno({ clave, hilo, user, assistant, promptTokens = null, imagenes = [] }, env = process.env) {
+function agregarTurno({ clave, hilo, user, assistant, promptTokens = null, imagenes = [], costoUsd = null, cacheTokens = null }, env = process.env) {
   const ruta = rutaHilo(clave, hilo, env);
   if (!ruta) throw new Error(`hilo local inválido: "${hilo}"`);
   conLock(ruta, () => {
     const previo = leerHilo(clave, hilo, env);
-    const cabecera = {
-      v: 1,
-      creado: (previo && previo.cabecera.creado) || new Date().toISOString(),
-      prompt_tokens: Number.isFinite(promptTokens) ? promptTokens : ((previo && previo.cabecera.prompt_tokens) || 0)
-    };
+    const cabecera = cabeceraCon(previo && previo.cabecera, { promptTokens, costoUsd, cacheTokens });
     const mensajes = [
       ...(previo ? previo.mensajes : []),
       conImagenesValidas({ role: 'user', content: String(user || ''), ...(imagenes && imagenes.length ? { imagenes } : {}) }),

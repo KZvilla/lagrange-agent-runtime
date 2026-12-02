@@ -378,7 +378,9 @@ async function procesarTomado(tomado, {
   anotar(clave, {
     tipo: 'consolidacion',
     ...prov,
-    resumen: `${turnos.length} turnos, ${aplicadas.length} aplicadas`
+    resumen: `${turnos.length} turnos, ${aplicadas.length} aplicadas`,
+    // FEAT-230 — Lo que descontó del cupo, si el motor lo informa (Go); el panel lo muestra en la pestaña Consolidación.
+    ...(typeof resultado.costoUsd === 'number' && Number.isFinite(resultado.costoUsd) ? { costo_usd: resultado.costoUsd } : {})
   }, env);
   // Con el texto de cada operación: una entrada borrada por error se puede
   // recuperar del diario, que es lo único que queda de ella.

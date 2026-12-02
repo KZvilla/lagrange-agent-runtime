@@ -162,6 +162,15 @@ const FIN_FALLIDO = {
   insufficient_system_resource: 'OpenCode Go no tuvo recursos para responder. Probá de nuevo.'
 };
 
+/**
+ * FEAT-230 — Lo que descontó del cupo de Go este pedido, en USD: `usage.opencode.allowance` (medido en S0 de FEAT-229: el 60 %
+ * de `list_cost`). `null` si no vino o no es un número finito y no negativo.
+ */
+function costoDe(usage) {
+  const v = usage && usage.opencode && typeof usage.opencode === 'object' ? usage.opencode.allowance : undefined;
+  return typeof v === 'number' && Number.isFinite(v) && v >= 0 ? v : null;
+}
+
 /** Lo que devuelve `ejecutarOpencodeGo` → el resultado neutral de todo motor. */
 function interpretar(crudo, pedido = null) {
   const r = crudo || {};
@@ -174,7 +183,9 @@ function interpretar(crudo, pedido = null) {
   const j = r.respuesta;
   const eleccion = Array.isArray(j.choices) ? j.choices[0] : null;
   const mensaje = eleccion && eleccion.message;
-  const conDatos = { ...base, uso: usoDe(j.usage), modeloReal: j.model || base.modeloReal, promptTokens: (j.usage && j.usage.prompt_tokens) || null };
+  const conDatos = {
+    ...base, uso: usoDe(j.usage), modeloReal: j.model || base.modeloReal, promptTokens: (j.usage && j.usage.prompt_tokens) || null, costoUsd: costoDe(j.usage)
+  };
   if (!mensaje) return { ...conDatos, error: 'OpenCode Go devolvió una respuesta sin mensaje.' };
   if (Array.isArray(mensaje.tool_calls) && mensaje.tool_calls.length) {
     return { ...conDatos, error: 'OpenCode Go pidió usar herramientas en un turno sin herramientas.', anomalias: ['tool_calls en sin-tools'] };
@@ -189,8 +200,9 @@ function hiloVigente(clave, hilo, env = process.env) {
   return hiloLocal.hiloVigente(clave, hilo, env);
 }
 
-function agregarTurno({ clave, hilo, user, assistant, promptTokens, imagenes }, env = process.env) {
-  hiloLocal.agregarTurno({ clave, hilo, user, assistant, promptTokens, imagenes }, env);
+/** FEAT-230 — También `costoUsd` y `cacheTokens`: la cabecera del hilo suma lo descontado y guarda el último turno. */
+function agregarTurno({ clave, hilo, user, assistant, promptTokens, imagenes, costoUsd, cacheTokens }, env = process.env) {
+  hiloLocal.agregarTurno({ clave, hilo, user, assistant, promptTokens, imagenes, costoUsd, cacheTokens }, env);
 }
 
 /** FEAT-215 — ¿Este modelo ve imágenes en un turno de charla? La sonda vigente la mira quien llama. */
@@ -217,6 +229,7 @@ module.exports = {
   disponible,
   armar,
   interpretar,
+  costoDe,
   hiloVigente,
   agregarTurno,
   ve,

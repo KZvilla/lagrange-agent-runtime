@@ -830,7 +830,11 @@ async function charlar({
       const foto = imagen && fotoSegura ? imagen.ruta : null;
       const texto = (i) => (i.ruta === foto ? (descripcionFoto && descripcionFoto.texto) || null : i.texto);
       const imagenes = porGuardar.map((i) => ({ ruta: i.ruta, tipo: i.tipo, texto: texto(i) }));
-      motor.agregarTurno({ clave, hilo: hiloNuevo, user: r.userEnviado, assistant, promptTokens: r.promptTokens, ...(imagenes.length ? { imagenes } : {}) }, env);
+      // FEAT-230 — Lo que descontó esta pasada y cuánto del prompt salió de la caché (cada pasada, lo suyo).
+      motor.agregarTurno({
+        clave, hilo: hiloNuevo, user: r.userEnviado, assistant, promptTokens: r.promptTokens, ...(imagenes.length ? { imagenes } : {}),
+        costoUsd: r.costoUsd ?? null, cacheTokens: (r.uso && r.uso.cache_read_tokens) ?? null
+      }, env);
       // La descripción que todavía no llegó se completa sola; que falle no cuesta nada.
       porGuardar = [];
       if (foto && !descripcion && imagenes.some((i) => i.ruta === foto)) anotarDescripcion(hiloNuevo, motor);
