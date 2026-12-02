@@ -166,6 +166,13 @@ async function main() {
     fs.appendFileSync(hiloLocal.rutaHilo('alya', id, env), '{"role":"user","content":"trunc');
     check('truncado: no vigente, sin lanzar', hiloLocal.hiloVigente('alya', id, env) === false);
     const id2 = '44444444-4444-4444-8444-444444444444';
+    // FEAT-229 — El tope medido en S0.
+    check('el tope es 200 000 (FEAT-229)', hiloLocal.TOPE_HILO_TOKENS === 200000);
+    const id3 = '55555555-5555-4555-8555-555555555555';
+    hiloLocal.agregarTurno({ clave: 'alya', hilo: id3, user: 'u', assistant: 'a', promptTokens: 150000 }, env);
+    check('a 150 000 (pasaba el tope viejo de 64 000): vigente', hiloLocal.hiloVigente('alya', id3, env));
+    hiloLocal.agregarTurno({ clave: 'alya', hilo: id3, user: 'u', assistant: 'a', promptTokens: hiloLocal.TOPE_HILO_TOKENS }, env);
+    check('justo en el tope: vigente', hiloLocal.hiloVigente('alya', id3, env));
     hiloLocal.agregarTurno({ clave: 'alya', hilo: id2, user: 'u', assistant: 'a', promptTokens: hiloLocal.TOPE_HILO_TOKENS + 1 }, env);
     check('pasado el tope: no vigente', hiloLocal.hiloVigente('alya', id2, env) === false);
     check('id con ../: ni ruta ni vigente', hiloLocal.rutaHilo('alya', '../../x', env) === null && hiloLocal.hiloVigente('alya', '../../x', env) === false);

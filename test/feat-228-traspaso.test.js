@@ -246,7 +246,7 @@ async function main() {
     await turnoNika({ go: crearGo(['Sigo en Go.']) });
     check('el hilo de Go continúa', hilos.hiloDe('nika', { motor: 'opencode-go' }) === hiloGo && hiloLocal.leerHilo('nika', hiloGo).mensajes.length === 4);
 
-    // El tope: el hilo local pasa los 64 000 tokens.
+    // El tope: el hilo local pasa `TOPE_HILO_TOKENS`.
     const rutaGo = hiloLocal.rutaHilo('nika', hiloGo);
     const lineas = fs.readFileSync(rutaGo, 'utf8').split(/\r?\n/).filter((l) => l.trim());
     lineas[0] = JSON.stringify({ ...JSON.parse(lineas[0]), prompt_tokens: hiloLocal.TOPE_HILO_TOKENS + 1 });
