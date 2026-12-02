@@ -145,8 +145,12 @@ function seccionProfunda(lineas) {
  * (fase 1). `null` si el alma no tiene `alma.md`: el llamador decide si sembrar.
  * `profundos` (FEAT-046) son recuerdos de la memoria profunda; solo los pasa la
  * charla cuando nace un hilo.
+ *
+ * FEAT-228 — `traspaso` (`{ texto, creado }`) es la nota que el alma dejó al cerrar su hilo anterior. Llega por
+ * parámetro: solo la pasa `charlar` cuando nace un hilo de usuario (nunca la consolidación ni lo programado). Va después
+ * de lo profundo y antes del diario, y el techo la recorta al final.
  */
-function componerContexto(clave, { conMemoria = false, profundos = [], ahora = Date.now() } = {}, env = process.env) {
+function componerContexto(clave, { conMemoria = false, profundos = [], traspaso = null, ahora = Date.now() } = {}, env = process.env) {
   const id = identidad(clave, env);
   if (!id) return null;
   if (!conMemoria) return id.texto;
@@ -160,12 +164,14 @@ function componerContexto(clave, { conMemoria = false, profundos = [], ahora = D
     avisoDeTope(recuerdos.usado(usuario), recuerdos.TOPE_USUARIO)
   ].filter(Boolean);
   const profundas = lineasProfundas(profundos, memoria, usuario);
+  const nota = seccionTraspaso(traspaso, ahora);
 
-  const armar = (conBitacora, lineas) => [
+  const armar = (conBitacora, lineas, conNota = true) => [
     id.texto,
     seccionEntradas('Lo que sabés del usuario', usuario),
     seccionEntradas('Tu memoria', memoria),
     seccionProfunda(lineas),
+    conNota ? nota : null,
     conBitacora ? bitacora : null,
     // El encuadre va después de todo lo que es memoria: cubre también lo profundo.
     ENCUADRE,
@@ -182,7 +188,19 @@ function componerContexto(clave, { conMemoria = false, profundos = [], ahora = D
     profundas.pop();
     texto = armar(false, profundas);
   }
+  // FEAT-228 — La nota se paga al final: ya trae su tope (1500).
+  if (texto.length > TECHO && nota) texto = armar(false, profundas, false);
   return texto;
 }
 
-module.exports = { TECHO, ENCUADRE, DIARIO_ENTRADAS, identidad, componerContexto, lineasProfundas, lineasDelArchivo };
+/** FEAT-228 — La sección de la nota de traspaso, saneada como el resto de lo inyectado; `null` sin nota. */
+function seccionTraspaso(traspaso, ahora = Date.now()) {
+  const texto = traspaso && typeof traspaso.texto === 'string' ? sanearParaInyeccion(traspaso.texto).trim() : '';
+  if (!texto) return null;
+  const hace = traspaso.creado ? haceCuanto(traspaso.creado, ahora) : null;
+  return `## Dónde quedó el hilo anterior (nota tuya${hace ? `, ${hace}` : ''})
+
+${texto}`;
+}
+
+module.exports = { TECHO, ENCUADRE, DIARIO_ENTRADAS, identidad, componerContexto, seccionTraspaso, lineasProfundas, lineasDelArchivo };

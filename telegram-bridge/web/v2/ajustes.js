@@ -28,7 +28,7 @@ const familiasImagen = () => perfilesImagen().FAMILIAS;
 const PRINCIPAL = 'principal';
 const RE_CUENTA = /^[a-z0-9][a-z0-9-]{0,31}$/;
 // BE-185 — Sin `readonly_isolation` (el contenedor se retiró en 3.0.0): el PUT la rechaza con un motivo claro.
-const CLAVES_GENERAL = Object.freeze(['model', 'effort', 'timeout_minutes', 'background_toasts', 'orquestacion_modo', 'agy_modo', 'agy_auto_recoger', 'frenos']);
+const CLAVES_GENERAL = Object.freeze(['model', 'effort', 'timeout_minutes', 'background_toasts', 'orquestacion_modo', 'agy_modo', 'agy_auto_recoger', 'almas_traspaso', 'frenos']);
 const CLAVES_MOTORES = Object.freeze(['fallback_agy']);
 // FEAT-204
 const CLAVES_VOZ = Object.freeze(['voice_setup', 'voz_por_perfil', 'voz_por_alma', 'voicebox_idle_unload_minutes', 'voicebox_idle_shutdown_minutes']);
@@ -82,6 +82,8 @@ function generalV2(g, motoresConFreno) {
     orquestacion_modo: texto(o.orquestacion_modo, 16),
     agy_modo: texto(o.agy_modo, 16),
     agy_auto_recoger: typeof o.agy_auto_recoger === 'boolean' ? o.agy_auto_recoger : null,
+    // FEAT-228 — `null` es prendido; la terminal oculta la casilla si el campo no viene (un daemon anterior).
+    almas_traspaso: typeof o.almas_traspaso === 'boolean' ? o.almas_traspaso : null,
     // El valor ya normalizado por `leerGeneral` (fuera de 0..1 → null), nunca el crudo del archivo.
     frenos: Object.fromEntries(motoresConFreno.map((m) => [m, enRango(frenos[m])]))
   };

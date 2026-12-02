@@ -256,6 +256,8 @@ async function main() {
       const cl = dobleClaude();
       const propio = await charla.charlar({
         clave: 'alya', texto: 'hola', agyBin: 'agy', ejecutar: agy, ejecutarClaude: cl, homeDir: home, env,
+        // FEAT-228 — Sin la nota de traspaso: el hilo de Claude olvidado arriba tendría su cierre (otra llamada).
+        opciones: { traspaso: false },
         contextoMotor: ctx({ alma: { motor: 'antigravity' }, 'alma:alya': { motor: 'claude', modelo: 'opus', esfuerzo: 'high' } })
       });
       check('alma:alya en claude con alma en agy → claude', propio.ok && cl.llamadas.length === 1 && agy.llamadas === 0);

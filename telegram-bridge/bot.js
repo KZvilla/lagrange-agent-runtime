@@ -1032,6 +1032,8 @@ function cierreDeCharla(turno) {
     ...motor,
     estado: 'ok',
     resultado: turno.respuesta,
+    // FEAT-228 — El turno abrió un hilo: la terminal dibuja el corte (y la nota de traspaso).
+    ...(turno.hiloInfo?.nuevo ? { hilo: turno.hiloInfo } : {}),
     memoria: {
       recordo: cuenta('agregar'),
       corrigio: cuenta('reemplazar'),
@@ -1403,6 +1405,8 @@ async function processTaskQueue(carril) {
           // FEAT-172 — Lo que el alma puede pedir antes de contestar. Una
           // reacción o un trabajo programado no piden nada.
           herramientas: herramientasDeCharla(task),
+          // FEAT-228 — Al nacer un hilo, el cierre del anterior con la nota de traspaso (`almas_traspaso`, prendido por defecto).
+          traspaso: configDelFreno()?.almasTraspaso !== false,
           ...(task.imagen ? { imagen: fotoDelTurno(task.imagen, configImagenes, { clave: task.clave }) } : {}),
           // FEAT-210 — La consigna de la imagen y, si el alma la ve, lo que vio de las suyas en este hilo.
           puedePedirImagen: puedePedirImagen(task, configImagenes),
@@ -3333,6 +3337,9 @@ export function pieDeMemoria(turno) {
   else if (turno.taller && !turno.imagenRechazo) lineas.push('🛠 no preparó ninguna imagen');
   else if (turno.imagenRechazo) lineas.push(`🖼️ no hizo la imagen: ${turno.imagenRechazo === 'cual-version' && turno.imagenCandidatas?.length ? `hay varias versiones (${listaDeNumeros(turno.imagenCandidatas)}): decile sobre cuál` : imgCodigos().motivoDe(turno.imagenRechazo)}`);
   if (turno.bloqueado?.length) lineas.push('🔒 este hilo trajo contenido de afuera: no guarda memoria ni toca el tablero hasta /charla nuevo');
+  // FEAT-228 — El hilo que cambió solo (el pedido ya lo contesta `/charla nuevo`). La nota de traspaso no sale por acá.
+  if (turno.hiloInfo?.nuevo && turno.hiloInfo.motivo === 'ventana') lineas.push('🧵 hilo nuevo (6 h sin charla)');
+  else if (turno.hiloInfo?.nuevo && turno.hiloInfo.motivo === 'tope') lineas.push('🧵 hilo nuevo (el anterior se llenó)');
   if (partes.length) lineas.push(`🧠 ${partes.join(' · ')}`);
   if (tablero.length) lineas.push(`📋 ${tablero.join(' · ')}`);
   const motor = etiquetaDeMotor(turno);

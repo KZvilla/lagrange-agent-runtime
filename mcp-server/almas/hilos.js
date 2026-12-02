@@ -89,12 +89,23 @@ function hiloGuardado(clave, { env = process.env, motor = MOTOR_POR_DEFECTO } = 
   return h ? h.conversation_id : null;
 }
 
-/** Anota el turno y su hilo. Se llama aunque el turno haya fallado: perder el hilo obliga a empezar de cero. */
-function registrarTurno(clave, { conversationId, motor = MOTOR_POR_DEFECTO } = {}, env = process.env) {
+/**
+ * Anota el turno y su hilo. Se llama aunque el turno haya fallado: perder el hilo obliga a empezar de cero.
+ *
+ * FEAT-228 — `desde` es cuándo empezó el turno. Si después se pidió un hilo nuevo (`olvidado`), el turno que seguía
+ * corriendo no vuelve a registrar el hilo olvidado. Registrar un hilo de un motor borra su `cerrados`: ya nació el nuevo.
+ */
+function registrarTurno(clave, { conversationId, motor = MOTOR_POR_DEFECTO, desde = null } = {}, env = process.env) {
   validarClave(clave);
   const estado = leerEstado(env);
   const previo = estado.almas[clave] || {};
+  const inicio = desde ? Date.parse(desde) : NaN;
+  if (previo.olvidado && Number.isFinite(inicio) && inicio < Date.parse(previo.olvidado)) return previo;
   const ahora = new Date().toISOString();
+  if (previo.cerrados && previo.cerrados[motor]) {
+    const { [motor]: _cerrado, ...otros } = previo.cerrados;
+    previo.cerrados = otros;
+  }
   if (motor === MOTOR_POR_DEFECTO) {
     estado.almas[clave] = {
       ...previo,
@@ -122,16 +133,30 @@ function registrarTurno(clave, { conversationId, motor = MOTOR_POR_DEFECTO } = {
  * Olvida los hilos de todos los motores (no la memoria): el próximo turno
  * arranca limpio y relee el contexto. `true` si limpió algo, también cuando el
  * único hilo era de otro motor.
+ *
+ * FEAT-228 — Guarda cada hilo olvidado en `cerrados[motor]` (aunque haya vencido la ventana): el primer turno del hilo
+ * nuevo de ese motor lo cierra con la nota de traspaso. Y `olvidado`, para que un turno que seguía corriendo no lo reviva.
  */
 function olvidarHilo(clave, env = process.env) {
   validarClave(clave);
   const estado = leerEstado(env);
   const previo = estado.almas[clave];
   if (!previo || !hilosDe(previo).length) return false;
+  const ahora = new Date().toISOString();
+  const cerrados = { ...(previo.cerrados || {}) };
+  for (const [motor, h] of hilosDe(previo)) cerrados[motor] = { hilo: h.conversation_id, ts: ahora };
   const { hilos_por_motor: _todos, memoria_vista: _vista, ...resto } = previo;
-  estado.almas[clave] = { ...resto, conversation_id: null };
+  estado.almas[clave] = { ...resto, conversation_id: null, cerrados, olvidado: ahora };
   guardar(estado, env);
   return true;
+}
+
+/** FEAT-228 — El hilo de ese motor que se olvidó con «hilo nuevo» y todavía no se reemplazó: `{ hilo, ts }` o `null`. */
+function cerradoDe(clave, { env = process.env, motor = MOTOR_POR_DEFECTO } = {}) {
+  validarClave(clave);
+  const c = (leerEstado(env).almas[clave] || {}).cerrados;
+  const h = c && c[motor];
+  return h && typeof h.hilo === 'string' && h.hilo ? { hilo: h.hilo, ts: h.ts || null } : null;
 }
 
 /**
@@ -172,6 +197,6 @@ function esHiloDeAlma(conversationId, env = process.env) {
 }
 
 module.exports = {
-  VENTANA_MS, rutaEstado, leerEstado, hiloDe, hiloGuardado, registrarTurno, anotarMemoriaVista, olvidarHilo, esHiloDeAlma,
+  VENTANA_MS, rutaEstado, leerEstado, hiloDe, hiloGuardado, registrarTurno, anotarMemoriaVista, olvidarHilo, cerradoDe, esHiloDeAlma,
   motorDeHiloDeAlma, hilosDe, ultimoTurno
 };

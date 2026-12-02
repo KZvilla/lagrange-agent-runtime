@@ -39,6 +39,14 @@ owned by a Voicebox profile: the voice is the sound, the Soul is the identity an
   the mediator says which result looks like it has the rest and the code reads that page whole (one more call).
 - **Outside content taints the thread.** Once a thread has seen a photo, search result or page, it writes no memory
   and touches no board until it is renewed. The mark is in `<soul>/contaminados.json` and fails closed.
+- **A closing thread leaves a note** (since 3.1.0). A thread closes when you ask for a new one, after six hours
+  without turns, or when a local thread fills up. The first turn of the new thread first gives the Soul one more turn
+  in the old thread to write itself a note: where things stood, what was left pending, in its own voice, up to about
+  1200 characters, or `nada`. The note goes into the new thread's context once, under «Dónde quedó el hilo anterior»,
+  and is kept in `<soul>/traspaso.json`. That closing turn is a single try on the same engine, with no fallback,
+  tools, board, images or memory block; a tainted thread, a thread of fewer than two turns or a fallback turn gets no
+  note. Turn it off with `almas_traspaso: false` in the global configuration. The terminal shows the cut and the
+  note; on Telegram, the reply's footer only marks a thread that changed by itself.
 
 ## Names and keys
 

@@ -162,6 +162,16 @@ export function imagenesDe(lista) {
 }
 
 /** Una tarea del registro con la forma del agregado `turno`. `extras`: lo que solo sabe v2 (tid, idCliente…). */
+const MOTIVOS_HILO = ['pedido', 'ventana', 'tope', 'motor', 'primero'];
+const SIN_NOTA = ['apagado', 'contaminado', 'corto', 'nada', 'fallo', 'respaldo'];
+
+/** FEAT-228 — `{ nuevo, motivo, nota? | sinNota? }` con la forma del esquema, o `null`. */
+export function hiloDe(h) {
+  if (!h || typeof h !== 'object' || h.nuevo !== true || !MOTIVOS_HILO.includes(h.motivo)) return null;
+  if (typeof h.nota === 'string' && h.nota) return { nuevo: true, motivo: h.motivo, nota: h.nota.slice(0, 1500) };
+  return { nuevo: true, motivo: h.motivo, ...(SIN_NOTA.includes(h.sinNota) ? { sinNota: h.sinNota } : {}) };
+}
+
 export function turnoDe(tarea, { recorte, extras = null } = {}) {
   const sujeto = sujetoDe(tarea);
   const pedido = sinRecorte(String(tarea.pedido || ''), recorte).texto;
@@ -190,6 +200,9 @@ export function turnoDe(tarea, { recorte, extras = null } = {}) {
   // FEAT-210 — Las imágenes del turno (el registro las guarda sin rutas; acá se recortan a la forma del esquema).
   const imagenes = imagenesDe(tarea.imagenes);
   if (imagenes.length) turno.imagenes = imagenes;
+  // FEAT-228 — El turno abrió un hilo: el registro ya lo guarda normalizado; acá se recorta a la forma del esquema.
+  const hilo = hiloDe(tarea.hilo);
+  if (hilo) turno.hilo = hilo;
   const e = extras ? extras(turno.tareaId) : null;
   if (e?.tid) turno.tid = e.tid;
   if (e?.idCliente) turno.idCliente = e.idCliente;
