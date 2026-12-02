@@ -59,7 +59,8 @@ export const TOPE_BUSQUEDA = 200;
 export const ESTADOS_DEVOLVIBLES = Object.freeze(['error', 'cancelada', 'interrumpida']);
 
 // FEAT-076 — `motor`, `modelo` y `esfuerzo` del turno, para la Actividad reciente.
-const CAMPOS_ACTUALIZABLES = new Set(['estado', 'iniciada', 'terminada', 'resultado', 'error', 'memoria', 'proyecto', 'motor', 'modelo', 'esfuerzo', 'imagenes']);
+// FEAT-228 — `hilo`: el turno abrió un hilo (por qué, y la nota de traspaso que entró o por qué no hubo).
+const CAMPOS_ACTUALIZABLES = new Set(['estado', 'iniciada', 'terminada', 'resultado', 'error', 'memoria', 'proyecto', 'motor', 'modelo', 'esfuerzo', 'imagenes', 'hilo']);
 
 // FEAT-210 — Las imágenes de un turno: solo campos públicos (lo privado vive en el índice del alma), hasta 4.
 export const TOPE_IMAGENES_TURNO = 4;
@@ -354,6 +355,18 @@ export function crear({ carril, origen, sujeto, pedido, motivo = 'mensaje', proy
   return tarea;
 }
 
+/** FEAT-228 — Los motivos y las razones sin nota que se guardan; lo demás se descarta. */
+export const MOTIVOS_HILO = Object.freeze(['pedido', 'ventana', 'tope', 'motor', 'primero']);
+export const SIN_NOTA = Object.freeze(['apagado', 'contaminado', 'corto', 'nada', 'fallo', 'respaldo']);
+const TOPE_NOTA_HILO = 1500;
+
+/** `{ nuevo: true, motivo, nota? | sinNota? }`, o `null` si no abrió un hilo o no valida. */
+export function normalizarHilo(h) {
+  if (!h || typeof h !== 'object' || h.nuevo !== true || !MOTIVOS_HILO.includes(h.motivo)) return null;
+  const nota = typeof h.nota === 'string' && h.nota.trim() ? h.nota.trim().slice(0, TOPE_NOTA_HILO) : null;
+  return { nuevo: true, motivo: h.motivo, ...(nota ? { nota } : SIN_NOTA.includes(h.sinNota) ? { sinNota: h.sinNota } : {}) };
+}
+
 export function actualizar(id, cambios = {}) {
   const tarea = cargar().tareas.find((t) => t.id === id);
   // Una tarjeta sale de Por hacer solo con `lanzarTarjeta`.
@@ -369,6 +382,11 @@ export function actualizar(id, cambios = {}) {
       const nueva = lista.length ? lista : undefined;
       if (JSON.stringify(nueva) !== JSON.stringify(tarea.imagenes)) cambioImagen = true;
       if (nueva) tarea.imagenes = nueva; else delete tarea.imagenes;
+      continue;
+    }
+    if (campo === 'hilo') {
+      const h = normalizarHilo(valor);
+      if (h) tarea.hilo = h; else delete tarea.hilo;
       continue;
     }
     if (campo === 'resultado') {

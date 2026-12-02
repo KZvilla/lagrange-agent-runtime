@@ -32,6 +32,7 @@ const contaminados = require('./contaminados.js');
 const hiloLocal = require('./hilo-local.js');
 const { ErrorLock } = require('./archivos.js');
 const memoriaDelHilo = require('./memoria-del-hilo.js');
+const traspasoLib = require('./traspaso.js');
 // FEAT-215 — El alma ve con su propia visión.
 const ojosLib = require('./ojos.js');
 const versionesLib = require('./versiones.js');
@@ -89,7 +90,7 @@ function rutasEnElHilo(motor, clave, hilo, env) {
  * memoria en cada vuelta duplica tokens y deja conviviendo la versión vieja y
  * la nueva de un recuerdo que se reemplazó a mitad de la charla.
  */
-function armarPrompt({ clave, mensaje, hilo, env, tablero = null, ahora = new Date(), profundos = [], pedidos = [], conFecha = false, puedePedirImagen = false, puedePedirAnterior = false, pideImagen: pide = false, versiones = null, hiloExterno = false }) {
+function armarPrompt({ clave, mensaje, hilo, env, tablero = null, ahora = new Date(), profundos = [], pedidos = [], conFecha = false, puedePedirImagen = false, puedePedirAnterior = false, pideImagen: pide = false, versiones = null, hiloExterno = false, traspaso = null }) {
   // FEAT-058 — El tablero es estado vivo: va en cada turno, también en un
   // hilo continuado, y con él la consigna de `<tablero>` (antes de `<alma>`).
   const conTablero = typeof tablero === 'string';
@@ -100,7 +101,8 @@ function armarPrompt({ clave, mensaje, hilo, env, tablero = null, ahora = new Da
   const fecha = conFecha ? `[Hoy es ${fechaDeHoy(ahora)}]\n\n` : '';
   const cuerpo = `${fecha}${conTablero ? `${bloqueTablero.contextoDelTablero(tablero, ahora)}\n\n---\n\n${mensaje}` : mensaje}`;
   if (hilo) return `${cuerpo}\n${cierre}`;
-  const ctx = contexto.componerContexto(clave, { conMemoria: true, profundos }, env);
+  // FEAT-228 — La nota de traspaso solo entra cuando nace el hilo (acá), y solo si la pasa `charlar`.
+  const ctx = contexto.componerContexto(clave, { conMemoria: true, profundos, traspaso }, env);
   return `${ctx}\n\n---\n\n${cuerpo}\n${cierre}`;
 }
 
@@ -541,6 +543,11 @@ async function charlar({
   const deAfuera = (u) => u.externo !== false || !u.segura;
   // El hilo de antes, si el de este turno nació porque el otro venció solo (nunca con `/charla nuevo`).
   let hiloAnterior = null;
+  // FEAT-228 — Por qué venció (`ventana` o `tope`), cuándo empezó el turno (un «hilo nuevo» pedido después no lo deja
+  // revivir el hilo olvidado) y lo que pasó al nacer el hilo: el cierre del viejo y la nota que entra. Una vez por turno.
+  let causaAnterior = null;
+  const inicioCharla = new Date().toISOString();
+  let alNacer = null;
   let ofreceAnterior = false;
   // FEAT-215 — Cuál es cuál: `{ preguntar, varias, candidatas(clave, hilos), porNumero(clave, num) }`, con `usar_ultima` prendido.
   const V = puedePedirImagen && opciones.versiones ? opciones.versiones : null;
@@ -603,8 +610,29 @@ async function charlar({
     // FEAT-166 — Un motor que guarda el hilo de nuestro lado dice si se puede
     // retomar (por capacidad, sin preguntar qué motor es). Si no (sin archivo,
     // truncado, pasado el tope), nace de nuevo y con la foto: nunca amnesia.
-    if (!turno && hilo && typeof motor.hiloVigente === 'function' && !motor.hiloVigente(clave, hilo, env)) { hiloAnterior = hilo; hilo = null; }
-    if (!turno && !hilo && !hiloAnterior && !opciones.fresco && !opciones.aislado) hiloAnterior = hilos.hiloGuardado(clave, { env, motor: claveHilo });
+    if (!turno && hilo && typeof motor.hiloVigente === 'function' && !motor.hiloVigente(clave, hilo, env)) { hiloAnterior = hilo; hilo = null; causaAnterior = 'tope'; }
+    if (!turno && !hilo && !hiloAnterior && !opciones.fresco && !opciones.aislado) {
+      hiloAnterior = hilos.hiloGuardado(clave, { env, motor: claveHilo });
+      if (hiloAnterior) causaAnterior = 'ventana';
+    }
+    // FEAT-228 — Nace un hilo de usuario: antes de su llamada, el cierre del hilo que se fue (un solo intento, en este motor,
+    // sin respaldo) y la nota que entra. Lo programado y lo fresco no cierran nada ni reciben nota.
+    if (!turno && !hilo && !opciones.fresco && !opciones.aislado && alNacer === null) {
+      alNacer = await traspasoLib.alNacer({
+        clave, env, motor, claveHilo,
+        activo: opciones.traspaso !== false,
+        anterior: hiloAnterior && causaAnterior ? { hilo: hiloAnterior, causa: causaAnterior } : null,
+        esRespaldo: fallbackAgy.esEleccionDeRespaldo(eleccion),
+        cerrar: ({ viejo, motivo }) => traspasoLib.cerrarHilo({
+          clave, viejo, motivo, motor, claveHilo, pre, modelo, esfuerzo, cuenta, origen, conFecha: !motor.fechaEnTurno, ejecutores, env, homeDir,
+          opciones: { cwd: opciones.cwd, onSpawn: opciones.onSpawn }, registrar: (llamada) => registrarSinRomper(registrarUso, llamada)
+        })
+      });
+      // Cancelado durante el cierre: el turno termina ahí.
+      if (alNacer.cancelado || cancelado()) {
+        return { resultado: { ok: false, cancelado: true, error: 'Charla cancelada.' }, pedido: { modelo, esfuerzo }, hilo: null, hiloNuevo: null, duracion: 0, cuenta, busqueda: { resultados: [], omitidas: [] }, claveHilo, memoriaVista: null, imagenes: [], comoLoVio: null };
+      }
+    }
     // FEAT-171 — Lo archivado que viene al caso, solo cuando nace el hilo, igual
     // que el snapshot de memoria. Sale del archivo local, no del servicio.
     const busqueda = hilo ? { resultados: [], omitidas: [] } : archivo.buscar(clave, mensaje, { env });
@@ -672,7 +700,7 @@ async function charlar({
     }
     const pedido = {
       perfil: 'sin-tools',
-      prompt: turno ? turno.prompt : armarPrompt({ clave, mensaje: mensajeConVistas, hilo, env, tablero: opciones.tablero ?? null, profundos, pedidos: herramientas, conFecha: !motor.fechaEnTurno, puedePedirImagen, puedePedirAnterior: ofreceAnterior, pideImagen: recordarLinea(), versiones: ofrecidas, hiloExterno: sinImagenPorAfuera(externo && !fotoSegura ? externo : null, hilo) }),
+      prompt: turno ? turno.prompt : armarPrompt({ clave, mensaje: mensajeConVistas, hilo, env, tablero: opciones.tablero ?? null, profundos, pedidos: herramientas, conFecha: !motor.fechaEnTurno, puedePedirImagen, puedePedirAnterior: ofreceAnterior, pideImagen: recordarLinea(), versiones: ofrecidas, hiloExterno: sinImagenPorAfuera(externo && !fotoSegura ? externo : null, hilo), traspaso: !hilo && alNacer ? alNacer.inyectar : null }),
       hilo,
       modelo,
       esfuerzo,
@@ -712,7 +740,14 @@ async function charlar({
     // cosa: un trabajo que corre solo, de madrugada, que no puede quedarse con la
     // conversación. Sin esto, el siguiente `/charla` del usuario retomaba el hilo
     // del trabajo programado.
-    if (hiloNuevo && !opciones.aislado) hilos.registrarTurno(clave, { conversationId: hiloNuevo, motor: claveHilo }, env);
+    if (hiloNuevo && !opciones.aislado) hilos.registrarTurno(clave, { conversationId: hiloNuevo, motor: claveHilo, desde: inicioCharla }, env);
+    // FEAT-228 — La nota que entró queda usada con el hilo que la recibió, aunque el turno haya fallado después de lanzarse
+    // (el hilo ya quedó registrado y el próximo turno lo retoma). Sin hilo nuevo, sigue disponible.
+    if (!turno && !hilo && hiloNuevo && !opciones.aislado && alNacer && alNacer.inyectar) {
+      try { traspasoLib.marcarUsada(clave, alNacer.inyectar.hilo, hiloNuevo, env); } catch (err) {
+        process.stderr.write(`[almas] No se pudo marcar la nota de traspaso de ${clave}: ${err.message}\n`);
+      }
+    }
 
     registrarSinRomper(registrarUso, {
       tool: 'charla',
@@ -773,6 +808,8 @@ async function charlar({
   // FEAT-172 — Con dos pasadas, duración, uso y costo son la suma.
   const base = () => ({
     clave, hilo: hiloNuevo, continuado: Boolean(hilo), duracion, usage: uso,
+    // FEAT-228 — Si este turno abrió un hilo de usuario: por qué, y la nota que entró (o por qué no hubo).
+    hiloInfo: !hilo && alNacer ? { nuevo: true, motivo: alNacer.motivo, ...(alNacer.inyectar ? { nota: alNacer.inyectar.texto } : alNacer.sinNota ? { sinNota: alNacer.sinNota } : {}) } : null,
     motor: motor.id, cuenta, modelo: pedido.modelo || null, modeloReal: resultado.modeloReal, esfuerzo: pedido.esfuerzo || null,
     costoUsd,
     fallback

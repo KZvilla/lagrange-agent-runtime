@@ -79,7 +79,8 @@ const agy = (respuesta = 'Desde agy.') => {
 };
 const usos = [];
 const turno = (motorGo, { opciones = {}, vision = crearVision(), msg = 'hola', ejecutar = agy(), config = ROLES(), med = mediador } = {}) => charla.charlar({
-  clave: 'alya', texto: msg, agyBin: 'agy', ejecutar, ejecutarOpencodeGo: motorGo, homeDir: home, opciones, vision, mediador: med,
+  // FEAT-228 — Sin la nota de traspaso: estos turnos miden la visión, y el cierre sería una llamada más a Go.
+  clave: 'alya', texto: msg, agyBin: 'agy', ejecutar, ejecutarOpencodeGo: motorGo, homeDir: home, opciones: { traspaso: false, ...opciones }, vision, mediador: med,
   registrarUso: (u) => usos.push(u),
   contextoMotor: { config, leerKeyOpencodeGo: () => ({ key: 'k' }), modelosServidos: async () => null, cupoSinEsperar: () => null, leerKeyGo: () => null, leerKeyDeepseek: () => null }
 });

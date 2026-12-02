@@ -732,6 +732,44 @@
             }
           },
           "description": "FEAT-210 — Las imágenes del turno, hasta 4 (contando «otra versión»). Solo campos públicos: nunca rutas. mensaje es un texto fijo por codigo. FEAT-212: caso es el que se hizo y casoPedido el que se pidió (si bajó); loras, hasta 4."
+        },
+        "hilo": {
+          "type": "object",
+          "description": "FEAT-228 — El turno abrió un hilo de charla: por qué, y la nota de traspaso que entró (o por qué no hubo).",
+          "required": [
+            "nuevo"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "nuevo": {
+              "type": "boolean"
+            },
+            "motivo": {
+              "type": "string",
+              "enum": [
+                "pedido",
+                "ventana",
+                "tope",
+                "motor",
+                "primero"
+              ]
+            },
+            "nota": {
+              "type": "string",
+              "maxLength": 1500
+            },
+            "sinNota": {
+              "type": "string",
+              "enum": [
+                "apagado",
+                "contaminado",
+                "corto",
+                "nada",
+                "fallo",
+                "respaldo"
+              ]
+            }
+          }
         }
       }
     },

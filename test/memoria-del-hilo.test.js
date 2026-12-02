@@ -162,7 +162,8 @@ async function main() {
     const pide = async (texto, respuesta, opciones = {}) => {
       hilos.olvidarHilo('alya');
       const g = guion(respuesta, 'h3');
-      const r = await turno(g, { puedePedirImagen: true, ...opciones }, texto);
+      // FEAT-228 — Sin la nota de traspaso: después de olvidar el hilo, el cierre sería la primera llamada.
+      const r = await turno(g, { puedePedirImagen: true, traspaso: false, ...opciones }, texto);
       return { r, prompt: g.prompts[0] };
     };
     const a = await pide('dibujame un gato', 'Ahí va.');

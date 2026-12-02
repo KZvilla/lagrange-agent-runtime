@@ -341,6 +341,8 @@ function loadConfig(cwd = process.cwd()) {
     orquestacionModo: 'pedir',
     // FEAT-194 — Despertar automático para recoger informes del modo manual. Solo global.
     agyAutoRecoger: false,
+    // FEAT-228 — Al cerrar un hilo, el alma deja una nota para el siguiente. Prendido por defecto; solo global.
+    almasTraspaso: true,
     // FEAT-169 — Las sesiones remotas de `/claude`. Solo global.
     sesionesClaude: sesionesClaudePorDefecto(),
     // FEAT-210 — Las imágenes de las almas, normalizadas. Solo global.
@@ -379,6 +381,7 @@ function loadConfig(cwd = process.cwd()) {
       aplicarIdentidad(config, parsed);
       aplicarSesionesClaude(config, parsed, { homeDir });
       aplicarAutoRecoger(config, parsed);
+      aplicarTraspaso(config, parsed);
       aplicarImagenes(config, parsed);
       if (MODOS_ORQUESTACION.includes(parsed.orquestacion_modo)) config.orquestacionModo = parsed.orquestacion_modo;
       config.configFile = globalPath;
@@ -410,6 +413,7 @@ function loadConfig(cwd = process.cwd()) {
       aplicarIdentidad(config, parsed, { global: false });
       aplicarSesionesClaude(config, parsed, { global: false });
       aplicarAutoRecoger(config, parsed, { global: false });
+      aplicarTraspaso(config, parsed, { global: false });
       aplicarImagenes(config, parsed, { global: false });
       config.configFile = projectPath;
     } catch {}
@@ -456,6 +460,17 @@ function aplicarAutoRecoger(config, parsed, { global = true } = {}) {
   }
   if (typeof parsed.agy_auto_recoger === 'boolean') config.agyAutoRecoger = parsed.agy_auto_recoger;
   else config.avisos.push(`agy_auto_recoger = ${JSON.stringify(parsed.agy_auto_recoger)} se ignora: tiene que ser booleano`);
+}
+
+/** FEAT-228 — `almas_traspaso`: booleano solo global, prendido por defecto (solo `false` lo apaga). */
+function aplicarTraspaso(config, parsed, { global = true } = {}) {
+  if (!Object.prototype.hasOwnProperty.call(parsed, 'almas_traspaso')) return;
+  if (!global) {
+    config.avisos.push('almas_traspaso solo se lee de la configuración global (~/.claude/antigravity.json); la del proyecto se ignora');
+    return;
+  }
+  if (typeof parsed.almas_traspaso === 'boolean') config.almasTraspaso = parsed.almas_traspaso;
+  else config.avisos.push(`almas_traspaso = ${JSON.stringify(parsed.almas_traspaso)} se ignora: tiene que ser booleano`);
 }
 
 module.exports = {
