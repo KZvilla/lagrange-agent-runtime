@@ -121,7 +121,7 @@ const { opcionesDeAgy } = require('./motores/antigravity/opciones.js');
 // BE-049 — agy corta por --print-timeout: 1.2.11 salía con 0 y SUCCESS;
 // 1.5.0 sale con 3 y ERROR, con finished_reason "print_timeout".
 const { detectarCortePorTimeout, mensajeCorte, textoDeErrorDeAgy } = require('./motores/antigravity/corte.js');
-const { crearAlmacenUso } = require('./lib/uso.js');
+const { crearAlmacenUso, lineaCostoUltima } = require('./lib/uso.js');
 // FEAT-189 — `agy_image`: validación, prompt, parseo y copia durable.
 const agyImage = require('./motores/antigravity/image.js');
 const cuotaAgy = require('./lib/cuota-agy.js');
@@ -3735,7 +3735,8 @@ async function handleToolCall(name, args, contexto = {}) {
         const corrio = last.modelo_real && last.modelo_real !== last.model ? ` (ran: \`${last.modelo_real}\`)` : '';
         out += `- Engine: \`${last.motor || 'antigravity'}\` | Model: \`${last.model}\`${corrio} | Effort: \`${last.effort}\`\n`;
         if (last.origen) out += `- Origin: \`${last.origen}\`\n`;
-        if (Number.isFinite(last.costo_usd)) out += `- List price: $${last.costo_usd.toFixed(4)} (informative under a subscription)\n`;
+        // FEAT-230 — En Go es lo que descontó del cupo, no un precio de lista.
+        out += lineaCostoUltima(last);
         // Sin ventana conocida no hay porcentaje: una barra al 0% se lee como
         // «no has consumido nada», que es peor que no mostrarla.
         const saturacion = specs.contextWindow

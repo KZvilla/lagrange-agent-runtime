@@ -739,4 +739,15 @@ function resumenUso({ ruta = rutaUso(), leer = (r) => fs.readFileSync(r, 'utf8')
   };
 }
 
-module.exports = { rutaUso, resumenUso, crearAlmacenUso, reconciliarFallbackConCuota, cuotaDesdeRateLimit, diaLocal, actualizarResolucion, claveHilo, buscarHilo, TOPE_RESOLUCIONES };
+/**
+ * FEAT-230 — La línea del costo de la última llamada en `usage`: en Go es lo que descontó del cupo (`usage.opencode.allowance`), no un
+ * precio de lista. Vacía sin costo.
+ */
+function lineaCostoUltima(last) {
+  if (!last || !Number.isFinite(last.costo_usd)) return '';
+  return last.motor === 'opencode-go'
+    ? `- Descontado del cupo de Go: $${last.costo_usd.toFixed(4)}\n`
+    : `- List price: $${last.costo_usd.toFixed(4)} (informative under a subscription)\n`;
+}
+
+module.exports = { lineaCostoUltima, rutaUso, resumenUso, crearAlmacenUso, reconciliarFallbackConCuota, cuotaDesdeRateLimit, diaLocal, actualizarResolucion, claveHilo, buscarHilo, TOPE_RESOLUCIONES };

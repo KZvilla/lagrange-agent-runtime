@@ -49,6 +49,45 @@ const ID_TAREA = /^t_[a-z0-9]{1,40}$/;
 // FEAT-211 — El `motivo` de un error de voz (el de `sinVoz`, `texto_cambio`) llega al cliente.
 const conMotivo = (r, e) => (typeof r.motivo === 'string' && r.motivo ? { ...e, motivo: r.motivo.slice(0, 40) } : e);
 const ID_PROGRAMACION = /^p_[a-z0-9]{1,40}$/;
+/** FEAT-230 — Los motores sin estado: su hilo es un `.jsonl` nuestro, con tamaño y costo en la cabecera. */
+const MOTORES_HILO_LOCAL = Object.freeze(['opencode-go', 'deepseek']);
+const numeroONull = (v) => (typeof v === 'number' && Number.isFinite(v) && v >= 0 ? v : null);
+
+/**
+ * FEAT-230 — Tamaño y costo de un hilo local, de su cabecera: `tokens` (el prompt del último turno) contra `tope`, lo que
+ * descontó (`costoUsd`, `turnosConCosto`) y el último turno (`costoUsd`, `cache` = fracción del prompt que salió de la caché).
+ * Sin el módulo o con la cabecera rota, en `null`.
+ */
+function tamanoYCosto(almas, clave, id) {
+  const hl = almas && almas.hiloLocal;
+  const vacio = { tokens: null, tope: hl ? numeroONull(hl.TOPE_HILO_TOKENS) : null, costoUsd: null, turnosConCosto: null, ultimo: null };
+  if (!hl || typeof hl.leerHilo !== 'function') return vacio;
+  let h = null;
+  try { h = hl.leerHilo(clave, id); } catch { h = null; }
+  if (!h || !h.cabecera) return vacio;
+  const c = h.cabecera;
+  const u = c.ultimo && typeof c.ultimo === 'object' ? c.ultimo : null;
+  const prompt = u ? numeroONull(u.prompt_tokens) : null;
+  const cache = u ? numeroONull(u.cache_tokens) : null;
+  return {
+    ...vacio,
+    tokens: numeroONull(c.prompt_tokens),
+    costoUsd: numeroONull(c.costo_usd),
+    turnosConCosto: Number.isInteger(c.turnos_con_costo) && c.turnos_con_costo >= 0 ? c.turnos_con_costo : null,
+    ultimo: u ? { costoUsd: numeroONull(u.costo_usd), cache: prompt && cache !== null ? Math.min(1, cache / prompt) : null } : null
+  };
+}
+
+/** FEAT-230 — La última consolidación del diario que informó costo: `{ costoUsd, cuando }`, o `null`. */
+function ultimaConsolidacion(almas, clave) {
+  let lista = [];
+  try { lista = almas.diario.ultimas(clave, 200) || []; } catch { return null; }
+  for (let i = lista.length - 1; i >= 0; i--) {
+    const e = lista[i];
+    if (e && e.tipo === 'consolidacion' && numeroONull(e.costo_usd) !== null) return { costoUsd: e.costo_usd, cuando: e.ts || null };
+  }
+  return null;
+}
 // FEAT-068 — Holgado sobre las 200 cerradas que guarda el registro.
 export const TOPE_ARCHIVAR = 300;
 // FEAT-066 — Corridas que se muestran por programación.
@@ -1319,7 +1358,8 @@ export function crearNucleoWeb({
           motor,
           hilo: String(h.conversation_id).slice(0, 8),
           ultimoTurno: h.ultimo_turno || null,
-          venceEnMs: resta !== null && resta > 0 ? resta : null
+          venceEnMs: resta !== null && resta > 0 ? resta : null,
+          ...(MOTORES_HILO_LOCAL.includes(motor) ? tamanoYCosto(almas, a.clave, h.conversation_id) : {})
         };
       });
       // FEAT-085 — La clave de cuenta: los hilos de un alma con cuenta se guardan bajo `claude@<cuenta>`.
@@ -1328,7 +1368,7 @@ export function crearNucleoWeb({
       const fb = motores ? fallbackDe(cfg, `alma:${a.clave}`) : null;
       const deFallback = fb && (fb.motor === 'claude' ? `claude@${fb.cuenta}` : fb.motor);
       const efectivo = deFallback || (motores ? claveDeSondas(motores.elegir(cfg, `alma:${a.clave}`)) : 'antigravity');
-      return { ok: true, clave: a.clave, turnos: entrada?.turnos || 0, ventanaMs: ventana, efectivo, hilos };
+      return { ok: true, clave: a.clave, turnos: entrada?.turnos || 0, ventanaMs: ventana, efectivo, hilos, consolidacion: ultimaConsolidacion(almas, a.clave) };
     },
 
     // Solo lo que el alma hizo en segundo plano: las líneas sin `tipo` son

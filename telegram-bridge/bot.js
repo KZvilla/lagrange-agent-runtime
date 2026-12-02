@@ -137,6 +137,8 @@ const almasContexto = requireCjs('../mcp-server/almas/contexto.js');
 const almasProfunda = requireCjs('../mcp-server/almas/profunda.js');
 const almasSemilla = requireCjs('../mcp-server/almas/semilla.js');
 const almasHilos = requireCjs('../mcp-server/almas/hilos.js');
+// FEAT-230 — El panel lee la cabecera del hilo local de un alma (tamaño y costo).
+const almasHiloLocal = requireCjs('../mcp-server/almas/hilo-local.js');
 const almasCharla = requireCjs('../mcp-server/almas/charla.js');
 const almasArchivo = requireCjs('../mcp-server/almas/archivo.js');
 // FEAT-058 — El bloque del tablero y el diario donde queda lo que hizo el alma.
@@ -6000,7 +6002,7 @@ export function armarNucleo({ logFile = path.join(__dirname, 'daemon.log') } = {
     // FEAT-090 §3.6 — En un nodo, lo único que escribe de un alma (el diario de
     // un descarte) va al servidor; si falla, se registra y el descarte sigue.
     almas: {
-      recuerdos: almasRecuerdos, rutas: almasRutas, hilos: almasHilos, profunda: almasProfunda, archivo: almasArchivo,
+      recuerdos: almasRecuerdos, rutas: almasRutas, hilos: almasHilos, hiloLocal: almasHiloLocal, profunda: almasProfunda, archivo: almasArchivo,
       diario: rolDaemon === 'nodo'
         ? { ...almasDiario, anotar: (clave, entrada) => { clienteRed?.almas('anotarDiario', [clave, entrada]).catch((err) => console.error(`[red] Diario de ${clave} en el servidor: ${redactSecrets(err.message)}`)); } }
         : almasDiario

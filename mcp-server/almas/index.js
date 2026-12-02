@@ -17,6 +17,8 @@ module.exports = {
   contexto: require('./contexto.js'),
   bloque: require('./bloque.js'),
   hilos: require('./hilos.js'),
+  // FEAT-230 — El panel lee la cabecera del hilo local (tamaño y costo).
+  hiloLocal: require('./hilo-local.js'),
   charla: require('./charla.js'),
   consolidar: require('./consolidar.js'),
   portable: require('./portable.js'),
