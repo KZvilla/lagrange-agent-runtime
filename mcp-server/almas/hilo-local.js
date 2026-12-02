@@ -28,8 +28,13 @@ const { conLock, escribirAtomico } = require('./archivos.js');
 const { sanearParaInyeccion } = require('./escaneo.js');
 
 const RE_UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
-/** Pasado este prompt, el próximo turno nace con la foto (en vez de compactar). */
-const TOPE_HILO_TOKENS = 64000;
+/**
+ * Pasado este prompt, el próximo turno nace con la foto (en vez de compactar). FEAT-229 (S0 medida el 2026-12-02): las
+ * ventanas de los modelos sin estado son de 1M (`deepseek-v4.1-flash` y `glm-5.3` en Go, `deepseek-flash` directo); el
+ * turno siguiente trae de la caché el 99,5 % del prompt y a 200k tarda 12,7 s (el cierre de FEAT-228 en frío, 11,1 s);
+ * a ~190k el alma cita textual el primer mensaje. Queda con margen bajo la degradación de DeepSeek V4 (~296K).
+ */
+const TOPE_HILO_TOKENS = 200000;
 /** FEAT-215 — Cuántas imágenes del hilo siguen a la vista, contando las del turno. */
 const A_LA_VISTA = 2;
 const MAX_IMAGENES = 4;
