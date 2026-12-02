@@ -87,8 +87,9 @@ third-party engine is dropped with a warning. See [[Configuration#global-only-ke
 also be a KeePassXC reference in that `.env`; see [[Configuration#secrets-in-keepassxc-optional]].
 
 - **DeepSeek** (`deepseek-flash`): no tools by construction (the request body never carries them). The thread is
-  stored as `<soul>/hilos/<uuid>.jsonl`; if it is missing, truncated or past 64k prompt tokens, the next turn starts
-  a new thread with the memory snapshot. No live streaming; when DeepSeek cannot answer, the role's fallback applies (since 2.15.0).
+  stored as `<soul>/hilos/<uuid>.jsonl`; if it is missing, truncated or past 200k prompt tokens (since 3.1.1), the next turn starts
+  a new thread with the memory snapshot. Since 3.2.0 the first line also keeps the cost: on Go, what each turn took from the
+  quota (`usage.opencode.allowance`) is added up per thread, with the last turn and its cache hit; the soul panel shows it. No live streaming; when DeepSeek cannot answer, the role's fallback applies (since 2.15.0).
 - **OpenCode Go** (`deepseek-v4.1-flash` by default; also `glm-5.3` and `hy4-flash-free`, the models of its table): same construction and thread handling, plus its own quota windows
   (5-hour, weekly, monthly). If Go cannot answer, the role's fallback applies (since 2.15.0); with no fallback of its
   own, the turn is repeated once on agy with the bot's model (see below). The evaluation closed on 2026-11-10 after 10.3 days of continuous use; Go proved

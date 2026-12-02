@@ -126,6 +126,30 @@ async function main() {
     check('el uso registrado también trae el costo', usos.length === 1 && usos[0].costoUsd === 0.0008);
   });
 
+  await group('la consolidación en Go anota su costo en el diario', async () => {
+    const consolidar = require(path.join(MCP, 'almas', 'consolidar.js'));
+    const home = fs.mkdtempSync(path.join(os.tmpdir(), 'feat230-cons-'));
+    const pendiente = (sid) => {
+      const t = [];
+      for (let i = 0; i < 3; i++) consolidar.agregarTurno(t, { rol: 'usuario', texto: `turno ${i}` });
+      consolidar.agregarTurno(t, { rol: 'alma', texto: 'r' });
+      return consolidar.volcar({ clave: 'alya', streamId: sid, turnos: t }, env);
+    };
+    const goCon = (usage) => async (spec) => ({
+      success: true, cancelled: false, lanzado: false, hilo: spec.hiloPrevisto || null, user: spec.user,
+      respuesta: respuesta('<alma>\nrecordar: consolidado por Go\n</alma>', usage)
+    });
+    const ctx = { config: { motores: { cuentas: {}, roles: { 'consolidar:alya': { motor: 'opencode-go', modelo: MODELO, esfuerzo: 'high' } } } },
+      leerKeyOpencodeGo: async () => KEY, leerSondas: async () => ({ ok: true }), fallback: { cuotaHasta: () => 0, abrirVentana: () => {} } };
+    const agyNo = async () => { throw new Error('agy no'); };
+    const ultima = () => diario.ultimas('alya', 50, env).filter((e) => e.tipo === 'consolidacion').at(-1);
+    const res = await consolidar.consolidarTodos({ archivo: pendiente('f230-a'), env, agyBin: 'agy', homeDir: home, ejecutar: agyNo, ejecutarOpencodeGo: goCon(usoGo({ opencode: { allowance: 0.0021 } })), contextoMotor: ctx });
+    check('consolidó con Go', res.length === 1 && res[0].ok, JSON.stringify(res));
+    check('la entrada del diario trae costo_usd', ultima() && ultima().costo_usd === 0.0021, JSON.stringify(ultima()));
+    await consolidar.consolidarTodos({ archivo: pendiente('f230-b'), env, agyBin: 'agy', homeDir: home, ejecutar: agyNo, ejecutarOpencodeGo: goCon(usoGo()), contextoMotor: ctx });
+    check('sin allowance: la entrada no trae costo_usd', ultima() && !('costo_usd' in ultima()), JSON.stringify(ultima()));
+  });
+
   await group('almas/index.js exporta hiloLocal', () => {
     check('almas.hiloLocal.leerHilo', almasIndex.hiloLocal && typeof almasIndex.hiloLocal.leerHilo === 'function' && almasIndex.hiloLocal.TOPE_HILO_TOKENS === hiloLocal.TOPE_HILO_TOKENS);
   });
