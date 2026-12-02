@@ -164,13 +164,14 @@ async function main() {
       // FEAT-202 S6 — Los lanzamientos de agy pasan por la puerta (`lanzarAgy`).
       check('agy_research: foto, lanzarAgy, foto', ordenFoto(research, /await lanzarAgy\(/));
       // SEC-020 fase 2 — plan/audit/review pasan por ejecutarSoloLectura, que la
-      // saca alrededor de cualquiera de los dos caminos (contenedor u host).
+      // saca alrededor del lanzamiento. BE-185: sin el camino del contenedor (3.0.0), solo el host.
       const i = fuente.indexOf('async function ejecutarSoloLectura(');
       // BE-128 — El cierre de la función con LF o CRLF (con CRLF, '\n}\n' no aparece y el recorte iba hasta el final
       // del archivo, donde otro `await executeAgy(` hacía pasar el check). En el host es `return executeAgy(`.
       const resto = fuente.slice(i);
       const helper = resto.slice(0, resto.search(/\r?\n\}\r?\n/));
-      check('el helper: foto, ejecución (contenedor u host), foto', helper.length > 500 && ordenFoto(helper, /await ej\.correr\(/) && ordenFoto(helper, /lanzarAgy\(/));
+      check('el helper: foto, lanzarAgy, foto', helper.length > 500 && ordenFoto(helper, /lanzarAgy\(/));
+      check('el helper ya no tiene el camino del contenedor', !/ej\.correr\(/.test(helper));
       for (const tool of ['agy_plan', 'agy_audit', 'agy_review']) {
         const d = fuente.indexOf(`case '${tool}': {`);
         const cuerpo = fuente.slice(d, fuente.indexOf("\n    case '", d + 10));

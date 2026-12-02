@@ -33,19 +33,18 @@ const corte = (desde, hasta) => vista.slice(vista.indexOf(desde), vista.indexOf(
     check('edición, datos, pedido, resultado y notas: condiciones de siempre', det.includes('const bEdicion = porHacer ? html`<${EdicionPorHacer}')
       && det.includes('const bDatos = porHacer ? null :') && det.includes('const bPedido = porHacer ? null :')
       && det.includes('const bResultado = resultado ?') && det.includes('const bNotas = html`'));
-    check('los formularios conservan su key', ['<${EdicionPorHacer} key=${t.id}', '<${FormularioPartir} key=${`p-${t.id}`}', '<${FormularioLote} key=${`l-${t.id}`}', '<${CompositorNota} key=${`n-${t.id}`}'].every((k) => det.includes(k)));
+    // BE-185 — Sin FormularioLote (los lotes se retiraron en 3.0.0).
+    check('los formularios conservan su key', ['<${EdicionPorHacer} key=${t.id}', '<${FormularioPartir} key=${`p-${t.id}`}', '<${CompositorNota} key=${`n-${t.id}`}'].every((k) => det.includes(k))
+      && !det.includes('FormularioLote'));
     check('Zona se declara fuera del componente (si no, Preact desmontaría sus hijos en cada render)', /\nconst Zona = \(\{ children \}\) => /.test(vista) && vista.indexOf('const Zona =') < vista.indexOf('function DetalleTarea('));
     check('el tono del alma sigue en el cuerpo', reparto.includes("${t.sujeto?.tipo === 'alma' ? tono(t.sujeto.clave) : ''}"));
     check('las acciones siguen al pie', det.includes('<div class="detalle-pie"><${AccionesDeDetalle} t=${t} /></div>'));
   });
 
-  await group('Fan-out y lote confinado', () => {
-    const fan = corte('function DetalleFanout(', 'function DetalleLoteConfinado(');
+  await group('Fan-out (BE-185: sin el lote confinado)', () => {
+    const fan = corte('function DetalleFanout(', 'function Detalle()');
     check('fan-out: datos a la izquierda, subtareas en la zona ancha', fan.includes('<div class="detalle-cuerpo zonas-2"><div class="zona">') && /<div class="zona"><div class="detalle-bloque"><\$\{Titulo\}>Subtareas/.test(fan));
-    const conf = corte('function DetalleLoteConfinado(', 'function Detalle()');
-    check('confinado: datos, Pipelines y avisos a la izquierda; los workers lado a lado', conf.includes('<div class="detalle-cuerpo zonas-2"><div class="zona">')
-      && conf.includes('Ver en Pipelines') && conf.includes('<div class="lote-workers">${l.tareas.map((st) => html`<section key=${st.id} class="lote-tarea">'));
-    check('integrar y descartar siguen al pie', conf.includes('<div class="detalle-pie">') && conf.includes('texto="Descartar batch"'));
+    check('sin el detalle del lote confinado', !vista.includes('function DetalleLoteConfinado(') && !vista.includes('Ver en Pipelines'));
   });
 
   await group('CSS', () => {
@@ -54,10 +53,10 @@ const corte = (desde, hasta) => vista.slice(vista.indexOf(desde), vista.indexOf(
       && css.includes('.detalle-cuerpo.zonas-2-lateral { grid-template-columns: minmax(0, 2fr) minmax(240px, 1fr); }'));
     check('un solo scroll: las zonas no scrollean solas', !/\.zona \{[^}]*overflow/.test(css) && css.includes('.detalle-cuerpo { flex: 1; min-height: 0; overflow-y: auto;'));
     check('mosaicos de 280 px que hacen wrap', css.includes('repeat(auto-fill, minmax(280px, 1fr))') && /\.zonas-2 \.subtarea \{ flex-wrap: wrap;/.test(css));
-    check('workers de 300 px con scroll horizontal', css.includes('.lote-workers { display: flex; gap: 12px; overflow-x: auto;') && css.includes('.lote-workers > .lote-tarea { flex: 0 0 300px;'));
+    // BE-185 — Los workers confinados se fueron con los lotes (3.0.0), y su CSS también.
+    check('sin el CSS de los workers', !css.includes('.lote-workers'));
     const tel = css.slice(css.indexOf('@media (max-width: 800px), (max-height: 500px) and (orientation: landscape)'));
-    check('en la hoja, una columna y los workers apilados', tel.includes('.detalle-cuerpo.zonas-3, .detalle-cuerpo.zonas-2, .detalle-cuerpo.zonas-2-lateral { grid-template-columns: minmax(0, 1fr); }')
-      && tel.includes('.lote-workers { flex-direction: column;'));
+    check('en la hoja, una columna', tel.includes('.detalle-cuerpo.zonas-3, .detalle-cuerpo.zonas-2, .detalle-cuerpo.zonas-2-lateral { grid-template-columns: minmax(0, 1fr); }'));
     const medio = css.slice(css.indexOf('@media (max-width: 1100px) {\n  .detalle-cuerpo.zonas-3'));
     check('entre 801 y 1100, el lateral baja debajo del contexto', medio.startsWith('@media (max-width: 1100px) {\n  .detalle-cuerpo.zonas-3 { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }'));
   });
@@ -68,8 +67,8 @@ const corte = (desde, hasta) => vista.slice(vista.indexOf(desde), vista.indexOf(
     check('Esc cierra el globo fijado', ayuda.includes("ev.key === 'Escape' && fijo"));
     const sueltos = ['Un alma no usa proyecto.', 'propone de 2 a 6 tarjetas hijas', 'Crea ramas y worktrees.', 'nadie las lee como instrucción', 'Detener deja un pedido', 'evidencia consultiva'];
     check('ninguna explicación queda como texto suelto', sueltos.every((x) => vista.split(x).length - 1 === (vista.match(new RegExp(`texto=[^>]*${x.replace(/[.()]/g, '\$&')}`, 'g')) || []).length), 'algún texto sigue fuera de <Ayuda>');
-    // FEAT-160 F3 — La octava: «Lo mueve el ejecutor».
-    check('las ocho explicaciones tienen su ⓘ', (vista.match(/<\$\{Ayuda\} etiqueta=/g) || []).length === 8);
+    // FEAT-160 F3 — La octava: «Lo mueve el ejecutor». BE-185 — Quedan seis: «Preparar batch» y «Workers» se fueron con los lotes.
+    check('las seis explicaciones tienen su ⓘ', (vista.match(/<\$\{Ayuda\} etiqueta=/g) || []).length === 6);
     check('el globo se abre con hover, foco o toque', css.includes('.ayuda:hover .ayuda-globo, .ayuda:focus-within .ayuda-globo, .ayuda.abierta .ayuda-globo { display: block; }'));
   });
 

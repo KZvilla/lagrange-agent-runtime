@@ -21,8 +21,9 @@ const {
 const { REGLA_PROCESOS, REGLA_DATOS } = require('./lib/higiene-procesos.js');
 // SEC-020 — Las tools "de solo lectura" no pueden impedir que agy escriba: lo informan.
 const { fotoDelRepo, compararFotos, formatearCambios } = require('./lib/cambios-en-repo.js');
-// SEC-020 fase 2 — Y las de plan/review/audit corren en contenedor cuando se puede.
-const soloLectura = require('./lotes/solo-lectura.js');
+// BE-185 — El contenedor de solo lectura se retiró en 3.0.0; de SEC-020 fase 2 queda la instantánea de los motores
+// por API (`lib/instantanea.js`), que también dice el modo de la instantánea en `status`.
+const { modoSnapshotConfigurado } = require('./lib/instantanea.js');
 const { preprocessSessionLog, renderFacts, renderFinalState } = require('./session-log.js');
 const { resolveSessionSource } = require('./session-source.js');
 const { preprocessOpencodeSession } = require('./opencode-session.js');
@@ -42,12 +43,6 @@ const { promptDePlan, promptDeConsulta } = require('./lib/prompt-plan.js');
 const { executeAgyStdin, executeAgyStreaming } = require('./agy-stream.js');
 const { auditarDocumento, renderAuditoria, renderKeyPoints, getStrictReviewPrompt } = require('./summary-audit.js');
 const { lanzarFanout } = require('./fanout.js');
-// FEAT-061 fase 2 — Lotes en contenedor. Todo lo que toca Docker vive en
-// mcp-server/lotes/; acá solo se arma la corrida y se cuenta el resultado.
-const lotesDocker = require('./lotes/docker.js');
-const { crearRegistro } = require('./lotes/registro.js');
-const { crearServicioLotes, elegirJuezPorCuota } = require('./lotes/servicio.js');
-const { evaluarIntegrable } = require('./lotes/integrar.js');
 const { promptAuditoria } = require('./adversarial-review.js');
 const { invokeTelegramBridge } = require('./telegram-cli.js');
 const { manejarSalidaTelegram, notaDeEntregaRemota } = require('./tools/telegram.js');
@@ -384,7 +379,7 @@ function aplicarSaveConfig(existing, updates, { scope, homeDir, targetFile }) {
   if (updates.fanout_statusline_delegate !== undefined) existing.fanout_statusline_delegate = updates.fanout_statusline_delegate;
   if (updates.fanout_control !== undefined) existing.fanout_control = updates.fanout_control;
   if (updates.fanout_progress_log !== undefined) existing.fanout_progress_log = updates.fanout_progress_log;
-  if (updates.readonly_isolation !== undefined) existing.readonly_isolation = updates.readonly_isolation;
+
   if (updates.background_toasts !== undefined) existing.background_toasts = updates.background_toasts;
   // FEAT-191 — Solo global: un repositorio clonado no le devuelve a nadie el modo automático.
   if (updates.agy_modo !== undefined) {
@@ -721,8 +716,8 @@ const PERMISSIONS_SCHEMA = {
 // SEC-020 — These tools always ask the model not to edit, whatever the policy
 // says. On the host nothing enforces it: agy runs with `--mode plan` plus
 // `--dangerously-skip-permissions`, which still runs commands and has written
-// files. Phase 2 runs plan/review/audit in a container when it can; research
-// and session summaries stay on the host. The descriptions say which is which.
+// files. BE-185: the read-only container (phase 2) was retired in 3.0.0; agy
+// always runs on the host and the descriptions say so.
 // FEAT-167 — DeepSeek de lectura, a pedido. Que el agente no lo elija solo: el
 // usuario decidió que agy es el principal y que DeepSeek audita si él lo pide.
 // FEAT-176 — OpenCode Go, con las mismas reglas.
@@ -740,22 +735,22 @@ const ENGINE_LECTURA_SCHEMA = {
   type: 'string',
   // FEAT-202 S3 — "agy" y los motores con el perfil lectura verificado o sondeado (iguales para audit, review y plan).
   enum: motores.enginesPara('audit'),
-  description: 'Engine for this call only (FEAT-167, FEAT-176, FEAT-202). Default: the engine of motores.roles.audit / review / plan in the global config, or "agy" when the role is not configured. "agy" forces Antigravity. "deepseek" (deepseek-flash) and "opencode-go" (the OpenCode Go plan; model one of its table: deepseek-v4.1-flash by default, glm-5.3, hy4-flash-free) run three read-only tools (list_files, read_file, grep) implemented in Node over a snapshot of the working tree (the same files the container sees; no shell, no writes, no network); agy is not launched and there is no fallback to another engine. Use deepseek or opencode-go ONLY when the user explicitly asks for them: they are not a default and not a second opinion to add on your own. With them, `model` must be a model of that engine (default: the role’s if it is the same engine, else the engine default) and `effort` falls back to the model’s implicit level if the model does not accept it; conversation_id and isolation are rejected. When fallback_agy is "deepseek" or "opencode-go", that engine also runs automatically if agy cannot (quota, not installed, down).'
+  description: 'Engine for this call only (FEAT-167, FEAT-176, FEAT-202). Default: the engine of motores.roles.audit / review / plan in the global config, or "agy" when the role is not configured. "agy" forces Antigravity. "deepseek" (deepseek-flash) and "opencode-go" (the OpenCode Go plan; model one of its table: deepseek-v4.1-flash by default, glm-5.3, hy4-flash-free) run three read-only tools (list_files, read_file, grep) implemented in Node over a snapshot of the working tree (gitignored and deny_paths files left out; no shell, no writes, no network); agy is not launched and there is no fallback to another engine. Use deepseek or opencode-go ONLY when the user explicitly asks for them: they are not a default and not a second opinion to add on your own. With them, `model` must be a model of that engine (default: the role’s if it is the same engine, else the engine default) and `effort` falls back to the model’s implicit level if the model does not accept it; conversation_id and isolation are rejected. When fallback_agy is "deepseek" or "opencode-go", that engine also runs automatically if agy cannot (quota, not installed, down).'
 };
 
 const READONLY_PERMISSIONS_SCHEMA = {
   ...PERMISSIONS_SCHEMA,
-  description: 'Permission policy overrides for this call. The subagent is always told not to edit files, and "commands", "network", deny, deny_paths and deny_commands are passed as instructions in its prompt. On the host they are guardrails for the model, NOT barriers: agy runs with --mode plan and --dangerously-skip-permissions, so it can still run commands and write files. When plan or review run in the container (see isolation), the snapshot is read-only, the host is out of reach, and files matching deny_paths are left out of the snapshot, so for them deny_paths becomes a real exclusion. Only sandbox is a real CLI flag on the host (with the limits documented in Known Limitations). The output lists what changed in the git repository of cwd while it ran. Defaults to the persisted policy in .claude/antigravity.json.'
+  description: 'Permission policy overrides for this call. The subagent is always told not to edit files, and "commands", "network", deny, deny_paths and deny_commands are passed as instructions in its prompt. On the host they are guardrails for the model, NOT barriers: agy runs with --mode plan and --dangerously-skip-permissions, so it can still run commands and write files. agy always runs on the host (the read-only container was retired in 3.0.0); with engine "deepseek" or "opencode-go" the call reads a snapshot without the deny_paths files, so for them deny_paths becomes a real exclusion. Only sandbox is a real CLI flag on the host (with the limits documented in Known Limitations). The output lists what changed in the git repository of cwd while it ran. Defaults to the persisted policy in .claude/antigravity.json.'
 };
 
 // BE-037 — `audit` es la excepción deliberada. En Windows `--sandbox`
 // pide UAC, rompe el cwd observado y puede dejar una montura huérfana. En el
-// host, sin sandbox, la auditoría no tiene barrera de escritura (SEC-020); la
-// fase 2 la corre en contenedor cuando puede. Clonar evita quitar el campo de
+// host, sin sandbox, la auditoría no tiene barrera de escritura (SEC-020; BE-185
+// retiró el contenedor en 3.0.0). Clonar evita quitar el campo de
 // las demás tools que todavía lo exponen por compatibilidad.
 const AUDIT_PERMISSIONS_SCHEMA = {
   ...READONLY_PERMISSIONS_SCHEMA,
-  description: 'Permission policy overrides for this audit. sandbox is always forced to false. The subagent is told not to edit files, and commands, network, deny, deny_paths and deny_commands travel as instructions in its prompt. In the container (see isolation) the audit sees a read-only snapshot without the deny_paths files and cannot reach the host. On the host they are guardrails for the model, NOT barriers: it can still run commands and write files. The output lists what changed in the git repository of cwd while it ran.',
+  description: 'Permission policy overrides for this audit. sandbox is always forced to false. The subagent is told not to edit files, and commands, network, deny, deny_paths and deny_commands travel as instructions in its prompt. agy always runs on the host (the read-only container was retired in 3.0.0); with engine "deepseek" or "opencode-go" the audit reads a snapshot without the deny_paths files. On the host they are guardrails for the model, NOT barriers: it can still run commands and write files. The output lists what changed in the git repository of cwd while it ran.',
   properties: Object.fromEntries(
     Object.entries(READONLY_PERMISSIONS_SCHEMA.properties).filter(([key]) => key !== 'sandbox')
   )
@@ -1055,59 +1050,8 @@ const TOOLS = [
     }
   },
   {
-    name: 'agy_lote',
-    description: 'Run atomic tasks in isolated Docker containers, verify each committed result in a no-network Node runner, and audit its exact commit with a different model in a read-only container. Test and audit results are consultative: nothing is merged automatically. Use action "status" to inspect batches. Discarding and integrating remain human actions: integrating (/lagrange:integrar-lote) merges the audited commits into the base branch only with a passing test and an audit PASS on every task.',
-    inputSchema: {
-      type: 'object',
-      properties: {
-        accion: { type: 'string', enum: ['lanzar', 'estado'], description: 'Launch a batch, or report the state of the registered batches.' },
-        aprobacion: { type: 'string', description: 'FEAT-162: with an orchestration open in orquestacion_modo "pedir", the approval id (a_…) the user approved in the console. Call again with exactly the same arguments.' },
-        slug: { type: 'string', description: 'Short name for the batch; it becomes the batch id and names branches and worktrees.' },
-        tareas: {
-          type: 'array',
-          description: 'The atomic tasks, disjoint in files, same shape as fanout. Absolute paths (X:\\ or /mnt/) are rejected: inside the container everything is relative to /trabajo.',
-          items: {
-            type: 'object',
-            properties: {
-              id: { type: 'string', description: 'Unique identifier for the task.' },
-              prompt: { type: 'string', description: 'What this subagent must implement.' },
-              archivos: {
-                type: 'array',
-                items: { type: 'string' },
-                description: 'Repo-relative paths this task may touch. A trailing "/" marks a subtree. Anything the agent writes outside this list is discarded when syncing back, and reported as an anomaly.'
-              },
-              modelo: { type: 'string', description: 'Per-task model override.' },
-              effort: { type: 'string', enum: ['low', 'medium', 'high', 'xhigh'], description: 'Per-task effort override. Unsuffixed Gemini defaults to the configured effort or medium.' },
-              skill: { type: 'string', description: 'Optional name of an installed SKILL (see cast_agent action:"skills"), e.g. "agency-frontend-developer". Its body is injected into this subagent\'s prompt as guidance, between the subagent rules and the task, and subordinate to those rules: it grants no permissions and is not enforced. Not a cast_agent: no identity, thread or memory. The batch is rejected before spending quota if the SKILL is missing, empty or too large.' }
-              , prueba: {
-                type: 'object',
-                description: 'Optional mechanical verification inside the no-network Node runner. Absence is recorded as "no configurada", never PASS.',
-                properties: {
-                  argv: { type: 'array', items: { type: 'string' }, description: 'Command argv without a host shell, e.g. ["node","test/foo.test.js"].' },
-                  timeout_minutes: { type: 'number', description: 'Defaults to 10; maximum 15.' }
-                },
-                required: ['argv']
-              }
-            },
-            required: ['id', 'prompt', 'archivos']
-          }
-        },
-        concurrencia: { type: 'number', description: 'Maximum containers running at once. Defaults to 3, capped at 3.' },
-        modelo: { type: 'string', description: 'Default model for the batch.' },
-        motor: { type: 'string', description: 'Who writes: "antigravity" (default) or "claude@<account>" (FEAT-131): Claude in the same container, with the login of a secondary account declared in motores.cuentas. Never chosen automatically. Requires npm run lotes -- imagenes-claude, login-claude <account> and sondar-claude <account> (probes current for this Claude and Lagrange version). Models are Claude aliases or ids (default "sonnet"); effort is validated per model. The audit still runs on agy: with Gemini exhausted it errors and the batch cannot be integrated until audited.' },
-        modelo_auditor: { type: 'string', description: 'Optional audit model override; must be a different model family from every writer. If omitted (FEAT-158): "claude-sonnet-5-5-medium" when the task\'s writer is Gemini and the Claude/GPT quota group has room, else "gemini-4-hydrogen" at effort high; an Advisor without its own model uses this override or Hydrogen.' },
-        receta: { type: 'string', description: 'FEAT-149 — Recipe for the batch: "<id>" (latest version) or "<id>@v<n>". Recipes are saved from the web console (Tuberías); "clasica" (default) is today\'s pipeline. A recipe can set the writer\'s default skill and prompt template, the repo commands Verify runs after the task test (declared in .lagrange/comandos.json, read from the commit each task started from), and the judge\'s criteria and model. A task\'s own skill and auditor_model win over the recipe\'s.' },
-        effort: { type: 'string', enum: ['low', 'medium', 'high', 'xhigh'], description: 'Default effort for the batch. Unsuffixed Gemini defaults to the configured effort or medium.' },
-        cwd: { type: 'string', description: 'Repository root. Defaults to the current working directory.' },
-        timeout_minutes: { type: 'number', description: 'Per-task timeout. Defaults to 45, capped at 45.' },
-        id: { type: 'string', description: 'With action "status": report only this batch.' }
-      },
-      required: ['accion']
-    }
-  },
-  {
     name: 'agy_plan',
-    description: 'Ask Antigravity to analyze the codebase and generate an architectural or implementation plan without executing modifications. With mode "consultation" (FEAT-181) it returns a short second opinion instead of a plan: a recommendation, why, risks, what would change it and a confidence level. By default (readonly_isolation "auto") it runs in a Docker container over a read-only snapshot of the working tree (uncommitted changes included, gitignored and deny_paths files left out): it cannot write the repository or reach host processes. Without that infrastructure it runs on the host, where it is only asked not to edit (see permissions), and says so in its output. The read-only snapshot omits files >1 MB by default (codigo mode); set LAGRANGE_SNAPSHOT=completo for the full tree, or use isolation "host".',
+    description: 'Ask Antigravity to analyze the codebase and generate an architectural or implementation plan without executing modifications. With mode "consultation" (FEAT-181) it returns a short second opinion instead of a plan: a recommendation, why, risks, what would change it and a confidence level. It runs on the host (the read-only Docker container was retired in 3.0.0), where it is only asked not to edit (see permissions): it can still run commands and write files, and its output lists what changed in the repository.',
     inputSchema: {
       type: 'object',
       properties: {
@@ -1138,11 +1082,7 @@ const TOOLS = [
           description: 'Timeout in minutes. Defaults to 15.'
         },
         permissions: READONLY_PERMISSIONS_SCHEMA,
-        isolation: {
-          type: 'string',
-          enum: ['container', 'host'],
-          description: 'Where this call runs (SEC-020). Omit to follow readonly_isolation (default "auto": a Docker container with a read-only snapshot of the working tree when the confined-batch infrastructure is installed and healthy). "host" runs on the host, where the subagent can run commands and write files; it is refused when readonly_isolation is "container". A conversation_id started on the host cannot be resumed in the container, and vice versa.'
-        },
+
         engine: ENGINE_LECTURA_SCHEMA,
         pedido: PEDIDO_SCHEMA,
         esperar_segundos: ESPERAR_SEGUNDOS_SCHEMA,
@@ -1156,7 +1096,7 @@ const TOOLS = [
   },
   {
     name: 'agy_review',
-    description: 'Ask Antigravity to perform an adversarial or complementary code review of recent changes, diffs, or specific files against guidelines and best practices. By default (readonly_isolation "auto") it runs in a Docker container over a read-only snapshot of the working tree (uncommitted changes included, gitignored and deny_paths files left out): it cannot write the repository or reach host processes. Without that infrastructure it runs on the host, where it is only asked not to edit (see permissions), and says so in its output. The read-only snapshot omits files >1 MB by default (codigo mode); set LAGRANGE_SNAPSHOT=completo for the full tree, or use isolation "host".',
+    description: 'Ask Antigravity to perform an adversarial or complementary code review of recent changes, diffs, or specific files against guidelines and best practices. It runs on the host (the read-only Docker container was retired in 3.0.0), where it is only asked not to edit (see permissions): it can still run commands and write files, and its output lists what changed in the repository.',
     inputSchema: {
       type: 'object',
       properties: {
@@ -1186,11 +1126,7 @@ const TOOLS = [
           description: 'Timeout in minutes. Defaults to 20 (can be increased for large repositories/diffs).'
         },
         permissions: READONLY_PERMISSIONS_SCHEMA,
-        isolation: {
-          type: 'string',
-          enum: ['container', 'host'],
-          description: 'Where this call runs (SEC-020). Omit to follow readonly_isolation (default "auto": a Docker container with a read-only snapshot of the working tree when the confined-batch infrastructure is installed and healthy). "host" runs on the host, where the subagent can run commands and write files; it is refused when readonly_isolation is "container". A conversation_id started on the host cannot be resumed in the container, and vice versa.'
-        },
+
         engine: ENGINE_LECTURA_SCHEMA,
         pedido: PEDIDO_SCHEMA,
         esperar_segundos: ESPERAR_SEGUNDOS_SCHEMA,
@@ -1204,7 +1140,7 @@ const TOOLS = [
   },
   {
     name: 'agy_audit',
-    description: 'Run a skeptical, evidence-based adversarial audit via Antigravity. Two modes: (1) "implementation" — verify an implementation against a plan/spec/ticket, (2) "plan" — verify a proposed plan against the real codebase. Uses structured severity rubric (BLOCKER/MAJOR/MINOR/NOTE) and deterministic verdicts (FAIL/PASS WITH RESERVATIONS/PASS). Much more rigorous and heavyweight than review. On the host, audits have run commands and written files in the audited tree; the container exists for that. By default (readonly_isolation "auto") it runs in a Docker container over a read-only snapshot of the working tree (uncommitted changes included, gitignored and deny_paths files left out): it cannot write the repository or reach host processes. Without that infrastructure it runs on the host, where it is only asked not to edit (see permissions), and says so in its output. Pass the plan text inline (host paths do not exist in the container). The read-only snapshot omits files >1 MB by default (codigo mode); set LAGRANGE_SNAPSHOT=completo for the full tree, or use isolation "host". Default timeout: 25 minutes.',
+    description: 'Run a skeptical, evidence-based adversarial audit via Antigravity. Two modes: (1) "implementation" — verify an implementation against a plan/spec/ticket, (2) "plan" — verify a proposed plan against the real codebase. Uses structured severity rubric (BLOCKER/MAJOR/MINOR/NOTE) and deterministic verdicts (FAIL/PASS WITH RESERVATIONS/PASS). Much more rigorous and heavyweight than review. It runs on the host (the read-only Docker container was retired in 3.0.0), where it is only asked not to edit (see permissions): audits have run commands and written files in the audited tree, and the output lists what changed in the repository. With engine "deepseek" or "opencode-go", pass the plan text inline. Default timeout: 25 minutes.',
     inputSchema: {
       type: 'object',
       properties: {
@@ -1239,11 +1175,7 @@ const TOOLS = [
           description: 'Timeout in minutes. Defaults to 25 (adversarial audits are deep and heavyweight).'
         },
         permissions: AUDIT_PERMISSIONS_SCHEMA,
-        isolation: {
-          type: 'string',
-          enum: ['container', 'host'],
-          description: 'Where this call runs (SEC-020). Omit to follow readonly_isolation (default "auto": a Docker container with a read-only snapshot of the working tree when the confined-batch infrastructure is installed and healthy). "host" runs on the host, where the subagent can run commands and write files; it is refused when readonly_isolation is "container". A conversation_id started on the host cannot be resumed in the container, and vice versa.'
-        },
+
         engine: ENGINE_LECTURA_SCHEMA,
         pedido: PEDIDO_SCHEMA,
         esperar_segundos: ESPERAR_SEGUNDOS_SCHEMA,
@@ -1351,7 +1283,7 @@ const TOOLS = [
   },
   {
     name: 'consola',
-    description: 'FEAT-162 — Orchestrate the Lagrange web console from this session: the board (cards, split, accept, move, notes), batches (prepare, launch, integrate) and recipes, through its REST API, with a plan the user watches live in the console (Orquestación view). Each change is logged with this session\'s name. Permissions depend on orquestacion_modo (set_config / Ajustes): "operar" reads and operates but never launches; "pedir" (default) holds anything at the "ejecutar" level (launching agents or batches, integrating, discarding) until the user approves it in the console; "yolo" does everything without asking — use it carefully. Never available: settings, soul memory, schedules. Actions: status (board + your open orchestration), routes (catalog of routes you may call in the current mode), open {title, steps[]} (open your orchestration; one at a time), steps {steps[]} (update steps: [{id?, text, status: pending|in_progress|done|failed, links?: [{type: card|batch, id}]}]), finish, call {method, route, body} (a console route from routes; a 202 means it waits for approval), wait {type: task|batch|approval|note, id, states[], seconds} (polls until one of those states, or until the user writes a new note, up to 600 s), reply {text, note?} (answer the user in the Orquestación panel), ask {text} (ask the user there; wait with wait type note). The user can write notes in the panel: they reach this session as «Nota del usuario desde la consola» — that IS the user; answer with reply, not with the message tool. status also lists unread notes and the registered agents. While an orchestration is open, batch (launch), fanout and cast_agent (cast, register, unregister, forget, import) obey the same mode: in "pedir" they return a pending approval id; once the user approves it, call the tool again with approval and the same arguments. Open an orchestration before changing anything.',
+    description: 'FEAT-162 — Orchestrate the Lagrange web console from this session: the board (cards, split, accept, move, notes), through its REST API, with a plan the user watches live in the console (Orquestación view). Each change is logged with this session\'s name. Permissions depend on orquestacion_modo (set_config / Ajustes): "operar" reads and operates but never launches; "pedir" (default) holds anything at the "ejecutar" level (launching agents, integrating, discarding) until the user approves it in the console; "yolo" does everything without asking — use it carefully. Never available: settings, soul memory, schedules. Actions: status (board + your open orchestration), routes (catalog of routes you may call in the current mode), open {title, steps[]} (open your orchestration; one at a time), steps {steps[]} (update steps: [{id?, text, status: pending|in_progress|done|failed, links?: [{type: card, id}]}]), finish, call {method, route, body} (a console route from routes; a 202 means it waits for approval), wait {type: task|approval|note, id, states[], seconds} (polls until one of those states, or until the user writes a new note, up to 600 s), reply {text, note?} (answer the user in the Orquestación panel), ask {text} (ask the user there; wait with wait type note). The user can write notes in the panel: they reach this session as «Nota del usuario desde la consola» — that IS the user; answer with reply, not with the message tool. status also lists unread notes and the registered agents. While an orchestration is open, fanout and cast_agent (cast, register, unregister, forget, import) obey the same mode: in "pedir" they return a pending approval id; once the user approves it, call the tool again with approval and the same arguments. Open an orchestration before changing anything.',
     inputSchema: {
       type: 'object',
       properties: {
@@ -1363,8 +1295,8 @@ const TOOLS = [
         metodo: { type: 'string', enum: ['GET', 'POST'], description: 'call: HTTP method.' },
         ruta: { type: 'string', description: 'call: a route from the catalog, e.g. "/api/tarjetas" or "/api/tarjetas/t_x/partir".' },
         cuerpo: { type: 'object', description: 'call (POST): JSON body.' },
-        tipo: { type: 'string', enum: ['tarea', 'lote', 'aprobacion', 'nota'], description: 'wait: what to wait for (note: the next note from the user).' },
-        id: { type: 'string', description: 'wait: the task, batch or approval id.' },
+        tipo: { type: 'string', enum: ['tarea', 'aprobacion', 'nota'], description: 'wait: what to wait for (note: the next note from the user).' },
+        id: { type: 'string', description: 'wait: the task or approval id.' },
         estados: { type: 'array', items: { type: 'string' }, description: 'wait: target states (e.g. ["ok","error"]); empty = any change of known state.' },
         segundos: { type: 'number', description: 'wait: cap in seconds (1-600, default 120).' }
       },
@@ -1549,15 +1481,11 @@ const TOOLS = [
           additionalProperties: { type: ['string', 'null'], pattern: '^(claude@[a-z0-9][a-z0-9-]{0,31}|deepseek|opencode-go|antigravity)$' },
           description: 'FEAT-205/206 — fallback_agy per role: { "<role>": destination | null }. A role without a key inherits: alma:<x> → alma → fallback_agy, consolidar:<x> → consolidar → fallback_agy, cast:<x> → cast → fallback_agy; texto, audit, review and plan inherit fallback_agy. null means "no fallback for this role" even with a global one, and it also stops the agy retry of a soul on opencode-go. Each role accepts what its path can run: texto, alma* and consolidar* any destination; audit, review and plan "deepseek", "opencode-go" or "antigravity"; cast* "claude@<account>" or "antigravity" (only read-only casts fall back). research, run, imagen and voz have no fallback. A destination cannot be the role’s effective engine, nor claude@ for a role on claude: the write is rejected. A claude@<account> must be in motores.cuentas and not "principal". Replaces the whole map (to clear one role, send the map with that role set to null); null removes it. Global only. The terminal edits it per role in Motores → Roles.'
         },
-        readonly_isolation: {
-          type: 'string',
-          enum: ['auto', 'container', 'host'],
-          description: 'SEC-020 — Where plan, review and audit run. "auto" (default): in a Docker container (the confined-batch infrastructure) when it is installed and healthy; once it has worked on this machine, auto never falls back to the host again (a broken setup is an error). "container": always container, error if unavailable. "host": run on the host as before (the subagent can run commands and write files). The LAGRANGE_SOLO_LECTURA environment variable overrides it.'
-        },
+
         agy_modo: {
           type: 'string',
           enum: ['auto', 'manual'],
-          description: 'FEAT-191 — Who launches agy. "auto" (default): Lagrange launches it when a tool needs it. "manual": Lagrange never launches agy (no agy_* model calls, batches, judge, Telegram bot, isolation probes or /usage refresh); tools with fallback_agy fall back to it, audit/review/plan can use engine "opencode-go" or "deepseek", and the user runs agy in their own terminal. Meant for an account that already got a Google warning for automated use. The LAGRANGE_AGY_MODO=manual environment variable also forces it. Global only.'
+          description: 'FEAT-191 — Who launches agy. "auto" (default): Lagrange launches it when a tool needs it. "manual": Lagrange never launches agy (no agy_* model calls, fan-outs, Telegram bot, isolation probes or /usage refresh); tools with fallback_agy fall back to it, audit/review/plan can use engine "opencode-go" or "deepseek", and the user runs agy in their own terminal. Meant for an account that already got a Google warning for automated use. The LAGRANGE_AGY_MODO=manual environment variable also forces it. Global only.'
         },
         agy_auto_recoger: {
           type: ['boolean', 'null'],
@@ -1566,11 +1494,11 @@ const TOOLS = [
         orquestacion_modo: {
           type: 'string',
           enum: ['operar', 'pedir', 'yolo'],
-          description: 'FEAT-162 — What a session driving the web console through the `console` tool may do. "operar": read and operate (create, move, split, notes), never launch. "pedir" (default): anything at the "ejecutar" level (launching agents or batches, integrating, discarding) waits for the user\'s approval in the console. "yolo": everything except settings, soul memory and schedules — no approval, at your own risk. Global only.'
+          description: 'FEAT-162 — What a session driving the web console through the `console` tool may do. "operar": read and operate (create, move, split, notes), never launch. "pedir" (default): anything at the "ejecutar" level (launching agents, integrating, discarding) waits for the user\'s approval in the console. "yolo": everything except settings, soul memory and schedules — no approval, at your own risk. Global only.'
         },
         background_toasts: {
           type: 'string',
-          description: 'FEAT-135 / FEAT-194 - Which background toasts the host UI shows: "all" (default), "none", or a comma-separated list of fanout, lotes, cuota, mensajes, informes. fanout/lotes: a fan-out or batch started elsewhere finished; cuota: an exhausted quota window freed up, or this account crossed 90 % of its 5-hour window; mensajes: a new message reached the band (phone or another agent); informes: a manual agy request report is ready in this project.'
+          description: 'FEAT-135 / FEAT-194 - Which background toasts the host UI shows: "all" (default), "none", or a comma-separated list of fanout, cuota, mensajes, informes. fanout: a fan-out started elsewhere finished; cuota: an exhausted quota window freed up, or this account crossed 90 % of its 5-hour window; mensajes: a new message reached the band (phone or another agent); informes: a manual agy request report is ready in this project.'
         },
         fanout_progress_log: {
           type: 'boolean',
@@ -2681,7 +2609,7 @@ const { offloadLargePrompt, PROMPT_ARG_LIMIT } = require('./prompt-offload.js');
 const RESUMEN_UMBRAL_PRO = 700 * 1024;
 const MODELO_RESUMEN_LARGO = MODELO_GEMINI;
 const ESFUERZO_RESUMEN_LARGO = 'medium';
-/** FEAT-190 — El esfuerzo por defecto de `agy_audit` y del Juez de lotes: lo único en `high`. */
+/** FEAT-190 — El esfuerzo por defecto de `agy_audit`: lo único en `high`. */
 const ESFUERZO_AUDITORIA = 'high';
 
 /**
@@ -2736,32 +2664,6 @@ function opcionesDeEjecucion(contexto, tool) {
     signal: contexto && contexto.signal,
     traceId: siguienteTrazaAgy(`${tool}:${pedido}`)
   };
-}
-
-// SEC-020 fase 2 — agy_plan / agy_review / agy_audit en contenedor.
-// El bloque va ANTES del prompt de la tool: dice dónde está el agente y qué no
-// va a poder hacer, para que no gaste el turno intentando correr la suite.
-const PREFIJO_ENTORNO_AISLADO = `[ENTORNO AISLADO]
-You are running inside an isolated container with no access to the host machine. /trabajo is a READ-ONLY snapshot of the project's working tree, including uncommitted changes and new files. There is no .git: the branch, status, recent log and diffs are in /trabajo/.lagrange-auditoria/ (estado.txt, log.txt, diff-sin-commitear.patch, diff-rama.patch). Do not install dependencies or run the test suite: there is no node_modules and the disk is read-only; the caller already ran the tests. Host paths such as C:\\... do not exist here: plans and specs must come in this request, and repository files are under /trabajo by their relative path. Files matching the deny_paths policy were left out of the snapshot on purpose. Files >1 MB may also be omitted in codigo mode; they are listed in estado.txt under "# omitidos por tamaño" (set LAGRANGE_SNAPSHOT=completo to include them).
-[END ENTORNO AISLADO]
-
-`;
-
-let ejecutorSoloLecturaMemo = null;
-function ejecutorSoloLectura() {
-  if (!ejecutorSoloLecturaMemo) {
-    // LAGRANGE_WSL_BIN: solo para tests (un binario inexistente = Docker ausente).
-    const wslBin = process.env.LAGRANGE_WSL_BIN || 'wsl';
-    ejecutorSoloLecturaMemo = soloLectura.crearEjecutorSoloLectura({
-      docker: lotesDocker.crearDocker({ wslBin }),
-      aWsl: lotesDocker.crearTraductorDeRutas({ wslBin }),
-      // FEAT-202 S6 (D8) — El contenedor de solo lectura también pasa por la puerta.
-      ejecutarStdin: (bin, prompt, cliArgs, opciones) => lanzarAgyStdin({ herramienta: 'lectura-contenedor', perfil: 'lectura' }, bin, prompt, cliArgs, opciones),
-      terminarCliente: terminateTree,
-      log: (m) => process.stderr.write(`[solo-lectura] ${m}\n`)
-    });
-  }
-  return ejecutorSoloLecturaMemo;
 }
 
 // FEAT-167/176 — El esfuerzo de lectura por API: desde FEAT-202 S3 es el defecto del rol (`ESFUERZO_DEL_ROL` en
@@ -2876,7 +2778,7 @@ ${antes}
 ${lineaAislamiento}${lineaReintentos}
 
 ${cambiosRepo}`,
-    modoTexto: decision.modo === 'contenedor' ? '`plan` in an isolated container' : '`plan` (no edits requested, not enforced)',
+    modoTexto: '`plan` (no edits requested, not enforced)',
     aviso: decision.modo === 'host' && /^⚠️/.test(decision.aviso || '') ? decision.aviso : null
   };
 }
@@ -2893,12 +2795,7 @@ ${cambiosRepo}`,
  * respuesta con `respuestaDeDeepseek`, sin registrar el uso como de agy.
  */
 async function ejecutarSoloLectura({ herramienta, args, config, perms, prompt, cliArgs, lz, timeoutMin, contexto }) {
-  // FEAT-180 — El contenedor recibe el modelo y el esfuerzo de la CLI (null al retomar);
-  // el preflight, el del hilo; el uso, el que se muestra.
-  const modelo = lz.modeloParaCli;
-  const effort = lz.esfuerzoParaCli;
-  // FEAT-190 — El contenedor no pasa por executeAgy: un esfuerzo que el modelo no admite
-  // (xhigh con 3.8) se rechaza acá, antes de montar la instantánea y la red.
+  // FEAT-190 — Un esfuerzo que el modelo no admite (xhigh con 3.8) se rechaza acá, antes de lanzar agy.
   const cwdVigilado = args.cwd || process.cwd();
   // FEAT-202 S3 (D1, D11) — El motor de la llamada: `engine`, el rol (`motores.roles.audit|review|plan`) o agy. Un
   // motor de API corre el bucle de lectura por `despacharLectura` y es fijo (no cae a agy). FEAT-176 — El mismo
@@ -2943,11 +2840,9 @@ async function ejecutarSoloLectura({ herramienta, args, config, perms, prompt, c
   if (problemaEsfuerzo) {
     return { result: { success: false, error: problemaEsfuerzo }, pie: 'Isolation: none (nothing was launched)', modoTexto: '`plan`', aviso: null };
   }
-  const ej = ejecutorSoloLectura();
-  // FEAT-202 S3 (D2) — El aislamiento como paso del núcleo; para agy es `decidir` de siempre, con su marca.
-  const preparado = await prepararAislamiento(motores.motorPorId('antigravity'), { rol, isolation: args.isolation, denyPaths: perms.deny_paths }, {
-    config, decidir: soloLectura.decidir, env: process.env, raiz: ej.raiz, comprobar: ej.comprobar
-  });
+  // FEAT-202 S3 (D2) — El aislamiento como paso del núcleo. BE-185: para agy, el host siempre; un `isolation` que no
+  // sea "host" se rechaza (el contenedor se retiró en 3.0.0).
+  const preparado = await prepararAislamiento(motores.motorPorId('antigravity'), { rol, isolation: args.isolation, denyPaths: perms.deny_paths });
   const decision = preparado.ok ? preparado : { error: preparado.motivo };
   if (decision.error) {
     return { result: { success: false, error: decision.error }, pie: 'Isolation: none (nothing was launched)', modoTexto: '`plan`', aviso: null };
@@ -2955,20 +2850,6 @@ async function ejecutarSoloLectura({ herramienta, args, config, perms, prompt, c
   const fotoAntes = fotoDelRepo(cwdVigilado);
   let lineaAislamiento = null;
   const intentar = async () => {
-    if (decision.modo === 'contenedor') {
-      const res = await ej.correr({
-        // Medido en el canario: sin esto, run_command corre en ~/.gemini/…/scratch
-        // y el agente no encuentra el proyecto (BE-023, ahora dentro del contenedor).
-        herramienta, repo: cwdVigilado, prompt: PREFIJO_ENTORNO_AISLADO + frameTaskWithWorkingDirectory(prompt, '/trabajo'), modelo, effort,
-        conversationId: args.conversation_id || null, timeoutMinutes: timeoutMin, denyPaths: perms.deny_paths,
-        ...opcionesDeEjecucion(contexto, herramienta)
-      });
-      const a = res.aislamiento;
-      lineaAislamiento = a
-        ? `Isolation: container \`${a.id}\` (read-only snapshot of the working tree: ${a.archivos} files, ${a.excluidos} left out by deny_paths${a.omitidosPorTamano ? `, ${a.omitidosPorTamano} >1 MB left out (${(a.bytesOmitidos / 1048576).toFixed(1)} MB)` : ''}${a.noCopiados ? `, ${a.noCopiados} locked/unreadable` : ''}; mode ${a.modoSnapshot || 'codigo'}${a.aviso ? `; ${a.aviso}` : ''}; the host repo was not mounted; setup ${a.segundosPreparacion}s; set LAGRANGE_SNAPSHOT=completo for the full tree; see .lagrange-auditoria/estado.txt)`
-        : 'Isolation: container (not started)';
-      return res;
-    }
     lineaAislamiento = `Isolation: host — ${decision.aviso}`;
     return lanzarAgy({ herramienta, perfil: 'lectura' }, cliArgs, { cwd: args.cwd, timeoutMinutes: timeoutMin, ...opcionesDeEjecucion(contexto, herramienta) });
   };
@@ -3022,7 +2903,7 @@ async function ejecutarSoloLectura({ herramienta, args, config, perms, prompt, c
   return {
     result,
     pie: `${lineaAislamiento}${lineaReintentos}\n\n${cambiosRepo}`,
-    modoTexto: decision.modo === 'contenedor' ? '`plan` in an isolated container' : '`plan` (no edits requested, not enforced)',
+    modoTexto: '`plan` (no edits requested, not enforced)',
     aviso: decision.modo === 'host' && /^⚠️/.test(decision.aviso || '') ? decision.aviso : null
   };
 }
@@ -3445,7 +3326,7 @@ async function correrRunPorApi({ args, config, ruta, timeoutMin, contexto, reque
 /** FEAT-191 — El nombre visible de cada tool en el aviso del modo manual. */
 const ETIQUETAS_AGY = {
   agy_run: 'Run', agy_research: 'Research', agy_image: 'Image', agy_fanout: 'Fanout',
-  agy_voice_stream: 'Voice Stream', agy_lote: 'Batch', cast_agent: 'Cast Agent', alma: 'Soul',
+  agy_voice_stream: 'Voice Stream', cast_agent: 'Cast Agent', alma: 'Soul',
   agy_audit: 'Audit', agy_review: 'Review', agy_plan: 'Plan'
 };
 
@@ -3956,8 +3837,8 @@ async function handleToolCall(name, args, contexto = {}) {
         content: [
           {
             type: 'text',
-            text: `Engines (FEAT-202):\n${lineasMotores.join('\n')}\n\nAntigravity CLI Status:\n- Binary: ${AGY_BIN}\n- Version/Info: ${version || 'Available'}\n- Agy mode: ${agyModo.enModoManual() ? 'manual (FEAT-191: Lagrange never launches agy; run it yourself)' : 'auto'}\n- OS: ${process.platform} (${process.arch})\n- Default Model: ${config.defaultModel || '(none: agy uses its own /model)'}\n- Default Effort: ${config.defaultEffort ? `${config.defaultEffort} (only for Gemini models without an effort suffix)` : '(none: agy decides)'}\n- Default Timeout: ${config.defaultTimeoutMinutes}m\n- Permissions Policy:\n  * Allow: [${p.allow.join(', ')}]\n  * Deny: [${p.deny.join(', ') || 'none'}]\n  * Denied Paths: [${p.deny_paths.join(', ')}]\n  * Denied Commands: [${p.deny_commands.join(', ')}]\n  * Sandbox Mode: ${p.sandbox ? 'enabled' : 'disabled'}\n- Read-only isolation (plan/review/audit): ${soloLectura.modoConfigurado(config)}${soloLectura.hayMarca(soloLectura.raizPorDefecto()) ? ' (the container has worked here: auto never falls back to the host)' : ' (container not verified on this machine yet: auto may run on the host, with a warning)'}
-- Snapshot mode: ${soloLectura.modoSnapshotConfigurado()} (files >1 MB are omitted in codigo; set LAGRANGE_SNAPSHOT=completo for the full tree)\n- Active Config File: ${config.configFile || 'none (using defaults)'}\n- Ready to execute subagent tasks.`
+            text: `Engines (FEAT-202):\n${lineasMotores.join('\n')}\n\nAntigravity CLI Status:\n- Binary: ${AGY_BIN}\n- Version/Info: ${version || 'Available'}\n- Agy mode: ${agyModo.enModoManual() ? 'manual (FEAT-191: Lagrange never launches agy; run it yourself)' : 'auto'}\n- OS: ${process.platform} (${process.arch})\n- Default Model: ${config.defaultModel || '(none: agy uses its own /model)'}\n- Default Effort: ${config.defaultEffort ? `${config.defaultEffort} (only for Gemini models without an effort suffix)` : '(none: agy decides)'}\n- Default Timeout: ${config.defaultTimeoutMinutes}m\n- Permissions Policy:\n  * Allow: [${p.allow.join(', ')}]\n  * Deny: [${p.deny.join(', ') || 'none'}]\n  * Denied Paths: [${p.deny_paths.join(', ')}]\n  * Denied Commands: [${p.deny_commands.join(', ')}]\n  * Sandbox Mode: ${p.sandbox ? 'enabled' : 'disabled'}
+- Snapshot mode: ${modoSnapshotConfigurado()} (files >1 MB are omitted in codigo; set LAGRANGE_SNAPSHOT=completo for the full tree)\n- Active Config File: ${config.configFile || 'none (using defaults)'}\n- Ready to execute subagent tasks.`
           }
         ]
       };
@@ -3975,11 +3856,9 @@ async function handleToolCall(name, args, contexto = {}) {
       if (args.permissions !== undefined) updates.permissions = args.permissions;
       if (args.fanout_statusline !== undefined) updates.fanout_statusline = args.fanout_statusline;
       if (args.fanout_statusline_delegate !== undefined) updates.fanout_statusline_delegate = args.fanout_statusline_delegate;
+      // BE-185 — El contenedor de solo lectura se retiró en 3.0.0: la clave se rechaza, no se ignora en silencio.
       if (args.readonly_isolation !== undefined) {
-        if (!['auto', 'container', 'host'].includes(args.readonly_isolation)) {
-          return { isError: true, content: [{ type: 'text', text: `readonly_isolation inválido: "${args.readonly_isolation}" (auto | container | host).` }] };
-        }
-        updates.readonly_isolation = args.readonly_isolation;
+        return { isError: true, content: [{ type: 'text', text: 'readonly_isolation se retiró en 3.0.0: el contenedor de solo lectura ya no existe y agy corre siempre en el host. Sacá la clave.' }] };
       }
       if (args.agy_modo !== undefined) {
         if (!['auto', 'manual'].includes(args.agy_modo)) {
@@ -4074,7 +3953,7 @@ async function handleToolCall(name, args, contexto = {}) {
           {
             type: 'text',
             text: `Antigravity configuration updated successfully (${scope} scope in ${result.targetFile}):\n- Agy mode: ${result.config.agy_modo === 'manual' ? 'manual' : 'auto'}\n- Agy auto-collect: ${result.config.agy_auto_recoger ? 'on' : 'off'}\n- Default Model: ${result.config.model || '(cli default)'}\n- Default Effort: ${result.config.effort || '(none: agy decides)'}\n- Default Timeout: ${result.config.timeout_minutes || 15}m\n- Fanout statusline: ${result.config.fanout_statusline === false ? 'disabled' : 'enabled'}
-- Read-only isolation (plan/review/audit): ${result.config.readonly_isolation || 'auto'}\n- Voicebox: autostart ${result.config.voicebox_autostart === false ? 'off' : 'on'}, idle unload ${result.config.voicebox_idle_unload_minutes ?? 10}m, idle shutdown ${result.config.voicebox_idle_shutdown_minutes ?? 30}m, statusline ${result.config.statusline_voicebox === false ? 'off' : 'on'}${result.config.voicebox_url ? `, url ${result.config.voicebox_url}` : ''}${result.config.voicebox_port ? `, port ${result.config.voicebox_port}` : ''}${result.config.voicebox_server_exe ? `, exe ${result.config.voicebox_server_exe}` : ''}${result.config.voz_por_perfil ? `, voz_por_perfil ${JSON.stringify(result.config.voz_por_perfil)}` : ''}${result.config.omnivoice_class_temperature !== undefined ? `, omnivoice class_temperature ${result.config.omnivoice_class_temperature}` : ''}${voiceSetupSummary}${identidadSummary}${motoresSummary}\n- Permissions:${JSON.stringify(result.config.permissions || {}, null, 2)}`
+- Voicebox: autostart ${result.config.voicebox_autostart === false ? 'off' : 'on'}, idle unload ${result.config.voicebox_idle_unload_minutes ?? 10}m, idle shutdown ${result.config.voicebox_idle_shutdown_minutes ?? 30}m, statusline ${result.config.statusline_voicebox === false ? 'off' : 'on'}${result.config.voicebox_url ? `, url ${result.config.voicebox_url}` : ''}${result.config.voicebox_port ? `, port ${result.config.voicebox_port}` : ''}${result.config.voicebox_server_exe ? `, exe ${result.config.voicebox_server_exe}` : ''}${result.config.voz_por_perfil ? `, voz_por_perfil ${JSON.stringify(result.config.voz_por_perfil)}` : ''}${result.config.omnivoice_class_temperature !== undefined ? `, omnivoice class_temperature ${result.config.omnivoice_class_temperature}` : ''}${voiceSetupSummary}${identidadSummary}${motoresSummary}\n- Permissions:${JSON.stringify(result.config.permissions || {}, null, 2)}`
           }
         ]
       };
@@ -4240,134 +4119,6 @@ async function handleToolCall(name, args, contexto = {}) {
       }
 
       return { content: [{ type: 'text', text: texto }] };
-    }
-
-    case 'agy_lote': {
-      const decir = t => ({ content: [{ type: 'text', text: t }] });
-      const fallar = t => ({ isError: true, content: [{ type: 'text', text: t }] });
-
-      // El registro vive junto al resto del estado del bridge. `paths.js` es
-      // ESM y esto es CommonJS: mismo import dinámico que telegram_bridge_status.
-      let rutasBridge;
-      try {
-        const { pathToFileURL } = require('node:url');
-        rutasBridge = await import(pathToFileURL(path.join(__dirname, '..', 'telegram-bridge', 'paths.js')).href);
-      } catch (err) {
-        return fallar(`No se pudo cargar telegram-bridge/paths.js: ${err.message}`);
-      }
-      const registro = crearRegistro({ dir: rutasBridge.resolveBridgeDataDir() });
-      const raizCopias = path.join(
-        process.env.LOCALAPPDATA || path.join(os.homedir(), 'AppData', 'Local'),
-        'lagrange', 'lotes'
-      );
-
-      // FEAT-149 F4b — Una tarea que espera a un humano: responde el usuario desde la consola, nunca la sesión.
-      const textoEsperaHumana = (lote) => {
-        const esperan = (lote.tareas || []).filter((t) => t.humano && t.humano.estado === 'esperando');
-        if (!esperan.length) return '';
-        // F4c — Una tarea que espera por un conflicto al juntar sus ramas: qué chocó y las dos respuestas de más.
-        const conflictos = esperan.filter((t) => t.conflicto && t.conflicto.commit)
-          .map((t) => `\`${t.id}\` (ramas ${t.conflicto.ramas.join(', ')} en ${t.conflicto.archivos.slice(0, 5).map((a) => `\`${a}\``).join(', ')})`);
-        return `\nEsperan una respuesta del usuario: ${esperan.map((t) => `\`${t.id}\``).join(', ')}. Responde él desde la consola web `
-          + '(Tuberías: corregir con indicaciones, aprobar o cancelar); el lote se reanuda solo. No respondas por él.\n'
-          + (conflictos.length ? `Conflicto al juntar ramas: ${conflictos.join('; ')}. Además puede seguir sin las ramas que chocaron, o resolverlo a mano en la carpeta de la tarea y avisar «ya lo resolví».\n` : '');
-      };
-
-      const pintarLote = (lote) => {
-        let t = `### Lote \`${lote.id}\` — ${lote.estado}\n\n`;
-        t += `- Repo: \`${lote.repo}\`\n- Rama base: \`${lote.ramaBase}\`\n- Creado: ${lote.creado}\n`;
-        // FEAT-131 — Quién escribió: agy, o Claude con la cuenta del lote.
-        t += `- Motor: ${lote.motor ? `\`${lote.motor}\`` : 'agy'}\n\n`;
-        t += `| Tarea | Rama | Estado | Commit | Pruebas | Auditoría | Anomalías |\n|---|---|---|---|---|---|---|\n`;
-        for (const tarea of lote.tareas) {
-          t += `| \`${tarea.id}\`${tarea.skill ? ` (skill \`${tarea.skill}\`)` : ''} | \`${tarea.rama || '—'}\` | ${tarea.estado} | ${tarea.commit ? tarea.commit.slice(0, 8) : '—'} | ${tarea.prueba?.estado || '—'} | ${tarea.auditoria?.veredicto || tarea.auditoria?.estado || '—'} | ${(tarea.anomalias || []).length} |\n`;
-        }
-        const conAnomalias = lote.tareas.filter(x => (x.anomalias || []).length);
-        if (conAnomalias.length) {
-          t += `\n**Anomalías** (lo que la sincronización descartó):\n`;
-          for (const tarea of conAnomalias) {
-            for (const a of tarea.anomalias.slice(0, 10)) t += `- \`${tarea.id}\` · \`${a.ruta}\`: ${a.motivo}\n`;
-          }
-        }
-        const errores = lote.tareas.filter(x => x.error);
-        if (errores.length) {
-          t += `\n**Errores:**\n`;
-          for (const tarea of errores) t += `- \`${tarea.id}\`: ${tarea.error}\n`;
-        }
-        const revisadas = lote.tareas.filter(x => x.prueba?.estado && x.prueba.estado !== 'pendiente');
-        if (revisadas.length) {
-          t += `\n**Verificación mecánica:**\n`;
-          for (const tarea of revisadas) {
-            const p = tarea.prueba;
-            t += `- \`${tarea.id}\`: ${p.estado}${p.exitCode == null ? '' : ` (exit ${p.exitCode})`}${p.salidaTruncada ? ' · salida truncada' : ''}\n`;
-          }
-        }
-        const auditadas = lote.tareas.filter(x => x.auditoria?.estado === 'completa' || x.auditoria?.estado === 'error');
-        for (const tarea of auditadas) {
-          const a = tarea.auditoria;
-          t += `\n**Auditoría \`${tarea.id}\` — ${a.veredicto || a.estado}** (${a.modelo || 'modelo desconocido'})\n\n`;
-          if (a.reporte) t += `${a.reporte}\n`;
-          else if (a.error) t += `${a.error}\n`;
-        }
-        return t;
-      };
-
-      if (args.accion === 'estado') {
-        registro.marcarInterrumpidos();
-        if (args.id) {
-          const lote = registro.leer(args.id);
-          if (!lote) return fallar(`No hay ningún lote con id \`${args.id}\`.`);
-          // FEAT-108 — Integrar lo decide un humano: acá solo se dice si se puede y cómo.
-          const puerta = evaluarIntegrable(lote);
-          const integrar = lote.estado !== 'para revisar' ? ''
-            : puerta.ok
-              ? `\nIntegrarlo en \`${lote.ramaBase}\` (prueba verde y PASS en cada tarea): \`/lagrange:integrar-lote ${lote.id}\`\n`
-              : `\nNo se puede integrar: ${puerta.motivos.join('; ')}.\n`;
-          return decir(pintarLote(lote) + integrar + textoEsperaHumana(lote) + `\nDescartarlo (borra worktrees y ramas): \`npm run lotes -- descartar ${lote.id}\`\n`);
-        }
-        const lotes = registro.listar();
-        if (!lotes.length) return decir('No hay lotes registrados todavía.');
-        let t = `### Lotes — ${lotes.length}\n\n| Lote | Estado | Tareas | Creado |\n|---|---|---|---|\n`;
-        for (const lote of lotes) {
-          const ok = lote.tareas.filter(x => x.commit).length;
-          t += `| \`${lote.id}\` | ${lote.estado} | ${ok}/${lote.tareas.length} con commit | ${lote.creado} |\n`;
-        }
-        return decir(t + `\nDetalle de uno: \`batch\` con \`action: "status"\` e \`id\`.\n`);
-      }
-
-      // ---- lanzar ----
-      const repoPath = args.cwd || process.cwd();
-      const slug = String(args.slug || '').trim();
-      const servicio = crearServicioLotes({
-        registro,
-        config,
-        // FEAT-107 — Con un grupo agotado (escritor o auditor), el lote no arranca.
-        revisarCuota: (modelo) => cuotaAgy.cuotaDeModelo(modelo),
-        // FEAT-158 — El Juez por defecto con presupuesto (Sonnet si el grupo Claude/GPT tiene margen).
-        elegirJuez: elegirJuezPorCuota,
-        ejecutarStream: executeAgyStreaming, // D8: excepción agy_lote
-        ejecutarStdin: executeAgyStdin, // D8: excepción agy_lote
-        terminarCliente: terminateTree,
-        registrarUso: recordUsage,
-        // FEAT-131 — Las tareas con Claude registran su cuenta y su cuota de 5 h.
-        registrarLlamada: (llamada) => almacenUso.registrarLlamada(llamada),
-        dirDatos: rutasBridge.resolveBridgeDataDir(),
-        raizCopias
-      });
-      try {
-        const lote = await servicio.lanzarYEsperar({ ...args, cwd: repoPath, slug });
-        let texto = pintarLote(lote);
-        texto += `\nPruebas y auditorías son evidencia consultiva. Nada fue integrado automáticamente.\n`;
-        const puerta = evaluarIntegrable(lote);
-        if (puerta.ok) texto += `\nIntegrarlo, si el usuario lo decide: \`/lagrange:integrar-lote ${slug}\`\n`;
-        else if (lote.estado === 'para revisar') texto += `\nNo se puede integrar: ${puerta.motivos.join('; ')}.\n`;
-        texto += textoEsperaHumana(lote);
-        texto += `\nDescartar todo (borra worktrees y ramas): \`npm run lotes -- descartar ${slug}\`\n`;
-        return decir(texto);
-      } catch (err) {
-        return fallar(`No se pudo lanzar el lote: ${lotesDocker.sanitizarSalida(err.message).slice(0, 500)}`);
-      }
-
     }
 
     case 'alma': {
@@ -5053,16 +4804,6 @@ async function handleToolCall(name, args, contexto = {}) {
       const lz = resolverLanzamientoAgy(args, config);
       if (lz.error) return errorAntesDeLanzar(lz.error);
 
-      // BE-178 — Un hilo del contenedor de solo lectura no existe en el host.
-      if (args.conversation_id) {
-        const registroHilos = soloLectura.crearRegistroHilos(soloLectura.raizPorDefecto());
-        if (registroHilos.obtener(args.conversation_id)) {
-          return errorAntesDeLanzar(
-            `El hilo ${args.conversation_id} nació en el contenedor de solo lectura de plan/review/audit; `
-            + 'run corre en el host y no puede retomarlo. Empezá un hilo nuevo con el texto del plan.'
-          );
-        }
-      }
 
       // FEAT-179 — Sin cuota en el grupo, falla enseguida: agy_run no tiene suplente.
       const pre = await preflightCuotaAgy(lz, { signal: contexto && contexto.signal });
@@ -5459,7 +5200,7 @@ async function handleToolCall(name, args, contexto = {}) {
       cliArgs.push('-p', promptFinal);
 
       const timeoutMin = args.timeout_minutes || config.defaultTimeoutMinutes || 15;
-      // SEC-020 — En contenedor si se puede (fase 2); la foto de git, siempre (fase 1).
+      // SEC-020 — En el host (BE-185 retiró el contenedor en 3.0.0); la foto de git, siempre (fase 1).
       const lectura = await ejecutarSoloLectura({
         herramienta: 'agy_plan', args, config, perms, prompt: promptFinal, cliArgs,
         lz, timeoutMin, contexto
@@ -5561,7 +5302,7 @@ async function handleToolCall(name, args, contexto = {}) {
       cliArgs.push('-p', promptFinal);
 
       const timeoutMin = args.timeout_minutes || 25;
-      // SEC-020 — En contenedor si se puede (fase 2); la foto de git, siempre (fase 1).
+      // SEC-020 — En el host (BE-185 retiró el contenedor en 3.0.0); la foto de git, siempre (fase 1).
       const lectura = await ejecutarSoloLectura({
         herramienta: 'agy_audit', args, config, perms, prompt: promptFinal, cliArgs,
         lz, timeoutMin, contexto
@@ -5649,7 +5390,7 @@ Provide specific findings with file paths, line numbers, issue descriptions, and
       cliArgs.push('-p', promptFinal);
 
       const timeoutMin = args.timeout_minutes || 20;
-      // SEC-020 — En contenedor si se puede (fase 2); la foto de git, siempre (fase 1).
+      // SEC-020 — En el host (BE-185 retiró el contenedor en 3.0.0); la foto de git, siempre (fase 1).
       const lectura = await ejecutarSoloLectura({
         herramienta: 'agy_review', args, config, perms, prompt: promptFinal, cliArgs,
         lz, timeoutMin, contexto
@@ -6229,7 +5970,7 @@ function clienteMensajes() {
 }
 
 // FEAT-162 F3 — Las herramientas que pasan por la política de la orquestación, y el buzón de esta sesión.
-const POLITICA_HERRAMIENTAS = new Set(['agy_lote', 'agy_fanout', 'cast_agent']);
+const POLITICA_HERRAMIENTAS = new Set(['agy_fanout', 'cast_agent']);
 function sesionDeBuzon() {
   try { return clienteMensajes().sesionId(); } catch { return null; }
 }
@@ -6382,7 +6123,7 @@ rl.on('line', async (line) => {
           requestsActivos.set(id, contextoRequest);
         }
         try {
-          // FEAT-162 F3 — agy_lote, agy_fanout y cast_agent pasan por el modo de una orquestación abierta.
+          // FEAT-162 F3 — agy_fanout y cast_agent pasan por el modo de una orquestación abierta.
           const correr = () => handleToolCall(name, toolArgs || {}, contextoRequest || { requestId: id, meta });
           const result = POLITICA_HERRAMIENTAS.has(name)
             ? await require('./lib/politica-herramientas.js').conPolitica(name, toolArgs || {}, correr, { sesion: sesionDeBuzon() })

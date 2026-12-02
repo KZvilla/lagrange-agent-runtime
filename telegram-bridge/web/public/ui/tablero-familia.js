@@ -40,10 +40,9 @@ export const MarcaFamilia = ({ texto }) => (texto ? html`<span class="marca-fami
 
 /**
  * La tira del detalle. `f` sale de `familiaDe`; `abrir(id)` abre otro miembro;
- * `ChipEstado` es el de vista-tablero.js; `lote` (opcional) es `{ id, estado }`
- * del batch de la madre, que se abre como `c:<id>`.
+ * `ChipEstado` es el de vista-tablero.js. BE-185: sin el batch de la madre (3.0.0).
  */
-export function TiraFamilia({ f, abrir, ChipEstado, lote = null }) {
+export function TiraFamilia({ f, abrir, ChipEstado }) {
   if (!f) return null;
   const n = f.miembros.length;
   const i = f.indice;
@@ -68,7 +67,6 @@ export function TiraFamilia({ f, abrir, ChipEstado, lote = null }) {
       <button type="button" class="accion" aria-label="Siguiente de la familia" disabled=${i >= n - 1} onClick=${() => ir(i + 1)}>›</button>
     </div>
     <nav aria-label="Familia" class="tira-familia-pasos">${pasos}
-      ${lote ? html`<button type="button" class="ficha ficha-id" onClick=${() => abrir(`c:${lote.id}`)}>batch · ${lote.estado || 'sin datos'}</button>` : null}
     </nav>
   </div>`;
 }

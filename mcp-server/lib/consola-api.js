@@ -94,7 +94,7 @@ async function pedir(metodo, ruta, cuerpo, { acceso = leerAcceso(), quien = quie
 }
 
 /** Lo que se ve del tablero, compacto: por estado, con id, título y de quién. */
-function resumirTablero(tareas, lotes) {
+function resumirTablero(tareas) {
   const lista = Array.isArray(tareas) ? tareas : [];
   const porEstado = {};
   for (const t of lista) (porEstado[t.estado] ||= []).push(t);
@@ -103,13 +103,12 @@ function resumirTablero(tareas, lotes) {
   for (const [estado, xs] of Object.entries(porEstado)) {
     partes.push(`**${estado}** (${xs.length})`, ...xs.slice(0, 15).map(linea), ...(xs.length > 15 ? [`- … y ${xs.length - 15} más`] : []));
   }
-  const ls = Array.isArray(lotes) ? lotes : [];
-  if (ls.length) partes.push(`**lotes** (${ls.length})`, ...ls.slice(0, 10).map((l) => `- \`${l.id}\` ${l.titulo || ''} · ${l.estado || ''}`));
+
   return partes.join('\n') || '(tablero vacío)';
 }
 
 /**
- * Espera a que un objetivo llegue a un estado: una tarea, un lote o una aprobación. Consulta cada
+ * Espera a que un objetivo llegue a un estado: una tarea, una aprobación o la próxima nota. Consulta cada
  * `pasoMs` (no usa el SSE, que no termina). Devuelve `{ llego, estado, datos }`.
  */
 async function esperar({ tipo, id, orquestacion, estados, topeMs = ESPERA_TOPE_MS, pasoMs = ESPERA_PASO_MS, dormir = (ms) => new Promise((r) => setTimeout(r, ms)), ...opciones }) {
@@ -124,10 +123,6 @@ async function esperar({ tipo, id, orquestacion, estados, topeMs = ESPERA_TOPE_M
       const r = await pedir('GET', `/api/tareas/${encodeURIComponent(id)}`, undefined, opciones);
       ultimo = r.datos;
       estado = r.datos?.tarea?.estado ?? null;
-    } else if (tipo === 'lote') {
-      const r = await pedir('GET', `/api/lotes/${encodeURIComponent(id)}`, undefined, opciones);
-      ultimo = r.datos;
-      estado = r.datos?.lote?.estado ?? r.datos?.estado ?? null;
     } else if (tipo === 'aprobacion') {
       const r = await pedir('GET', '/api/orquestaciones', undefined, opciones);
       const o = (r.datos?.orquestaciones || []).find((x) => x.id === orquestacion);
@@ -142,7 +137,7 @@ async function esperar({ tipo, id, orquestacion, estados, topeMs = ESPERA_TOPE_M
       ultimo = nota;
       estado = nota?.id ?? 'ninguna';
     } else {
-      throw new ErrorConsola('`esperar` necesita tipo tarea, lote, aprobacion o nota.');
+      throw new ErrorConsola('`esperar` necesita tipo tarea, aprobacion o nota.');
     }
     if (inicial === undefined) inicial = estado;
     if (estado && (quieren.size ? quieren.has(estado) : estado !== inicial)) return { llego: true, estado, datos: ultimo };

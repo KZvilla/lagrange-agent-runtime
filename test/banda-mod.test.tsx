@@ -52,11 +52,11 @@ const montar = ($: Parameters<Parameters<typeof test>[1]>[0], surface: 'terminal
 
 // ----------------------------------------------------------------- puro
 
-test('esToolDeAgy: las siete de agy, solo de los servidores de Lagrange (FEAT-197)', () => {
+test('esToolDeAgy: las seis de agy, solo de los servidores de Lagrange (FEAT-197; BE-185 sin batch)', () => {
   expect(esToolDeAgy(AUDIT)).toBe(true)
   expect(esToolDeAgy(RUN_DEV)).toBe(true)
-  for (const t of ['fanout', 'batch', 'plan', 'review', 'research']) expect(esToolDeAgy(`mcp__lagrange__${t}`)).toBe(true)
-  for (const t of ['mcp__plugin_lagrange_lagrange__status', 'mcp__plugin_lagrange_lagrange__usage', 'Bash', 'mcp__otro__run', 'mcp__x__plan', 'mcp__lagrange__' + 'agy_audit', 'audit', null])
+  for (const t of ['fanout', 'plan', 'review', 'research']) expect(esToolDeAgy(`mcp__lagrange__${t}`)).toBe(true)
+  for (const t of ['mcp__plugin_lagrange_lagrange__status', 'mcp__plugin_lagrange_lagrange__usage', 'mcp__lagrange__batch', 'Bash', 'mcp__otro__run', 'mcp__x__plan', 'mcp__lagrange__' + 'agy_audit', 'audit', null])
     expect(esToolDeAgy(t)).toBe(false)
   expect(nombreCorto(AUDIT)).toBe('audit')
 })

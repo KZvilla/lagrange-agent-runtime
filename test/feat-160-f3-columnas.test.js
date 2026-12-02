@@ -16,7 +16,8 @@ const corte = (desde, hasta) => vista.slice(vista.indexOf(desde), vista.indexOf(
 
 (async () => {
   await group('Solo Por hacer se arrastra', () => {
-    check('arrastrable: solo por_hacer, sin lote y fuera de «Todos»', vista.includes("export const arrastrable = (t) => !motivoSinMover() && !t.loteId && t.estado === 'por_hacer';"));
+    // BE-185 — Sin la condición del lote (retirado en 3.0.0).
+    check('arrastrable: solo por_hacer y fuera de «Todos»', vista.includes("export const arrastrable = (t) => !motivoSinMover() && t.estado === 'por_hacer';"));
     check('EJECUTAR solo lanza', vista.includes('const EJECUTAR = { lanzar: (t) => lanzarTarjeta(t.id) };'));
     const tarjeta = corte('function Tarjeta(', '// ── Asignar y crear');
     check('la tarjeta del ejecutor conserva sus botones', ['cancelarTarea(t.id)', 'reintentarTarea(t.id)', 'devolverTarea(t.id)', 'archivarTarea(t.id, !t.archivada)'].every((x) => tarjeta.includes(x)));
@@ -46,7 +47,7 @@ const corte = (desde, hasta) => vista.slice(vista.indexOf(desde), vista.indexOf(
   });
 
   await group('Motivos visibles', () => {
-    check('la tarjeta de Por hacer dice por qué no se lanza', vista.includes('${motivo && !madre && !t.loteId ? html`<div class="tarjeta-motivo">${motivo}</div>` : null}'));
+    check('la tarjeta de Por hacer dice por qué no se lanza', vista.includes('${motivo && !madre ? html`<div class="tarjeta-motivo">${motivo}</div>` : null}'));
     // FEAT-160 F3b — El menú es uno solo, MenuAcciones (BE-141: en comp-base.js); «Mover a…» lo usa.
     const comp = leer('ui/comp-base.js');
     const menu = comp.slice(comp.indexOf('export function MenuAcciones('), comp.indexOf('\n}\n', comp.indexOf('export function MenuAcciones(')));

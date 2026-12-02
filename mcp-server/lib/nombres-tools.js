@@ -1,7 +1,7 @@
 'use strict';
 
 // FEAT-197 — La interfaz pública de las tools va en inglés y sin el proveedor en el nombre. Por dentro, las
-// definiciones y los handlers conservan sus nombres de siempre (agy_lote, accion, tareas…): esta tabla es el único
+// definiciones y los handlers conservan sus nombres de siempre (agy_fanout, accion, tareas…): esta tabla es el único
 // lugar donde se traduce, en las dos direcciones, para que el esquema publicado y la traducción de argumentos no
 // puedan divergir.
 //
@@ -26,19 +26,7 @@ const TOOLS = Object.freeze({
       modelo: 'model'
     }
   },
-  agy_lote: {
-    nuevo: 'batch',
-    params: {
-      accion: { a: 'action', enum: { lanzar: 'launch', estado: 'status' } },
-      aprobacion: 'approval',
-      tareas: { a: 'tasks', items: { archivos: 'files', modelo: 'model', prueba: 'test' } },
-      concurrencia: 'concurrency',
-      modelo: 'model',
-      motor: 'engine',
-      modelo_auditor: 'auditor_model',
-      receta: 'recipe'
-    }
-  },
+
   agy_plan: { nuevo: 'plan', params: PEDIDO },
   agy_review: { nuevo: 'review', params: PEDIDO },
   agy_audit: { nuevo: 'audit', params: PEDIDO },
@@ -83,13 +71,13 @@ const TOOLS = Object.freeze({
         items: {
           texto: 'text',
           estado: { a: 'status', enum: { pendiente: 'pending', en_curso: 'in_progress', hecho: 'done', fallo: 'failed' } },
-          enlaces: { a: 'links', items: { tipo: { a: 'type', enum: { tarjeta: 'card', lote: 'batch' } } } }
+          enlaces: { a: 'links', items: { tipo: { a: 'type', enum: { tarjeta: 'card' } } } }
         }
       },
       metodo: 'method',
       ruta: 'route',
       cuerpo: 'body',
-      tipo: { a: 'type', enum: { tarea: 'task', lote: 'batch', aprobacion: 'approval', nota: 'note' } },
+      tipo: { a: 'type', enum: { tarea: 'task', aprobacion: 'approval', nota: 'note' } },
       estados: 'states',
       segundos: 'seconds'
     }
@@ -306,7 +294,7 @@ function argsPublicosObjeto(args, params) {
 }
 
 /**
- * La llamada pública que corresponde a una interna (`agy_lote` + `accion: "estado"` → `batch` + `action: "status"`).
+ * La llamada pública que corresponde a una interna (`consola` + `accion: "estado"` → `console` + `action: "status"`).
  * Un nombre que ya es público (o desconocido) pasa con los argumentos tal cual.
  */
 function llamadaPublica(nombre, args) {
@@ -315,7 +303,7 @@ function llamadaPublica(nombre, args) {
   return { nombre: t.nuevo, args: t.params ? argsPublicosObjeto(args || {}, t.params) : args };
 }
 
-/** El valor público de un valor interno de `param` (p. ej. agy_lote/accion/lanzar → launch), para los textos. */
+/** El valor público de un valor interno de `param` (p. ej. consola/accion/esperar → wait), para los textos. */
 function valorPublico(interno, param, valor) {
   const s = TOOLS[interno] && TOOLS[interno].params ? spec(TOOLS[interno].params[param]) : {};
   return s.enum && s.enum[valor] !== undefined ? s.enum[valor] : valor;

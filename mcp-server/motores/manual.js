@@ -36,8 +36,7 @@ function lanzaAgy(herramienta, args) {
     // `list` y `register` consultan `agy agents`; `cast` cae al respaldo del rol.
     || (herramienta === 'cast_agent' && ['list', 'register'].includes(args.action))
     // `alma action:"agente"` verifica el agente con `agy agents` (y con `sondas: true`, las corre).
-    || (herramienta === 'alma' && args.action === 'agente')
-    || (herramienta === 'agy_lote' && args.accion !== 'estado' && !String(args.motor || '').startsWith('claude@'));
+    || (herramienta === 'alma' && args.action === 'agente');
 }
 
 /** El motor de la llamada: la elección resuelta, o `engine`; sin ninguno, antigravity (el defecto). */

@@ -1,6 +1,6 @@
 /**
  * FEAT-135 — Lo que lee el mod para los avisos de fondo: `panel.js avisos`
- * (lotes sin rutas ni salidas, cuota, cuenta propia, tipos) y la opción
+ * (cuota, cuenta propia, tipos; BE-185: sin lotes) y la opción
  * `background_toasts` de la configuración.
  */
 const fs = require('fs');
@@ -16,9 +16,13 @@ async function main() {
     const { tiposAvisosFondo, TIPOS_AVISOS_FONDO } = require('../mcp-server/lib/config.js');
     check('all', JSON.stringify(tiposAvisosFondo('all')) === JSON.stringify(TIPOS_AVISOS_FONDO));
     check('none', JSON.stringify(tiposAvisosFondo('none')) === '[]');
-    check('lista con espacios', JSON.stringify(tiposAvisosFondo('lotes, cuota')) === '["lotes","cuota"]');
+    check('lista con espacios', JSON.stringify(tiposAvisosFondo('fanout, cuota')) === '["fanout","cuota"]');
     check('arreglo', JSON.stringify(tiposAvisosFondo(['mensajes'])) === '["mensajes"]');
-    check('tipo desconocido', tiposAvisosFondo('lotes,telefono') === null);
+    check('tipo desconocido', tiposAvisosFondo('cuota,telefono') === null);
+    // BE-185 — `lotes` se retiró en 3.0.0: al escribir es desconocido; al leer se quita sin invalidar la lista.
+    check('lotes al escribir: desconocido', tiposAvisosFondo('lotes, cuota') === null);
+    check('lotes al leer: se quita', JSON.stringify(tiposAvisosFondo('lotes, cuota', { filtrar: true })) === '["cuota"]');
+    check('otro desconocido al leer: sigue invalidando', tiposAvisosFondo('lotes,telefono', { filtrar: true }) === null);
     check('vacío, null, número', tiposAvisosFondo('') === null && tiposAvisosFondo(null) === null && tiposAvisosFondo(5) === null);
   });
 
@@ -33,26 +37,16 @@ async function main() {
     check('un valor roto no apaga nada', loadConfig(dir).backgroundToasts.length >= 1 && loadConfig(dir).backgroundToasts.length <= TIPOS_AVISOS_FONDO.length);
   });
 
-  await group('panel.js avisos: lotes sin rutas, ramas, worktrees ni salidas', async () => {
+  // BE-185 — `panel.js avisos` ya no lee lotes (se retiraron en 3.0.0): cuota, cuenta propia, tipos e informes.
+  await group('panel.js avisos: sin lotes', async () => {
     const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'feat135-'));
     temporales.push(dir);
-    const { crearRegistro } = require('../mcp-server/lotes/registro.js');
-    const reg = crearRegistro({ dir });
-    reg.crear({ id: 'L1', repo: 'C:/secreto/repo', ramaBase: 'main', motor: 'claude@trabajo', tareas: [{ id: 'a', rama: 'lote/a', worktree: 'C:/secreto/wt-a' }, { id: 'b', rama: 'lote/b', worktree: 'C:/secreto/wt-b' }] });
-    reg.actualizarTarea('L1', 'a', { estado: 'para revisar', error: 'salida secreta' });
     const panel = require('../hooks/panel.js');
     const env = { ...process.env, TELEGRAM_BRIDGE_DATA_DIR: dir };
-    const lotes = panel.lotesAviso(env);
-    check('un lote', lotes.length === 1);
-    check('solo id, motor, estado, creado y conteos', JSON.stringify(Object.keys(lotes[0]).sort()) === '["creado","estado","id","listas","motor","total"]');
-    check('conteos', lotes[0].total === 2 && lotes[0].listas === 1 && lotes[0].motor === 'claude@trabajo' && lotes[0].estado === 'corriendo');
+    check('ya no exporta lotesAviso', !('lotesAviso' in panel));
     const salida = await panel.main(['avisos', dir], env, { refrescar: async () => { throw new Error('no refresca'); } });
-    check('las cuatro claves', ['lotes', 'cuota', 'propia', 'tipos'].every((k) => k in salida), JSON.stringify(Object.keys(salida)));
-    check('nada sensible', !/secreto|lote\/a/.test(JSON.stringify(salida.lotes)));
+    check('las claves de siempre, sin lotes', ['cuota', 'propia', 'tipos'].every((k) => k in salida) && !('lotes' in salida), JSON.stringify(Object.keys(salida)));
     check('tipos es una lista', Array.isArray(salida.tipos));
-    const vacio = fs.mkdtempSync(path.join(os.tmpdir(), 'feat135-vacio-'));
-    temporales.push(vacio);
-    check('sin carpeta de lotes: lista vacía', JSON.stringify(panel.lotesAviso({ ...process.env, TELEGRAM_BRIDGE_DATA_DIR: vacio })) === '[]');
   });
 
   report();

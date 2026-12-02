@@ -719,32 +719,7 @@ async function main() {
     }
   });
 
-  // FEAT-011 — `agy_lote accion:"estado"` muestra la skill junto al id. Lee el
-  // registro del bridge, que se aísla con TELEGRAM_BRIDGE_DATA_DIR.
-  await group('agy_lote estado muestra la skill de cada tarea (FEAT-011)', async () => {
-    const { startServer, removeFixture } = require('./lib/mcp-client');
-    const { crearRegistro } = require('../mcp-server/lotes/registro.js');
-    const repoTmp = crearRepo();
-    const datosBridge = fs.mkdtempSync(path.join(os.tmpdir(), 'agy-fan-bridge-'));
-    const previo = process.env.TELEGRAM_BRIDGE_DATA_DIR;
-    process.env.TELEGRAM_BRIDGE_DATA_DIR = datosBridge;
-    crearRegistro({ dir: datosBridge }).crear({ id: 'lote-skill', repo: repoTmp, ramaBase: 'feat/x', modelo: 'gemini-3.8-flash',
-      tareas: [{ id: 'con', skill: 'agency-x' }, { id: 'sin' }] });
-    const s = startServer({ cwd: repoTmp });
-    try {
-      await s.initialize();
-      const r = await s.callTool('agy_lote', { accion: 'estado', id: 'lote-skill' });
-      const texto = r.result.content[0].text;
-      check('responde sin error', !r.result.isError, texto);
-      check('la tarea con skill la muestra junto al id', texto.includes('| `con` (skill `agency-x`) |'), texto);
-      check('la tarea sin skill queda como antes', texto.includes('| `sin` |'), texto);
-    } finally {
-      await s.stop();
-      if (previo === undefined) delete process.env.TELEGRAM_BRIDGE_DATA_DIR; else process.env.TELEGRAM_BRIDGE_DATA_DIR = previo;
-      removeFixture(repoTmp);
-      borrar(datosBridge);
-    }
-  });
+  // BE-185 — Sin el grupo de `agy_lote estado` (FEAT-011): los lotes confinados se retiraron en 3.0.0.
 
   await group('agy_fanout mata un subagente en vuelo vía centinela (FEAT-012)', async () => {
     const { startServer, removeFixture } = require('./lib/mcp-client');

@@ -628,7 +628,8 @@ console.log('✔ Test 125 [FEAT-068]: el cliente archiva sin lotes ni archivadas
   assert(js.includes('navigator.clipboard.writeText(texto)') && js.includes('<${BotonCopiar} texto=${p.comando} />'), 'el comando se copia, no se ejecuta');
   assert(/href="\/proveedores" data-ruta data-vista="proveedores"/.test(html), 'el segmento está en el menú');
   // FEAT-162 — Orquestación también es un segmento.
-  assert(js.includes("['tablero', 'tuberias', 'programado', 'orquestacion', 'proveedores', 'rendimiento', 'ajustes'].includes(estado.ruta.vista)"), 'proveedores y rendimiento se marcan activos');
+  // BE-185 — Sin Tuberías (Pipelines): la vista se retiró con los lotes en 3.0.0.
+  assert(js.includes("['tablero', 'programado', 'orquestacion', 'proveedores', 'rendimiento', 'ajustes'].includes(estado.ruta.vista)"), 'proveedores y rendimiento se marcan activos');
 }
 console.log('✔ Test 126 [FEAT-069]: Proveedores informa y no actualiza');
 

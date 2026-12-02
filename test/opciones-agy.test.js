@@ -143,6 +143,27 @@ async function main() {
     check('detached y con windowsHide', s.includes('detached: true') && s.includes('windowsHide: true'));
   });
 
+  // BE-185 (ronda 1, F6) — Sin la excepción del lanzador de contenedores: en modo manual, un spawn de
+  // `wsl -e docker run … agy` queda frenado como cualquier otro, y `contenedor: true` ya no abre la puerta.
+  await group('BE-185: sin excepción para el contenedor en modo manual', () => {
+    const viejo = process.env.LAGRANGE_AGY_MODO;
+    process.env.LAGRANGE_AGY_MODO = 'manual';
+    try {
+      let frenado = null;
+      try { opcionesDeAgy({ contenedor: true, env: {} }); } catch (err) { frenado = err; }
+      check('contenedor: true queda frenado', Boolean(frenado) && frenado.code === 'AGY_MODO_MANUAL', String(frenado && frenado.message));
+      let local = null;
+      try { local = opcionesDeAgy({ local: true, env: {} }); } catch {}
+      check('local: true sigue pasando (--version, help)', Boolean(local));
+    } finally {
+      if (viejo === undefined) delete process.env.LAGRANGE_AGY_MODO; else process.env.LAGRANGE_AGY_MODO = viejo;
+    }
+    const stream = require('../mcp-server/agy-stream.js');
+    check('agy-stream ya no exporta esLanzadorDeContenedor', !('esLanzadorDeContenedor' in stream));
+    const fuente = fs.readFileSync(path.join(RAIZ, 'mcp-server/agy-stream.js'), 'utf8');
+    check('agy-stream no pasa contenedor a opcionesDeAgy', !/contenedor:/.test(fuente));
+  });
+
   process.exit(report() ? 0 : 1);
 }
 

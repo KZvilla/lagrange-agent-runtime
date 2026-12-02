@@ -27,10 +27,7 @@ group('regla base de los campos', () => {
 
 group('Campo y CampoTub', () => {
   check('comp-base.js los exporta', comp.includes('export function Campo(') && comp.includes('export function CampoTub('));
-  for (const f of ['tuberias-borrador-inspector.js', 'tuberias-editor-inspector.js', 'tuberias-grafo-inspector.js', 'tuberias-grafo-ramas.js']) {
-    const s = leer(f);
-    check(`${f} usa el compartido`, !s.includes('const Campo =') && s.includes("CampoTub as Campo } from './comp-base.js';"));
-  }
+
   const metas = leer('tablero-metas.js');
   check('las metas usan Campo y no la clase muerta «entrada»', metas.includes('<${Campo} texto="Nombre">') && !metas.includes('class="entrada"'));
 });

@@ -18,7 +18,7 @@ disagree. The [README](https://github.com/KZvilla/lagrange-agent-runtime#readme)
 | Set defaults, permissions and engines | [[Configuration]] |
 | Know what you can call | [[Commands and Tools]] |
 | Generate or edit an image | [[Commands and Tools]] |
-| Run work in parallel or in containers | [Fan-Out, Watch and Confined Batches](Fan-Out-and-Confined-Batches) |
+| Run work in parallel | [Fan-Out and Watch](Fan-Out-and-Confined-Batches) |
 | Keep a reviewer with memory across sessions | [[Persistent Agents]] |
 | Give a voice a durable identity and memory | [[Souls]] |
 | Send messages between sessions or read another account's memory | [[Sessions and Messages]] |
@@ -37,9 +37,9 @@ disagree. The [README](https://github.com/KZvilla/lagrange-agent-runtime#readme)
 
 Claude stays in charge of your session. When it delegates, Lagrange launches `agy` as a child process with a
 prompt, a model, an effort level and a permission policy, and returns what it produced. Work that only needs to
-**read** (plans, reviews, audits) runs inside a Docker container over a read-only copy of your project. Work that
-**writes** runs on your machine, where the permission policy is a set of instructions to the model, not a
-sandbox — see [[Isolation and Security Model]]. Some roles (Souls, consolidation, read-only agents) can run on
+**read** (plans, reviews, audits) also runs on your machine with agy, told not to edit; with an API engine it
+reads a read-only snapshot of your project instead. Everywhere on your machine the permission policy is a set of
+instructions to the model, not a sandbox — see [[Isolation and Security Model]]. Some roles (Souls, consolidation, read-only agents) can run on
 other engines, and an opt-in fallback covers the moments `agy` cannot answer — see [[Engines and Fallback]].
 
 ## Reporting a security problem

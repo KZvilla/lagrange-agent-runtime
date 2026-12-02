@@ -1,6 +1,6 @@
 import { test, expect, mock } from 'claude-code/testing'
 import type { On } from 'claude-code'
-import { grupoDe, modelosDelPedido, modeloPorDefecto, restantes, bajo, pregunta, decision, estadoDe, UMBRAL, cuentasClaudeOfrecibles, opcionClaude } from '../hooks/cuota-previa.ts'
+import { grupoDe, modelosDelPedido, modeloPorDefecto, restantes, bajo, pregunta, decision, estadoDe, UMBRAL } from '../hooks/cuota-previa.ts'
 
 /**
  * FEAT-111 — Preguntar antes de lanzar agy con la cuota del grupo baja (en
@@ -31,7 +31,7 @@ function uso({ gemini5h = 0.1, gemini7d = 0.1, claude5h = 0, visto = '2026-10-05
 
 // ----------------------------------------------------------------- puro
 
-test('grupoDe y modelosDelPedido: las tres tools, nada más; lote solo al lanzar', () => {
+test('grupoDe y modelosDelPedido: run y fanout, nada más (BE-185: batch se retiró en 3.0.0)', () => {
   expect(grupoDe('gemini-3.8-flash')).toBe('gemini')
   expect(grupoDe('Claude-Sonnet-4-6')).toBe('claude_gpt')
   expect(grupoDe('gpt-oss-120b-medium')).toBe('claude_gpt')
@@ -42,8 +42,7 @@ test('grupoDe y modelosDelPedido: las tres tools, nada más; lote solo al lanzar
   expect(modelosDelPedido(FANOUT, { tasks: [{ id: 'a' }, { id: 'b', model: 'gpt-oss-120b-medium' }], model: 'gemini-3.1-pro' }, null))
     .toEqual({ tool: 'fanout', modelos: ['gemini-3.1-pro', 'gpt-oss-120b-medium'] })
   expect(modelosDelPedido(LOTE, { action: 'status' }, 'gemini-3.8-flash')).toBe(null)
-  expect(modelosDelPedido(LOTE, { action: 'launch', tasks: [{ id: 'a' }], auditor_model: 'claude-opus-4-6' }, 'gemini-3.8-flash')?.modelos)
-    .toEqual(['gemini-3.8-flash', 'claude-opus-4-6'])
+  expect(modelosDelPedido(LOTE, { action: 'launch', tasks: [{ id: 'a' }] }, 'gemini-3.8-flash')).toBe(null)
   for (const t of ['mcp__lagrange__plan', 'mcp__lagrange__review', 'mcp__lagrange__audit', 'mcp__lagrange__research', 'Bash', 'run', 'mcp__x__run', 'mcp__lagrange__' + 'agy_run'])
     expect(modelosDelPedido(t, {}, 'gemini-3.8-flash')).toBe(null)
 })
@@ -170,7 +169,7 @@ test('mod: sin nadie que responda (claude -p) la tool corre igual', async ($, on
   expect(visto.corrio).toBe(1)
 })
 
-test('mod: cuota sana, dato viejo o agy_lote estado no preguntan', async ($, on) => {
+test('mod: cuota sana, dato viejo o batch (retirado) no preguntan', async ($, on) => {
   const ahora = AHORA
   const mundo = mundoCon(usoAhora(ahora, 0.5), 'Cancelar')
   const visto = simular(on, mundo)
@@ -182,42 +181,4 @@ test('mod: cuota sana, dato viejo o agy_lote estado no preguntan', async ($, on)
   await $.tool.call({ tool: LOTE, action: 'status' } as never)
   expect(visto.preguntas.length).toBe(0)
   expect(visto.corrio).toBe(3)
-})
-
-// ----------------------------------------------------------------- FEAT-131
-
-const SONDAS_OK = { cuentas: { trabajo: { ok: true, huella: 'claude 2.1.292 · lagrange 1.5.0' }, rota: { ok: false } } }
-const conClaude = (base: unknown, usado: number, vistoHaceMin = 10) => ({
-  ...(base as object),
-  cuota: { ...((base as { cuota: object }).cuota), 'claude@trabajo': { ventana_5h: usado, resetea_5h: iso(AHORA + 3_600_000), visto_en: iso(AHORA - vistoHaceMin * 60_000) } }
-})
-
-test('FEAT-131 puro: un lote con motor claude no mira la cuota de agy de sus tareas', () => {
-  expect(modelosDelPedido(LOTE, { action: 'launch', engine: 'claude@trabajo', tasks: [{ id: 'a', model: 'claude-sonnet-5' }] }, 'gemini-3.8-flash')).toEqual({ tool: 'batch', modelos: [] })
-  expect(modelosDelPedido(LOTE, { action: 'launch', engine: 'claude@trabajo', tasks: [{ id: 'a' }], auditor_model: 'gemini-3.1-pro' }, null)?.modelos).toEqual(['gemini-3.1-pro'])
-})
-
-test('FEAT-131 puro: se ofrece la cuenta con sondas en verde y 5 h sana; si falta un dato, no', () => {
-  const u = conClaude(usoAhora(AHORA, 0.95), 0.45)
-  expect(cuentasClaudeOfrecibles('batch', SONDAS_OK, u, AHORA)).toEqual(['trabajo'])
-  expect(cuentasClaudeOfrecibles('run', SONDAS_OK, u, AHORA)).toEqual([])
-  expect(cuentasClaudeOfrecibles('batch', null, u, AHORA)).toEqual([])
-  expect(cuentasClaudeOfrecibles('batch', SONDAS_OK, conClaude(usoAhora(AHORA, 0.95), 0.85), AHORA)).toEqual([])
-  expect(cuentasClaudeOfrecibles('batch', SONDAS_OK, conClaude(usoAhora(AHORA, 0.95), 0.1, 7 * 60), AHORA)).toEqual([])
-  expect(cuentasClaudeOfrecibles('batch', SONDAS_OK, usoAhora(AHORA, 0.95), AHORA)).toEqual([])
-  const x = bajo(['gemini-3.8-flash'], restantes(usoAhora(AHORA, 0.95), AHORA))!
-  const d = decision(opcionClaude('trabajo'), x, ['trabajo'])
-  expect('deny' in d && d.deny).toContain('engine: "claude@trabajo"')
-  expect(decision(opcionClaude('trabajo'), x, [])).toEqual({ deny: expect.stringContaining('respondió: Usar claude@trabajo') })
-})
-
-test('mod FEAT-131: agy_lote con Gemini bajo ofrece claude@trabajo y elegirlo niega con el relanzamiento', async ($, on) => {
-  const mundo = { ...mundoCon(conClaude(usoAhora(AHORA, 0.95), 0.45), opcionClaude('trabajo')), env: { LOCALAPPDATA: 'C:/l' } }
-  mundo.archivos['C:/l/antigravity-telegram-bridge/lotes-sondas-claude.json'] = SONDAS_OK
-  const visto = simular(on, mundo)
-  await $.session.start(inicio as never)
-  const r = await $.tool.call({ tool: LOTE, action: 'launch', slug: 's', tasks: [{ id: 'a', prompt: 'x', files: ['a'] }] } as never)
-  expect(visto.opciones[0]).toEqual(['Seguir', 'Usar claude@trabajo', 'Cancelar'])
-  expect(visto.corrio).toBe(0)
-  expect(JSON.stringify(r)).toContain('claude@trabajo')
 })

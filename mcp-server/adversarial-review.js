@@ -1,5 +1,5 @@
 /**
- * Contrato compartido por agy_audit y el auditor confinado de lotes.
+ * Contrato de agy_audit (lo compartía con el auditor confinado de lotes, retirado en 3.0.0 por BE-185).
  *
  * El prompt del auditor NO se mantiene a mano: se arma con secciones de
  * `skills/adversarial-review/SKILL.md`, elegidas por encabezado, más un

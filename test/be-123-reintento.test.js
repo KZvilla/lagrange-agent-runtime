@@ -2,12 +2,9 @@
  * BE-123 — Reintento escalonado ante caídas transitorias de agy (502/503/UNAVAILABLE).
  */
 const fs = require('node:fs');
-const os = require('node:os');
 const path = require('node:path');
-const { execFileSync } = require('node:child_process');
 const { check, group, report } = require('./lib/assert.js');
 const r = require('../mcp-server/lib/reintento.js');
-const { crearAuditor } = require('../mcp-server/lotes/auditor.js');
 const { ejecutarConReintento } = require('../mcp-server/fanout.js');
 
 // El texto real con que cayó la 4.ª auditoría del lote de FEAT-148 G3.
@@ -61,59 +58,7 @@ group('esperaEscalonada', () => {
     check('con la señal abortada no reintenta', abortado.intentos === 1 && n === 1);
   });
 
-  await group('auditor de lotes', async () => {
-    const raiz = fs.mkdtempSync(path.join(os.tmpdir(), 'be-123-auditor-'));
-    const repo = path.join(raiz, 'repo');
-    const raizCopias = path.join(raiz, 'copias');
-    fs.mkdirSync(repo, { recursive: true });
-    const git = (args) => execFileSync('git', args, { cwd: repo, encoding: 'utf8' });
-    git(['init', '-q']);
-    git(['config', 'user.email', 'test@test']);
-    git(['config', 'user.name', 'test']);
-    fs.writeFileSync(path.join(repo, 'a.js'), 'x\n');
-    git(['add', '-A']);
-    git(['commit', '-q', '-m', 'tarea']);
-    const commit = git(['rev-parse', 'HEAD']).trim();
-
-    const armar = (respuestas, dormidas) => {
-      let i = 0;
-      return crearAuditor({
-        docker: async (args) => ({ code: 0, stdout: args[0] === 'inspect' ? 'true\n' : '', stderr: '' }),
-        aWsl: async () => '/mnt/copia',
-        raizCopias,
-        idLote: 'lote-be123',
-        expiraEpoch: 2000000000,
-        credenciales: { asegurarVida: async () => {}, volumenSecretoProxy: 'lote-secreto' },
-        ejecutarStdin: async () => respuestas[Math.min(i++, respuestas.length - 1)],
-        dormir: async (ms) => { dormidas.push(ms); },
-        azar: () => 1
-      });
-    };
-    const caida = { success: false, error: ERROR_503 };
-    const pasa = { success: true, data: { response: '## Verdict: PASS\n\nok', conversation_id: 'c1' } };
-    const pedido = { taskId: 't1', worktree: repo, commit, promptTarea: 'x', archivos: ['a.js'], modeloEscritor: 'gemini-3.8-flash' };
-    try {
-      let dormidas = [];
-      const a = await armar([caida, pasa], dormidas)(pedido);
-      check('503 y después PASS: la auditoría se completa', a.estado === 'completa' && a.veredicto === 'PASS', JSON.stringify(a));
-      check('registra el reintento y lo esperado', a.reintentos === 1 && a.esperaReintentoMs === 5000 && dormidas.join(',') === '5000');
-
-      dormidas = [];
-      const b = await armar([caida], dormidas)(pedido);
-      check('503 siempre: error tras 3 reintentos', b.estado === 'error' && b.reintentos === 3 && /UNAVAILABLE/.test(b.error), JSON.stringify(b));
-      check('con espera escalonada', dormidas.join(',') === '5000,10000,20000', dormidas.join(','));
-
-      dormidas = [];
-      const c = await armar([{ success: false, error: '429 quota reached' }], dormidas)(pedido);
-      check('la cuota sigue con un solo reintento a los 20 s', c.estado === 'error' && c.reintentos === 1 && dormidas.join(',') === '20000');
-
-      dormidas = [];
-      const d = await armar([pasa], dormidas)(pedido);
-      check('sin reintentos, el resultado no suma campos', d.estado === 'completa' && !('reintentos' in d) && !('esperaReintentoMs' in d));
-    } finally {
-      fs.rmSync(raiz, { recursive: true, force: true });
-    }
-  });
+  // BE-185 — Sin el grupo del auditor de lotes: los lotes confinados se retiraron en 3.0.0.
 
   await group('fan-out', async () => {
     const marcas = [];

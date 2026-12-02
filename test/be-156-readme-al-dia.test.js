@@ -3,7 +3,7 @@
  *
  * Una auditoría del README (2026-10-21) encontró two tools sin documentar
  * (`consola`, `conocimiento`), conteos viejos, un comando ausente
- * (`/lagrange:integrar-lote`), tablas de parámetros incompletas, anclas del
+ * (`integrar-lote`, retirado en 3.0.0), tablas de parámetros incompletas, anclas del
  * índice rotas y enlaces a `docs/`, que está en .gitignore y no existe para
  * quien lee el repo público. Nada lo vigilaba: cada rename lo volvía a romper.
  *

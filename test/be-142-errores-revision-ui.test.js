@@ -38,27 +38,9 @@ group('Meta borrada', () => {
   check('el selector muestra «Sin meta» si la meta ya no existe', leer('tablero-metas.js').includes('<select value=${metaPorId(t.metaId) ? t.metaId : \'\'}'));
 });
 
-group('Menú contextual de Tuberías', () => {
-  const menu = leer('tuberias-menu.js');
-  check('guarda el foco previo en el primer render', menu.includes('const previo = useRef(document.activeElement);'));
-  check('lo devuelve solo con Esc o al elegir', menu.includes('const devolver = useRef(false);') && menu.includes('if (!devolver.current) return;')
-    && menu.includes('devolver.current = true; alCerrar(); it.accion();') && menu.includes("e.preventDefault(); devolver.current = true; alCerrar();"));
-  check('sin foco previo, vuelve al «⋯» del origen', menu.includes("menu.origen?.querySelector?.('.tub-receta-mas')"));
-  check('la lista pasa el origen y MenuReceta lo propaga', leer('tuberias-lateral.js').includes("origen: e.currentTarget.closest?.('.tub-receta')")
-    && leer('tuberias-receta-acciones.js').includes("tipo: 'receta', id: r.id, origen: menu.origen }}"));
-});
-
-group('Reconstruir imagen', () => {
-  const dlg = corte(leer('harness-acciones.js'), 'function DialogoConstruir(');
-  check('si la fijada falla (agy), arranca en la última', dlg.includes("const fijadaFalla = harness === 'agy' && Boolean(ultima) && ultima !== im.fijada;")
-    && dlg.includes("useState(fijadaFalla ? 'ultima' : 'fijada')"));
-  check('y la fijada no se puede elegir, con el motivo junto a la opción', dlg.includes('disabled=${fijadaFalla}') && dlg.includes('con la fijada, el build fallaría')
-    && !dlg.includes('<li class="tub-aviso-txt">El instalador de agy'));
-  check('«ningún lote arranca» destacado', dlg.includes('<strong>Mientras dura, ningún lote arranca ni se reanuda.</strong>'));
-});
-
+// BE-185 — Sin el menú contextual de Tuberías ni Reconstruir imagen: se retiraron con los lotes en 3.0.0.
 group('Tamaño de los módulos', () => {
-  for (const f of ['tablero-metas.js', 'tablero-tarjeta.js', 'tuberias-menu.js', 'tuberias-lateral.js', 'tuberias-receta-acciones.js']) {
+  for (const f of ['tablero-metas.js', 'tablero-tarjeta.js']) {
     check(`${f} ≤ 210 líneas`, leer(f).split('\n').length <= 210);
   }
 });

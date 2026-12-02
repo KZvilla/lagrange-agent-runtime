@@ -1,7 +1,6 @@
 /**
  * FEAT-159 — La sección `general` de Ajustes: los valores por defecto de agy
- * (`model`, `effort`, `timeout_minutes`), dónde corren plan/review/audit
- * (`readonly_isolation`), los avisos de fondo del mod (`background_toasts`) y
+ * (`model`, `effort`, `timeout_minutes`), los avisos de fondo del mod (`background_toasts`) y
  * el freno de cuota de cada motor con cupo por ventanas (`motores.<motor>.freno_cuota`; FEAT-203: antes
  * `freno_cuota_5h`, que se sigue leyendo donde el motor lo acepta) y, FEAT-162, qué puede hacer una sesión
  * que orquesta la consola (`orquestacion_modo`).
@@ -9,6 +8,9 @@
  * Una sola validación para el panel y para `set_config` (BE-117). `effort` se
  * valida solo: `esfuerzoParaCli` ya descarta en ejecución el que el modelo no
  * admite, y `set_config` recibe parches parciales (un `effort` sin `model`).
+ *
+ * BE-185 — Sin `readonly_isolation`: el contenedor de solo lectura se retiró en 3.0.0. Un valor guardado se ignora al
+ * leer, y pedirlo al guardar es un error claro (no se ignora en silencio).
  */
 'use strict';
 
@@ -18,13 +20,12 @@ const { CAPACIDADES } = require('../motores/capacidades.js');
 const { CLAVES_DE_SECCION } = require('../motores/roles.js');
 const { normalizarModo } = require('../motores/antigravity/modo.js');
 
-const AISLAMIENTOS = ['auto', 'container', 'host'];
 const ESFUERZOS = ['low', 'medium', 'high'];
 // FEAT-203 S0 — Los motores con cupo por ventanas (antes, una lista fija de dos): Ajustes y la ficha de Motores no divergen.
 const MOTORES_CON_FRENO = Object.freeze(Object.keys(CAPACIDADES).filter((m) => CAPACIDADES[m].cupo === 'ventanas'));
 // FEAT-191 — `agy_modo`: auto (Lagrange lanza agy) o manual (nunca lo lanza; lo maneja el usuario).
 const MODOS_AGY = ['auto', 'manual'];
-const CLAVES = ['model', 'effort', 'timeout_minutes', 'readonly_isolation', 'background_toasts', 'frenos', 'orquestacion_modo', 'agy_modo', 'agy_auto_recoger'];
+const CLAVES = ['model', 'effort', 'timeout_minutes', 'background_toasts', 'frenos', 'orquestacion_modo', 'agy_modo', 'agy_auto_recoger'];
 const MAX_MODELO = 128;
 const CONTROLES = /[\u0000-\u001f\u007f-\u009f]/;
 
@@ -53,7 +54,6 @@ function crudoGeneral(datos) {
     model: datos.model ?? null,
     effort: datos.effort ?? null,
     timeout_minutes: datos.timeout_minutes ?? null,
-    readonly_isolation: datos.readonly_isolation ?? null,
     background_toasts: datos.background_toasts ?? null,
     orquestacion_modo: datos.orquestacion_modo ?? null,
     agy_modo: datos.agy_modo ?? null,
@@ -69,7 +69,7 @@ function crudoGeneral(datos) {
 function leerGeneral(datos) {
   const avisos = [];
   const c = crudoGeneral(datos);
-  const general = { model: null, effort: null, timeout_minutes: null, readonly_isolation: null, background_toasts: null, orquestacion_modo: null, agy_modo: null, agy_auto_recoger: null, frenos: {} };
+  const general = { model: null, effort: null, timeout_minutes: null, background_toasts: null, orquestacion_modo: null, agy_modo: null, agy_auto_recoger: null, frenos: {} };
   // FEAT-191 — Con la misma regla que el runtime (motores/antigravity/modo.js): "Manual " es manual.
   if (c.agy_modo === null) general.agy_modo = null;
   else if (normalizarModo(c.agy_modo)) general.agy_modo = normalizarModo(c.agy_modo);
@@ -83,10 +83,9 @@ function leerGeneral(datos) {
   else avisos.push(`effort = ${JSON.stringify(c.effort)} no es low, medium ni high`);
   if (c.timeout_minutes === null || timeoutValido(c.timeout_minutes)) general.timeout_minutes = c.timeout_minutes;
   else avisos.push(`timeout_minutes = ${JSON.stringify(c.timeout_minutes)} se ignora: tiene que ser un entero de 1 a ${TIMEOUT_MAX}`);
-  if (c.readonly_isolation === null || AISLAMIENTOS.includes(c.readonly_isolation)) general.readonly_isolation = c.readonly_isolation;
-  else avisos.push(`readonly_isolation = ${JSON.stringify(c.readonly_isolation)} se ignora (rige auto)`);
   if (c.background_toasts !== null) {
-    const t = tiposAvisosFondo(c.background_toasts);
+    // BE-185 — Al leer se filtran los tipos que ya no existen (el `lotes` de antes de 3.0.0).
+    const t = tiposAvisosFondo(c.background_toasts, { filtrar: true });
     if (t) general.background_toasts = t;
     else avisos.push(`background_toasts = ${JSON.stringify(c.background_toasts)} se ignora (rigen todos)`);
   }
@@ -137,16 +136,16 @@ function toastsCanonicos(v) {
 /** Aplica el pedido (solo las claves que trae) sobre `datos`. Lanza `ErrorAjuste`. */
 function aplicarGeneral(datos, pedido) {
   if (!esObjeto(pedido)) throw new ErrorAjuste('general tiene que ser un objeto', 'general');
+  if (pedido.readonly_isolation !== undefined) {
+    throw new ErrorAjuste('readonly_isolation se retiró en 3.0.0: el contenedor de solo lectura ya no existe y agy corre siempre en el host', 'general.readonly_isolation');
+  }
   for (const k of Object.keys(pedido)) {
     if (!CLAVES.includes(k)) throw new ErrorAjuste(`general.${k} no está permitido`, `general.${k}`);
   }
   const salida = { ...datos };
   const poner = (k, v) => { if (v === null || v === undefined) delete salida[k]; else salida[k] = v; };
   for (const [k, v] of Object.entries(validarDefectosAgy(pedido))) poner(k, v);
-  if (pedido.readonly_isolation !== undefined) {
-    if (pedido.readonly_isolation !== null && !AISLAMIENTOS.includes(pedido.readonly_isolation)) throw new ErrorAjuste(`El aislamiento tiene que ser ${AISLAMIENTOS.join(', ')}`, 'general.readonly_isolation');
-    poner('readonly_isolation', pedido.readonly_isolation);
-  }
+
   if (pedido.orquestacion_modo !== undefined) {
     if (pedido.orquestacion_modo !== null && !MODOS_ORQUESTACION.includes(pedido.orquestacion_modo)) throw new ErrorAjuste(`El modo del orquestador es ${MODOS_ORQUESTACION.join(', ')}`, 'general.orquestacion_modo');
     poner('orquestacion_modo', pedido.orquestacion_modo);
@@ -183,5 +182,5 @@ function aplicarGeneral(datos, pedido) {
 }
 
 module.exports = {
-  ErrorAjuste, AISLAMIENTOS, ESFUERZOS, MODOS_AGY, MODOS_ORQUESTACION, MOTORES_CON_FRENO, crudoGeneral, leerGeneral, validarDefectosAgy, aplicarGeneral
+  ErrorAjuste, ESFUERZOS, MODOS_AGY, MODOS_ORQUESTACION, MOTORES_CON_FRENO, crudoGeneral, leerGeneral, validarDefectosAgy, aplicarGeneral
 };

@@ -1,7 +1,7 @@
 /*
- * FEAT-159 — Ajustes > General: los valores por defecto de agy, dónde corren
- * plan/review/audit, los avisos de fondo del mod y el freno de cuota de cada
- * motor. Las listas (aislamientos, tipos de aviso, esfuerzos, tope del
+ * FEAT-159 — Ajustes > General: los valores por defecto de agy, los avisos de
+ * fondo del mod y el freno de cuota de cada motor (BE-185: sin el aislamiento,
+ * que se retiró en 3.0.0). Las listas (tipos de aviso, esfuerzos, tope del
  * timeout) y los modelos llegan del servidor (`limites`, `catalogo`): BE-117.
  *
  * `vista-ajustes.js` le pasa el borrador y sus piezas (`cambiar`, `campo`,
@@ -9,10 +9,8 @@
  */
 import { html } from './html.js';
 
-const ETIQUETA_AISLAMIENTO = { auto: 'Auto', container: 'Contenedor', host: 'Host' };
 const ETIQUETA_AVISO = {
   fanout: 'Fanout: terminó un fan-out lanzado en otra parte',
-  lotes: 'Lotes: terminó un lote lanzado en otra parte',
   cuota: 'Cuota: se liberó una ventana agotada, o esta cuenta pasó el 90 % de su ventana de 5 h',
   mensajes: 'Mensajes: llegó un mensaje nuevo a la banda (teléfono u otro agente)',
   informes: 'Informes: quedó listo un informe manual de agy en este proyecto'
@@ -25,7 +23,7 @@ const FRENO_NUEVO = 0.9;
 export function cambiosGenerales(original, borrador) {
   const salida = {};
   const igual = (a, b) => JSON.stringify(a ?? null) === JSON.stringify(b ?? null);
-  for (const k of ['model', 'effort', 'timeout_minutes', 'readonly_isolation', 'background_toasts', 'agy_auto_recoger', 'orquestacion_modo', 'agy_modo']) {
+  for (const k of ['model', 'effort', 'timeout_minutes', 'background_toasts', 'agy_auto_recoger', 'orquestacion_modo', 'agy_modo']) {
     if (!igual(original[k], borrador[k])) salida[k] = borrador[k] ?? null;
   }
   const frenos = {};
@@ -71,22 +69,6 @@ function TarjetaAgy({ g, datos, editar, campo }) {
   </div>`;
 }
 
-function TarjetaAislamiento({ g, datos, editar, Segmentado }) {
-  const forzado = (datos.entorno || {}).LAGRANGE_SOLO_LECTURA;
-  const valor = g.readonly_isolation || 'auto';
-  return html`<div class="ajustes-tarjeta"><h3>Planes, revisiones y auditorías</h3>
-    ${forzado ? html`<${Aviso}>LAGRANGE_SOLO_LECTURA=${forzado} en el entorno del daemon le gana a este valor.<//>` : null}
-    <${Segmentado} etiqueta="Dónde corren plan, review y audit" campo="general.readonly_isolation" valor=${valor}
-      opciones=${datos.limites.aislamientos.map((a) => [a, ETIQUETA_AISLAMIENTO[a] || a])}
-      alElegir=${(v) => editar((x) => { x.readonly_isolation = v === 'auto' && !g.readonly_isolation ? null : v; })} />
-    <p class="nota-chica">${valor === 'host'
-      ? 'En el host, el subagente puede correr comandos y escribir archivos: «solo lectura» es solo un pedido.'
-      : valor === 'container'
-        ? 'Siempre en un contenedor de solo lectura; si Docker no está, la llamada falla.'
-        : 'En un contenedor de solo lectura cuando la infraestructura de lotes está sana; una vez que anduvo, no vuelve al host.'}</p>
-  </div>`;
-}
-
 /** FEAT-191 — Si Lagrange lanza agy (auto) o nunca lo lanza y lo manejás vos en tu terminal (manual). */
 function TarjetaModoAgy({ g, editar, Segmentado }) {
   const valor = g.agy_modo || 'auto';
@@ -97,8 +79,8 @@ function TarjetaModoAgy({ g, editar, Segmentado }) {
     <label class="ajustes-opcion"><input type="checkbox" checked=${g.agy_auto_recoger === true}
       onChange=${(e) => { const on = e.currentTarget.checked; editar((x) => { x.agy_auto_recoger = on ? true : null; }); }} /> Despertar sesión automáticamente cuando termina un pedido manual</label>
     <p class="nota-chica">${valor === 'manual'
-      ? 'Lagrange nunca lanza agy: ni herramientas, ni lotes, ni el bot, ni sondas, ni la cuota. Lo que tiene fallback cae a él; para auditar, engine opencode-go o deepseek. Pensado para una cuenta que ya recibió un aviso de Google por uso automatizado.'
-      : 'Lagrange lanza agy cuando lo necesita (run, auditorías, lotes, el bot).'}</p>
+      ? 'Lagrange nunca lanza agy: ni herramientas, ni fan-outs, ni el bot, ni sondas, ni la cuota. Lo que tiene fallback cae a él; para auditar, engine opencode-go o deepseek. Pensado para una cuenta que ya recibió un aviso de Google por uso automatizado.'
+      : 'Lagrange lanza agy cuando lo necesita (run, auditorías, fan-outs, el bot).'}</p>
   </div>`;
 }
 
@@ -109,7 +91,7 @@ function TarjetaOrquestacion({ g, datos, editar, Segmentado }) {
     <${Segmentado} etiqueta="Qué puede hacer una sesión con la consola" campo="general.orquestacion_modo" valor=${valor}
       opciones=${(datos.limites.modosOrquestacion || ['operar', 'pedir', 'yolo']).map((m) => [m, ETIQUETA_MODO[m] || m, m === 'yolo'])}
       alElegir=${(v) => editar((x) => { x.orquestacion_modo = v === 'pedir' && !g.orquestacion_modo ? null : v; })} />
-    ${valor === 'yolo' ? html`<${Aviso}>YOLO: la sesión lanza agentes y lotes, integra y descarta sin preguntarte. Nunca toca Ajustes, la memoria de las almas ni las programaciones.<//>` : null}
+    ${valor === 'yolo' ? html`<${Aviso}>YOLO: la sesión lanza agentes y fan-outs, integra y descarta sin preguntarte. Nunca toca Ajustes, la memoria de las almas ni las programaciones.<//>` : null}
     <p class="nota-chica">${valor === 'operar'
       ? 'Lee y opera el tablero (crear, mover, partir, notas); lanzar, integrar y descartar quedan para vos.'
       : valor === 'yolo' ? 'Lo frenás desde la vista Orquestación.'
@@ -144,7 +126,7 @@ function TarjetaFrenos({ g, editar, campo }) {
           </div>`;
       })}
     </div>
-    <p class="nota-chica">Pasado ese uso, se rechazan los pedidos que no iniciaste vos (almas, lotes, tuberías). Lo que pedís vos nunca se frena.</p>
+    <p class="nota-chica">Pasado ese uso, se rechazan los pedidos que no iniciaste vos (almas, programaciones). Lo que pedís vos nunca se frena.</p>
   </div>`;
 }
 
@@ -157,7 +139,6 @@ export function SeccionGeneral({ datos, borrador, cambiar, campo, Segmentado, ex
     <div class="ajustes-rejilla">
       <${TarjetaAgy} ...${props} />
       <${TarjetaModoAgy} ...${props} />
-      <${TarjetaAislamiento} ...${props} />
       <${TarjetaOrquestacion} ...${props} />
       <${TarjetaAvisos} ...${props} />
       <${TarjetaFrenos} ...${props} />

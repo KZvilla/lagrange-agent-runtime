@@ -224,7 +224,7 @@ async function despacharApi({ eleccion, pedido, contexto = {}, perfilEsperado })
     if (!d.ok) return errorDespacho(d.sinCupo ? 'sin-cupo' : 'disponible', d.motivo, d.causa || null);
   }
   // 4. Aislamiento.
-  const aislamiento = await prepararAislamiento(motor, pedido, { config: contexto.config || null });
+  const aislamiento = await prepararAislamiento(motor, pedido);
   if (!aislamiento.ok) return errorDespacho(aislamiento.codigo, aislamiento.motivo);
   // 5-7. Armar, ejecutar e interpretar: el bucle arma cada paso y devuelve su resultado neutral.
   const edicion = perfilEsperado === 'edicion';
@@ -250,8 +250,7 @@ async function despacharApi({ eleccion, pedido, contexto = {}, perfilEsperado })
 const EXCEPCIONES_AGY = Object.freeze({
   agy_image: 'el subagente image-generator no tiene perfil',
   agy_voice_stream: 'stream con un hilo vivo (agy-stream.js)',
-  agy_fanout: 'congelado (decisión del 2026-11-17): entra en un FEAT aparte',
-  agy_lote: 'congelado (decisión del 2026-11-17): entra en un FEAT aparte'
+  agy_fanout: 'congelado (decisión del 2026-11-17): entra en un FEAT aparte'
 });
 
 /**

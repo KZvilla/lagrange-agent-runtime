@@ -143,7 +143,8 @@ const TOKEN_ORQ = 'b'.repeat(48);
       check('en operar, lo de ejecutar no está permitido', cat.filter((r) => r.nivel === 'ejecutar').every((r) => r.permitido === 'no'));
       check('en pedir, va con aprobación', srv.catalogoOrquestador('pedir').find((r) => r.nucleo === 'partirTarjeta').permitido === 'con aprobación');
       check('las rutas son legibles', srv.catalogoOrquestador('pedir').some((r) => r.ruta === '/api/tarjetas/:x/partir'));
-      check('enlaceDe: tarjeta creada y lote lanzado', srv.enlaceDe('crearTarjeta', { tarea: { id: 't_a' } })?.id === 't_a' && srv.enlaceDe('lanzarLote', { id: 'l1' })?.tipo === 'lote' && srv.enlaceDe('editarTarjeta', {}) === null);
+      // BE-185 — Sin lotes (3.0.0): `lanzarLote` ya no deja enlace.
+      check('enlaceDe: tarjeta creada; ni lote ni edición', srv.enlaceDe('crearTarjeta', { tarea: { id: 't_a' } })?.id === 't_a' && srv.enlaceDe('lanzarLote', { id: 'l1' }) === null && srv.enlaceDe('editarTarjeta', {}) === null);
     });
 
     await group('La vista', () => {

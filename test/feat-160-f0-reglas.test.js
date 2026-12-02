@@ -78,7 +78,8 @@ const ESTADOS = ['por_hacer', 'en_cola', 'en_curso', 'ok', 'error', 'cancelada',
     check('sin nivel, el motivo remoto antes que cualquier otro', R.motivoTransicion(tarjeta('por_hacer', { sujeto: null }), lanzar, ctxBase({ alcanza: () => false })) === 'Sin permiso desde acá.');
     check('sin sujeto no se lanza', /Asignala/.test(R.motivoTransicion(tarjeta('por_hacer', { sujeto: null }), lanzar, ctxBase())));
     check('un agente sin proyecto no se lanza', /proyecto/.test(R.motivoTransicion(tarjeta('por_hacer', { sujeto: { tipo: 'agente', nombre: 'x' }, workspaceId: null }), lanzar, ctxBase())));
-    check('una tarjeta de un lote no se lanza', /batch l1/.test(R.motivoTransicion(tarjeta('por_hacer', { loteId: 'l1' }), lanzar, ctxBase())));
+    // BE-185 — Los lotes se retiraron en 3.0.0: el `loteId` de una tarjeta vieja ya no frena el lanzamiento.
+    check('un loteId viejo no frena', !/batch/.test(String(R.motivoTransicion(tarjeta('por_hacer', { loteId: 'l1' }), lanzar, ctxBase()) || '')));
     const madre = ctxBase({ hijasDe: () => [{ estado: 'en_cola' }, { estado: 'ok' }] });
     check('una madre con hijas vivas no se lanza (BE-105)', /madre de 1 hija/.test(R.motivoNoLanzable(tarjeta('por_hacer'), madre)));
     check('una madre partiéndose tampoco', /partiendo/.test(R.motivoMadre('t_x', ctxBase({ partiendo: () => ({ id: 'o' }) }))));

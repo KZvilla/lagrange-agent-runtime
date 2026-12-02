@@ -64,14 +64,16 @@ async function main() {
     // FEAT-162, frenarOrquestacion, cerrarOrquestacion y rechazarOrquestacion (operar) y aprobarOrquestacion (ejecutar).
     // FEAT-162 F3, notaOrquestacion (operar).
     // FEAT-128, crearMeta, editarMeta, borrarMeta y asignarMetaTarea (operar).
-    check('son 53', mut.size === 53, String(mut.size));
-    check('archivarBorrador → operar (FEAT-151)', srv.nivelDe('archivarBorrador', ['t_x']) === 'operar');
+    // BE-185 (3.0.0) — Salen las 14 de lotes, recetas y harness: lanzarLote, descartarLote, integrarLote, responderLote,
+    // las 7 de recetas, archivarBorrador, construirImagen y sondearCuenta.
+    check('son 39', mut.size === 39, String(mut.size));
+    check('ya no hay métodos de lotes, recetas ni harness', ['lanzarLote', 'descartarLote', 'integrarLote', 'responderLote', 'crearReceta', 'archivarBorrador', 'construirImagen', 'sondearCuenta']
+      .every((m) => !tabla.has(m) && !mut.has(m)));
     check('notaOrquestacion → operar (FEAT-162 F3)', srv.nivelDe('notaOrquestacion', ['o_x', {}]) === 'operar');
     check('ningún método de una ruta GET tiene nivel de mutación', [...srv.metodosPermitidos()].every((m) => !tabla.has(m)));
     check('crearTarjeta sin lanzar → operar', srv.nivelDe('crearTarjeta', [{ titulo: 'x' }]) === 'operar');
     check('crearTarjeta con lanzar: true → ejecutar', srv.nivelDe('crearTarjeta', [{ titulo: 'x', lanzar: true }]) === 'ejecutar');
-    check('descartarLote → ejecutar', srv.nivelDe('descartarLote', ['l1', {}]) === 'ejecutar');
-    check('integrarLote → ejecutar (FEAT-108)', srv.nivelDe('integrarLote', ['l1', {}]) === 'ejecutar');
+    check('partirTarjeta → ejecutar', srv.nivelDe('partirTarjeta', ['t_x', {}]) === 'ejecutar');
     check('tareas → lectura; un método desconocido → null', srv.nivelDe('tareas', []) === 'lectura' && srv.nivelDe('borrarTodo', []) === null);
     // La interfaz frena antes lo que pide ejecutar: su lista de rutas tiene que cubrir los métodos de ese nivel.
     // FEAT-136 — La tabla vive en ui/nucleo.js (`export const RUTAS_EJECUTAR = [...]`).
@@ -79,8 +81,8 @@ async function main() {
     const trozo = appJs.slice(appJs.indexOf('const RUTAS_EJECUTAR = ['), appJs.indexOf('];', appJs.indexOf('const RUTAS_EJECUTAR = [')) + 2);
     const rutasEjecutar = new Function(`${trozo.replace('const RUTAS_EJECUTAR =', 'return')}`)();
     const muestras = { mensaje: '/api/almas/a/mensaje', castear: '/api/cast', reintentarTarea: '/api/tareas/t/reintentar', escucharTarea: '/api/tareas/t/escuchar', prepararVoz: '/api/voz/preparar',
-      lanzarTarjeta: '/api/tarjetas/t/lanzar', partirTarjeta: '/api/tarjetas/t/partir', lanzarLote: '/api/tarjetas/t/lote', descartarLote: '/api/lotes/l/descartar', integrarLote: '/api/lotes/l/integrar', responderLote: '/api/lotes/l/tareas/t/responder', guardarMotor: '/api/motores/rol', crearProgramacion: '/api/programaciones',
-      construirImagen: '/api/harness/construir', sondearCuenta: '/api/harness/sondear', aprobarOrquestacion: '/api/orquestaciones/o/aprobaciones/a/aprobar' };
+      lanzarTarjeta: '/api/tarjetas/t/lanzar', partirTarjeta: '/api/tarjetas/t/partir', guardarMotor: '/api/motores/rol', crearProgramacion: '/api/programaciones',
+      aprobarOrquestacion: '/api/orquestaciones/o/aprobaciones/a/aprobar' };
     const ejecutar = Object.entries(srv.NIVEL_DE_MUTACION).filter(([, n]) => n === 'ejecutar').map(([m]) => m);
     check('la interfaz conoce la ruta de cada método de ejecutar', ejecutar.every((m) => muestras[m] && rutasEjecutar.some((r) => r.test(muestras[m]))), ejecutar.filter((m) => !muestras[m] || !rutasEjecutar.some((r) => r.test(muestras[m]))).join(', '));
     check('y no marca como ejecutar una ruta de operar', !rutasEjecutar.some((r) => r.test('/api/tareas/t/cancelar') || r.test('/api/tarjetas/t/editar') || r.test('/api/programaciones/p/pausar')));
@@ -144,12 +146,12 @@ async function main() {
       check('operar: cancelarTarea y crearTarjeta sin lanzar pasan', ok1.ok && ok2.ok && llamadas.length === 2);
       const no1 = await servidorNodos.rpc(id, 'lanzarTarjeta', ['t1']);
       const no2 = await servidorNodos.rpc(id, 'crearTarjeta', [{ titulo: 'x', lanzar: true }]);
-      const no3 = await servidorNodos.rpc(id, 'descartarLote', ['l1', { confirmacion: 'l1' }]);
-      check('operar: lanzarTarjeta, crearTarjeta con lanzar y descartarLote → 403 (aunque el servidor no anticipe)', [no1, no2, no3].every((r) => r.codigo === 403) && llamadas.length === 2);
+      const no3 = await servidorNodos.rpc(id, 'partirTarjeta', ['t1', {}]);
+      check('operar: lanzarTarjeta, crearTarjeta con lanzar y partirTarjeta → 403 (aunque el servidor no anticipe)', [no1, no2, no3].every((r) => r.codigo === 403) && llamadas.length === 2);
 
       check('conecta con permite ejecutar', await conectar('ejecutar'));
       llamadas.length = 0;
-      const todos = await Promise.all([['lanzarTarjeta', ['t1']], ['crearTarjeta', [{ lanzar: true }]], ['descartarLote', ['l1', {}]], ['cancelarTarea', ['t1']]].map(([m, a]) => servidorNodos.rpc(id, m, a)));
+      const todos = await Promise.all([['lanzarTarjeta', ['t1']], ['crearTarjeta', [{ lanzar: true }]], ['partirTarjeta', ['t1', {}]], ['cancelarTarea', ['t1']]].map(([m, a]) => servidorNodos.rpc(id, m, a)));
       check('ejecutar: pasan todos', todos.every((r) => r.ok) && llamadas.length === 4);
     });
 

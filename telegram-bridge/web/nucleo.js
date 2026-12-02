@@ -10,8 +10,8 @@
  */
 
 import { crearCtxWeb, CHAT_WEB_LOCAL } from './canal.js';
-import crypto from 'node:crypto';
-import path from 'node:path';
+
+
 import { redactarReglas } from './reglas.js';
 import { guardarAdjunto, explicarMotivo, dirAdjuntos, TOPE_ARCHIVO_BYTES } from '../adjuntos.js';
 import { createRequire } from 'node:module';
@@ -106,9 +106,6 @@ export function crearNucleoWeb({
   modeloEfectivo = () => ({ model: null, effortPorDefecto: null }),
   // FEAT-069 — { lista() → Promise<[...]> } (mcp-server/lib/proveedores.js)
   proveedores = null,
-  // FEAT-154 — crearTrabajosHarness (web/harness.js): reconstruir imágenes y sondear cuentas.
-  harness = null,
-  lotes = null,
   motores = null,
   // FEAT-134 — { leer(), guardar(pedido, { rolesPermitidos }), perfiles(), pisadoPorProyecto() }
   // (bot.js, sobre mcp-server/lib/ajustes.js). Solo la usan rutas LOCALES.
@@ -250,14 +247,14 @@ export function crearNucleoWeb({
       ? Object.fromEntries(await Promise.all(claves.map(async (c) => [c, await estadoSondasClaude(c)])))
       : null;
     const extras = sujetos.map((s) => s.efectivo);
-    // FEAT-148 G3 — Las cuentas que un lote puede usar como escritor (`claude@<cuenta>`): solo las claves, sin secretos.
-    // FEAT-153 — `principal` (la cuenta por defecto) es una cuenta de lote incorporada, primera en la lista.
+    // FEAT-153 — Las cuentas de claude (solo las claves, sin secretos), con `principal` primera. BE-185: ya no salen como
+    // `cuentasLote` (los lotes se retiraron en 3.0.0); solo arman los apodos, que Desktop sí usa.
     const declaradas = Object.keys((config && config.motores && config.motores.cuentas) || {}).filter((c) => /^[a-z0-9_-]{1,40}$/i.test(c));
-    const cuentasLote = ['principal', ...declaradas.filter((c) => c !== 'principal')];
+    const cuentasClaude = ['principal', ...declaradas.filter((c) => c !== 'principal')];
     // FEAT-153 — El apodo de cada cuenta (Spica, Epikouros…), solo el nombre de `identidad_sesion`: el valor sigue siendo `claude@<cuenta>`.
     const identidades = (config && (config.identidadSesion || config.identidad_sesion)) || {};
-    const apodos = Object.fromEntries(cuentasLote.map((c) => [c, identidades[c] && typeof identidades[c].nombre === 'string' ? identidades[c].nombre.slice(0, 40) : null]).filter(([, n]) => n));
-    return { ok: true, catalogo: motores.catalogo(extras), sujetos, sondas, cuentasLote, apodos, avisos: (config && config.avisos) || [], deepseek: estadoDeepseek(), opencodeGo: estadoOpencodeGo() };
+    const apodos = Object.fromEntries(cuentasClaude.map((c) => [c, identidades[c] && typeof identidades[c].nombre === 'string' ? identidades[c].nombre.slice(0, 40) : null]).filter(([, n]) => n));
+    return { ok: true, catalogo: motores.catalogo(extras), sujetos, sondas, apodos, avisos: (config && config.avisos) || [], deepseek: estadoDeepseek(), opencodeGo: estadoOpencodeGo() };
   };
 
   // FEAT-055 — El tablero sondea el fan-out. La lista de workspaces se renueva
@@ -371,215 +368,7 @@ export function crearNucleoWeb({
   };
 
   const idValido = (id) => ID_TAREA.test(String(id));
-  const rutaIgual = (a, b) => {
-    const izquierda = path.resolve(String(a || ''));
-    const derecha = path.resolve(String(b || ''));
-    return process.platform === 'win32'
-      ? izquierda.toLowerCase() === derecha.toLowerCase()
-      : izquierda === derecha;
-  };
-  const recortarSeguro = (v, n = 64 * 1024) => String(v || '').slice(0, n);
 
-  const workspaceParaRepo = (repo) => workspaces().find((w) => rutaIgual(w.path, repo)) || null;
-  const tarjetasPorLote = () => {
-    const mapa = new Map();
-    for (const t of tareas.listar()) if (t.loteId) {
-      const grupo = mapa.get(t.loteId) || { madre: null, hijas: [] };
-      if (t.motivo === 'hija') grupo.hijas.push(t.id); else grupo.madre = t.id;
-      mapa.set(t.loteId, grupo);
-    }
-    return mapa;
-  };
-  const tareaLoteSegura = (t) => ({
-    id: t.id,
-    cardId: ID_TAREA.test(String(t.id)) ? t.id : null,
-    estado: t.estado,
-    rama: t.rama || null,
-    commit: t.commit || null,
-    commitCorto: t.commit ? String(t.commit).slice(0, 8) : null,
-    sinCambios: !!t.sinCambios,
-    anomalias: (t.anomalias || []).slice(0, 50).map((a) => ({ ruta: recortarSeguro(a.ruta, 500), motivo: recortarSeguro(a.motivo, 500) })),
-    error: t.error ? recortarSeguro(t.error, 1000) : null,
-    prueba: t.prueba ? {
-      estado: t.prueba.estado, argv: Array.isArray(t.prueba.argv) ? t.prueba.argv.slice(0, 32).map((x) => recortarSeguro(x, 4096)) : null,
-      exitCode: t.prueba.exitCode ?? null, duracionMs: t.prueba.duracionMs ?? null,
-      salida: recortarSeguro(t.prueba.salida, 16 * 1024), salidaTruncada: !!t.prueba.salidaTruncada,
-      error: t.prueba.error ? recortarSeguro(t.prueba.error, 1000) : null,
-      // FEAT-149 — Prueba de la tarea + comandos del repo, cada uno con su salida (16 KB por paso).
-      ...(Array.isArray(t.prueba.pasos) ? { pasos: t.prueba.pasos.slice(0, 8).map((x) => ({
-        origen: x?.origen === 'repo' ? 'repo' : 'tarea', nombre: recortarSeguro(x?.nombre, 32), estado: recortarSeguro(x?.estado, 20),
-        argv: Array.isArray(x?.argv) ? x.argv.slice(0, 32).map((a) => recortarSeguro(a, 4096)) : null,
-        exitCode: x?.exitCode ?? null, duracionMs: x?.duracionMs ?? null,
-        salida: recortarSeguro(x?.salida, 16 * 1024), error: x?.error ? recortarSeguro(x.error, 1000) : null
-      })) } : {})
-    } : null,
-    auditoria: t.auditoria ? {
-      estado: t.auditoria.estado, veredicto: t.auditoria.veredicto || null, modelo: t.auditoria.modelo || null,
-      duracionMs: t.auditoria.duracionMs ?? null, reporte: recortarSeguro(t.auditoria.reporte),
-      error: t.auditoria.error ? recortarSeguro(t.auditoria.error, 1000) : null
-    } : null,
-    // FEAT-149 F2 — Las vueltas del bucle: la actual, el máximo y qué falló en cada una (reporte acotado).
-    ...(Number.isInteger(t.vueltasMax) ? {
-      vuelta: Number.isInteger(t.vuelta) ? t.vuelta : 1, vueltasMax: t.vueltasMax,
-      vueltas: (Array.isArray(t.vueltas) ? t.vueltas : []).slice(0, 4).map((v) => ({
-        n: Number.isInteger(v?.n) ? v.n : null, motivo: v?.motivo === 'juez' || v?.motivo === 'prueba' ? v.motivo : null,
-        sinCambios: !!v?.sinCambios, error: v?.error ? recortarSeguro(v.error, 1000) : null,
-        veredicto: v?.auditoria?.veredicto ? recortarSeguro(v.auditoria.veredicto, 30) : null,
-        reporte: v?.auditoria?.reporte ? recortarSeguro(v.auditoria.reporte, 16 * 1024) : null
-      }))
-    } : {})
-  });
-  const proyectarLote = (lote, detalle = false) => {
-    const ws = workspaceParaRepo(lote.repo);
-    if (!ws) return null;
-    const vinculo = tarjetasPorLote().get(lote.id) || { madre: null, hijas: [] };
-    // FEAT-148 — El id del lote (`web-<madre>-<azar>`) nombra ramas y worktrees; lo que se lee es la madre.
-    const madre = vinculo.madre ? tareas.obtener(vinculo.madre) : null;
-    const nombreDe = (t) => (t ? recortarSeguro(t.titulo || t.pedido || '', 200) || null : null);
-    return {
-      id: lote.id, titulo: nombreDe(madre), estado: lote.estado, creado: lote.creado, actualizado: lote.actualizado,
-      modelo: lote.modelo || null, workspace: { id: String(ws.id), nombre: ws.displayName || ws.name },
-      madreId: vinculo.madre, hijasIds: vinculo.hijas,
-      tareas: (lote.tareas || []).map((t) => detalle ? tareaLoteSegura(t) : ({ id: t.id, estado: t.estado, commitCorto: t.commit ? String(t.commit).slice(0, 8) : null })),
-      // FEAT-148 G2.5 — El estado por etapa (la barrita de la lista de Tuberías), sin historial ni reloj.
-      ...(!detalle && lotes?.resumenTuberia ? { resumen: lotes.resumenTuberia(lote) } : {}),
-      // FEAT-108 — La rama donde se integraría (un nombre, nunca una ruta), si
-      // la puerta deja integrar y, ya integrado, dónde quedó.
-      ...(detalle ? {
-        ramaBase: lote.ramaBase && lote.ramaBase !== '(pendiente)' ? recortarSeguro(lote.ramaBase, 200) : null,
-        integrable: lote.estado === 'para revisar' && lotes?.evaluarIntegrable
-          ? (({ ok, motivos }) => ({ ok, motivos: motivos.slice(0, 20).map((m) => recortarSeguro(m, 300)) }))(lotes.evaluarIntegrable(lote))
-          : null,
-        integracion: lote.integracion ? { rama: recortarSeguro(lote.integracion.rama, 200), despuesCorto: String(lote.integracion.despues || '').slice(0, 8), cuando: lote.integracion.cuando || null } : null,
-        // FEAT-148 — El diagrama de la tubería: estados derivados del registro, sin rutas ni salidas.
-        tuberia: lotes?.proyectarTuberia ? lotes.proyectarTuberia(lote) : null,
-        // El título de cada tarea que es una tarjeta (lotes lanzados desde la consola).
-        nombres: Object.fromEntries((lote.tareas || []).map((t) => [t.id, ID_TAREA.test(String(t.id)) ? nombreDe(tareas.obtener(t.id)) : null]).filter(([, v]) => v))
-      } : {})
-    };
-  };
-
-  // FEAT-108 — El CLI (`npm run lotes -- integrar|descartar`) no escribe el
-  // registro de tarjetas, que es del daemon: al listar se ponen al día. Una
-  // familia de un lote integrado queda hecha; la de uno descartado, libre.
-  const reconciliarFamilias = (lista) => {
-    const vinculos = tarjetasPorLote();
-    for (const l of lista) {
-      if (!vinculos.has(l.id)) continue;
-      if (l.estado === 'integrado') tareas.cerrarFamiliaIntegrada?.(l.id);
-      else if (l.estado === 'descartado') tareas.desvincularLote(l.id);
-    }
-  };
-
-  /**
-   * FEAT-148 G3 — `actores: { escribir: { motor, modelo, esfuerzo }, auditar: { modelo } }` →
-   * los campos de la solicitud del lote. Solo forma y largo: qué motor, cuenta, modelo y
-   * esfuerzo valen lo decide `validarSolicitud`. Sin `actores`, `modelo`/`effort` sueltos
-   * (el formulario del tablero) siguen igual; con los dos, gana `actores`.
-   */
-  const actoresDelPedido = (cuerpo) => {
-    const a = cuerpo.actores;
-    if (a == null) return { campos: { modelo: cuerpo.modelo, effort: cuerpo.effort } };
-    const texto = (v) => v == null || v === '' || (typeof v === 'string' && v.length <= 80);
-    const e = a && typeof a === 'object' ? a.escribir || {} : null;
-    const au = a && typeof a === 'object' ? a.auditar || {} : null;
-    if (!e || !au || typeof e !== 'object' || typeof au !== 'object' || ![e.motor, e.modelo, e.esfuerzo, au.modelo].every(texto)) {
-      return { error: error(400, 'actores inválidos: { escribir: { motor, modelo, esfuerzo }, auditar: { modelo } } con textos de hasta 80 caracteres.') };
-    }
-    const campos = {};
-    if (e.motor) campos.motor = e.motor;
-    if (e.modelo) campos.modelo = e.modelo;
-    if (e.esfuerzo) campos.effort = e.esfuerzo;
-    if (au.modelo) campos.modelo_auditor = au.modelo;
-    return { campos };
-  };
-
-  /**
-   * FEAT-149 F1 — `receta: { id, version?, cambios? }` del borrador. Solo forma y largo: qué
-   * receta existe y qué cambios valen lo decide el servicio (recetas.js), que la vuelve a validar.
-   */
-  const recetaDelPedido = (valor) => {
-    if (valor == null) return { receta: undefined };
-    const ok = valor && typeof valor === 'object' && !Array.isArray(valor) && typeof valor.id === 'string' && valor.id.length <= 64
-      && (valor.version == null || Number.isInteger(valor.version))
-      && (valor.cambios == null || (typeof valor.cambios === 'object' && !Array.isArray(valor.cambios) && JSON.stringify(valor.cambios).length <= 16 * 1024));
-    if (!ok) return { error: error(400, 'receta inválida: { id, version?, cambios? } (cambios de hasta 16 KB).') };
-    return { receta: { id: valor.id, version: valor.version ?? null, cambios: valor.cambios || {} } };
-  };
-
-  /**
-   * FEAT-149 F3 — Los comandos que declara el repo de un borrador (`HEAD`), guardados 30 s por
-   * madre: el editor revisa al confirmar cada campo y no hace falta releer git cada vez.
-   */
-  const comandosCacheados = new Map();
-  const declaradosDe = async (madreId) => {
-    if (!lotes?.comandosRepo) return { error: 'los comandos del repo no están disponibles' };
-    if (!idValido(madreId)) return { error: 'id de borrador inválido' };
-    const previo = comandosCacheados.get(madreId);
-    if (previo && Date.now() - previo.cuando < 30_000) return previo.valor;
-    const f = familiaLanzable(madreId, null, { ignorarReserva: true });
-    let valor;
-    if (f.error) valor = { error: f.error.error };
-    else {
-      try { valor = { declarados: await lotes.comandosRepo.leerComandosRepo(f.ws.path, 'HEAD') }; }
-      catch (err) { valor = { error: err.message.slice(0, 300) }; }
-    }
-    if (comandosCacheados.size > 50) comandosCacheados.clear();
-    comandosCacheados.set(madreId, { cuando: Date.now(), valor });
-    return valor;
-  };
-
-  /**
-   * FEAT-148 G3 — Las familias que se pueden preparar como lote en Tuberías: cada madre con
-   * hijas en Por hacer, con `lanzable`/`motivo` de `familiaLanzable` (la regla es del servidor).
-   */
-  const borradoresDeLote = () => {
-    const todas = tareas.listar();
-    const porMadre = new Map();
-    for (const t of todas) {
-      if (t.motivo !== 'hija' || !t.madre || t.estado !== tareas.POR_HACER) continue;
-      if (!porMadre.has(t.madre)) porMadre.set(t.madre, []);
-      porMadre.get(t.madre).push(t);
-    }
-    const lista = [];
-    for (const [madreId, hijas] of porMadre) {
-      const madre = tareas.obtener(madreId);
-      if (!madre || madre.loteId || madre.estado !== tareas.POR_HACER) continue;
-      const f = familiaLanzable(madreId);
-      const wsId = String(madre.workspaceId || hijas.find((h) => h.workspaceId)?.workspaceId || '');
-      const ws = wsId ? workspaces().find((w) => String(w.id) === wsId) : null;
-      lista.push({
-        madreId, titulo: recortarSeguro(madre.titulo || madre.pedido || madreId, 200),
-        workspace: ws ? { id: String(ws.id), nombre: ws.displayName || ws.name } : null,
-        // FEAT-161 — Con lo que sugirió el orquestador: el borrador lo precarga.
-        hijas: hijas.slice(0, 6).map((h) => ({ id: h.id, titulo: recortarSeguro(h.titulo || h.pedido || h.id, 200), workspaceId: h.workspaceId ? String(h.workspaceId) : null, sugerencia: h.sugerenciaLote || null })),
-        lanzable: !f.error, motivo: f.error ? f.error.error : null
-      });
-    }
-    return lista;
-  };
-
-  const familiaLanzable = (madreId, payload = null, { ignorarReserva = false } = {}) => {
-    const madre = tareas.obtener(madreId);
-    if (!madre) return { error: error(404, 'No existe esa tarjeta.') };
-    if (madre.estado !== tareas.POR_HACER || madre.propuesta || madre.madre) return { error: error(409, 'La tarjeta no es una madre lanzable.') };
-    const hijas = tareas.listar().filter((t) => t.motivo === 'hija' && t.madre === madre.id && t.estado === tareas.POR_HACER);
-    if (hijas.length < 1 || hijas.length > 6) return { error: error(409, 'La madre debe tener entre 1 y 6 hijas actuales.') };
-    if (hijas.some((h) => h.propuesta || h.sujeto?.tipo !== 'agente' || !h.workspaceId)) return { error: error(409, 'Todas las hijas deben estar aceptadas, asignadas a un agente y tener proyecto.') };
-    if ([madre, ...hijas].some((t) => t.loteId || (!ignorarReserva && tareas.familiaReservada(t.id)))) return { error: error(409, 'La familia ya está reservada o vinculada a un lote.') };
-    const wsIds = new Set(hijas.map((h) => String(h.workspaceId)));
-    if (wsIds.size !== 1) return { error: error(409, 'Todas las hijas deben usar el mismo proyecto.') };
-    const workspaceId = [...wsIds][0];
-    if (madre.workspaceId && String(madre.workspaceId) !== workspaceId) return { error: error(409, 'El proyecto de la madre no coincide con el de sus hijas.') };
-    const ws = workspaces().find((w) => String(w.id) === workspaceId);
-    if (!ws) return { error: error(400, 'El proyecto ya no está disponible.') };
-    if (payload) {
-      if (!Array.isArray(payload.hijas) || payload.hijas.length !== hijas.length) return { error: error(400, 'El payload debe incluir exactamente todas las hijas.') };
-      const recibidos = payload.hijas.map((h) => h?.id);
-      if (new Set(recibidos).size !== recibidos.length || hijas.some((h) => !recibidos.includes(h.id))) return { error: error(400, 'Las hijas del payload no coinciden con la familia actual.') };
-    }
-    return { madre, hijas, ws };
-  };
   const sinRegistro = () => error(503, 'El registro de programaciones no está disponible.');
   const conCodigo = (r) => (r.ok ? r : error(r.codigo, r.error));
 
@@ -1010,302 +799,6 @@ export function crearNucleoWeb({
       return r.ok ? { ok: true, encolado: true } : error(r.codigo, r.error);
     },
 
-    // ---------------------------------------------------------------- FEAT-061 fase 4
-
-    async lanzarLote(id, cuerpo = {}) {
-      if (!lotes) return error(503, 'El servicio de lotes no está disponible.');
-      if (!idValido(id)) return error(400, 'Id de tarea inválido.');
-      const familia = familiaLanzable(id, cuerpo);
-      if (familia.error) return familia.error;
-      const porId = new Map(familia.hijas.map((h) => [h.id, h]));
-      const actores = actoresDelPedido(cuerpo);
-      if (actores.error) return actores.error;
-      const receta = recetaDelPedido(cuerpo.receta);
-      if (receta.error) return receta.error;
-      const slug = `web-${id.replace(/^t_/, '').slice(0, 24)}-${crypto.randomBytes(4).toString('hex')}`;
-      const solicitud = {
-        slug, cwd: familia.ws.path, ...actores.campos, ...(receta.receta ? { receta: receta.receta } : {}),
-        concurrencia: cuerpo.concurrencia, timeout_minutes: cuerpo.timeout_minutes,
-        tareas: cuerpo.hijas.map((entrada) => {
-          const tarjeta = porId.get(entrada.id);
-          return {
-            id: tarjeta.id,
-            prompt: `${tarjeta.titulo ? `${tarjeta.titulo}\n\n` : ''}${tarjeta.pedido}`,
-            archivos: entrada.archivos,
-            prueba: entrada.prueba ?? null
-          };
-        })
-      };
-      try { lotes.servicio.validarSolicitud(solicitud); } catch (err) { return error(400, err.message); }
-      const ids = [familia.madre.id, ...familia.hijas.map((h) => h.id)];
-      const tomada = tareas.reservarFamilia(ids);
-      if (!tomada.ok) return conCodigo(tomada);
-      let reserva = null;
-      try {
-        reserva = await lotes.servicio.preparar(solicitud);
-        const actual = familiaLanzable(id, cuerpo, { ignorarReserva: true });
-        if (actual.error) throw new Error(actual.error.error);
-        const vinculada = tareas.vincularLote({ madre: actual.madre, hijas: actual.hijas, loteId: slug });
-        if (!vinculada.ok) throw new Error(vinculada.error);
-        lotes.servicio.ejecutarEnSegundoPlano(reserva, { onError: (err) => lotes.log?.(`Lote ${slug}: ${err.message}`) });
-        return { codigo: 202, ok: true, id: slug, estado: 'corriendo' };
-      } catch (err) {
-        if (reserva) await lotes.servicio.cancelar(reserva, err.message);
-        const infraestructura = /Docker|imagen|volumen|OAuth|CA TLS/i.test(err.message);
-        return error(infraestructura ? 503 : 409, err.message);
-      } finally { tareas.liberarReservaFamilia(ids); }
-    },
-
-    // FEAT-148 G3 — Borradores de lote para Tuberías.
-    // FEAT-149 F1 — Recetas (versiones inmutables; la clásica es incorporada).
-    recetas() {
-      if (!lotes?.recetas) return error(503, 'Las recetas no están disponibles.');
-      return { ok: true, recetas: lotes.recetas.listar() };
-    },
-    receta(id) {
-      if (!lotes?.recetas) return error(503, 'Las recetas no están disponibles.');
-      try { return { ok: true, receta: lotes.recetas.leer(String(id)) }; } catch (err) { return error(404, err.message); }
-    },
-    crearReceta(cuerpo = {}) {
-      if (!lotes?.recetas) return error(503, 'Las recetas no están disponibles.');
-      try { return { codigo: 201, ok: true, receta: lotes.recetas.crear({ id: cuerpo.id, titulo: cuerpo.titulo, nodos: cuerpo.nodos, grafo: cuerpo.grafo, disposicion: cuerpo.disposicion }) }; }
-      catch (err) { return error(/ya existe/.test(err.message) ? 409 : 400, err.message); }
-    },
-    versionReceta(id, cuerpo = {}) {
-      if (!lotes?.recetas) return error(503, 'Las recetas no están disponibles.');
-      try { return { codigo: 201, ok: true, receta: lotes.recetas.nuevaVersion(String(id), { titulo: cuerpo.titulo, nodos: cuerpo.nodos, grafo: cuerpo.grafo, disposicion: cuerpo.disposicion }) }; }
-      catch (err) { return error(/no existe/.test(err.message) ? 404 : 400, err.message); }
-    },
-    // FEAT-156 — Borrar (todas las versiones; los lotes guardaron su copia), duplicar y renombrar.
-    borrarReceta(id) {
-      if (!lotes?.recetas) return error(503, 'Las recetas no están disponibles.');
-      try { return { ok: true, borrada: lotes.recetas.borrar(String(id)) }; }
-      catch (err) { return error(/no existe/.test(err.message) ? 404 : 400, err.message); }
-    },
-    duplicarReceta(id, cuerpo = {}) {
-      if (!lotes?.recetas) return error(503, 'Las recetas no están disponibles.');
-      try { return { codigo: 201, ok: true, receta: lotes.recetas.duplicar(String(id), { id: cuerpo.id, titulo: cuerpo.titulo }) }; }
-      catch (err) { return error(/ya existe/.test(err.message) ? 409 : (/no existe/.test(err.message) ? 404 : 400), err.message); }
-    },
-    renombrarReceta(id, cuerpo = {}) {
-      if (!lotes?.recetas) return error(503, 'Las recetas no están disponibles.');
-      try { return { codigo: 201, ok: true, receta: lotes.recetas.renombrar(String(id), cuerpo.titulo) }; }
-      catch (err) { return error(/no existe/.test(err.message) ? 404 : 400, err.message); }
-    },
-    /** Los comandos que declara el repo del borrador, del commit actual (`HEAD`): para ofrecerlos en Verificar. */
-    async comandosDeBorrador(madreId) {
-      if (!lotes?.comandosRepo) return error(503, 'Los comandos del repo no están disponibles.');
-      if (!idValido(madreId)) return error(400, 'Id de tarea inválido.');
-      const f = familiaLanzable(madreId, null, { ignorarReserva: true });
-      if (f.error) return f.error;
-      try {
-        const declarados = await lotes.comandosRepo.leerComandosRepo(f.ws.path, 'HEAD');
-        return { ok: true, ruta: lotes.comandosRepo.RUTA, comandos: Object.entries(declarados).map(([nombre, c]) => ({ nombre, argv: c.argv, timeout_minutes: c.timeout_minutes, descripcion: c.descripcion || null })) };
-      } catch (err) { return { ok: true, ruta: lotes.comandosRepo.RUTA, comandos: [], error: err.message.slice(0, 300) }; }
-    },
-    /**
-     * FEAT-149 F3 — Los problemas de una receta en edición (error · aviso · info), con el elemento al
-     * que apuntan. La regla es del servidor (recetas.js, pura); con `madreId` suma los avisos del
-     * repo de ese borrador, con los comandos de `HEAD` guardados 30 s.
-     */
-    async revisarReceta(cuerpo = {}) {
-      if (!lotes?.libRecetas) return error(503, 'Las recetas no están disponibles.');
-      const r = cuerpo.receta;
-      if (!r || typeof r !== 'object' || Array.isArray(r)) return error(400, 'Falta la receta: { receta: { titulo, nodos, disposicion } }.');
-      const lib = lotes.libRecetas;
-      // F4a — Una receta de grafo trae `grafo` (topología libre); la clásica, `nodos`.
-      if (r.grafo != null) {
-        const d = cuerpo.madreId != null ? await declaradosDe(cuerpo.madreId) : null;
-        const problemas = lib.problemasDeGrafo(r.grafo, r.disposicion, d && d.declarados ? d.declarados : undefined);
-        const titulo = typeof r.titulo === 'string' ? r.titulo.trim() : '';
-        if (!titulo || titulo.length > 80) problemas.push({ severidad: 'error', codigo: 'titulo', texto: titulo ? 'el título supera 80 caracteres' : 'la receta necesita un título', ir: null });
-        if (d && !d.declarados) problemas.push({ severidad: 'aviso', codigo: 'repo', texto: `No se pudieron leer los comandos del repo: ${d.error}`, ir: null });
-        return { ok: true, problemas };
-      }
-      const problemas = lib.problemasDeNodos(r.nodos);
-      const titulo = typeof r.titulo === 'string' ? r.titulo.trim() : '';
-      if (!titulo || titulo.length > 80) problemas.push({ severidad: 'error', codigo: 'titulo', texto: titulo ? 'el título supera 80 caracteres' : 'la receta necesita un título', ir: null });
-      try { lib.validarDisposicion(r.disposicion); } catch (err) { problemas.push({ severidad: 'error', codigo: 'disposicion', texto: err.message, ir: null }); }
-      if (cuerpo.madreId != null) {
-        const d = await declaradosDe(cuerpo.madreId);
-        if (d.declarados) problemas.push(...lib.problemasDeRepo(r.nodos, d.declarados));
-        else problemas.push({ severidad: 'aviso', codigo: 'repo', texto: `No se pudieron leer los comandos del repo: ${d.error}`, ir: { nodo: 'verificar' } });
-      }
-      return { ok: true, problemas };
-    },
-    /**
-     * FEAT-149 F3 — «Comprobar»: la receta (estructura), el entorno que la correría (los chequeos del
-     * preflight, sin lanzar nada, y la cuota guardada de agy) y una estimación por lotes anteriores.
-     */
-    async comprobarReceta(cuerpo = {}) {
-      const rev = await this.revisarReceta(cuerpo);
-      if (!rev.ok) return rev;
-      const grafo = cuerpo.receta.grafo && typeof cuerpo.receta.grafo === 'object' ? cuerpo.receta.grafo : null;
-      // F4a — En un grafo, el juez que se mira para la familia es el primero (el que usa el armado).
-      const primerJuez = grafo && grafo.nodos && typeof grafo.nodos === 'object' ? Object.values(grafo.nodos).find((n) => n && n.tipo === 'juez') : null;
-      // La estimación de un grafo usa la cota de escrituras por tarea (sus vueltas posibles).
-      const peor = grafo && lotes.libRecetas.peorCasoDeGrafo ? lotes.libRecetas.peorCasoDeGrafo(grafo) : null;
-      const nodos = grafo ? { auditar: { modelo: primerJuez?.modelo ?? null }, escribir: { vueltas: peor ? Math.max(0, peor.escrituras - 1) : 0 }, verificar: { siFalla: peor && peor.escrituras > 1 ? 'reescribir' : 'seguir' } } : (cuerpo.receta.nodos || {});
-      const errores = rev.problemas.filter((p) => p.severidad === 'error');
-      const hay = (...c) => errores.some((p) => c.includes(p.codigo));
-      const motorEsc = typeof cuerpo.actores?.escribir?.motor === 'string' ? cuerpo.actores.escribir.motor : 'antigravity';
-      const juez = (typeof nodos.auditar?.modelo === 'string' && nodos.auditar.modelo) || (typeof cuerpo.actores?.auditar?.modelo === 'string' && cuerpo.actores.auditar.modelo) || null;
-      const linea = (estado, texto, detalle = null) => ({ estado, texto, ...(detalle ? { detalle: String(detalle).slice(0, 300) } : {}) });
-      const estructura = [
-        errores.length ? linea('error', `${errores.length} error${errores.length === 1 ? '' : 'es'} en la receta`, errores[0].texto) : linea('ok', 'la receta es válida'),
-        grafo
-          ? (hay('salta-juez', 'salta-verificar') ? linea('error', 'hay un camino a Vos que se salta Verificar o el juez') : linea('ok', 'todo camino a Vos pasa por Verificar y por el juez'))
-          : linea('ok', 'todo camino a Vos pasa por Verificar y por el juez (la forma clásica lo garantiza)'),
-        grafo
-          ? (hay('ciclo-sin-tope', 'sin-al-agotar') ? linea('error', 'hay un bucle sin tope o sin salida al agotarse') : linea('ok', 'los bucles tienen tope y salida al agotarse'))
-          : (hay('bucle-sin-vueltas') ? linea('error', 'hay un bucle sin tope') : linea('ok', 'los bucles tienen tope (hasta 3 vueltas)')),
-        motorEsc.startsWith('claude') && juez && /^claude-/i.test(juez)
-          ? linea('aviso', 'el juez es de la misma familia que el escritor (Claude): conviene un Gemini')
-          : linea('ok', 'el juez corre en agy, aparte del escritor')
-      ];
-      const entorno = [];
-      const solicitud = motorEsc.startsWith('claude@') ? { motor: 'claude', cuenta: motorEsc.slice('claude@'.length) } : { motor: 'antigravity' };
-      // FEAT-153 — Las cuentas de Claude de los Escribir con motor propio: el entorno chequea su login y sus sondas.
-      const cuentasNodos = grafo && grafo.nodos && typeof grafo.nodos === 'object' ? [...new Set(Object.values(grafo.nodos).map((n) => /^claude@([a-z0-9][a-z0-9-]{0,31})$/.exec(String((n && n.motor) || ''))).filter(Boolean).map((m) => m[1]))] : [];
-      if (cuentasNodos.length) solicitud.cuentasNodos = cuentasNodos;
-      if (lotes.servicio?.chequearEntorno) {
-        try {
-          for (const c of await lotes.servicio.chequearEntorno(solicitud)) entorno.push(linea(c.ok ? 'ok' : (c.sinComprobar ? 'aviso' : 'error'), c.texto, c.motivo));
-        } catch (err) { entorno.push(linea('error', 'No se pudo comprobar el entorno', err.message)); }
-      }
-      const modelos = [...new Set([juez, solicitud.motor === 'antigravity' ? cuerpo.actores?.escribir?.modelo : null].filter((m) => typeof m === 'string' && m))];
-      for (const m of modelos) {
-        let c = null;
-        try { c = lotes.cuotaDeModelo?.(m) ?? null; } catch {}
-        if (!c) entorno.push(linea('aviso', `cuota de agy para ${m}: sin dato reciente`));
-        else if (c.agotada) entorno.push(linea('error', `cuota de agy (${c.grupo}) agotada para ${m}`, c.hasta ? `hasta ${new Date(c.hasta).toLocaleString('es-AR', { hour12: false })} (${c.ventana})` : null));
-        else entorno.push(linea('ok', `cuota de agy (${c.grupo}) disponible para ${m}`));
-      }
-      let estimacion = { texto: 'Sin historial suficiente: hacen falta al menos 2 lotes terminados.' };
-      try {
-        const e = lotes.estimarDuracion ? lotes.estimarDuracion(lotes.registro.listar()) : { sinHistorial: true };
-        if (!e.sinHistorial) {
-          const min = (ms) => Math.max(1, Math.round(ms / 60000));
-          const vueltas = Number.isInteger(nodos.escribir?.vueltas) ? nodos.escribir.vueltas : 0;
-          const bucle = vueltas && (nodos.verificar?.siFalla === 'reescribir' || nodos.auditar?.siFail === 'reescribir');
-          estimacion = { ...e, texto: `≈ ${min(e.medianaMs)}–${min(e.p90Ms)} min por tarea sin vueltas${bucle ? `; hasta ≈ ${min(e.p90Ms * (1 + vueltas))} con ${vueltas} vuelta${vueltas === 1 ? '' : 's'}` : ''}. Es una estimación por ${e.lotes} lotes anteriores, no una promesa.` };
-        }
-      } catch {}
-      return { ok: true, problemas: rev.problemas, estructura, entorno, estimacion };
-    },
-
-    borradoresLote() {
-      return { ok: true, borradores: borradoresDeLote() };
-    },
-
-    // FEAT-151 — Sacar un borrador de Tuberías: la familia queda cancelada en el Archivo y no vuelve.
-    archivarBorrador(madreId) {
-      if (!idValido(madreId)) return error(400, 'Id de tarea inválido.');
-      const madre = tareas.obtener(madreId);
-      if (!madre) return error(404, 'No existe esa tarjeta.');
-      const esBorrador = madre.estado === tareas.POR_HACER && !madre.loteId
-        && tareas.listar().some((t) => t.motivo === 'hija' && t.madre === madre.id && t.estado === tareas.POR_HACER);
-      if (!esBorrador) return error(409, 'La tarjeta ya no es un draft de Tuberías.');
-      const r = tareas.archivarFamilia(madre.id, { motivo: 'borrador_archivado' });
-      return r.ok ? { ok: true, archivadas: r.archivadas } : conCodigo(r);
-    },
-
-    lotes() {
-      if (!lotes) return error(503, 'El servicio de lotes no está disponible.');
-      lotes.registro.marcarInterrumpidos();
-      const estado = lotes.registro.listarConEstado
-        ? lotes.registro.listarConEstado()
-        : { lotes: lotes.registro.listar(), ilegibles: 0 };
-      try { reconciliarFamilias(estado.lotes); } catch (err) { lotes.log?.(`Reconciliar tarjetas: ${err.message}`); }
-      return { ok: true, lotes: estado.lotes.map((l) => proyectarLote(l, false)).filter(Boolean), ilegibles: estado.ilegibles };
-    },
-
-    lote(id) {
-      if (!lotes) return error(503, 'El servicio de lotes no está disponible.');
-      try { lotes.validarId(id, 'id del lote'); } catch (err) { return error(400, err.message); }
-      const lote = lotes.registro.leer(id);
-      if (!lote) return error(404, 'No existe ese lote.');
-      const vista = proyectarLote(lote, true);
-      return vista ? { ok: true, lote: vista } : error(404, 'El lote no pertenece a un proyecto disponible.');
-    },
-
-    async diffLote(id, tareaId) {
-      if (!lotes) return error(503, 'El servicio de lotes no está disponible.');
-      try { lotes.validarId(id, 'id del lote'); lotes.validarId(tareaId, 'id de tarea del lote'); } catch (err) { return error(400, err.message); }
-      const lote = lotes.registro.leer(id);
-      const tarea = lote?.tareas?.find((t) => t.id === tareaId);
-      if (!lote || !workspaceParaRepo(lote.repo)) return error(404, 'No existe ese lote.');
-      if (!tarea?.commit) return error(409, 'La tarea todavía no tiene commit.');
-      try { return { ok: true, ...(await lotes.diff({ repo: lote.repo, commit: tarea.commit })) }; }
-      catch (err) { return error(/supera/.test(err.message) ? 413 : 409, err.message); }
-    },
-
-    // FEAT-152 — `tarjetas`: 'volver' (defecto: la familia vuelve a Por hacer) o 'archivar' (queda cancelada en el
-    // Archivo, en una sola pasada). Si archivar falla, el lote ya se descartó: las tarjetas vuelven y se avisa.
-    async descartarLote(id, { confirmacion, tarjetas = 'volver' } = {}) {
-      if (!lotes) return error(503, 'El servicio de lotes no está disponible.');
-      try { lotes.validarId(id, 'id del lote'); } catch (err) { return error(400, err.message); }
-      if (confirmacion !== id) return error(400, 'La confirmación no coincide con el id del lote.');
-      if (!['volver', 'archivar'].includes(tarjetas)) return error(400, 'tarjetas debe ser "volver" o "archivar".');
-      const lote = lotes.registro.leer(id);
-      if (!lote || !workspaceParaRepo(lote.repo)) return error(404, 'No existe ese lote.');
-      const madre = tareas.listar().find((t) => t.loteId === id && !t.madre);
-      try {
-        const r = await lotes.descartar({ registro: lotes.registro, id, git: lotes.git, confirmar: async () => confirmacion,
-          recolectarRestos: lotes.recolectarRestos, informar: () => {} });
-        if (!r.descartado) return error(409, 'No se descartó el lote.');
-        if (tarjetas === 'archivar') {
-          const a = madre ? tareas.archivarFamilia(madre.id, { loteId: id, motivo: 'lote_descartado_archivado' }) : { error: 'El lote no tiene tarjeta madre.' };
-          if (a.ok) return { ok: true, ...r, tarjetas: { archivadas: true } };
-          tareas.desvincularLote(id);
-          return { ok: true, ...r, tarjetas: { archivadas: false, error: a.error } };
-        }
-        tareas.desvincularLote(id);
-        return { ok: true, ...r };
-      } catch (err) { return error(409, err.message); }
-    },
-
-    // FEAT-149 F4b — La respuesta del usuario a una tarea que espera (corregir con indicaciones, aprobar o
-    // cancelar). Se guarda y después se reanuda el lote en segundo plano; si no puede (otro lote tiene el
-    // repo, falla el preflight), la respuesta queda guardada y la reintenta el barrido del daemon.
-    async responderLote(id, tareaId, { accion, texto } = {}) {
-      if (!lotes?.servicio?.responderHumano) return error(503, 'El servicio de lotes no está disponible.');
-      try { lotes.validarId(id, 'id del lote'); lotes.validarId(tareaId, 'id de tarea del lote'); } catch (err) { return error(400, err.message); }
-      const lote = lotes.registro.leer(id);
-      if (!lote || !workspaceParaRepo(lote.repo)) return error(404, 'No existe ese lote.');
-      try { lotes.servicio.responderHumano({ id, tarea: tareaId, accion, texto }); } catch (err) { return error(409, recortarSeguro(err.message, 300)); }
-      lotes.servicio.reanudarEnSegundoPlano(id);
-      return { ok: true, accion };
-    },
-
-    // FEAT-108 — Integrar es la otra salida de un lote para revisar. La puerta
-    // (prueba verde y PASS en cada tarea) la vuelve a mirar `integrar`, dentro
-    // del lock: lo que diga el cliente no habilita nada.
-    async integrarLote(id, { confirmacion } = {}) {
-      if (!lotes?.integrar) return error(503, 'El servicio de lotes no está disponible.');
-      try { lotes.validarId(id, 'id del lote'); } catch (err) { return error(400, err.message); }
-      if (confirmacion !== id) return error(400, 'La confirmación no coincide con el id del lote.');
-      const lote = lotes.registro.leer(id);
-      if (!lote || !workspaceParaRepo(lote.repo)) return error(404, 'No existe ese lote.');
-      try {
-        const r = await lotes.integrar({ registro: lotes.registro, id, confirmar: async () => confirmacion,
-          recolectarRestos: lotes.recolectarRestos, informar: () => {} });
-        if (!r.integrado) return error(409, 'No se integró el lote.');
-        tareas.cerrarFamiliaIntegrada(id);
-        return { ok: true, rama: r.rama, despuesCorto: String(r.despues).slice(0, 8), merges: r.merges.length,
-          saltados: r.saltados.length };
-      } catch (err) {
-        const r = error(err.codigo === 404 ? 404 : 409, recortarSeguro(err.message, 1000));
-        return Array.isArray(err.motivos) ? { ...r, motivos: err.motivos.slice(0, 20).map((m) => recortarSeguro(m, 300)) } : r;
-      }
-    },
-
-    // Para el arranque del daemon: lo mismo que hace `lotes()` al listar.
-    reconciliarLotes() {
-      if (!lotes) return;
-      try { reconciliarFamilias(lotes.registro.listar()); } catch (err) { lotes.log?.(`Reconciliar tarjetas: ${err.message}`); }
-    },
-
     // FEAT-058 — El usuario acepta la propuesta de un alma.
     aceptarPropuesta(id) {
       if (!idValido(id)) return error(400, 'Id de tarea inválido.');
@@ -1685,25 +1178,6 @@ export function crearNucleoWeb({
 
     // ---------------------------------------------------------------- FEAT-066
 
-    // FEAT-154 — Lo único que la consola dispara de los harness: reconstruir la imagen de lotes y sondear una cuenta.
-    // Nada en el host (D4): `agy update` y `claude update` siguen siendo comandos para copiar.
-    trabajoHarness() {
-      if (!harness) return error(503, 'El servicio de lotes no está disponible.');
-      return harness.estado();
-    },
-
-    async construirImagen(cuerpo = {}) {
-      if (!harness) return error(503, 'El servicio de lotes no está disponible.');
-      const r = await harness.construir({ harness: cuerpo?.harness, version: cuerpo?.version });
-      return r.ok ? r : { ...error(r.codigo || 409, r.error), ...(r.lotes ? { lotes: r.lotes } : {}) };
-    },
-
-    async sondearCuenta(cuerpo = {}) {
-      if (!harness) return error(503, 'El servicio de lotes no está disponible.');
-      const r = await harness.sondear({ cuenta: cuerpo?.cuenta });
-      return r.ok ? r : error(r.codigo || 409, r.error);
-    },
-
     // FEAT-069 — Solo lectura: la consola avisa, nunca actualiza (D4).
     async proveedores() {
       if (!proveedores) return error(503, 'Sin datos de proveedores.');
@@ -1964,8 +1438,7 @@ export function crearNucleoWeb({
         return error(500, `Falló al ejecutarla: ${String(err?.message || err).slice(0, 200)}`);
       }
       const bien = !(res?.ok === false || (Number.isInteger(res?.codigo) && res.codigo >= 400));
-      const enlace = !bien ? null : r.metodo === 'crearTarjeta' && typeof res?.tarea?.id === 'string' ? { tipo: 'tarjeta', id: res.tarea.id }
-        : r.metodo === 'lanzarLote' && typeof res?.id === 'string' ? { tipo: 'lote', id: res.id } : null;
+      const enlace = !bien ? null : r.metodo === 'crearTarjeta' && typeof res?.tarea?.id === 'string' ? { tipo: 'tarjeta', id: res.tarea.id } : null;
       orquestaciones.resultadoAprobacion(String(id), String(aprobacion), { resultado: bien ? 'ok' : 'error', enlace });
       return { ok: bien, ejecutada: r.metodo, resultado: res, ...(bien ? {} : { codigo: res?.codigo || 400, error: res?.error || 'Falló.' }) };
     }

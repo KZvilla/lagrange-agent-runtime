@@ -22,7 +22,6 @@ const agyModo = require(path.join(MCP, 'lib', 'agy-modo.js'));
 const { opcionesDeAgy } = require(path.join(MCP, 'lib', 'opciones-agy.js'));
 const fb = require(path.join(MCP, 'lib', 'fallback-agy.js'));
 const cuotaAgy = require(path.join(MCP, 'lib', 'cuota-agy.js'));
-const docker = require(path.join(MCP, 'lotes', 'docker.js'));
 const antigravity = require(path.join(MCP, 'motores', 'antigravity.js'));
 const sondasAgy = require(path.join(MCP, 'motores', 'sondas-antigravity.js'));
 const ajustesGeneral = require(path.join(MCP, 'lib', 'ajustes-general.js'));
@@ -147,116 +146,16 @@ async function main() {
     check('/usage no se refresca', r.ok === false && r.manual === true);
   });
 
-  await group('agy dentro de contenedores', () => {
-    manual();
-    const intentos = {
-      argvTarea: () => docker.argvTarea({ nombres: docker.nombres('l1', 't1'), rutaCopia: '/c', rutaPedido: '/p', modelo: 'gemini-4-hydrogen', effort: 'low', idLote: 'l1', expiraEpoch: 1 }),
-      argvAuditor: () => docker.argvAuditor({ nombres: docker.nombres('l1', 't1'), rutaCopia: '/c', modelo: 'gemini-4-hydrogen', effort: 'high', idLote: 'l1', expiraEpoch: 1 }),
-      argvSoloLectura: () => docker.argvSoloLectura({ nombres: docker.nombres('ro-x', 'ro'), rutaCopia: '/c', volumenHilo: 'ro-hilo-x', modelo: 'gemini-4-hydrogen', effort: 'high', idLote: 'ro-x', expiraEpoch: 1 }),
-      argvRefrescador: () => docker.argvRefrescador({ nombreContenedor: 'a', nombreRed: 'b', nombreProxy: 'c', idLote: 'x', expiraEpoch: 1, guion: 'g' })
-    };
-    for (const [nombre, fn] of Object.entries(intentos)) {
-      let err = null;
-      try { fn(); } catch (e) { err = e; }
-      check(`${nombre} no arma el argv`, agyModo.esErrorModoManual(err), err && err.message);
-    }
-  });
-
-  await group('BE-181 (F14): el punto único de Docker frena la imagen de agy, la arme quien la arme', async () => {
-    const corridas = [];
-    const dockerFalso = docker.crearDocker({ ejecutarComando: async (bin, args) => { corridas.push(args); return { code: 0, stdout: '', stderr: '' }; } });
+  // BE-185 — El contenedor y los lotes se retiraron en 3.0.0: ya no hay excepción para el lanzador de Docker.
+  await group('BE-185: en manual, el lanzador de contenedores no es excepción', async () => {
     manual();
     let err = null;
-    try { await dockerFalso(['run', '--rm', docker.IMAGEN_AGY, 'agy', '-p', 'hola']); } catch (e) { err = e; }
-    check('un argv a mano con la imagen de agy se frena antes de correr', agyModo.esErrorModoManual(err) && corridas.length === 0, err && err.message);
-    for (const nombre of ['argvTarea', 'argvAuditor', 'argvSoloLectura', 'argvRefrescador']) {
-      auto();
-      const argv = { argvTarea: () => docker.argvTarea({ nombres: docker.nombres('l1', 't1'), rutaCopia: '/c', rutaPedido: '/p', modelo: 'm', effort: 'low', idLote: 'l1', expiraEpoch: 1 }),
-        argvAuditor: () => docker.argvAuditor({ nombres: docker.nombres('l1', 't1'), rutaCopia: '/c', modelo: 'm', effort: 'high', idLote: 'l1', expiraEpoch: 1 }),
-        argvSoloLectura: () => docker.argvSoloLectura({ nombres: docker.nombres('ro-x', 'ro'), rutaCopia: '/c', volumenHilo: 'ro-hilo-x', modelo: 'm', effort: 'high', idLote: 'ro-x', expiraEpoch: 1 }),
-        argvRefrescador: () => docker.argvRefrescador({ nombreContenedor: 'a', nombreRed: 'b', nombreProxy: 'c', idLote: 'x', expiraEpoch: 1, guion: 'g' }) }[nombre]();
-      check(`arrancaAgy reconoce el argv de ${nombre} (armado en auto)`, docker.arrancaAgy(argv));
-    }
-    manual();
-    const plomeria = {
-      'image inspect (preflight de los lotes de Claude)': ['image', 'inspect', '-f', '{{.Id}}', docker.IMAGEN_AGY],
-      'chown del volumen de credencial (compartido con Claude)': docker.argvPrepararVolumenToken('lagrange-tok-x'),
-      'chown del volumen del hilo': docker.argvPrepararVolumenHilo('ro-hilo-x'),
-      'rm del señuelo': docker.argvLimpiarSenuelo('ro-hilo-x'),
-      'agy --version de Proveedores (no invoca al modelo)': ['run', '--rm', '--network', 'none', docker.IMAGEN_AGY, 'agy', '--version'],
-      'otra imagen (Claude)': ['run', '--rm', docker.IMAGEN_CLAUDE, 'claude'],
-      'mantenimiento (ps)': ['ps', '-a']
-    };
-    for (const [que, argv] of Object.entries(plomeria)) {
-      const antes = corridas.length;
-      let e2 = null;
-      try { await dockerFalso(argv); } catch (e) { e2 = e; }
-      check(`en manual sigue corriendo: ${que}`, !e2 && corridas.length === antes + 1, e2 && e2.message);
-    }
-    let e3 = null;
-    try { await dockerFalso(['run', '--rm', docker.IMAGEN_AGY, 'agy', '--version', '-p', 'x']); } catch (e) { e3 = e; }
-    check('agy --version con algo más ya no es plomería', agyModo.esErrorModoManual(e3));
-    auto();
-    const antes = corridas.length;
-    await dockerFalso(['run', '--rm', docker.IMAGEN_AGY, 'agy']);
-    check('en auto, la imagen de agy corre', corridas.length === antes + 1);
-    manual();
-    const { executeAgyStdin } = require(path.join(MCP, 'agy-stream.js'));
-    const r = await executeAgyStdin('wsl', 'hola', ['-e', 'docker', 'run', '--rm', docker.IMAGEN_AGY, 'agy'], { cwd: tmp, agregarFormatos: false, timeoutMinutes: 1 });
-    check('agy-stream: wsl con la imagen de agy no arranca en manual', r && r.success === false && /manual/i.test(String(r.error || r.stderr || '')), JSON.stringify(r).slice(0, 300));
-  });
-
-  await group('lotes: en manual solo con claude@ en escritores, Juez y Advisor (F5)', () => {
-    const { execFileSync } = require('node:child_process');
-    const R = require(path.join(MCP, 'lotes', 'recetas.js'));
-    const { crearRegistro } = require(path.join(MCP, 'lotes', 'registro.js'));
-    const { crearServicioLotes } = require(path.join(MCP, 'lotes', 'servicio.js'));
-    const repo = path.join(tmp, 'repo');
-    fs.mkdirSync(repo);
-    const git = (...a) => execFileSync('git', ['-C', repo, ...a], { stdio: 'ignore' });
-    git('init', '-q', '-b', 'main');
-    fs.writeFileSync(path.join(repo, 'a.js'), 'x\n');
-    git('add', '.'); git('-c', 'user.name=t', '-c', 'user.email=t@t', 'commit', '-qm', 'base');
-    // Escribir → Verificar → Advisor → Juez → Vos (el de FEAT-155).
-    const grafo = ({ juez = {}, advisor = {} } = {}) => ({
-      nodos: { entrada: { tipo: 'entrada' }, esc: { tipo: 'escribir' }, ver: { tipo: 'verificar' }, adv: { tipo: 'advisor', ...advisor }, hum: { tipo: 'humano' }, juez: { tipo: 'juez', ...juez }, vos: { tipo: 'revision' } },
-      aristas: [
-        { id: 'e-in', desde: 'entrada', puerto: 'sale', hacia: 'esc' },
-        { id: 'esc-ok', desde: 'esc', puerto: 'ok', hacia: 'ver' }, { id: 'esc-sc', desde: 'esc', puerto: 'sin-cambios', hacia: 'juez' }, { id: 'esc-err', desde: 'esc', puerto: 'error', hacia: 'vos' },
-        { id: 'ver-pasa', desde: 'ver', puerto: 'pasa', hacia: 'adv' }, { id: 'ver-falla', desde: 'ver', puerto: 'falla', hacia: 'adv' }, { id: 'ver-err', desde: 'ver', puerto: 'error', hacia: 'vos' },
-        { id: 'adv-ok', desde: 'adv', puerto: 'aprobado', hacia: 'juez' }, { id: 'adv-corr', desde: 'adv', puerto: 'corregir', hacia: 'esc', alAgotar: 'juez' },
-        { id: 'adv-hum', desde: 'adv', puerto: 'humano', hacia: 'hum' }, { id: 'adv-err', desde: 'adv', puerto: 'error', hacia: 'vos' },
-        { id: 'hum-corr', desde: 'hum', puerto: 'corregir', hacia: 'esc', alAgotar: 'juez' }, { id: 'hum-ok', desde: 'hum', puerto: 'aprobar', hacia: 'juez' }, { id: 'hum-cancel', desde: 'hum', puerto: 'cancelar', hacia: 'vos' },
-        { id: 'j-pass', desde: 'juez', puerto: 'pass', hacia: 'vos' }, { id: 'j-fail', desde: 'juez', puerto: 'fail', hacia: 'vos' }, { id: 'j-err', desde: 'juez', puerto: 'error', hacia: 'vos' }
-      ]
-    });
-    const dirDatos = path.join(tmp, 'datos');
-    const almacen = R.crearAlmacenRecetas(dirDatos);
-    almacen.crear({ id: 'todo-claude', titulo: 'Todo Claude', grafo: grafo({ juez: { motor: 'claude@trabajo', modelo: 'haiku' }, advisor: { motor: 'claude@trabajo' } }) });
-    almacen.crear({ id: 'juez-agy', titulo: 'Juez agy', grafo: grafo({ advisor: { motor: 'claude@trabajo' } }) });
-    const servicio = crearServicioLotes({
-      registro: crearRegistro({ dir: path.join(dirDatos, 'lotes') }), docker: async () => ({ code: 0, stdout: '', stderr: '' }), aWsl: async (x) => x, dirDatos,
-      config: { motores: { cuentas: { trabajo: { configDir: '~/.claude-work' } } }, fanoutStatusline: false, fanoutControl: false, fanoutProgressLog: false },
-      recolectar: async () => {}, leerCuerpoSkill: (n) => `cuerpo de ${n}`, fanout: async () => ({ lanzado: false }), ejecutarStream: async () => {}, ejecutarStdin: async () => {}
-    });
-    const base = { slug: 'm191', cwd: repo, tareas: [{ id: 't_a', prompt: 'Cambiar A', archivos: ['a.js'] }] };
-    const motivo = (d) => { try { servicio.validarSolicitud(d); return ''; } catch (e) { return e.message; } };
-    manual();
-    check('todo claude@ (escritor, Juez y Advisor): se acepta', motivo({ ...base, motor: 'claude@trabajo', receta: 'todo-claude' }) === '', motivo({ ...base, motor: 'claude@trabajo', receta: 'todo-claude' }));
-    check('escritor en agy: se rechaza y lo nombra', /modo manual/.test(motivo({ ...base, receta: 'todo-claude' })) && /el escritor del lote/.test(motivo({ ...base, receta: 'todo-claude' })));
-    check('Juez en agy: se rechaza y lo nombra', /el Juez juez/.test(motivo({ ...base, motor: 'claude@trabajo', receta: 'juez-agy' })));
-    check('receta clásica (Juez de agy): se rechaza', /receta sin grafo/.test(motivo({ ...base, motor: 'claude@trabajo' })));
-    auto();
-    check('en auto, el Juez de agy sigue valiendo', motivo({ ...base, motor: 'claude@trabajo', receta: 'juez-agy' }) === '', motivo({ ...base, motor: 'claude@trabajo', receta: 'juez-agy' }));
-    manual();
-    const { esLanzadorDeContenedor } = require(path.join(MCP, 'agy-stream.js'));
-    check('F1: wsl (Docker) no pasa por la guardia', opcionesDeAgy({ contenedor: true, cwd: 'x' }).cwd === 'x');
-    const IMAGEN_AGY = docker.IMAGEN_AGY;
-    const claudeArgv = ['-e', 'docker', 'run', '--rm', docker.IMAGEN_CLAUDE, 'bash'];
-    check('F1: wsl -e docker con otra imagen es lanzador de contenedor', esLanzadorDeContenedor('wsl', claudeArgv) && esLanzadorDeContenedor('C:\\Windows\\System32\\wsl.exe', claudeArgv));
-    check('BE-181 (F14): el nombre del binario ya no alcanza', !esLanzadorDeContenedor('wsl') && !esLanzadorDeContenedor('wsl', ['-e', 'agy', '-p', 'x']) && !esLanzadorDeContenedor('agy.exe', claudeArgv));
-    check('BE-181 (F14): un contenedor que arranca agy no es "contenedor" (pasa por la guardia)', !esLanzadorDeContenedor('wsl', ['-e', 'docker', 'run', IMAGEN_AGY, 'bash', '-c', 'agy']) && !esLanzadorDeContenedor('wsl', ['-e', 'docker', 'run', `${IMAGEN_AGY}:1.5`, 'agy', '-p', 'x']));
-    check('BE-181 (F1 de la auditoría): la plomería con la imagen de agy sigue siendo contenedor', esLanzadorDeContenedor('wsl', ['-e', 'docker', ...docker.argvPrepararVolumenToken('lagrange-tok-x')]) && esLanzadorDeContenedor('wsl', ['-e', 'docker', 'image', 'inspect', IMAGEN_AGY]));
+    try { opcionesDeAgy({ contenedor: true, cwd: 'x' }); } catch (e) { err = e; }
+    check('opcionesDeAgy con contenedor: true queda frenado', agyModo.esErrorModoManual(err), err && err.message);
+    const stream = require(path.join(MCP, 'agy-stream.js'));
+    check('agy-stream ya no exporta esLanzadorDeContenedor', !('esLanzadorDeContenedor' in stream));
+    const r = await stream.executeAgyStdin('wsl', 'hola', ['-e', 'docker', 'run', '--rm', 'imagen', 'agy'], { cwd: tmp, timeoutMinutes: 1 });
+    check('agy-stream: wsl -e docker no arranca en manual', r && r.success === false && /manual/i.test(String(r.error || r.stderr || '')), JSON.stringify(r).slice(0, 300));
   });
 
   await group('F6 y F10: say/narrate con alma y el mensaje (F7, F8 y F13 se prueban por MCP más abajo)', () => {
@@ -264,9 +163,6 @@ async function main() {
     check('argsDeAlma no verifica con agy agents en manual', /if \(!agyModo\.enModoManual\(\) && Date\.now\(\) >= almaVerificadaHasta\)/.test(src));
     check('el mensaje dice cómo salir si el manual viene del entorno', /quitá LAGRANGE_AGY_MODO=manual/.test(agyModo.MENSAJE));
     check('F3: el formato de agy_status', src.includes('- OS: ${process.platform}'));
-    const servicio = fuente('mcp-server/lotes/servicio.js');
-    const reanudar = servicio.slice(servicio.indexOf('async function reanudar('), servicio.indexOf('adquirirLock(lote.repo', servicio.indexOf('async function reanudar(')));
-    check('F15: reanudar exige el lote sin agy antes de tomar el lock', reanudar.includes('exigirLoteSinAgy('));
   });
 
   await group('F2 y F11: suite hermética y sin caché que falle abierto', () => {
@@ -289,7 +185,7 @@ async function main() {
     const srcManual = fuente('mcp-server/motores/manual.js');
     check('frenoModoManual consulta destinoManual', /destinoManual\(\{ herramienta: name, args, eleccion \}\) === 'rechazo'/.test(src));
     check('frena agy_run, research, image y fanout', /new Set\(\['agy_run', 'agy_research', 'agy_image', 'agy_fanout'\]\)/.test(srcManual));
-    check('frena agy_voice_stream start y agy_lote con motor agy', /herramienta === 'agy_voice_stream'/.test(srcManual) && /herramienta === 'agy_lote' && args\.accion !== 'estado'/.test(srcManual));
+    check('frena agy_voice_stream start; agy_lote ya no está (BE-185)', /herramienta === 'agy_voice_stream'/.test(srcManual) && !/agy_lote/.test(srcManual));
     manual();
     const { runAgyArgs } = await import('../telegram-bridge/executor.js');
     let spawns = 0;

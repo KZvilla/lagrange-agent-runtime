@@ -2,6 +2,9 @@
 
 **Status:** Accepted (v0.43.0) · **Origin:** SEC-018, SEC-019
 
+> **3.0.0 (BE-185):** the Docker container and the confined batches were retired. This decision is about the
+> no-tools profiles and their probes, which stay; the container probes of the batches went with them.
+
 ## Context
 
 Souls, voice-chat consolidation and narration put **text written by a model** into prompts: a Soul's memory, what

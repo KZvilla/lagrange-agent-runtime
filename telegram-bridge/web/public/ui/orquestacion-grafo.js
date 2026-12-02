@@ -1,6 +1,7 @@
 /*
  * FEAT-162 F2 — La orquestación activa como grafo vivo: monta la isla (`montarOrquestacion`)
- * con la orquestación y lo enlazado (tarjetas y lotes, pedidos por id). Si la isla no carga,
+ * con la orquestación y lo enlazado (tarjetas, pedidas por id; BE-185: un enlace viejo a un lote se muestra como
+ * que ya no existe, porque los lotes se retiraron en 3.0.0). Si la isla no carga,
  * queda la lista de la vista. app.js le pasa los eventos de tarjetas (`alCambiarTareaOrquestacion`).
  */
 import { signal } from '../vendor/signals-core.module.js';
@@ -29,7 +30,7 @@ export function refrescarVinculados() {
   pendienteVinc = setTimeout(async () => {
     ultimoPedido = Date.now();
     const es = enlacesDe(o);
-    const r = await Promise.allSettled(es.map((e) => api(e.tipo === 'tarjeta' ? `/api/tareas/${enc(e.id)}` : `/api/lotes/${enc(e.id)}`, undefined, { cache: 'no-store' })));
+    const r = await Promise.allSettled(es.map((e) => (e.tipo === 'tarjeta' ? api(`/api/tareas/${enc(e.id)}`, undefined, { cache: 'no-store' }) : Promise.reject(new Error('lote retirado')))));
     // En vuelo se desmontó o cambió de orquestación: lo de la anterior no se cuela.
     if (montada?.id !== o.id) return;
     const v = { tarjetas: {}, lotes: {} };
@@ -50,7 +51,8 @@ export function alCambiarTareaOrquestacion(t) {
 
 const ir = (enlace) => {
   const a = document.createElement('a');
-  a.href = enlace.tipo === 'tarjeta' ? `/tablero?t=${enc(enlace.id)}` : '/pipelines';
+  if (enlace.tipo !== 'tarjeta') return;
+  a.href = `/tablero?t=${enc(enlace.id)}`;
   a.dataset.ruta = '';
   document.body.append(a);
   a.click();
@@ -84,11 +86,8 @@ export function GrafoOrquestacion({ o, alCambio }) {
     vinculados.value = { tarjetas: {}, lotes: {} };
     refrescarVinculados();
     cargarIsla().then((m) => { if (vivo && nodo.current) instancia.current = m.montarOrquestacion(nodo.current, ultimos.current); }, (err) => { if (vivo) setFallo(err.message || String(err)); });
-    // Un lote enlazado que corre no avisa por SSE de la tarjeta: cada 15 s.
-    const t = setInterval(() => { if (Object.values(vinculados.value.lotes).some((l) => !['para revisar', 'integrado', 'descartado', 'error', 'cancelado'].includes(l.estado))) refrescarVinculados(); }, 15_000);
     return () => {
       vivo = false;
-      clearInterval(t);
       clearTimeout(pendienteVinc);
       instancia.current?.desmontar();
       instancia.current = null;

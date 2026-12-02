@@ -34,9 +34,9 @@
 const { sinMarcasDeHost, sinSecretosDeLagrange } = require('../../lib/secretos-lagrange.js');
 const { exigirAgyAutomatico } = require('./modo.js');
 
-function opcionesDeAgy({ local = false, contenedor = false, ...opciones } = {}) {
-  // `contenedor`: el binario es `wsl` (lanza Docker, no agy); el agy de adentro lo frena lotes/docker.js.
-  if (!local && !contenedor) exigirAgyAutomatico();
+function opcionesDeAgy({ local = false, ...opciones } = {}) {
+  // BE-185: sin excepción para el lanzador de contenedores (se retiró en 3.0.0); solo `local` pasa.
+  if (!local) exigirAgyAutomatico();
   return {
     ...opciones,
     shell: false,

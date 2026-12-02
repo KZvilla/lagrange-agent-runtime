@@ -1,7 +1,7 @@
 import { test, expect, mock } from 'claude-code/testing'
 import type { On } from 'claude-code'
-import type { CuotaPanel, FanoutPanel, LoteAviso, MensajeBanda, InformeBanda } from '../types'
-import { avisosFanout, avisosLotes, avisosCuota, avisosMensajes, avisosInformes, tiposDe } from '../hooks/avisos-fondo.ts'
+import type { CuotaPanel, FanoutPanel, MensajeBanda, InformeBanda } from '../types'
+import { avisosFanout, avisosCuota, avisosMensajes, avisosInformes, tiposDe } from '../hooks/avisos-fondo.ts'
 
 /**
  * FEAT-135 — Avisos de fondo: la lógica pura (`hooks/avisos-fondo.ts`) y el
@@ -16,7 +16,6 @@ const HACE_1M = '2026-10-07T17:59:00Z'
 const fan = (terminado: boolean, estados = ['ok', 'ok']): FanoutPanel => ({
   slug: 'demo', linea: 'x', terminado, tareas: estados.map((estado, i) => ({ id: `t${i}`, estado, inicio: '2026-10-07T17:00:00Z' }))
 })
-const lote = (estado: string, extra: Partial<LoteAviso> = {}): LoteAviso => ({ id: 'L1', motor: null, estado, creado: '2026-10-07T17:00:00Z', total: 3, listas: 2, ...extra })
 const cuota = (p5: number, reset = EN_1H, extra: Partial<CuotaPanel> = {}): CuotaPanel => ({
   antigravity: null, claude: null, claudePorCuenta: { trabajo: { ventana5h: p5, ventana7d: 0.3, resetea5h: reset, resetea7d: '2026-10-09T00:00:00Z' } }, ...extra
 })
@@ -39,21 +38,6 @@ test('fan-out: la línea de base no avisa; terminar avisa una vez; lo propio no 
   // Ya terminado en la línea de base: no avisa nunca.
   const yaTerminado = avisosFanout(undefined, fan(true), false)
   expect(avisosFanout(yaTerminado.estado, fan(true), false).avisos).toEqual([])
-})
-
-test('lotes: de activo a final avisa; descartado e integrado no; uno nuevo ya terminado sí', () => {
-  const base = avisosLotes(undefined, [lote('corriendo')], false)
-  expect(base.avisos).toEqual([])
-  const fin = avisosLotes(base.estado, [lote('para revisar', { motor: 'claude@trabajo' })], false)
-  expect(fin.avisos.map((a) => a.texto)).toEqual(['📦 Lote «L1» (claude@trabajo): para revisar · 2/3 para revisar'])
-  expect(avisosLotes(fin.estado, [lote('para revisar')], false).avisos).toEqual([])
-  expect(avisosLotes(fin.estado, [lote('descartado')], false).avisos).toEqual([])
-  expect(avisosLotes(base.estado, [lote('fallido')], false).avisos[0].texto).toContain('⚠️ Lote «L1»: fallido')
-  expect(avisosLotes(base.estado, [lote('para revisar')], true).avisos).toEqual([])
-  const nuevo = lote('interrumpido', { id: 'L2', creado: '2026-10-07T17:30:00Z' })
-  expect(avisosLotes(base.estado, [lote('corriendo'), nuevo], false).avisos.length).toBe(1)
-  // Un archivo apartado con el mismo id (otro `creado`) no se confunde.
-  expect(avisosLotes(base.estado, [lote('corriendo'), lote('descartado', { creado: '2026-09-01T00:00:00Z' })], false).avisos).toEqual([])
 })
 
 test('cuota: la propia avisa el cruce del 90 % una vez por ventana; la liberación, por reloj', () => {
@@ -113,16 +97,17 @@ test('informes: la línea de base no avisa; un informe estable nuevo avisa una s
 })
 
 test('tipos: lista conocida, sin dato todos', () => {
-  expect([...tiposDe(['lotes', 'x'])]).toEqual(['lotes'])
+  // BE-185 — `lotes` ya no es un tipo (3.0.0): se ignora como cualquier desconocido.
+  expect([...tiposDe(['fanout', 'lotes', 'x'])]).toEqual(['fanout'])
   expect([...tiposDe([])]).toEqual([])
-  expect(tiposDe(null).size).toBe(5)
+  expect(tiposDe(null).size).toBe(4)
 })
 
 // ----------------------------------------------------------------- mod
 
 const RUN = (stdout: string) => ({ value: { exitCode: 0, stdout, stderr: '', isStdoutTruncated: false, isStderrTruncated: false } })
 
-type Mundo = { lotes: LoteAviso[]; cuota: CuotaPanel | null; tipos?: string[]; archivos: Array<{ name: string; mtimeMs: number }>; fanout: FanoutPanel | null; informes?: InformeBanda[]; env?: Record<string, string | undefined>; files?: Record<string, { content: string; mtimeMs: number }> }
+type Mundo = { lotes: unknown[]; cuota: CuotaPanel | null; tipos?: string[]; archivos: Array<{ name: string; mtimeMs: number }>; fanout: FanoutPanel | null; informes?: InformeBanda[]; env?: Record<string, string | undefined>; files?: Record<string, { content: string; mtimeMs: number }> }
 
 function simular(on: On, mundo: Mundo) {
   const visto = { toasts: [] as string[], avisos: 0, avisosArgvs: [] as unknown[][], prompts: [] as string[], buzonCmds: [] as unknown[][] }
@@ -139,7 +124,7 @@ function simular(on: On, mundo: Mundo) {
     if (modo === 'avisos') {
       visto.avisos++
       visto.avisosArgvs.push(e.argv)
-      return RUN(JSON.stringify({ lotes: mundo.lotes, cuota: mundo.cuota, propia: 'claude@trabajo', tipos: mundo.tipos ?? ['fanout', 'lotes', 'cuota', 'mensajes', 'informes'], informes: mundo.informes ?? [] }))
+      return RUN(JSON.stringify({ lotes: mundo.lotes, cuota: mundo.cuota, propia: 'claude@trabajo', tipos: mundo.tipos ?? ['fanout', 'cuota', 'mensajes', 'informes'], informes: mundo.informes ?? [] }))
     }
     return RUN(JSON.stringify({ fanout: mundo.fanout }))
   })
@@ -167,24 +152,18 @@ function simular(on: On, mundo: Mundo) {
 const FANOUT = 'mcp__plugin_lagrange_lagrange__fanout'
 const inicio = { cwd: 'C:/repo', surface: 'terminal' as const, isInteractive: true }
 
-test('mod: un lote de otra sesión que termina avisa; con background_toasts sin lotes, no', async ($, on) => {
+test('mod: BE-185 — los lotes que mande un panel viejo ya no avisan', async ($, on) => {
   const reloj = mock.clock(on, { now: AHORA })
+  const lote = (estado: string) => ({ id: 'L1', motor: null, estado, creado: '2026-10-07T17:00:00Z', total: 3, listas: 2 })
   const mundo: Mundo = { lotes: [lote('corriendo')], cuota: null, archivos: [], fanout: null }
   const visto = simular(on, mundo)
   await $.session.start(inicio)
   await reloj.settle()
   await reloj.advance(21_000)
   expect(visto.avisos).toBe(1)
-  expect(visto.toasts).toEqual([])
   mundo.lotes = [lote('para revisar')]
   await reloj.advance(60_000)
-  expect(visto.toasts).toEqual(['📦 Lote «L1»: para revisar · 2/3 para revisar'])
-  mundo.tipos = ['cuota']
-  mundo.lotes = [lote('para revisar'), lote('corriendo', { id: 'L2' })]
-  await reloj.advance(60_000)
-  mundo.lotes = [lote('para revisar'), lote('fallido', { id: 'L2' })]
-  await reloj.advance(60_000)
-  expect(visto.toasts.length).toBe(1)
+  expect(visto.toasts).toEqual([])
 })
 
 // BE-166 - Avanzar 60 min de reloj simulado dispara los avisos de fondo: con la

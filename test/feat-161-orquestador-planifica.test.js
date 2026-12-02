@@ -85,15 +85,7 @@ hacer 4
     check('el bot pasa lo que sugirió el orquestador', fuente('telegram-bridge/bot.js').includes('sugerencia: cruda.sugerencia || null, ...asignacion'));
   });
 
-  await group('D4/D5 — exponerla y precargarla', () => {
-    check('borradoresDeLote la devuelve por hija', fuente('telegram-bridge/web/nucleo.js').includes('sugerencia: h.sugerenciaLote || null })),'));
-    const ui = fuente('telegram-bridge/web/public/ui/tuberias-borrador.js');
-    check('tareaDe recibe la hija y precarga la sugerencia', ui.includes("export const tareaDe = (v, h) => v.tareas[h.id] || { archivos: h.sugerencia?.archivos?.join('\\n') || '', prueba: h.sugerencia?.prueba ? JSON.stringify(h.sugerencia.prueba) : '', tope: '' };"));
-    check('nadie llama a tareaDe con un id', !ui.includes('tareaDe(v, h.id)') && !ui.includes('tareaDe(s, id)'));
-    check('editar recibe la hija', ui.includes('const editar = (h, k, x) => cambiar((s) => { s.tareas[h.id] = { ...tareaDe(s, h), [k]: x }; return s; });') && !ui.includes('editar(h.id,'));
-    check('la nota mientras no se toque', ui.includes('${!v.tareas[h.id] && h.sugerencia ? html`<small class="tub-aviso">sugerido por el orquestador · revisalo antes de lanzar</small>` : null}'));
-    check('tuberias-borrador.js: 210 líneas o menos', ui.split('\n').length <= 210, String(ui.split('\n').length));
-  });
+  // BE-185 — D4/D5 (exponerla en los borradores de Tuberías y precargarla) se retiraron con los lotes en 3.0.0.
 
   fs.rmSync(dir, { recursive: true, force: true });
   report();

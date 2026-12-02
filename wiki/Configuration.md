@@ -122,11 +122,11 @@ with a warning:
 | `timeout_minutes` | `15` | Default for `run`, `plan` and the others without their own default (reviews use 20, audits 25, images 10) |
 | `permissions` | see below | The ALLOW / DENY policy |
 | `guardas_efecto` | `"ask"` | Whether a matching guard asks or denies; `"deny"` keeps the old hard stop, and an invalid value also falls back to `deny` |
-| `readonly_isolation` | `"auto"` | Where plans, reviews and audits run — see [[Isolation and Security Model]] |
+
 | `motores` | everything on agy | Engine per role — see [[Engines and Fallback]] |
 | `fallback_agy` | off | Who answers when a role's engine cannot (any engine since 2.15.0; `"antigravity"` is also a destination) |
 | `orquestacion_modo` | `"pedir"` | What a session orchestrating the web console may do: `operar`, `pedir` (ask before launching), `yolo` |
-| `agy_modo` | `"auto"` | `"manual"`: Lagrange never launches agy (no `agy_*` model calls, batches on agy, the bot, isolation probes or `/usage` refresh); tools with `fallback_agy` use it, and `audit` / `review` / `plan` write a request for you to run in your agy (`npm run agy:plugin` installs its `/lagrange-audit`, `/lagrange-review` and `/lagrange-plan` skills; add `-- --statusline` or `-- --statusline-stack` for a status bar with context, quota and pending requests, or `-- --statusline-off` to remove it) and collect the report with `request_id: "<id>"`, or take `engine: "opencode-go"` / `"deepseek"`. You run agy yourself, in your own terminal. Meant for an account that already got a Google warning for automated use. `LAGRANGE_AGY_MODO=manual` also forces it |
+| `agy_modo` | `"auto"` | `"manual"`: Lagrange never launches agy (no `agy_*` model calls, fan-outs, the bot, isolation probes or `/usage` refresh); tools with `fallback_agy` use it, and `audit` / `review` / `plan` write a request for you to run in your agy (`npm run agy:plugin` installs its `/lagrange-audit`, `/lagrange-review` and `/lagrange-plan` skills; add `-- --statusline` or `-- --statusline-stack` for a status bar with context, quota and pending requests, or `-- --statusline-off` to remove it) and collect the report with `request_id: "<id>"`, or take `engine: "opencode-go"` / `"deepseek"`. You run agy yourself, in your own terminal. Meant for an account that already got a Google warning for automated use. `LAGRANGE_AGY_MODO=manual` also forces it |
 
 The Reference has the full list in the
 [`set_config` row](https://github.com/KZvilla/lagrange-agent-runtime/blob/main/REFERENCE.md#mcp-tools-reference) and a complete
@@ -148,8 +148,9 @@ The Reference has the full list in the
 ```
 
 Those are the defaults. Read [[Isolation and Security Model]] before relying on them: on your machine they are
-**instructions to the model**, not a barrier. Inside the read-only container, `deny_paths` becomes real — the
-matching files are not copied in at all.
+**instructions to the model**, not a barrier. With an API engine (`engine: "deepseek"` or `"opencode-go"` on
+`plan`, `review` and `audit`), `deny_paths` becomes real — the matching files are left out of the read-only
+snapshot. (The Docker container that did the same for agy was retired in 3.0.0.)
 
 The policy applies to every delegating tool except `image`: `run` plus the no-edit ones (`plan`,
 `review`, `audit`, `research`, `session_summary`). The no-edit tools always tell the subagent not to

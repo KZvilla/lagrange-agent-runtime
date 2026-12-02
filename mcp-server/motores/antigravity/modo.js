@@ -1,9 +1,10 @@
 /**
  * FEAT-191 — Modo manual de agy: Lagrange nunca lanza agy para que el modelo trabaje.
  *
- * Para quien ya recibió un strike de Google (403 ToS, 2026-11-12): el formulario de
- * apelación y la FAQ de Antigravity prohíben que un agente de terceros (Claude Code)
- * maneje el login de Antigravity, y la reincidencia es suspensión permanente. En
+ * Para quien ya recibió un strike de Google (403 ToS, 2026-11-12): la reincidencia es suspensión permanente.
+ * BE-185 (2026-12-01) — El motivo se precisó con los ToS nuevos: no es que todo lanzamiento esté prohibido, sino
+ * protegerse de los falsos positivos del detector de uso automatizado y de la reincidencia después de un strike. Lo
+ * que sí chocaba con la cláusula 6(a) (el contenedor que reinyectaba el token OAuth de agy) se retiró en 3.0.0. En
  * modo manual, agy lo maneja solo el usuario en su terminal (FEAT-192).
  *
  * Fuentes, fail-closed: `agy_modo` de la config GLOBAL (`~/.claude/antigravity.json`;

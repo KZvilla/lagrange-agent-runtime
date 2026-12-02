@@ -98,7 +98,8 @@ async function main() {
     check('voice_stream: start, send y confirm se frenan; status no', d('agy_voice_stream') === 'rechazo' && d('agy_voice_stream', { action: 'send' }) === 'rechazo' && d('agy_voice_stream', { action: 'status' }) === 'normal');
     check('cast_agent: list y register se frenan; cast va por el respaldo', d('cast_agent', { action: 'list' }) === 'rechazo' && d('cast_agent', { action: 'cast' }) === 'normal');
     check('alma agente se frena', d('alma', { action: 'agente' }) === 'rechazo' && d('alma', { action: 'listar' }) === 'normal');
-    check('batch: con agy se frena; con claude@ o estado, no', d('agy_lote', { accion: 'lanzar' }) === 'rechazo' && d('agy_lote', { accion: 'lanzar', motor: 'claude@trabajo' }) === 'normal' && d('agy_lote', { accion: 'estado' }) === 'normal');
+    // BE-185 — agy_lote se retiró en 3.0.0: el modo manual ya no lo nombra.
+    check('agy_lote ya no tiene regla propia', d('agy_lote', { accion: 'lanzar' }) === 'normal');
     check('los textos van por su respaldo', d('agy_session_summary') === 'normal' && d('narrate') === 'normal');
   });
 

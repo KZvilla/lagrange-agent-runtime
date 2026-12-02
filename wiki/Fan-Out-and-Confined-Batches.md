@@ -1,7 +1,7 @@
-# Fan-Out, Watch and Confined Batches
+# Fan-Out and Watch
 
-Lagrange has three ways to run work in parallel. They share the same idea — keep agents from colliding — but they
-contain very different amounts.
+Lagrange runs work in parallel with `fanout` and shows it with `/lagrange:watch`. The confined batches (`batch`)
+were retired in 3.0.0; see the last section.
 
 ## Fan-Out
 
@@ -34,8 +34,8 @@ agents from colliding in your checkout. It does **not** contain them: `agy` can 
 worktree.
 
 Do not use `--sandbox` for this. Measured on Windows, it ignores the working directory, asks for UAC elevation,
-leaves a mount behind, and its native file tools walk past it. The worktree is the isolation mechanism for fan-out;
-the container is the real boundary for read-only work — see [[Isolation and Security Model]].
+leaves a mount behind, and its native file tools walk past it. The worktree is the isolation mechanism for fan-out,
+and it does not confine writes — see [[Isolation and Security Model]].
 
 ### Concurrency and quota
 
@@ -88,37 +88,9 @@ inventory. It is a viewer, not an orchestrator.
 The inventory is also described in [[Commands and Tools]] and its security model in
 [[Isolation and Security Model]].
 
-## Confined batches
+## Confined batches (retired in 3.0.0)
 
-`batch` is the strongest isolation Lagrange has. Each task runs in its own Docker container on an `--internal`
-network whose only exit is an allowlist proxy, with a read-only root, a decoy credential and none of your home
-directory. The commit is then tested in a no-network runner and audited by a different model.
-
-Nothing is merged automatically. Integration is an explicit human decision through
-`/lagrange:integrar-lote`, and only with green tests and an audit PASS. Discarding the batch is the other outcome.
-
-### Batches written by Claude
-
-`batch` can use `motor: "claude@<account>"` to have a Claude Code account write the tasks instead of agy, inside
-the same container boundary. It is the only place where Claude gets edit tools from Lagrange.
-
-```bash
-npm run lotes -- imagenes-claude          # Claude Code image + the proxy with the Claude profiles
-npm run lotes -- login-claude trabajo     # one-time interactive login into a Docker volume
-npm run lotes -- sondar-claude trabajo    # edit-profile probes; required before the first batch
-```
-
-- **The secret never touches the host.** The account logs in once inside the image; the OAuth lives in a Docker
-  volume, never in `~/.claude-work`. A refresher renews it before each batch and exports the access token to the
-  proxy; the task sees a decoy credential without a refresh token.
-- **The edit profile** is `Read, Edit, Write, Glob, Grep, Bash`, `--permission-mode acceptEdits`,
-  `--strict-mcp-config --safe-mode`, no session persistence and never `--resume`.
-- **Probes gate it.** `sondar-claude` runs a real refresher and a real task on a throwaway repo and checks the
-  tool list, the absence of MCP servers and a canary file. The result is keyed by Claude Code + Lagrange version.
-- **The audit still runs on agy.** A batch written by Claude is not refused for agy's quota, but if Gemini is
-  exhausted its audit fails and the batch cannot be integrated.
-- **The quota prompt** before `batch` offers **«Usar claude@<account>»** when Gemini is low, only with current
-  probes and at least 20 % of that account's 5-hour window left. Choosing it relaunches the same batch with that
-  `motor`; usage is recorded under the account.
-
-See [[Isolation and Security Model]] for the container boundary and [[Engines and Fallback]] for the engines.
+`batch` ran each task in its own Docker container, tested and audited its commit, and left integration to
+the `integrar-lote` command. The container re-injected agy's OAuth token, which conflicts with Antigravity's terms of
+service, so 3.0.0 removed `batch`, the `integrar-lote` command and `npm run lotes`. For several tasks that each need
+tests and a verdict, run `fanout` and then the tests and an `audit` per task. See [[Isolation and Security Model]].

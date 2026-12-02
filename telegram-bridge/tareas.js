@@ -106,7 +106,6 @@ export const RECORTE = '\n\n… [recortado]';
 let cache = null;
 let rutaCache = null;
 const suscriptores = new Set();
-const reservasLote = new Set();
 
 const cerrada = (t) => !ESTADOS_ABIERTOS.includes(t.estado) && t.estado !== POR_HACER;
 const nuevoId = (prefijo) => `${prefijo}_${Date.now().toString(36)}${crypto.randomBytes(3).toString('hex')}`;
@@ -159,7 +158,7 @@ function migrar(t) {
   t.programado ??= null;
   // FEAT-058 — Una tarjeta que propuso un alma y el usuario todavía no aceptó.
   t.propuesta ??= false;
-  t.loteId ??= null;
+  // BE-185 — `loteId` ya no se crea (los lotes se retiraron en 3.0.0): el de una tarjeta vieja se ignora, sin migrar.
   // FEAT-161 — Archivos y prueba que sugirió el orquestador para el lote; las anteriores no traen.
   t.sugerenciaLote ??= null;
   // FEAT-128 — La meta a la que suma la tarjeta (id de metas.json); las anteriores no tenían.
@@ -220,7 +219,7 @@ function ordenarPorHacer(tareas) {
 
 /**
  * BE-105 — Una hija en Por hacer cuya madre ya no existe o salió de Por hacer
- * sin lote quedó independiente: se desvincula como en `borrarTarjeta`. Pasaba
+ * quedó independiente: se desvincula como en `borrarTarjeta`. Pasaba
  * cuando la madre se lanzaba como tarea común (antes de `motivoMadre`).
  * Devuelve si cambió algo.
  */
@@ -228,9 +227,9 @@ function desvincularHuerfanas(tareas) {
   const porId = new Map(tareas.map((t) => [t.id, t]));
   let cambio = false;
   for (const hija of tareas) {
-    if (hija.motivo !== 'hija' || !hija.madre || hija.estado !== POR_HACER || hija.loteId) continue;
+    if (hija.motivo !== 'hija' || !hija.madre || hija.estado !== POR_HACER) continue;
     const madre = porId.get(hija.madre);
-    if (madre && (madre.estado === POR_HACER || madre.loteId)) continue;
+    if (madre && madre.estado === POR_HACER) continue;
     const id = hija.madre;
     hija.madre = null;
     hija.motivo = 'mensaje';
@@ -512,7 +511,6 @@ function tarjetaNueva({ titulo, pedido, sujeto, proyecto, workspaceId, madre = n
     creadaPor,
     propuesta,
     madre,
-    loteId: null,
     sugerenciaLote: null,
     metaId,
     // FEAT-066 — Una tarjeta la crea una persona o un alma, nunca el reloj.
@@ -536,127 +534,7 @@ function tarjetaEditable(id) {
   const tarea = obtener(id);
   if (!tarea) return { error: fallo(404, 'No existe esa tarea.') };
   if (tarea.estado !== POR_HACER) return { error: fallo(409, 'La tarjeta ya no está en Por hacer.') };
-  if (tarea.loteId || reservasLote.has(tarea.id)) return { error: fallo(409, 'La tarjeta está vinculada a un lote y no se puede modificar.') };
   return { tarea };
-}
-
-export function familiaReservada(id) {
-  return reservasLote.has(String(id));
-}
-
-export function reservarFamilia(ids = []) {
-  const unicos = [...new Set(ids.map(String))];
-  if (!unicos.length || unicos.length !== ids.length) return fallo(400, 'La familia tiene ids inválidos o repetidos.');
-  const tarjetas = unicos.map(obtener);
-  if (tarjetas.some((t) => !t)) return fallo(404, 'Una tarjeta de la familia ya no existe.');
-  if (tarjetas.some((t) => t.loteId || reservasLote.has(t.id))) return fallo(409, 'La familia ya está reservada o vinculada a un lote.');
-  for (const id of unicos) reservasLote.add(id);
-  return { ok: true, ids: unicos };
-}
-
-export function liberarReservaFamilia(ids = []) {
-  for (const id of ids) reservasLote.delete(String(id));
-}
-
-export function vincularLote({ madre, hijas = [], loteId } = {}) {
-  const estado = cargar();
-  if (estado.soloLectura) return soloLectura();
-  const idLote = String(loteId || '');
-  if (!/^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$/.test(idLote)) return fallo(400, 'Id de lote inválido.');
-  const madreActual = obtener(typeof madre === 'string' ? madre : madre?.id);
-  const idsHijas = hijas.map((h) => typeof h === 'string' ? h : h?.id);
-  const hijasActuales = idsHijas.map(obtener);
-  if (!madreActual || hijasActuales.some((h) => !h)) return fallo(404, 'La familia cambió antes de vincular el lote.');
-  if (madreActual.estado !== POR_HACER || madreActual.propuesta || madreActual.madre) return fallo(409, 'La madre ya no es lanzable.');
-  if (new Set(idsHijas).size !== idsHijas.length || idsHijas.length < 1 || idsHijas.length > 6) return fallo(400, 'La familia debe tener entre 1 y 6 hijas únicas.');
-  const familiaReal = estado.tareas.filter((t) => t.motivo === 'hija' && t.madre === madreActual.id && t.estado === POR_HACER);
-  if (familiaReal.length !== hijasActuales.length || familiaReal.some((t) => !idsHijas.includes(t.id))) return fallo(409, 'La familia cambió antes de vincular el lote.');
-  if (hijasActuales.some((h) => h.motivo !== 'hija' || h.madre !== madreActual.id || h.estado !== POR_HACER || h.propuesta)) {
-    return fallo(409, 'Todas las hijas deben estar aceptadas y en Por hacer.');
-  }
-  if ([madreActual, ...hijasActuales].some((t) => t.loteId)) return fallo(409, 'Una tarjeta ya está vinculada a otro lote.');
-  madreActual.loteId = idLote;
-  agregarEvento(madreActual, 'lote_lanzado', idLote);
-  for (const hija of hijasActuales) { hija.loteId = idLote; agregarEvento(hija, 'incluida_en_lote', idLote); }
-  guardar();
-  avisar(madreActual);
-  for (const hija of hijasActuales) avisar(hija);
-  return { ok: true, madre: madreActual, hijas: hijasActuales };
-}
-
-export function desvincularLote(loteId) {
-  const estado = cargar();
-  if (estado.soloLectura) return soloLectura();
-  const coinciden = estado.tareas.filter((t) => t.loteId === String(loteId));
-  for (const tarea of coinciden) { tarea.loteId = null; agregarEvento(tarea, 'lote_descartado', String(loteId)); }
-  if (coinciden.length) {
-    guardar();
-    for (const tarea of coinciden) avisar(tarea);
-  }
-  return { ok: true, cantidad: coinciden.length };
-}
-
-/**
- * FEAT-108 — La familia de un lote integrado ya está hecha: madre e hijas pasan
- * a `ok` y conservan el `loteId` (de dónde salió su trabajo). Solo toca las que
- * siguen en Por hacer: llamarla dos veces no repite eventos.
- */
-export function cerrarFamiliaIntegrada(loteId) {
-  const estado = cargar();
-  if (estado.soloLectura) return soloLectura();
-  const ahora = new Date().toISOString();
-  const coinciden = estado.tareas.filter((t) => t.loteId === String(loteId) && t.estado === POR_HACER);
-  for (const tarea of coinciden) {
-    tarea.estado = 'ok';
-    tarea.terminada = ahora;
-    agregarEvento(tarea, 'lote_integrado', String(loteId));
-  }
-  if (coinciden.length) {
-    guardar();
-    for (const tarea of coinciden) avisar(tarea);
-  }
-  return { ok: true, cantidad: coinciden.length };
-}
-
-/**
- * FEAT-151/152 — Saca una familia de Tuberías: madre e hijas de Por hacer pasan a
- * `cancelada` y se archivan; las hijas ya cerradas solo se archivan. Es una salida
- * definitiva: `devolver` crea una tarjeta nueva, así que la familia no vuelve a ser
- * un borrador. Con `loteId` (descartar un lote eligiendo archivar) acepta tarjetas
- * con ese lote o ya sin lote, y en la misma pasada lo limpia como `desvincularLote`.
- * Todo o nada: si una tarjeta no puede, no se toca ninguna. Una sola escritura.
- */
-export function archivarFamilia(madreId, { motivo = 'borrador_archivado', loteId = null } = {}) {
-  const estado = cargar();
-  if (estado.soloLectura) return soloLectura();
-  const madre = obtener(madreId);
-  if (!madre) return fallo(404, 'No existe esa tarjeta.');
-  if (madre.estado !== POR_HACER) return fallo(409, 'La madre ya no está en Por hacer.');
-  const idLote = loteId == null ? null : String(loteId);
-  const loteAjeno = (t) => t.loteId && t.loteId !== idLote;
-  const hijas = estado.tareas.filter((t) => t.motivo === 'hija' && t.madre === madre.id);
-  const familia = [madre, ...hijas];
-  if (familia.some((t) => loteAjeno(t) || reservasLote.has(t.id))) return fallo(409, 'La familia está reservada o vinculada a otro lote.');
-  if (hijas.some((t) => ESTADOS_ABIERTOS.includes(t.estado))) return fallo(409, 'Una hija está en curso o en cola.');
-  const ahora = new Date().toISOString();
-  const tocadas = [];
-  for (const t of familia) {
-    let cambio = false;
-    if (idLote && t.loteId === idLote) { t.loteId = null; agregarEvento(t, 'lote_descartado', idLote); cambio = true; }
-    if (t.estado === POR_HACER) {
-      t.estado = 'cancelada';
-      t.terminada = ahora;
-      agregarEvento(t, 'cancelada', motivo);
-      cambio = true;
-    }
-    if (archivarUna(t) === 'archivada') cambio = true;
-    if (cambio) tocadas.push(t);
-  }
-  if (tocadas.length) {
-    guardar();
-    for (const t of tocadas) avisar(t);
-  }
-  return { ok: true, madre, archivadas: tocadas.map((t) => t.id) };
 }
 
 /**
@@ -787,7 +665,7 @@ export function borrarTarjeta(id) {
   if (error) return error;
   const hijas = estado.tareas.filter((t) => t.motivo === 'hija' && t.madre === tarea.id);
   if (hijas.some((t) => t.estado !== POR_HACER)) return fallo(409, 'Una hija ya salió de Por hacer y no se puede borrar la madre.');
-  if (hijas.some((t) => t.loteId || reservasLote.has(t.id))) return fallo(409, 'Una hija está reservada o vinculada a un lote.');
+
   if (estado.tareas.some((t) => t.motivo === 'orquestar' && t.madre === tarea.id && ESTADOS_ABIERTOS.includes(t.estado))) {
     return fallo(409, 'La tarjeta se está partiendo en hijas.');
   }
@@ -815,7 +693,7 @@ export function motivoMadre(id) {
   }
   const actuales = tareas.filter((t) => t.motivo === 'hija' && t.madre === id
     && (t.estado === POR_HACER || ESTADOS_ABIERTOS.includes(t.estado))).length;
-  return actuales ? `Es madre de ${actuales} hija(s): lanzalas como lote (Preparar lote…) o de a una.` : null;
+  return actuales ? `Es madre de ${actuales} hija(s): lanzalas de a una.` : null;
 }
 
 /**
@@ -827,7 +705,7 @@ export function lanzarTarjeta(id, { carril, sujeto, proyecto = null, workspaceId
   const estado = cargar();
   if (estado.soloLectura) return null;
   const tarea = obtener(id);
-  if (!tarea || tarea.estado !== POR_HACER || tarea.loteId || reservasLote.has(tarea.id)) return null;
+  if (!tarea || tarea.estado !== POR_HACER) return null;
   // BE-105 — Una madre con hijas actuales no corre como tarea común.
   if (motivoMadre(tarea.id)) return null;
   if (!carril || carril === 'principal' || !tarea.sujeto || claveSujeto(tarea.sujeto) !== claveSujeto(sujeto)) return null;
@@ -861,7 +739,7 @@ export const TOPE_PROPUESTAS_POR_AGENTE = 20;
 export function registrarPartida(madre, tareaId) {
   const estado = cargar();
   const tarea = obtener(madre);
-  if (!tarea || estado.soloLectura || tarea.loteId || reservasLote.has(tarea.id)) return null;
+  if (!tarea || estado.soloLectura) return null;
   agregarEvento(tarea, 'partida', String(tareaId));
   guardar();
   avisar(tarea);
@@ -917,9 +795,7 @@ export function proponerTarjeta({ clave = null, autor = null, madre = null, titu
     if (!tarjetaMadre || tarjetaMadre.estado !== POR_HACER) {
       return { ...fallo(409, 'La tarjeta madre ya no está en Por hacer.'), rechazo: 'la madre ya no está en Por hacer' };
     }
-    if (tarjetaMadre.loteId || reservasLote.has(tarjetaMadre.id)) {
-      return { ...fallo(409, 'La tarjeta madre está reservada o vinculada a un lote.'), rechazo: 'madre vinculada a lote' };
-    }
+
   }
   // BE-030 — Lo que ya está abierto no se propone otra vez, lo haya creado quien
   // lo haya creado. Un cron que revisa el tablero cada hora no puede depender del
@@ -993,7 +869,7 @@ export function devolver(id) {
   if (estado.soloLectura) return soloLectura();
   const original = obtener(id);
   if (!original) return fallo(404, 'No existe esa tarea.');
-  if (original.loteId || reservasLote.has(original.id)) return fallo(409, 'La tarea está vinculada a un lote.');
+
   if (!ESTADOS_DEVOLVIBLES.includes(original.estado)) return fallo(409, 'Solo vuelve a Por hacer lo que falló, se canceló o quedó interrumpido.');
   if (original.carril === 'principal' || !['alma', 'agente'].includes(original.sujeto?.tipo)) return fallo(400, 'El trabajo no vuelve a Por hacer.');
   if (original.motivo === 'reaccion') return fallo(400, 'Una reacción no vuelve a Por hacer.');
@@ -1124,5 +1000,4 @@ export function reiniciarParaTests() {
   cache = null;
   rutaCache = null;
   suscriptores.clear();
-  reservasLote.clear();
 }

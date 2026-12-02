@@ -239,7 +239,7 @@ function sondaClaudeV2(s) {
 }
 
 /**
- * FEAT-202 S6 (D9) — `GET /api/v2/motores`: lo que la terminal ya leía (sujetos, catálogo, sondas, cuentas del lote,
+ * FEAT-202 S6 (D9) — `GET /api/v2/motores`: lo que la terminal ya leía (sujetos, catálogo, sondas,
  * apodos y si hay key de deepseek y opencode-go), más `motores` y `roles`. Sin `avisos`. FEAT-203 S0: `admiten` en
  * cada rol y cada sujeto, y `respaldo.destino`.
  */
@@ -260,7 +260,7 @@ function motoresV2(vista) {
       modelos: Array.isArray(c && c.modelos) ? c.modelos.map(modeloV2) : []
     })) : [],
     sondas,
-    cuentasLote: Array.isArray(v.cuentasLote) ? v.cuentasLote.filter((c) => typeof c === 'string' && /^[a-z0-9_-]{1,40}$/i.test(c)) : [],
+
     apodos: Object.fromEntries(Object.entries(v.apodos || {}).filter(([k, n]) => /^[a-z0-9_-]{1,40}$/i.test(k) && texto(n, 40)).map(([k, n]) => [k, n])),
     deepseek: hayKey(v.deepseek),
     opencodeGo: hayKey(v.opencodeGo),

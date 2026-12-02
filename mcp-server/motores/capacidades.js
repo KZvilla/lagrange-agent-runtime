@@ -12,7 +12,8 @@
  *   red         puede buscar en la web
  *   imagen      genera imágenes
  *   stream      charla de voz con hilo vivo
- *   contenedor  corre dentro del contenedor de SEC-020
+ *   contenedor  corría dentro del contenedor de SEC-020; BE-185 lo retiró en 3.0.0 y ningún motor lo declara (la
+ *               proyección sigue mandando el campo, en false)
  *   cupo        null | 'ventanas' | 'saldo' (cómo informa `consultarCupo`, D5)
  *   casts       corre agentes persistentes (`cast_agent`): un CLI con su propio hilo
  *   modelos     'fijo' (una lista en `niveles.js`) | 'tabla' (D4: cada modelo trae sus perfiles)
@@ -39,7 +40,7 @@ function perfilesDeTabla(tabla) {
 const CAPACIDADES = Object.freeze({
   antigravity: Object.freeze({
     perfiles: { 'sin-tools': 'verificado', lectura: 'declarado', edicion: 'declarado' },
-    hilos: 'cli', red: true, imagen: true, stream: true, contenedor: true, cupo: 'ventanas', casts: true, modelos: 'fijo'
+    hilos: 'cli', red: true, imagen: true, stream: true, contenedor: false, cupo: 'ventanas', casts: true, modelos: 'fijo'
   }),
   claude: Object.freeze({
     perfiles: { 'sin-tools': 'sondeado', lectura: 'sondeado' },

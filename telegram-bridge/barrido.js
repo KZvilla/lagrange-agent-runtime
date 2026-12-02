@@ -4,8 +4,8 @@
  * Las almas consolidan su memoria al cerrar una charla, y ahí termina todo el
  * mantenimiento del sistema. Mientras tanto se juntan tarjetas en Por hacer de
  * hace semanas, propuestas que nunca aceptaste, memoria de un alma con la que
- * no hablás hace un mes, agentes registrados que no usás y worktrees de lotes
- * que nunca integraste.
+ * no hablás hace un mes, agentes registrados que no usás y worktrees (de un
+ * fan-out) que nunca integraste.
  *
  * Dos decisiones vienen del Curator de Hermes, y son las que hacen que esto sea
  * útil en vez de molesto:
@@ -24,9 +24,10 @@
  * sola tarjeta que lo enlace.
  *
  * **Los worktrees se listan, no se tocan.** `limpiarWorktrees` se niega a borrar
- * un worktree sucio, y un lote lanzado y no integrado es sucio por definición
- * (tiene commits sin mergear). O sea que ningún barrido automático los va a
- * limpiar nunca, y prometerlo sería mentir. Se nombran para que vos decidas.
+ * un worktree sucio, y uno de un fan-out lanzado y no integrado es sucio por
+ * definición (tiene commits sin mergear). O sea que ningún barrido automático los
+ * va a limpiar nunca, y prometerlo sería mentir. Se nombran para que vos decidas.
+ * (BE-185 — Los lotes confinados se retiraron en 3.0.0; el barrido es genérico.)
  *
  * Este módulo es puro: recibe el inventario ya juntado y devuelve hallazgos. No
  * lee disco, no conoce el reloj y no escribe nada. Lo de afuera está en

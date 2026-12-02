@@ -34,10 +34,7 @@ function startServer({ serverJs, cwd, captureFile, env: envExtra = null } = {}) 
   // real del usuario: pasó durante una auditoría. Quien quiera OmniVoice en un
   // test lo simula con su propio OMNIVOICE_DIR.
   if (!env.OMNIVOICE_DIR) env.OMNIVOICE_DIR = path.join(require('os').tmpdir(), 'lagrange-omnivoice-ausente-en-tests');
-  // SEC-020 fase 2 — agy_plan/review/audit corren en Docker cuando la infra está
-  // sana; en la máquina del usuario lo está. Los tests fijan el host salvo que
-  // uno pida otra cosa: un test no lanza contenedores reales por accidente.
-  if (!env.LAGRANGE_SOLO_LECTURA) env.LAGRANGE_SOLO_LECTURA = 'host';
+  // BE-185 — Sin `LAGRANGE_SOLO_LECTURA`: el contenedor de solo lectura se retiró en 3.0.0 y agy corre en el host.
   // FEAT-133 — Variables propias del test (`null` borra), p. ej. CLAUDE_CONFIG_DIR,
   // que si no llega heredado de la sesión que corre la suite.
   for (const [k, v] of Object.entries(envExtra || {})) {
@@ -109,7 +106,7 @@ function startServer({ serverJs, cwd, captureFile, env: envExtra = null } = {}) 
   // agy_session_summary, que quedaba cubierto solo por sus modulos sueltos.
   const TIMEOUT_POR_DEFECTO = 20000;
 
-  // FEAT-197 — Los tests se escribieron con los nombres internos de las tools (agy_lote, accion…). El servidor
+  // FEAT-197 — Los tests se escribieron con los nombres internos de las tools (agy_fanout, accion…). El servidor
   // publica la interfaz en inglés y rechaza los nombres viejos, así que el cliente traduce cada `tools/call` con la
   // misma tabla (mcp-server/lib/nombres-tools.js) y la llamada recorre la traducción real del servidor. Para mandar
   // un nombre viejo a propósito (el rechazo de FEAT-197), `requestCrudo`.
