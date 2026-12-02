@@ -555,7 +555,12 @@ async function charlar({
   const sinElegir = ({ lista, elegida }) => (V && V.preguntar && !elegida && lista.length > 1 ? lista.map((e) => e.num || 0) : []);
   // Lo que ve el alma en este turno, para la consigna y el recordatorio.
   let ofrecidas = null;
-  const recordarLinea = () => puedePedirImagen && (pideEnEste() || Boolean(ofrecidas && ofrecidas.sinElegir.length > 1 && versionesLib.nombraVersion(mensaje, ofrecidas.sinElegir)));
+  // FEAT-227 (P1c) — Con una imagen de la que partir (la última del hilo o una foto en el turno), un verbo de cambio
+  // («ponele…», «sacale…») también la recuerda, como al responder a una imagen. Solo acá: `pideEnEste` decide además los
+  // hilos con contenido de afuera, y eso no cambia. El recordatorio dice «si la vas a hacer»: no obliga.
+  const conBase = () => Boolean(ofreceAnterior || imagen);
+  const recordarLinea = () => puedePedirImagen && (pideEnEste() || (conBase() && pideImagen(mensaje, { respondeImagen: true }))
+    || Boolean(ofrecidas && ofrecidas.sinElegir.length > 1 && versionesLib.nombraVersion(mensaje, ofrecidas.sinElegir)));
 
   const eleccionDelRol = motorExplicito
     ? { motor: motorExplicito, modelo: null, esfuerzo: null, cuenta: null, fijo: true }

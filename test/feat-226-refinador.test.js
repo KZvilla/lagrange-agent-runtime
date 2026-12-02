@@ -113,7 +113,8 @@ async function main() {
     check('refinar: el pedido hasta 900, en el último espacio', linea.length <= 900 && linea.length > 880 && linea.endsWith('palabras'), linea.length);
     const texto = bloque.instruccionDeCierre({ puedePedirImagen: true });
     check('la línea imagen: pide la escena entera', texto.includes('imagen: <la escena entera: quién o qué, dónde, cómo se ve, el estilo y lo que no tiene que aparecer, en tus palabras>'));
-    check('el alma sabe que el otro modelo no lee la charla', texto.includes('Ese modelo no lee esta charla ni ve tus imágenes anteriores') && texto.includes('Respetá lo que el usuario pidió que no aparezca.'));
+    // FEAT-227 (P1b) — La frase queda ligada a `imagen:` (las `imagen-desde-…` reciben la imagen).
+    check('el alma sabe que el otro modelo no lee la charla', texto.replace(/\n/g, ' ').includes('Con `imagen:` ese modelo no lee esta charla ni ve tus imágenes anteriores') && texto.includes('Respetá lo que el usuario pidió que no aparezca.'));
   });
 
   // ------------------------------------------------------------- P5.2: las negaciones
