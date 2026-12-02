@@ -142,7 +142,7 @@ function instruccionDeCierre({ encabezado = ENCABEZADO_CHARLA, conTema = false, 
           ? [
               '',
               'El usuario te pide una imagen en este mensaje. Si la vas a hacer, el bloque tiene que llevar su línea, y va',
-              'PRIMERA: sin esa línea no se hace ninguna, aunque la anuncies en la respuesta. No cuenta entre las',
+              'PRIMERA dentro del bloque: sin esa línea no se hace ninguna, aunque la anuncies en la respuesta. No cuenta entre las',
               `${MAX_OPERACIONES} operaciones.`
             ]
           : [])
@@ -243,11 +243,26 @@ function imagenAlFinal(respuesta) {
   return { respuesta: lineas.slice(0, -1).join('\n').trim(), imagen };
 }
 
+/**
+ * 3.0.2 — Medido en vivo (2026-12-02, dos turnos seguidos de un mismo hilo): con el recordatorio «va PRIMERA», el alma
+ * escribió la línea de imagen arriba de todo, fuera del bloque, o abrió `<alma>` con esa línea y no lo cerró antes del
+ * bloque del final. Solo la PRIMERA línea (después de un `<alma>` suelto, si lo hay), y solo si es una línea de imagen
+ * entera. El `<alma>` suelto sale de lo visible con ella.
+ */
+function imagenAlInicio(respuesta) {
+  const lineas = respuesta.replace(/^\s+/, '').split(/\r?\n/);
+  const abre = lineas[0].trim() === APERTURA ? 1 : 0;
+  const primera = (lineas[abre] || '').replace(/^\s*[-*•]\s*/, '').trim();
+  const imagen = parsearImagen(primera);
+  if (!imagen) return null;
+  return { respuesta: lineas.slice(abre + 1).join('\n').trim(), imagen };
+}
+
 function extraerBloque(textoCrudo, { conTema = false } = {}) {
   const r = extraerBloqueCrudo(textoCrudo, { conTema });
   if (r.imagenPedida || r.pedido || !r.respuesta) return r;
-  const alFinal = imagenAlFinal(r.respuesta);
-  return alFinal ? { ...r, respuesta: alFinal.respuesta, imagenPedida: alFinal.imagen } : r;
+  const suelta = imagenAlFinal(r.respuesta) || imagenAlInicio(r.respuesta);
+  return suelta ? { ...r, respuesta: suelta.respuesta, imagenPedida: suelta.imagen } : r;
 }
 
 /** Un bloque completo, con la apertura sola en su línea: una mención en la prosa no lo es. */
