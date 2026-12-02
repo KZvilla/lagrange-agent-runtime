@@ -29,7 +29,7 @@ const MAX_TAREAS = 6
 // regex nombra los de Lagrange.
 const TOOL_AGY = /^mcp__(?:plugin_lagrange_lagrange|lagrange|lagrange-dev)__(run|audit|plan|review|research|fanout|batch)$/
 
-// La misma regex que `parsearVeredicto` en `mcp-server/lotes/auditor.js`, que el
+// La misma regex que `parsearVeredicto` en `mcp-server/lib/veredicto.js`, que el
 // mod no puede importar (CommonJS con Node). `test/banda-texto.test.js` las compara.
 const VEREDICTO = /^## Verdict:\s*(PASS WITH RESERVATIONS|PASS|FAIL)\s*$/mi
 

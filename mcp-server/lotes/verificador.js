@@ -2,7 +2,7 @@
 const fs = require('node:fs');
 const path = require('node:path');
 const { spawn } = require('node:child_process');
-const { copiaPlana } = require('./copia.js');
+const { copiaPlana } = require('../lib/copia.js');
 const { sanearId } = require('./ejecutor.js');
 const {
   nombres, argvVerificador, verificarInvariantesVerificador,

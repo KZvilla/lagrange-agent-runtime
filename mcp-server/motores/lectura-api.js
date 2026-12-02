@@ -6,7 +6,7 @@
  *
  * QUÉ VE
  * ------
- * La misma instantánea que el contenedor de SEC-020 (`lotes/instantanea.js`):
+ * La misma instantánea que el contenedor de SEC-020 (`lib/instantanea.js`):
  * lo que lista `git ls-files -co --exclude-standard`, sin `.git`, sin lo
  * ignorado, sin `deny_paths`, sin enlaces, con `.lagrange-auditoria/` (estado,
  * log y diffs). Se copia a una carpeta temporal propia y se borra al terminar:
@@ -463,7 +463,7 @@ function barrerViejas(raiz, ahora = Date.now()) {
  * borra. `{ ...resultado, instantanea: { archivos, excluidos } }`, o
  * `{ ok: false, error }` si no se pudo armar (p. ej. no es un repo git).
  */
-async function revisarRepo({ repo, denyPaths = [], tmp, modoSnapshot = null, maxArchivoBytes = undefined, instantanea = require('../lotes/instantanea.js'), ...opciones }) {
+async function revisarRepo({ repo, denyPaths = [], tmp, modoSnapshot = null, maxArchivoBytes = undefined, instantanea = require('../lib/instantanea.js'), ...opciones }) {
   // Sin key no se copia el repo para nada (el ejecutor la vuelve a leer en cada paso).
   const m0 = motorDeLectura(opciones.motor || 'deepseek');
   // S2 — Un modelo de Go que no puede leer tampoco copia el repo.

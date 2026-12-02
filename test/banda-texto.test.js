@@ -8,7 +8,7 @@
 const fs = require('fs');
 const path = require('path');
 const { check, group, report } = require('./lib/assert');
-const { parsearVeredicto } = require('../mcp-server/lotes/auditor.js');
+const { parsearVeredicto } = require('../mcp-server/lib/veredicto.js');
 
 const fuente = fs.readFileSync(path.join(__dirname, '..', 'hooks', 'banda-texto.ts'), 'utf8').replace(/\r\n/g, '\n');
 const m = /^const VEREDICTO = (\/.+\/[a-z]*)$/m.exec(fuente);

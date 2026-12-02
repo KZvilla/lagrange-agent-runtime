@@ -3,7 +3,8 @@ const fs = require('node:fs');
 const path = require('node:path');
 const { execFile } = require('node:child_process');
 const { randomBytes } = require('node:crypto');
-const { copiaPlana } = require('./copia.js');
+const { copiaPlana } = require('../lib/copia.js');
+const { parsearVeredicto } = require('../lib/veredicto.js');
 const { sanearId, adaptarResultadoClaude, TIPOS_CLAUDE, MAX_EVENTOS_CLAUDE } = require('./ejecutor.js');
 const niveles = require('../motores/niveles.js');
 const { MODELO_GEMINI, RE_SUFIJO_ESFUERZO } = niveles;
@@ -110,11 +111,6 @@ function elegirEsfuerzoAuditor(modelo, { motor = 'antigravity' } = {}) {
   // FEAT-155 — Con Claude, `high` si el modelo admite esfuerzo; si no, el implícito del modelo.
   if (motor === 'claude') return niveles.admiteNivel('claude', modelo, 'high') ? 'high' : null;
   return esfuerzoParaCli({ modelo, pedido: null, porDefecto: 'high' });
-}
-
-function parsearVeredicto(reporte) {
-  const m = /^## Verdict:\s*(PASS WITH RESERVATIONS|PASS|FAIL)\s*$/mi.exec(String(reporte || ''));
-  return m ? m[1].toUpperCase() : null;
 }
 
 /** BE-104 — Asíncrono: la auditoría del lote corre en el daemon. */

@@ -11,7 +11,7 @@ const path = require('node:path');
 const crypto = require('node:crypto');
 const { execFileSync } = require('node:child_process');
 const { check, group, report } = require('./lib/assert');
-const { instantaneaDeTrabajo, filtrarPatch, rutasDelBloque, DIR_ARTEFACTOS } = require('../mcp-server/lotes/instantanea.js');
+const { instantaneaDeTrabajo, filtrarPatch, rutasDelBloque, DIR_ARTEFACTOS } = require('../mcp-server/lib/instantanea.js');
 
 function git(cwd, ...args) {
   return execFileSync('git', ['-C', cwd, ...args], { encoding: 'utf8', windowsHide: true, stdio: ['ignore', 'pipe', 'pipe'] });

@@ -24,8 +24,8 @@ const fs = require('node:fs');
 const path = require('node:path');
 const crypto = require('node:crypto');
 const { execFileSync } = require('node:child_process');
-const { artefactosDeGit } = require('../../lotes/instantanea.js');
-const { parsearVeredicto } = require('../../lotes/auditor.js');
+const { artefactosDeGit } = require('../../lib/instantanea.js');
+const { parsearVeredicto } = require('../../lib/veredicto.js');
 
 const TIPOS = {
   audit: { skill: 'lagrange-audit', titulo: 'auditoría', tool: 'agy_audit', modos: ['implementation', 'plan'] },
