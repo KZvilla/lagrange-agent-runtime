@@ -193,8 +193,9 @@ async function alNacer({ clave, activo = true, anterior = null, esRespaldo = fal
     else if (local && !hiloLocal.leerHilo(clave, viejo, env)) sinNota = 'fallo';
     else {
       const r = await cerrar({ viejo, motivo });
+      // Cancelado: el turno termina ahí y el hilo viejo sigue cerrado; el próximo turno lo vuelve a intentar.
       if (r.cancelado) cancelado = true;
-      if (r.fallo) {
+      else if (r.fallo) {
         sinNota = 'fallo';
         anotar(clave, { hilo: viejo, motivo, sinNota, error: String(r.fallo).slice(0, 200) }, env);
       } else if (!r.nota) {
