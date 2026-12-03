@@ -9,12 +9,14 @@ Lagrange (a Claude Code plugin) does not launch agy: when it needs a code review
 runs it here, in their own agy session.
 
 1. **Find the request.** With an id (6 hex characters, e.g. `a1b2c3`), the request is
-   `.lagrange/agy/pedidos/<id>.md` at the root of this project. Without an id, list
+   `.lagrange/agy/pedidos/<id>.md` at the root of the project's main checkout (in a git worktree, the parent folder of
+   `git rev-parse --path-format=absolute --git-common-dir`, #430). Without an id, list
    `.lagrange/agy/pedidos/*.md` whose frontmatter says `tipo: review` and that have no
    `.lagrange/agy/informes/<id>.md` yet: if there is exactly one, use it; if there are several, show them (id,
    `creado`, `rama`) and ask which one; if there is none, say so and stop.
 2. **Read the whole request** and follow its instructions. It carries the full process, the task and, in
-   `.lagrange/agy/pedidos/<id>/`, the git context (status, log, diffs). The code is in this working tree.
+   `.lagrange/agy/pedidos/<id>/`, the git context (status, log, diffs). The code is in the folder of its `cwd:` field;
+   if that folder is outside your workspace, tell the user and stop.
 3. **Write the report** to the exact path in the request's `informe:` field, starting with the exact header the
    request gives (`---
 id: <id>

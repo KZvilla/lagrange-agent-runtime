@@ -3463,6 +3463,7 @@ async function herramientaAuditoria(args, config, contexto = {}) {
           `- Informe esperado: \`${p.informe}\``,
           `- Solicitante: \`${yo}\``
         ];
+        if (!pedidosAgy.mismaRuta(p.arbol, p.raiz)) lineas.push(`- Cola: \`${pedidosAgy.normal(p.raiz)}\` (la del checkout principal: este es un worktree, y el auditor trabaja sobre \`${pedidosAgy.normal(p.arbol)}\`)`);
         if (p.adjuntos) lineas.push(`- Contexto de git: \`${p.adjuntos}/\``);
         if (p.barridos.length) lineas.push(`- Barridos (más de ${pedidosAgy.DIAS_BARRIDO} días): ${p.barridos.join(', ')}`);
         return textoDe(lineas.join('\n'));
@@ -3595,6 +3596,7 @@ function crearPedidoManual({ name, tipo, modo = null, prompt, args, config }) {
     `- Pedido: \`${p.pedido}\``,
     `- Informe esperado: \`${p.informe}\``
   ];
+  if (!pedidosAgy.mismaRuta(p.arbol, p.raiz)) lineas.push(`- Cola: \`${pedidosAgy.normal(p.raiz)}\` (la del checkout principal: este es un worktree, y el auditor trabaja sobre \`${pedidosAgy.normal(p.arbol)}\`)`);
   if (p.adjuntos) lineas.push(`- Contexto de git: \`${p.adjuntos}/\``);
   if (p.barridos.length) lineas.push(`- Barridos (más de ${pedidosAgy.DIAS_BARRIDO} días): ${p.barridos.join(', ')}`);
   return { content: [{ type: 'text', text: lineas.join('\n') }] };
