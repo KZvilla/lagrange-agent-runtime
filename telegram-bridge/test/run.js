@@ -12,6 +12,9 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { createRequire } from 'node:module';
 
+// BE-187 — Un home falso para toda la corrida (o el del runner de afuera, si viene): lo heredan las 19 suites, así
+// también lo ven los módulos que una suite importa antes de llamar a `crearEntorno()`. Se borra al salir.
+createRequire(import.meta.url)('../../test/lib/home-falso.js').asegurarHomeFalso();
 const { limiteDeSuite, correrSuite, masLentas } = createRequire(import.meta.url)('../../scripts/correr-suite.js');
 
 const dir = process.argv[2] ? path.resolve(process.argv[2]) : import.meta.dirname;

@@ -10,6 +10,10 @@
  * explicito (el camino de las opencode-*) no lo dispara. El `once` y la bandera
  * `avisado` impiden que el aviso se repita si el console.log rearma el bucle.
  */
+
+// BE-187 — Las suites que usan este arnés en lugar de assert.js tampoco tienen home real.
+require('./home-falso').asegurarHomeFalso();
+
 function terminar(promesa) {
   let cerrada = false;
   let avisado = false;

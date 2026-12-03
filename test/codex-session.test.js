@@ -2,6 +2,7 @@
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
+require('./lib/home-falso').asegurarHomeFalso(); // BE-187: sin home real, antes de cargar producción.
 const { inferPluginDataDir, recordCodexSession, resolveSessionSource } = require('../mcp-server/session-source.js');
 const { preprocessSessionLog } = require('../mcp-server/session-log.js');
 const { extractLastCheckpoint } = require('../mcp-server/checkpoint.js');

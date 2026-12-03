@@ -12,6 +12,7 @@ const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
 const { check, group, report } = require('./lib/assert');
+const { homeRealDelUsuario } = require('./lib/home-falso');
 const { readCodexMeta } = require('../mcp-server/codex-session');
 
 if (process.env.LAGRANGE_CODEX_E2E !== '1') {
@@ -64,6 +65,15 @@ async function main() {
   env.TELEGRAM_BRIDGE_DATA_DIR = fs.mkdtempSync(path.join(os.tmpdir(), 'lagrange-codex-e2e-datos-'));
   // BE-084 — Y se borra al salir.
   process.once('exit', () => { try { fs.rmSync(env.TELEGRAM_BRIDGE_DATA_DIR, { recursive: true, force: true }); } catch {} });
+  // BE-187 D5 — La única lectura deliberada del home real en los tests, y solo con LAGRANGE_CODEX_E2E=1: esta suite
+  // prueba contra el Codex instalado de verdad, que vive en el home real. assert.js le movió el home a un temporal,
+  // así que al hijo `codex` se le devuelven el home real (sus credenciales pueden estar fuera de CODEX_HOME) y su CODEX_HOME.
+  const homeReal = homeRealDelUsuario();
+  const codexHome = process.env.CODEX_HOME || path.join(homeReal, '.codex');
+  Object.assign(env, { HOME: homeReal, USERPROFILE: homeReal, CODEX_HOME: codexHome });
+  if (process.platform === 'win32') {
+    Object.assign(env, { LOCALAPPDATA: path.join(homeReal, 'AppData', 'Local'), APPDATA: path.join(homeReal, 'AppData', 'Roaming') });
+  }
   const approval = 'plugins.lagrange@kzvilla-lagrange-codex.mcp_servers.lagrange.tools.agy_session_summary.approval_mode="approve"';
   const prompt = `Call the lagrange agy_session_summary tool exactly once with cwd "${runDir}", focus "full", and timeout_minutes -0.99. Do not call any other tool. Report the tool result verbatim.`;
   const result = spawnSync('codex', [
@@ -93,7 +103,7 @@ async function main() {
   });
 
   if (threadId) {
-    const codexHome = process.env.CODEX_HOME || path.join(os.homedir(), '.codex');
+    // BE-187 D5 — El mismo `codexHome` que recibió el hijo.
     const pointerFile = path.join(codexHome, 'plugins', 'data', 'lagrange-kzvilla-lagrange-codex', 'session-sources', `${threadId}.json`);
     const pointer = fs.existsSync(pointerFile) ? JSON.parse(fs.readFileSync(pointerFile, 'utf8')) : null;
     const meta = pointer?.transcript_path ? readCodexMeta(pointer.transcript_path) : null;

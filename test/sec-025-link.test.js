@@ -1,4 +1,5 @@
 'use strict';
+require('./lib/home-falso').asegurarHomeFalso(); // BE-187: sin home real, antes de cargar producción.
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const os = require('node:os');

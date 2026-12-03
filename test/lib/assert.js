@@ -1,5 +1,8 @@
 /** Tiny test harness: no dependencies, readable output, non-zero exit on failure. */
 
+// BE-187 — Lo primero: una suite corrida suelta no tiene home real (bajo un runner, hereda el del runner).
+require('./home-falso').asegurarHomeFalso();
+
 // FEAT-191 (F17) — Una suite corrida suelta (`node test/x.test.js`) tampoco lee el `agy_modo` de la config real:
 // el mismo aislamiento que `scripts/entorno-de-tests.js` da a los runners, si no vino ya fijado.
 if (!String(process.env.LAGRANGE_AGY_MODO_CONFIG || '').trim()) {

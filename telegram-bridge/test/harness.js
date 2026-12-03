@@ -13,6 +13,12 @@
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import { createRequire } from 'node:module';
+
+// BE-187 — En el nivel superior, no dentro de `crearEntorno()`: en ESM los `import` estáticos de una suite se evalúan
+// en orden y en profundidad, así que una suite que importa este arnés antes que producción ya tiene el home movido
+// cuando se evalúa el primer módulo de producción (auditoría 7e7224, F1).
+createRequire(import.meta.url)('../../test/lib/home-falso.js').asegurarHomeFalso();
 
 export const FAKE_TOKEN = '1234567890:AAFakeTokenForTestingOnly_DoNotUse';
 // BE-051 — El id del bot de prueba es el de su token, como en producción
@@ -47,6 +53,10 @@ export function crearEntorno() {
   // (`mcp-server/lib/ruta-config-global.js`), que se borra con el `dataDir`.
   if (!String(process.env.LAGRANGE_TESTS_HOME_CONFIG || '').trim()) process.env.LAGRANGE_TESTS_HOME_CONFIG = path.join(dataDir, 'home-config');
   process.env.TELEGRAM_BRIDGE_STATE_FILE = stateFile;
+  // BE-187 — Incondicional, como el estado y el `.env`: sin esto `claude-launcher.js` escribía sus logs en la carpeta
+  // de datos real del daemon (S0 §1, `handlers.test.js`), y bajo gates.mjs las 19 suites compartían la del runner
+  // (auditoría 806e42, F2).
+  process.env.TELEGRAM_BRIDGE_DATA_DIR = dataDir;
 
   // BE-044 — Los tests apuntan USERPROFILE a un home falso con su `.claude.json`;
   // con CLAUDE_CONFIG_DIR heredada, el launcher leería el de la cuenta real.

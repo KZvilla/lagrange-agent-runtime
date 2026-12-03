@@ -256,6 +256,12 @@ console.log('✔ Test 93 [FEAT-053]: registro de tareas persistente');
   const botMod = await import('../bot.js');
   const tareas = await import('../tareas.js');
   const { crearCanalWeb, crearCtxWeb } = await import('../web/canal.js');
+  // BE-187 (S0 §1) — Las charlas de `alya` de abajo corrían contra la carpeta de almas por defecto: con el home real,
+  // la del usuario. Una carpeta propia, vacía, que se borra al salir.
+  const almasPrevio = process.env.LAGRANGE_ALMAS_DIR;
+  const almasDir = fs.mkdtempSync(path.join(os.tmpdir(), 'tareas-almas-'));
+  registrarTemporal(almasDir);
+  process.env.LAGRANGE_ALMAS_DIR = almasDir;
   const { bot } = botDePrueba();
   botMod.resetRuntimeState();
   tareas.reiniciarParaTests();
@@ -361,6 +367,8 @@ console.log('✔ Test 93 [FEAT-053]: registro de tareas persistente');
   } finally {
     botMod.resetRuntimeState();
     tareas.reiniciarParaTests();
+    if (almasPrevio === undefined) delete process.env.LAGRANGE_ALMAS_DIR;
+    else process.env.LAGRANGE_ALMAS_DIR = almasPrevio;
   }
 }
 console.log('✔ Test 94 [FEAT-053]: la cola anota cada tarea en el registro');
