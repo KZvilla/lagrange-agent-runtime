@@ -19,6 +19,7 @@
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
+const rutaGlobal = require('../../lib/ruta-config-global.js');
 
 const MODOS = Object.freeze(['auto', 'manual']);
 const CODIGO = 'AGY_MODO_MANUAL';
@@ -37,7 +38,7 @@ class ErrorModoManual extends Error {
 function rutaConfig(env = process.env) {
   if (env.LAGRANGE_AGY_MODO_CONFIG) return env.LAGRANGE_AGY_MODO_CONFIG;
   const home = env.HOME || env.USERPROFILE || os.homedir();
-  return path.join(home, '.claude', 'antigravity.json');
+  return rutaGlobal.rutaConfigGlobal(home, { env });
 }
 
 /** `agy_modo` normalizado (`'auto'`, `'manual'`), o `null` si no es ninguno de los dos. Lo usa también Ajustes. */

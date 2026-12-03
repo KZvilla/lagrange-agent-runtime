@@ -7,6 +7,17 @@ if (!String(process.env.LAGRANGE_AGY_MODO_CONFIG || '').trim()) {
   process.env.LAGRANGE_AGY_MODO = '';
 }
 
+// BE-186 — Ni la configuración global real (`~/.claude/antigravity.json`): con el home real, la ruta se desvía a un
+// directorio de esta corrida, que se borra al salir. Un test que mueve HOME/USERPROFILE sigue leyendo el suyo.
+if (!String(process.env.LAGRANGE_TESTS_HOME_CONFIG || '').trim()) {
+  const fs = require('node:fs');
+  const dir = fs.mkdtempSync(require('node:path').join(require('node:os').tmpdir(), 'lagrange-home-config-'));
+  process.env.LAGRANGE_TESTS_HOME_CONFIG = dir;
+  process.on('exit', () => {
+    try { fs.rmSync(dir, { recursive: true, force: true, maxRetries: 3 }); } catch {}
+  });
+}
+
 const results = [];
 
 // BE-182 -- run.js y gates solo miran el codigo de salida. Una suite cuyo bucle

@@ -43,6 +43,9 @@ export function registrarTemporal(dir) {
 export function crearEntorno() {
   const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'agy-bridge-test-'));
   const stateFile = path.join(dataDir, 'state.json');
+  // BE-186 — La configuración global real tampoco decide: con el home real, la ruta se desvía a `<dataDir>/home-config`
+  // (`mcp-server/lib/ruta-config-global.js`), que se borra con el `dataDir`.
+  if (!String(process.env.LAGRANGE_TESTS_HOME_CONFIG || '').trim()) process.env.LAGRANGE_TESTS_HOME_CONFIG = path.join(dataDir, 'home-config');
   process.env.TELEGRAM_BRIDGE_STATE_FILE = stateFile;
 
   // BE-044 — Los tests apuntan USERPROFILE a un home falso con su `.claude.json`;

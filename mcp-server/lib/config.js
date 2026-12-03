@@ -11,6 +11,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 const vb = require('../voicebox-server.js');
 const { DENY_MATAR_POR_NOMBRE } = require('./higiene-procesos.js');
+const rutaGlobal = require('./ruta-config-global.js');
 const roles = require('../motores/roles.js');
 const { SOLO_A_PEDIDO } = require('../motores/niveles.js');
 const { formaDeFallback, validarMapaRespaldos, DESTINOS_VALIDOS_TEXTO } = require('./forma-fallback.js');
@@ -353,7 +354,7 @@ function loadConfig(cwd = process.cwd()) {
   };
 
   const homeDir = process.env.HOME || process.env.USERPROFILE || '';
-  const globalPath = path.join(homeDir, '.claude', 'antigravity.json');
+  const globalPath = rutaGlobal.rutaConfigGlobal(homeDir);
   const projectPath = path.join(cwd, '.claude', 'antigravity.json');
 
   if (fs.existsSync(globalPath)) {

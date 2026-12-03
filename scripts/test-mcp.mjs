@@ -16,7 +16,11 @@ const TIMEOUT_MS = 30000;
 const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'lagrange-test-mcp-'));
 const hijo = spawn(process.execPath, [path.join(RAIZ, 'mcp-server', 'index.js')], {
   cwd: RAIZ,
-  env: { ...process.env, CLAUDE_CODE_SESSION_ID: '', TELEGRAM_BRIDGE_DATA_DIR: dataDir }
+  // BE-186 — Ni la configuración global real: con el home real, la ruta se desvía dentro del `dataDir`, que se borra al terminar.
+  env: {
+    ...process.env, CLAUDE_CODE_SESSION_ID: '', TELEGRAM_BRIDGE_DATA_DIR: dataDir,
+    LAGRANGE_TESTS_HOME_CONFIG: String(process.env.LAGRANGE_TESTS_HOME_CONFIG || '').trim() || path.join(dataDir, 'home-config')
+  }
 });
 
 let codigo = 1;

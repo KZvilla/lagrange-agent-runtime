@@ -17,6 +17,14 @@ const { crearKeepassFalso, asociacionDePrueba } = require('./keepassxc-falso.js'
 const RAIZ = path.join(__dirname, '..');
 const kp = require('../mcp-server/lib/keepassxc.js');
 const secretos = require('../mcp-server/lib/secretos.js');
+
+// BE-186 — Una carpeta de datos propia. Sin ella (suite suelta, o un env armado a mano), `secretos.resolver` busca la
+// credencial del intermediario en la carpeta de datos real y le pide el secreto al daemon vivo: el test dependía de
+// la máquina (y leía un secreto real). Los env sintéticos de abajo la llevan también.
+const DATOS_AISLADOS = fs.mkdtempSync(path.join(os.tmpdir(), 'feat198-datos-'));
+if (!String(process.env.TELEGRAM_BRIDGE_DATA_DIR || '').trim()) process.env.TELEGRAM_BRIDGE_DATA_DIR = DATOS_AISLADOS;
+process.on('exit', () => { try { fs.rmSync(DATOS_AISLADOS, { recursive: true, force: true }); } catch {} });
+const AISLADO = () => ({ TELEGRAM_BRIDGE_DATA_DIR: process.env.TELEGRAM_BRIDGE_DATA_DIR });
 const ejecutor = require('../mcp-server/motores/deepseek-ejecutar.js');
 
 const VALOR = 'VALOR-SECRETO-no-debe-salir-9f3a';
@@ -188,6 +196,7 @@ async function main() {
     const pedidas = [];
     const cliente = { leerSecreto: async (entrada) => { pedidas.push(entrada); return `${VALOR}-${entrada}`; } };
     const env = {
+      ...AISLADO(),
       TELEGRAM_BOT_TOKEN: 'keepassxc:telegram',
       TELEGRAM_BOT_ALYA_TOKEN: 'keepassxc:telegram-alya',
       LAGRANGE_MEMORY_TOKEN: 'keepassxc:memoria',
@@ -202,7 +211,7 @@ async function main() {
     check('no pide las keys de motores al arrancar', !pedidas.includes('deepseek') && !pedidas.includes('opencode-go')
       && env.DEEPSEEK_API_KEY === 'keepassxc:deepseek');
     check('no toca IDs ni variables ajenas', env.ALLOWED_USER_IDS === 'keepassxc:ids' && env.OTRA === 'keepassxc:otra');
-    const env2 = { TELEGRAM_BOT_TOKEN: 'keepassxc:telegram', LAGRANGE_MEMORY_TOKEN: 'keepassxc:memoria' };
+    const env2 = { ...AISLADO(), TELEGRAM_BOT_TOKEN: 'keepassxc:telegram', LAGRANGE_MEMORY_TOKEN: 'keepassxc:memoria' };
     await secretos.resolverArranque(env2, { cliente, omitir: (n) => /^TELEGRAM_/.test(n) });
     check('omitir: en un nodo, los tokens de Telegram quedan sin pedir', env2.TELEGRAM_BOT_TOKEN === 'keepassxc:telegram');
   });
@@ -220,16 +229,16 @@ async function main() {
       },
       esperarDesbloqueo: async () => { bloqueada = false; return true; }
     };
-    const env = { TELEGRAM_BOT_TOKEN: 'keepassxc:telegram' };
+    const env = { ...AISLADO(), TELEGRAM_BOT_TOKEN: 'keepassxc:telegram' };
     const r = await secretos.resolverArranqueEsperando(env, { cliente, esperar: async (ms) => esperas.push(ms), alEsperar: (a) => avisos.push(a) });
     check('bloqueada: espera el desbloqueo y resuelve', r.fallidas.length === 0 && env.TELEGRAM_BOT_TOKEN === VALOR && esperas.length === 0);
     check('avisó que espera, sin valores', avisos.length === 1 && avisos[0].codigo === 'bloqueada' && sinRastro(avisos[0].motivo));
     caido = 2;
-    const env2 = { TELEGRAM_BOT_TOKEN: 'keepassxc:telegram' };
+    const env2 = { ...AISLADO(), TELEGRAM_BOT_TOKEN: 'keepassxc:telegram' };
     await secretos.resolverArranqueEsperando(env2, { cliente, esperar: async (ms) => esperas.push(ms) });
     check('KeePassXC cerrado: reintenta con espera creciente', env2.TELEGRAM_BOT_TOKEN === VALOR && esperas.length === 2 && esperas[1] > esperas[0]);
     const sinEntrada = { leerSecreto: async (entrada) => { throw new kp.ErrorKeepassxc('sin-entrada', { entrada }); } };
-    const env3 = { TELEGRAM_BOT_TOKEN: 'keepassxc:telegram' };
+    const env3 = { ...AISLADO(), TELEGRAM_BOT_TOKEN: 'keepassxc:telegram' };
     const r3 = await secretos.resolverArranqueEsperando(env3, { cliente: sinEntrada, esperar: async () => { throw new Error('no debía esperar'); } });
     check('sin la entrada: vuelve enseguida con la variable y el motivo', r3.fallidas.length === 1
       && r3.fallidas[0].variable === 'TELEGRAM_BOT_TOKEN' && r3.fallidas[0].codigo === 'sin-entrada' && env3.TELEGRAM_BOT_TOKEN === 'keepassxc:telegram');

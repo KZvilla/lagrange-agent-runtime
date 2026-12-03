@@ -11,6 +11,7 @@ const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
 const roles = require('./roles.js');
+const rutaGlobal = require('../lib/ruta-config-global.js');
 const { leerJson, guardarJson } = require('../agents/almacen.js');
 const { conLock } = require('../almas/archivos.js');
 const { validarRespaldoRol, validarMapaRespaldos } = require('../lib/forma-fallback.js');
@@ -93,7 +94,8 @@ function homeDeConfig(env = process.env) {
 
 /** El archivo global que escribe `saveConfig` con `scope: 'global'`. */
 function rutaConfigGlobal(homeDir = homeDeConfig()) {
-  return path.join(homeDir, '.claude', 'antigravity.json');
+  // BE-186 — Con la guarda de los tests, el home real se desvía al directorio de la corrida.
+  return rutaGlobal.rutaConfigGlobal(homeDir);
 }
 
 /**

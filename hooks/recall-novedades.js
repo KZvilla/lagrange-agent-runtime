@@ -20,6 +20,7 @@ const fs = require('fs');
 const path = require('path');
 const recall = require('../mcp-server/recall.js');
 const { loadConfig } = require('../mcp-server/lib/config.js');
+const rutaGlobal = require('../mcp-server/lib/ruta-config-global.js');
 const { validarIdentidad } = require('../mcp-server/lib/identidad-sesion.js');
 
 function leerEntrada() {
@@ -28,7 +29,7 @@ function leerEntrada() {
 
 function nombres(home) {
   try {
-    const g = JSON.parse(fs.readFileSync(path.join(home, '.claude', 'antigravity.json'), 'utf8'));
+    const g = JSON.parse(fs.readFileSync(rutaGlobal.rutaConfigGlobal(home), 'utf8'));
     return g && typeof g.identidad_sesion === 'object' && g.identidad_sesion ? g.identidad_sesion : {};
   } catch {
     return {};

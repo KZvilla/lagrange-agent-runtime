@@ -28,6 +28,30 @@ import path from 'node:path';
 // sobre las rutas que él mismo sube a Telegram (adjuntos de `telegram_notify` y
 // audios de `telegram_send_voice`), donde quien decide es Node y no el modelo.
 
+// BE-186 — Copia de `rutaConfigGlobal` de `mcp-server/lib/ruta-config-global.js` (la ruta del archivo global y la
+// guarda de los tests). Este módulo es ESM puro a propósito (ver abajo, BE-032): no la importa, y
+// `test/be-186-config-real.test.js` verifica que las dos copias den lo mismo.
+function homeRealCopia() {
+  try {
+    return os.userInfo().homedir || os.homedir();
+  } catch {
+    return os.homedir();
+  }
+}
+
+function mismoDirectorioCopia(a, b, plataforma) {
+  if (!a || !b) return false;
+  const p = plataforma === 'win32' ? path.win32 : path.posix;
+  const n = (x) => (plataforma === 'win32' ? p.resolve(x).toLowerCase() : p.resolve(x));
+  return n(String(a)) === n(String(b));
+}
+
+export function rutaConfigGlobal(home, { env = process.env, real = homeRealCopia, plataforma = process.platform } = {}) {
+  const desvio = String((env && env.LAGRANGE_TESTS_HOME_CONFIG) || '').trim();
+  const base = desvio && home && mismoDirectorioCopia(home, typeof real === 'function' ? real() : real, plataforma) ? desvio : home;
+  return path.join(base || '', '.claude', 'antigravity.json');
+}
+
 // BE-032 — Copia de `mcp-server/lib/higiene-procesos.js`. Este módulo es ESM
 // puro a propósito (notify.js lo carga sin arrastrar mcp-server), así que no la
 // importa: un test verifica que las dos copias no se separen.
@@ -164,7 +188,7 @@ export function loadPolicy(cwd = resolveWorkspace()) {
 
   const homeDir = process.env.HOME || process.env.USERPROFILE || os.homedir();
   const candidates = [
-    homeDir ? path.join(homeDir, '.claude', 'antigravity.json') : null,
+    homeDir ? rutaConfigGlobal(homeDir) : null,
     path.join(cwd, '.claude', 'antigravity.json')
   ].filter(Boolean);
 
