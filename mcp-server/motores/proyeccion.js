@@ -99,8 +99,23 @@ function modeloV2(m) {
     implicito: typeof o.implicito === 'string' && ESFUERZOS.test(o.implicito) ? o.implicito : null,
     perfiles, sonda,
     // Lo que rinde en Go (`go-estimados.js`): pedidos estimados cada 5 h; `gratis`, sin tope.
-    pedidos5h: numero(o.pedidos5h), gratis: Boolean(o.gratis)
+    pedidos5h: numero(o.pedidos5h), gratis: Boolean(o.gratis),
+    // 3.3.0 — El multiplicador de precio por horario (`franjas-precio.js`), o `null`.
+    franja: franjaV2(o.franja)
   };
+}
+
+const RE_ISO = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d{1,3})?Z$/;
+const factorV2 = (f) => (typeof f === 'number' && Number.isFinite(f) && f > 0 && f <= 100 ? f : null);
+const isoV2 = (t) => (typeof t === 'string' && RE_ISO.test(t) ? t : null);
+
+/** `{ factor, hasta, proxima: { desde, hasta, factor } | null }`, o `null`. */
+function franjaV2(f) {
+  if (!f || typeof f !== 'object' || factorV2(f.factor) === null) return null;
+  const p = f.proxima && typeof f.proxima === 'object' && factorV2(f.proxima.factor) !== null && isoV2(f.proxima.desde)
+    ? { desde: isoV2(f.proxima.desde), hasta: isoV2(f.proxima.hasta), factor: factorV2(f.proxima.factor) }
+    : null;
+  return { factor: factorV2(f.factor), hasta: isoV2(f.hasta), proxima: p };
 }
 
 /** Un modelo de Go que Lagrange no ofrece: solo el id, el nombre y lo que rinde. */

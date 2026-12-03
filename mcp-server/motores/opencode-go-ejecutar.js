@@ -179,7 +179,10 @@ const MODELOS_TTL_MS = 6 * 60 * 60 * 1000;
 const MODELOS_FALLA_TTL_MS = 5 * 60 * 1000;
 let modelosEnCache = null;
 
-/** `{ ok: true, ids: [...] }` o `{ ok: false, motivo }`. */
+/**
+ * `{ ok: true, ids: [...], franjas: { <id>: [reglas] } }` o `{ ok: false, motivo }`. 3.3.0 — `franjas` son los
+ * `cost.multipliers` de cada modelo, normalizados (`franjas-precio.js`); solo los modelos que traen alguno.
+ */
 async function modelosServidos({ leer = leerKeyConMotivo, fetchImpl = globalThis.fetch, ahora = Date.now() } = {}) {
   if (modelosEnCache && ahora - modelosEnCache.en < (modelosEnCache.valor.ok ? MODELOS_TTL_MS : MODELOS_FALLA_TTL_MS)) return modelosEnCache.valor;
   const { key, motivo: sinKey } = normalizarKey(await leer());
@@ -192,7 +195,7 @@ async function modelosServidos({ leer = leerKeyConMotivo, fetchImpl = globalThis
     } else {
       const datos = (JSON.parse(await r.text()) || {}).data;
       valor = Array.isArray(datos)
-        ? { ok: true, ids: datos.map((d) => d && d.id).filter((id) => typeof id === 'string') }
+        ? { ok: true, ids: datos.map((d) => d && d.id).filter((id) => typeof id === 'string'), franjas: franjasDelCatalogo(datos) }
         : { ok: false, motivo: 'OpenCode Go devolvió un catálogo ilegible' };
     }
   } catch {
@@ -200,6 +203,17 @@ async function modelosServidos({ leer = leerKeyConMotivo, fetchImpl = globalThis
   }
   modelosEnCache = { en: ahora, valor };
   return valor;
+}
+
+/** 3.3.0 — `{ <id>: [reglas] }` de los modelos del catálogo que declaran un multiplicador de precio por horario. */
+function franjasDelCatalogo(datos) {
+  const { normalizar } = require('./franjas-precio.js');
+  const salida = {};
+  for (const d of datos) {
+    const reglas = d && typeof d.id === 'string' && d.cost ? normalizar(d.cost.multipliers) : [];
+    if (reglas.length) salida[d.id] = reglas;
+  }
+  return salida;
 }
 
 /**
