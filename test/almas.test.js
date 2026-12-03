@@ -11,6 +11,7 @@ const os = require('node:os');
 const path = require('node:path');
 const { fork } = require('node:child_process');
 
+const { check, group, report } = require('./lib/assert'); // BE-187: el arnés (y su home falso) antes que producción.
 const rutas = require('../mcp-server/almas/rutas.js');
 const archivos = require('../mcp-server/almas/archivos.js');
 const recuerdos = require('../mcp-server/almas/recuerdos.js');
@@ -38,7 +39,6 @@ if (process.argv.includes('--worker')) {
   process.exit(0);
 }
 
-const { check, group, report } = require('./lib/assert');
 
 const { temporalQueSeBorra } = require('./lib/temporales');
 // BE-076 — Se borra al salir, también si la suite falla.

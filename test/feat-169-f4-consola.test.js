@@ -9,6 +9,9 @@ const path = require('node:path');
 const { check, group, report } = require('./lib/assert');
 
 const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'lagrange-feat169f4-'));
+// BE-187 (S0 §1) — Este temporal y los homes de `homeNuevo` quedaban en %TEMP% en cada corrida.
+const TEMPORALES = [dir];
+process.once('exit', () => { for (const d of TEMPORALES) { try { fs.rmSync(d, { recursive: true, force: true }); } catch {} } });
 process.env.TELEGRAM_BRIDGE_STATE_FILE = path.join(dir, 'state.json');
 process.env.TELEGRAM_BRIDGE_DATA_DIR = path.join(dir, 'datos');
 const TOKEN = 'a'.repeat(48);
@@ -18,6 +21,7 @@ const ajustes = require('../mcp-server/lib/ajustes.js');
 
 function homeNuevo(contenido) {
   const home = fs.mkdtempSync(path.join(os.tmpdir(), 'feat169f4-'));
+  TEMPORALES.push(home);
   fs.mkdirSync(path.join(home, '.claude'), { recursive: true });
   fs.writeFileSync(path.join(home, '.claude', 'antigravity.json'), JSON.stringify(contenido, null, 2));
   return home;

@@ -8,6 +8,7 @@
  * Los bloques se movieron verbatim: mismos casos, textos y aserciones.
  */
 import assert from 'node:assert';
+import './harness.js'; // BE-187: el home falso antes que producción.
 import { splitMessage, markdownToTelegramHtml, escapeHtml, formatElapsed, finalProgressLabel } from '../formatter.js';
 
 // Test 3: división de mensajes. La aserción anterior (`chunks[0].includes('```')`)

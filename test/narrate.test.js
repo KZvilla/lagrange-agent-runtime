@@ -16,9 +16,9 @@
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
+const { check, group, report } = require('./lib/assert'); // BE-187: el arnés (y su home falso) antes que producción.
 const { startServer, REPO_ROOT } = require('./lib/mcp-client');
 const { preprocessSessionLog, renderFacts, renderFinalState } = require(path.join(__dirname, '..', 'mcp-server', 'session-log.js'));
-const { check, group, report } = require('./lib/assert');
 const { crearAcumuladorStream } = require(path.join(__dirname, '..', 'mcp-server', 'agy-stream.js'));
 const { auditarDocumento, versionFinalReal, getStrictReviewPrompt, renderKeyPoints, terminosDistintivos, verificarPuntosClave } = require(path.join(__dirname, '..', 'mcp-server', 'summary-audit.js'));
 const { getSummaryPrompt, recuperarDocumentoEnlazado, validarDocumento, MIN_LONGITUD_DOCUMENTO, separarDigest, MARCA_DIGEST } = require(path.join(__dirname, '..', 'mcp-server', 'summary-doc.js'));

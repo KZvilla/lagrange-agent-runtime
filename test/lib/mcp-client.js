@@ -2,6 +2,9 @@
  * Minimal JSON-RPC-over-stdio client for driving mcp-server/index.js in tests.
  * No dependencies, matching the server itself.
  */
+// BE-187 (S0 §5) — Antes que `scripts/entorno-de-tests.js`: una suite que requiere este cliente antes que assert.js
+// llegaba a producción por acá sin aislar.
+require('./home-falso').asegurarHomeFalso();
 const { spawn } = require('child_process');
 const fs = require('fs');
 const path = require('path');
@@ -9,6 +12,24 @@ const path = require('path');
 const REPO_ROOT = path.join(__dirname, '..', '..');
 const { entornoDeTests } = require('../../scripts/entorno-de-tests.js');
 const nombresTools = require('../../mcp-server/lib/nombres-tools.js');
+
+/**
+ * FEAT-179 + BE-187 — Si el servidor necesita un archivo de uso propio: no lo fijó el test y el home del servidor es
+ * el real o el home falso de la corrida (los dos quieren decir «la suite no movió el home por su cuenta»).
+ */
+function usoTemporalNecesario(env) {
+  if (env.LAGRANGE_USAGE_FILE) return false;
+  const homeReal = path.resolve(require('os').userInfo().homedir);
+  const homesBase = [homeReal, env.LAGRANGE_TESTS_HOME && path.resolve(env.LAGRANGE_TESTS_HOME)].filter(Boolean);
+  const homeDelServidor = [env.HOME, env.USERPROFILE].filter(Boolean).map((h) => path.resolve(h));
+  return homeDelServidor.every((h) => homesBase.includes(h));
+}
+
+// Un solo listener para todos los servidores de la suite (uno por servidor dispararía MaxListenersExceededWarning).
+const USOS_PENDIENTES = new Set();
+process.once('exit', () => {
+  for (const dir of USOS_PENDIENTES) { try { fs.rmSync(dir, { recursive: true, force: true }); } catch {} }
+});
 
 /**
  * Start the MCP server as a child process.
@@ -46,12 +67,14 @@ function startServer({ serverJs, cwd, captureFile, env: envExtra = null } = {}) 
   // el preflight de cuota leería la cuota real del mantenedor y el registro de
   // hilos escribiría en su ~/.claude/antigravity-usage.json. Un test que mueve
   // HOME/USERPROFILE ya tiene su propio archivo y lo lee de ahí.
+  // BE-187 (auditoría 806e42 F1) — El home falso de la corrida cuenta como «no lo movió»: es compartido por todas las
+  // suites del runner, y sin esto compartirían también el archivo de uso.
   let usoTemporal = null;
-  const homeReal = path.resolve(require('os').userInfo().homedir);
-  const homeDelServidor = [env.HOME, env.USERPROFILE].filter(Boolean).map((h) => path.resolve(h));
-  if (!env.LAGRANGE_USAGE_FILE && homeDelServidor.every((h) => h === homeReal)) {
+  if (usoTemporalNecesario(env)) {
     usoTemporal = fs.mkdtempSync(path.join(require('os').tmpdir(), 'lagrange-uso-'));
     env.LAGRANGE_USAGE_FILE = path.join(usoTemporal, 'antigravity-usage.json');
+    // S0 §1 — Si la suite sale antes que el servidor (sin stopServer), el `exit` del hijo no llega a borrarlo.
+    USOS_PENDIENTES.add(usoTemporal);
   }
 
   if (captureFile) {
@@ -68,7 +91,7 @@ function startServer({ serverJs, cwd, captureFile, env: envExtra = null } = {}) 
   });
   child.once('exit', () => {
     aislado.limpiar();
-    if (usoTemporal) { try { fs.rmSync(usoTemporal, { recursive: true, force: true }); } catch {} }
+    if (usoTemporal) { USOS_PENDIENTES.delete(usoTemporal); try { fs.rmSync(usoTemporal, { recursive: true, force: true }); } catch {} }
   });
 
   const pending = new Map();
@@ -202,4 +225,4 @@ function removeFixture(dir, { plazoMs = 5000 } = {}) {
   }
 }
 
-module.exports = { startServer, removeFixture, REPO_ROOT };
+module.exports = { startServer, removeFixture, REPO_ROOT, usoTemporalNecesario };

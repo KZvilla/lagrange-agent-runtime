@@ -9,6 +9,10 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { createRequire } from 'node:module';
+
+// BE-187 — El servidor tampoco ve el home real: home falso (o el de gates, si viene), que se borra al salir.
+createRequire(import.meta.url)('../test/lib/home-falso.js').asegurarHomeFalso();
 
 const RAIZ = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const TIMEOUT_MS = 30000;

@@ -18,8 +18,11 @@
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
+// BE-187 — Los hijos tampoco tienen home real (HOME, USERPROFILE, LOCALAPPDATA y APPDATA en un temporal).
+const { armarHomeFalso, sinClaves, MARCA: MARCA_HOME } = require('../test/lib/home-falso.js');
 
 const VARIABLES_DE_SESION = ['CLAUDE_CODE_SESSION_ID', 'CLAUDE_PID'];
+const XDG = ['XDG_CONFIG_HOME', 'XDG_STATE_HOME', 'XDG_DATA_HOME'];
 const MARCA = 'LAGRANGE_TESTS_AISLADOS';
 
 /** Si `env` ya es un entorno armado acá: la marca, un temporal de esta forma y sin variables de sesión. */
@@ -31,7 +34,9 @@ function yaAislado(env) {
   return path.basename(dir) === 'antigravity-telegram-bridge'
     && path.dirname(raiz) === path.resolve(os.tmpdir())
     && path.basename(raiz).startsWith('lagrange-tests-')
-    && fs.existsSync(dir);
+    && fs.existsSync(dir)
+    // BE-187 — Y con su home falso: un entorno aislado sin él se vuelve a armar.
+    && Boolean(String(env[MARCA_HOME] || '').trim()) && fs.existsSync(String(env[MARCA_HOME]));
 }
 
 /**
@@ -52,9 +57,9 @@ function entornoDeTests(env = process.env, { respetarDataDir = false } = {}) {
       || path.join(os.tmpdir(), 'lagrange-tests-sin-config', 'antigravity.json'),
     LAGRANGE_AGY_MODO: ''
   };
-  if (yaAislado(env)) return { env: { ...env, LAGRANGE_SIN_REFRESCO_CUOTA: sinRefrescoCuota, ...modoAgy }, limpiar: () => {} };
+  if (yaAislado(env)) return { env: { ...sinClaves(env, XDG), LAGRANGE_SIN_REFRESCO_CUOTA: sinRefrescoCuota, ...modoAgy }, limpiar: () => {} };
   const propio = respetarDataDir ? String(env.TELEGRAM_BRIDGE_DATA_DIR || '').trim() : '';
-  const hijo = {};
+  let hijo = {};
   hijo.LAGRANGE_SIN_REFRESCO_CUOTA = sinRefrescoCuota;
   for (const [clave, valor] of Object.entries(env)) {
     // En Windows las variables no distinguen mayúsculas.
@@ -63,18 +68,23 @@ function entornoDeTests(env = process.env, { respetarDataDir = false } = {}) {
     hijo[clave] = valor;
   }
   Object.assign(hijo, modoAgy);
+  // BE-187 — Si ya viene un home falso (una suite suelta lo armó en assert.js), se hereda sin pisar el HOME que la
+  // suite pudo haber movido encima; si no, uno nuevo que se borra con `limpiar`.
+  const homeFalso = armarHomeFalso(hijo);
+  hijo = homeFalso.env;
   // BE-186 — La configuración global real (`~/.claude/antigravity.json`) tampoco decide: con el home real, la ruta se
   // desvía a un directorio de la corrida (`mcp-server/lib/ruta-config-global.js`). Si ya viene fijado, se hereda.
   const homeConfigHeredado = String(env.LAGRANGE_TESTS_HOME_CONFIG || '').trim();
   if (propio) {
     hijo.TELEGRAM_BRIDGE_DATA_DIR = propio;
-    if (homeConfigHeredado) return { env: hijo, limpiar: () => {} };
+    if (homeConfigHeredado) return { env: hijo, limpiar: homeFalso.limpiar };
     // Auditoría a66cea F1 — El `dataDir` es del test: el directorio de la guarda va aparte y se borra en `limpiar`.
     const propioHome = fs.mkdtempSync(path.join(os.tmpdir(), 'lagrange-home-config-'));
     hijo.LAGRANGE_TESTS_HOME_CONFIG = propioHome;
     return {
       env: hijo,
       limpiar: () => {
+        homeFalso.limpiar();
         try { fs.rmSync(propioHome, { recursive: true, force: true, maxRetries: 3 }); } catch {}
       }
     };
@@ -101,6 +111,7 @@ function entornoDeTests(env = process.env, { respetarDataDir = false } = {}) {
   return {
     env: hijo,
     limpiar: () => {
+      homeFalso.limpiar();
       try { fs.rmSync(raiz, { recursive: true, force: true, maxRetries: 3 }); } catch {}
     }
   };

@@ -7,11 +7,11 @@ const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
 const { pathToFileURL } = require('node:url');
+const { check, group, report } = require('./lib/assert'); // BE-187: el arnés (y su home falso) antes que producción.
 const { claudeDataDir, resolveSessionSource } = require('../mcp-server/session-source.js');
 const { loadConfig } = require('../mcp-server/lib/config.js');
 const { dirAlmas } = require('../mcp-server/almas/rutas.js');
 const parser = require('../bundles/claude-compact/scripts/parse_claude_session.js');
-const { check, group, report } = require('./lib/assert');
 
 const ID_HOME = 'aaaaaaaa-home-0001';
 const ID_CFG = 'bbbbbbbb-cfg-0002';
