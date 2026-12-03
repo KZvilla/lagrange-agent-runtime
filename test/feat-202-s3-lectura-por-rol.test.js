@@ -53,8 +53,8 @@ async function main() {
     const ds = motores.elegirLlamada(go, 'audit', { engine: 'deepseek' });
     check('engine "deepseek" gana: su modelo y el esfuerzo del rol por defecto (max)', ds.motor.id === 'deepseek' && ds.modelo === 'deepseek-flash' && ds.esfuerzo === 'max' && ds.seleccion === 'engine');
     check('plan por defecto en high', motores.elegirLlamada(null, 'plan', { engine: 'opencode-go' }).esfuerzo === 'high');
-    const hy = motores.elegirLlamada(go, 'audit', { engine: 'opencode-go', model: 'hy4-flash-free', effort: 'xhigh' });
-    check('model y effort de la llamada; un esfuerzo que no admite baja al implícito, con aviso', hy.modelo === 'hy4-flash-free' && hy.esfuerzo === 'low' && /xhigh/.test(hy.aviso || ''));
+    const hy = motores.elegirLlamada(go, 'audit', { engine: 'opencode-go', model: 'deepseek-v4.1-flash', effort: 'xhigh' });
+    check('model y effort de la llamada; un esfuerzo que no admite baja al implícito, con aviso', hy.modelo === 'deepseek-v4.1-flash' && hy.esfuerzo === 'low' && /xhigh/.test(hy.aviso || ''));
     check('el modelo del rol vale si el motor es el mismo', motores.elegirLlamada(go, 'audit', { engine: 'opencode-go' }).modelo === 'glm-5.3');
     const glmEsf = motores.elegirLlamada(go, 'audit', { effort: 'high' });
     check('glm-5.3 no usa esfuerzo: se ignora, con aviso', glmEsf.esfuerzo === null && /no usa esfuerzo/.test(glmEsf.aviso || ''));
@@ -67,7 +67,7 @@ async function main() {
     check('engine desconocido: lista los tres', /"agy", "deepseek", "opencode-go"/.test(motores.elegirLlamada(null, 'plan', { engine: 'otro' }).error || ''));
     check('un modelo fuera de la tabla: rechazo', /tabla/.test(motores.elegirLlamada(null, 'plan', { engine: 'opencode-go', model: 'kimi-k3' }).error || ''));
     check('enginesPara(audit): agy, deepseek y opencode-go', motores.enginesPara('audit').join() === 'agy,deepseek,opencode-go');
-    // FEAT-202 S5 — opencode-go tiene `edicion` sondeada (hy4-flash-free); deepseek no.
+    // FEAT-202 S5 — opencode-go tiene `edicion` sondeada (deepseek-v4.1-flash y glm-5.3); el motor deepseek no.
     check('enginesPara(run): agy y opencode-go', motores.enginesPara('run').join() === 'agy,opencode-go');
   });
 
@@ -78,7 +78,7 @@ async function main() {
     const usos = [];
     const contexto = {
       ejecutores: { lectura: async (o) => { vistos.push(o); return { ok: true, texto: 'informe', pasos: 2, herramientas: 1, uso: {}, modeloReal: o.modelo }; } },
-      registrarUso: (u) => usos.push(u), modelosServidos: async () => ({ ok: true, ids: ['glm-5.3', 'deepseek-v4.1-flash', 'hy4-flash-free'] })
+      registrarUso: (u) => usos.push(u), modelosServidos: async () => ({ ok: true, ids: ['glm-5.3', 'deepseek-v4.1-flash'] })
     };
     const r = await motores.despacharLectura({ eleccion: el, pedido: base, contexto });
     check('corre con el modelo, el esfuerzo y los deny_paths', r.ok && vistos[0].modelo === 'glm-5.3' && vistos[0].motor === 'opencode-go' && vistos[0].denyPaths.join() === 'secretos/**' && !('esfuerzo' in vistos[0] && vistos[0].esfuerzo));
@@ -148,7 +148,7 @@ async function main() {
     });
 
     await group('V5: modo manual con el rol en Go', async () => {
-      config({ motores: { roles: { audit: { motor: 'opencode-go', modelo: 'hy4-flash-free' }, plan: { motor: 'opencode-go', modelo: 'deepseek-v4.1-flash' } } } });
+      config({ motores: { roles: { audit: { motor: 'opencode-go', modelo: 'deepseek-v4.1-flash' }, plan: { motor: 'opencode-go', modelo: 'deepseek-v4.1-flash' } } } });
       // El arnés limpia LAGRANGE_AGY_MODO del entorno heredado: va por `env` del servidor.
       await conServidor(env, async (server, capture, cwd) => {
         const r = await server.callTool('agy_plan', { task: 'x', cwd });

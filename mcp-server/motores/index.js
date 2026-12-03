@@ -373,17 +373,27 @@ async function estadoDeMotores({ config = null, leerCuota = null, agyDisponible 
  * Lo que rinde cada modelo de Go (`go-estimados.js`): `pedidos5h` y `gratis` en los de la tabla, y `otrosModelos`, los
  * que sirve Go y Lagrange no ofrece. El catálogo vivo sale de la caché (`modelosSinEsperar`, solo con key); sin él, la
  * lista es la de las estimaciones. `dependencias.catalogoGo` lo reemplaza en los tests.
+ *
+ * 3.3.0 — Y `franja` en los de la tabla: el multiplicador de precio por horario que declara el catálogo
+ * (`franjas-precio.js`), `{ factor, hasta, proxima }` ahora, o `null` si no declara ninguno o no hay catálogo.
+ * `dependencias.ahora` fija la hora en los tests.
  */
 function estimadosGo(modelos, conKey, dependencias = {}) {
   const est = require('./go-estimados.js');
+  const franjas = require('./franjas-precio.js');
   let ids = null;
+  let reglas = {};
   try {
     const cat = dependencias.catalogoGo ? dependencias.catalogoGo() : (conKey ? require('./opencode-go-ejecutar.js').modelosSinEsperar() : null);
     if (cat && cat.ok && Array.isArray(cat.ids)) ids = cat.ids;
+    if (cat && cat.ok && cat.franjas && typeof cat.franjas === 'object') reglas = cat.franjas;
   } catch {}
+  const ahora = dependencias.ahora ? new Date(dependencias.ahora) : new Date();
   const conEstimado = modelos.map((m) => {
     const e = est.estimadoDe(m.modelo);
-    return { ...m, pedidos5h: e.pedidos5h, gratis: e.gratis };
+    let franja = null;
+    try { franja = m.modelo && Array.isArray(reglas[m.modelo]) ? franjas.estado(reglas[m.modelo], ahora) : null; } catch { franja = null; }
+    return { ...m, pedidos5h: e.pedidos5h, gratis: e.gratis, franja };
   });
   return {
     modelos: conEstimado,

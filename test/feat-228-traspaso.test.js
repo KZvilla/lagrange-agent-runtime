@@ -99,14 +99,15 @@ async function main() {
     check('si no entra en el techo, la nota sale', !enorme.includes(SECCION) && enorme.length <= contexto.TECHO, enorme.length);
     // El orden del recorte: primero el diario, después lo profundo, la nota al final.
     for (let k = 0; k < 40; k++) diario.anotar('alya', { dicho: `charla número ${k} ${'d'.repeat(150)}`, respuesta: 'r'.repeat(150), hilo: 'h-recorte' });
-    const profundos = Array.from({ length: 25 }, (_, k) => ({ id: `a${k}`, texto: `recuerdo archivado ${k} ${'p'.repeat(200)}` }));
+    // Los suficientes para pasar el techo, sea cual sea (3.3.0 lo subió de 7000 a 32000).
+    const profundos = Array.from({ length: Math.ceil(contexto.TECHO / 220) + 5 }, (_, k) => ({ id: `a${k}`, texto: `recuerdo archivado ${k} ${'p'.repeat(200)}` }));
     const nota = { texto: 'Nota del recorte.', creado: new Date().toISOString() };
     const todo = contexto.componerContexto('alya', { conMemoria: true, profundos, traspaso: nota });
     check('con todo: el diario sale primero; lo profundo y la nota quedan', !todo.includes('## Últimas interacciones') && todo.includes('recuerdo archivado 0') && todo.includes('Nota del recorte.') && todo.length <= contexto.TECHO, todo.length);
     const sinDiario = contexto.componerContexto('alya', { conMemoria: true, profundos: [profundos[0]], traspaso: nota });
     check('con poco, entra todo: lo profundo y la nota', sinDiario.includes('recuerdo archivado 0') && sinDiario.includes('Nota del recorte.'));
     const grande = { texto: 'n'.repeat(traspaso.MAX_NOTA), creado: null };
-    const muchos = Array.from({ length: 40 }, (_, k) => ({ id: `b${k}`, texto: `otro recuerdo ${k} ${'q'.repeat(200)}` }));
+    const muchos = Array.from({ length: Math.ceil(contexto.TECHO / 215) + 5 }, (_, k) => ({ id: `b${k}`, texto: `otro recuerdo ${k} ${'q'.repeat(200)}` }));
     const r2 = contexto.componerContexto('alya', { conMemoria: true, profundos: muchos, traspaso: grande });
     check('lo profundo se recorta antes que la nota', r2.includes('n'.repeat(traspaso.MAX_NOTA)) && r2.length <= contexto.TECHO, r2.length);
   });

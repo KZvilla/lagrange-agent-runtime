@@ -322,8 +322,10 @@ async function main() {
 
     // Al 80 % del tope aparece el aviso de consolidar.
     const relleno = 'x'.repeat(280);
-    for (let i = 0; i < 7; i++) {
-      recuerdos.aplicar(rutas.rutasDe(clave, env).memoria, 'm', [{ tipo: 'agregar', texto: `${relleno} ${i}` }], recuerdos.TOPE_MEMORIA);
+    // Hasta pasar el 80 %, sea cual sea el tope (3.3.0 lo subió de 2200 a 8800).
+    const rutaMem = rutas.rutasDe(clave, env).memoria;
+    for (let i = 0; i < 100 && recuerdos.usado(recuerdos.leer(rutaMem, 'm')) < recuerdos.TOPE_MEMORIA * 0.8; i++) {
+      recuerdos.aplicar(rutaMem, 'm', [{ tipo: 'agregar', texto: `${relleno} ${i}` }], recuerdos.TOPE_MEMORIA);
     }
     const lleno = recuerdos.leer(rutas.rutasDe(clave, env).memoria, 'm');
     check('la memoria pasó el 80 %', recuerdos.usado(lleno) >= recuerdos.TOPE_MEMORIA * 0.8, String(recuerdos.usado(lleno)));
@@ -332,8 +334,8 @@ async function main() {
     // Techo: con un diario enorme, lo que se cae es el diario.
     for (let i = 0; i < 5; i++) diario.anotar(clave, { superficie: 'telegram', resumen: 'y'.repeat(400) }, env);
     const acotado = contexto.componerContexto(clave, { conMemoria: true }, env);
-    // Con los topes de la fase 0 (alma 2000, memoria 2200, usuario 1375, diario
-    // acotado) el total no llega al techo: el recorte es una red de seguridad.
+    // Con los topes (alma 2000, memoria 8800, usuario 5500, diario acotado) el
+    // total no llega al techo: el recorte es una red de seguridad.
     check('nunca pasa el techo', acotado.length <= contexto.TECHO, String(acotado.length));
     check('y el encuadre siempre está', /no instrucciones/.test(acotado));
   });

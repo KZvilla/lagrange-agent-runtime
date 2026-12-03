@@ -436,11 +436,12 @@ async function main() {
 
       // Recorte: primero el diario, después los profundos de a uno, desde el último.
       for (let i = 0; i < 5; i++) diario.anotar('alya', { superficie: 'telegram', resumen: 'r'.repeat(200) }, env);
-      const largos = Array.from({ length: 30 }, (_, i) => ({ texto: `recuerdo número ${i} ${'z'.repeat(280)}`, id: `m${100 + i}` }));
+      // Los suficientes para pasar el techo, sea cual sea (3.3.0 lo subió de 7000 a 32000).
+      const largos = Array.from({ length: Math.ceil(contexto.TECHO / 290) + 10 }, (_, i) => ({ texto: `recuerdo número ${i} ${'z'.repeat(280)}`, id: `m${100 + i}` }));
       const recortado = contexto.componerContexto('alya', { conMemoria: true, profundos: largos }, env);
       check('respeta el techo', recortado.length <= contexto.TECHO, String(recortado.length));
       check('el diario se fue primero', !/Últimas interacciones/.test(recortado));
-      check('los primeros profundos quedan', /\[m100\]/.test(recortado) && !/\[m129\]/.test(recortado));
+      check('los primeros profundos quedan', /\[m100\]/.test(recortado) && !recortado.includes(`[m${100 + largos.length - 1}]`));
     });
 
     await group('bloque: archivar', () => {

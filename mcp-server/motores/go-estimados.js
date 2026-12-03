@@ -43,7 +43,6 @@ const ESTIMADOS = Object.freeze({
   'qwen3.8-max': { nombre: 'Qwen3.8 Max', pedidos5h: 162 },
   'kimi-k3.1-pro': { nombre: 'Kimi K3.1 Pro', pedidos5h: 147 },
   'kimi-k3': { nombre: 'Kimi K3', pedidos5h: 98 },
-  'hy4-flash-free': { nombre: 'Hy4 flash Free', pedidos5h: null, gratis: true },
   'beam-free': { nombre: 'Beam Free', pedidos5h: null, gratis: true },
   'iceman-contributor-free': { nombre: 'Iceman Contributor Free', pedidos5h: null, gratis: true },
   'longcat-2.5-free': { nombre: 'LongCat 2.5 Free', pedidos5h: null, gratis: true }

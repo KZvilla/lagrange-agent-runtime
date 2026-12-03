@@ -88,13 +88,9 @@ const MODELOS_GO = Object.freeze({
     perfiles: Object.freeze({ 'sin-tools': 'verificado', lectura: 'verificado', edicion: 'sondeado' }),
     niveles: Object.freeze([]), implicito: null, thinking: true, razon: 'reasoning_content',
     evidencia: 'probado por el usuario antes de FEAT-202 (2026-11-19); sonda de edición del 2026-11-21: pasa (3 pasos); los niveles de esfuerzo están sin medir'
-  }),
-  'hy4-flash-free': Object.freeze({
-    // S5 — `edicion` sondeada: corre con la sonda de edición vigente (`sondas-opencode-go.js`).
-    perfiles: Object.freeze({ 'sin-tools': 'verificado', lectura: 'sondeado', edicion: 'sondeado' }),
-    niveles: Object.freeze(['low', 'high', 'max']), implicito: 'low', thinking: true, razon: 'reasoning',
-    evidencia: 'sonda del 2026-11-19: los tres esfuerzos aceptados; lectura en 3 pasos con la cita exacta'
   })
+  // `hy4-flash-free` salió el 2026-12-03: Go dejó de servirlo al terminar la promoción gratis (~2026-12-01; ya no
+  // figura en `GET /models`). Un rol guardado con él se descarta al cargar, con aviso, como cualquier modelo fuera de la tabla.
 });
 
 /** La entrada de la tabla, o `null`. */

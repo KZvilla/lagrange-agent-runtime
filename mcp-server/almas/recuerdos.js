@@ -20,8 +20,11 @@
 const { conLock, escribirAtomico, leerTexto } = require('./archivos.js');
 const { escanear } = require('./escaneo.js');
 
-const TOPE_MEMORIA = 2200;
-const TOPE_USUARIO = 1375;
+// Los topes de la fase 0 eran 2200 y 1375: con los modelos de 1M de las almas, «Lo que sabés del usuario» vivía lleno y
+// el alma tenía que archivar a cada rato. Desde 3.3.0, cuatro veces más (sigue siendo menos del 1 % de la ventana, y el
+// snapshot va en la caché del hilo).
+const TOPE_MEMORIA = 8800;
+const TOPE_USUARIO = 5500;
 const MAX_TEXTO = 300;
 
 const CABECERA = /^<!--\s*lagrange-almas:\s*proximo-id\s+(\d+)\s*-->\s*$/;

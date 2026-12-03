@@ -49,6 +49,12 @@ export function crearEntorno() {
   // con CLAUDE_CONFIG_DIR heredada, el launcher leería el de la cuenta real.
   delete process.env.CLAUDE_CONFIG_DIR;
 
+  // `agy_modo` se lee de la config global real (`motores/antigravity/modo.js`): con `manual` en la máquina, los tests
+  // que lanzan un agy falso fallaban solo acá (bots-red, breadcrumb, favorito). Apunta a un archivo que no existe y
+  // saca la variable, así la suite corre en `auto` como en el CI. Un test de modo manual lo fija él mismo.
+  process.env.LAGRANGE_AGY_MODO_CONFIG = path.join(dataDir, 'antigravity-sin-config.json');
+  delete process.env.LAGRANGE_AGY_MODO;
+
   // El primer `notify.js` o `bot.js` que se importe carga el primer `.env` que
   // encuentre, y en una máquina con el bridge instalado es el real: sus bots
   // extra (`TELEGRAM_BOTS`, FEAT-091) desviaban las copias al bot de un alma, y

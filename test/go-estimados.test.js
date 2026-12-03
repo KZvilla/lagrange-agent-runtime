@@ -19,7 +19,7 @@ async function main() {
   await group('la tabla de estimaciones', async () => {
     check('los modelos de MODELOS_GO tienen estimación', Object.keys(niveles.MODELOS_GO).every((id) => est.estimadoDe(id).nombre));
     check('DeepSeek V4.1 Flash: 43 300 cada 5 h', est.estimadoDe('deepseek-v4.1-flash').pedidos5h === 43300);
-    check('hy4-flash-free: gratis, sin número', est.estimadoDe('hy4-flash-free').gratis && est.estimadoDe('hy4-flash-free').pedidos5h === null);
+    check('beam-free: gratis, sin número', est.estimadoDe('beam-free').gratis && est.estimadoDe('beam-free').pedidos5h === null);
     check('un id desconocido: sin nombre ni número', JSON.stringify(est.estimadoDe('nuevo-1')) === JSON.stringify({ id: 'nuevo-1', nombre: null, pedidos5h: null, gratis: false }));
     check('la fecha tiene forma de día', /^\d{4}-\d{2}-\d{2}$/.test(est.FECHA));
   });
