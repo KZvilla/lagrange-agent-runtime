@@ -16,8 +16,11 @@ const recuerdos = require('./recuerdos.js');
 const diario = require('./diario.js');
 const { fechaDeHoy, haceCuanto, diaLocal } = require('../lib/fecha-hoy.js');
 
-const TECHO = 7000;
-const DIARIO_ENTRADAS = 5;
+// 3.3.0 — Con 7000, la memoria llenaba el lugar y el diario («Últimas interacciones») no entraba nunca. Ahora alcanza
+// para todo con margen: identidad 2000, memoria 8800, usuario 5500, la nota 1500, diez entradas de diario y lo profundo
+// (~8k tokens, menos del 1 % de los modelos de 1M de las almas). El orden del recorte no cambia: es una red de seguridad.
+const TECHO = 32000;
+const DIARIO_ENTRADAS = 10;
 const DIARIO_LARGO = 200;
 const AVISO_DESDE = 0.8;
 
