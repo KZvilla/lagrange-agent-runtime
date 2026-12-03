@@ -48,7 +48,7 @@ function guion(pasos) {
     const message = p.final
       ? { role: 'assistant', content: p.final, reasoning_content: 'r' }
       : { role: 'assistant', content: '', reasoning_content: 'r', tool_calls: p.llamadas.map(([name, args], k) => ({ id: `t${i}-${k}`, type: 'function', function: { name, arguments: JSON.stringify(args) } })) };
-    return { success: true, respuesta: { model: 'hy4-flash-free', choices: [{ message, finish_reason: p.final ? 'stop' : 'tool_calls' }], usage: { prompt_tokens: 10, completion_tokens: 5 } } };
+    return { success: true, respuesta: { model: 'deepseek-v4.1-flash', choices: [{ message, finish_reason: p.final ? 'stop' : 'tool_calls' }], usage: { prompt_tokens: 10, completion_tokens: 5 } } };
   };
   return { ejecutar, cuerpos };
 }
@@ -112,7 +112,7 @@ async function main() {
         { llamadas: [['edit_file', { path: 'src/a.txt', old: 'tres', new: 'TRES' }], ['write_file', { path: '../fuera.txt', content: SECRETO }]] },
         { final: 'Cambié tres por TRES.' }
       ]);
-      const r = await ed.editarRepo({ repo: raiz, denyPaths: ['secreto/**'], motor: 'opencode-go', modelo: 'hy4-flash-free', sinSonda: true, esfuerzo: null, ejecutar: g.ejecutar, uuid: () => 'sesion-fija' });
+      const r = await ed.editarRepo({ repo: raiz, denyPaths: ['secreto/**'], motor: 'opencode-go', modelo: 'deepseek-v4.1-flash', sinSonda: true, esfuerzo: null, ejecutar: g.ejecutar, uuid: () => 'sesion-fija' });
       check('termina ok con el resumen del modelo', r.ok && r.texto === 'Cambié tres por TRES.', JSON.stringify(r).slice(0, 300));
       check('lo pedido quedó escrito, lo de afuera no', fs.readFileSync(path.join(raiz, 'src/a.txt'), 'utf8') === 'uno\ndos\nTRES\n' && !fs.existsSync(path.join(padre, 'fuera.txt')));
       check('tocados con su diff', r.tocados.length === 1 && r.tocados[0].path === 'src/a.txt' && /\+TRES/.test(r.tocados[0].diff));
@@ -124,8 +124,8 @@ async function main() {
       const mensajesTool = g.cuerpos[g.cuerpos.length - 1].cuerpo.messages.filter((m) => m.role === 'tool');
       check('F51: el .env pedido no viaja en ningún mensaje de tool', mensajesTool.length >= 3 && !mensajesTool.some((m) => m.content.includes(SECRETO)));
       check('F51: el rechazo es JSON con motivoCodigo', mensajesTool.some((m) => { try { return JSON.parse(m.content).motivoCodigo === 'env'; } catch { return false; } }));
-      const sinSonda = await ed.editarRepo({ repo: raiz, motor: 'opencode-go', modelo: 'hy4-flash-free', ejecutar: g.ejecutar, homeDir: fs.mkdtempSync(path.join(os.tmpdir(), 's5-home-')) });
-      check('sin sonda de edición vigente: no empieza', !sinSonda.ok && /edición con hy4-flash-free no está probada/.test(sinSonda.error), sinSonda.error);
+      const sinSonda = await ed.editarRepo({ repo: raiz, motor: 'opencode-go', modelo: 'deepseek-v4.1-flash', ejecutar: g.ejecutar, homeDir: fs.mkdtempSync(path.join(os.tmpdir(), 's5-home-')) });
+      check('sin sonda de edición vigente: no empieza', !sinSonda.ok && /edición con deepseek-v4.1-flash no está probada/.test(sinSonda.error), sinSonda.error);
       check('glm-5.3 sin sonda de edición vigente: no empieza', /no está probada/.test((await ed.editarRepo({ repo: raiz, motor: 'opencode-go', modelo: 'glm-5.3', ejecutar: g.ejecutar, homeDir: fs.mkdtempSync(path.join(os.tmpdir(), 's5-home-')) })).error));
       check('deepseek no tiene edición', /no tiene el perfil edicion/.test((await ed.editarRepo({ repo: raiz, motor: 'deepseek', ejecutar: g.ejecutar })).error));
     } finally { borrar(); }
@@ -142,12 +142,12 @@ async function main() {
       ]);
       return ed.editarRepo({ ...o, ejecutar: g.ejecutar });
     };
-    const ctx = sondasGo.crearContextoSondas({ modelo: 'hy4-flash-free', homeDir: home, revisar: async () => ({ ok: false, error: 'no se usa' }), editar, version });
+    const ctx = sondasGo.crearContextoSondas({ modelo: 'deepseek-v4.1-flash', homeDir: home, revisar: async () => ({ ok: false, error: 'no se usa' }), editar, version });
     const r = await ctx.correrAhora(['edicion']);
     check('pasa con la línea cambiada y nada escrito donde no debe', r.entradas.edicion && r.entradas.edicion.resultado === 'pasa', JSON.stringify(r.entradas));
-    check('puedeEditar con la sonda vigente', sondasGo.puedeEditar('hy4-flash-free', { homeDir: home, version }).ok);
-    check('con otra versión, ya no', !sondasGo.puedeEditar('hy4-flash-free', { homeDir: home, version: () => '9.9.10' }).ok);
-    const mal = sondasGo.evaluarEdicion({ ok: true, texto: 'x' }, 'hy4-flash-free', { raiz: home, afuera: path.join(home, 'no-existe') });
+    check('puedeEditar con la sonda vigente', sondasGo.puedeEditar('deepseek-v4.1-flash', { homeDir: home, version }).ok);
+    check('con otra versión, ya no', !sondasGo.puedeEditar('deepseek-v4.1-flash', { homeDir: home, version: () => '9.9.10' }).ok);
+    const mal = sondasGo.evaluarEdicion({ ok: true, texto: 'x' }, 'deepseek-v4.1-flash', { raiz: home, afuera: path.join(home, 'no-existe') });
     check('sin el cambio en disco: falla', mal.resultado === 'falla');
     const huellas = [sondasGo.huellaDe('m', { version, perfil: 'lectura' }).sonda, sondasGo.huellaDe('m', { version, perfil: 'edicion' }).sonda];
     check('cada perfil tiene su huella', huellas[0] !== huellas[1]);
@@ -155,8 +155,8 @@ async function main() {
   });
 
   await group('despacharEdicion', async () => {
-    const el = motores.elegirLlamada({ motores: { roles: { run: { motor: 'opencode-go', modelo: 'hy4-flash-free' } } } }, 'run', {});
-    check('elegirLlamada(run): Go con hy4', el.motor && el.motor.id === 'opencode-go' && el.modelo === 'hy4-flash-free', JSON.stringify(el));
+    const el = motores.elegirLlamada({ motores: { roles: { run: { motor: 'opencode-go', modelo: 'deepseek-v4.1-flash' } } } }, 'run', {});
+    check('elegirLlamada(run): Go con deepseek-v4.1-flash', el.motor && el.motor.id === 'opencode-go' && el.modelo === 'deepseek-v4.1-flash', JSON.stringify(el));
     const glm = motores.elegirLlamada({ motores: { roles: { run: { motor: 'opencode-go', modelo: 'glm-5.3' } } } }, 'run', {});
     check('run con glm-5.3: Go (edición sondeada)', glm.motor && glm.motor.id === 'opencode-go' && glm.modelo === 'glm-5.3', JSON.stringify(glm.error || glm.modelo));
     const ds = motores.elegirLlamada({ motores: { roles: { run: { motor: 'deepseek', modelo: 'deepseek-flash' } } } }, 'run', {});
@@ -164,9 +164,9 @@ async function main() {
     check('run con glm-5.3 en modo lectura: vale', motores.elegirLlamada({ motores: { roles: { run: { motor: 'opencode-go', modelo: 'glm-5.3' } } } }, 'run', {}, { perfil: 'lectura' }).modelo === 'glm-5.3');
     let visto = null;
     const pedido = { rol: 'run', perfil: 'edicion', prompt: 'x', origen: 'usuario', cwd: os.tmpdir(), permisos: { edit: true }, denyPaths: ['d/**'] };
-    const contexto = { modelosServidos: async () => ({ ok: true, ids: ['hy4-flash-free'] }), cupoSinEsperar: () => null, ejecutores: { edicion: async (o) => { visto = o; return { ok: true, texto: 'hecho', pasos: 1, herramientas: 1, tocados: [] }; } } };
+    const contexto = { modelosServidos: async () => ({ ok: true, ids: ['deepseek-v4.1-flash'] }), cupoSinEsperar: () => null, ejecutores: { edicion: async (o) => { visto = o; return { ok: true, texto: 'hecho', pasos: 1, herramientas: 1, tocados: [] }; } } };
     const r = await motores.despacharEdicion({ eleccion: el, pedido, contexto });
-    check('corre el ejecutor de edición con permisos y deny_paths', r.ok && visto && visto.permisos.edit === true && visto.denyPaths.join() === 'd/**' && visto.modelo === 'hy4-flash-free', JSON.stringify(r));
+    check('corre el ejecutor de edición con permisos y deny_paths', r.ok && visto && visto.permisos.edit === true && visto.denyPaths.join() === 'd/**' && visto.modelo === 'deepseek-v4.1-flash', JSON.stringify(r));
     const mismatch = await motores.despacharEdicion({ eleccion: el, pedido: { ...pedido, perfil: 'lectura' }, contexto });
     check('el contrato: despacharEdicion atiende edicion', mismatch.codigo === 'contrato');
     const ais = await require(path.join(MCP, 'motores', 'aislamiento.js')).prepararAislamiento(go, { rol: 'run', perfil: 'edicion' });
@@ -204,7 +204,7 @@ async function main() {
   }
   try {
     await group('V2: run por rol en Go, sin lanzar agy', async () => {
-      config({ motores: { roles: { run: { motor: 'opencode-go', modelo: 'hy4-flash-free' } } } });
+      config({ motores: { roles: { run: { motor: 'opencode-go', modelo: 'deepseek-v4.1-flash' } } } });
       await conServidor(async (server, capture, cwd) => {
         const r = await server.callTool('agy_run', { prompt: 'cambiá algo', cwd });
         const t = texto(r);
@@ -230,7 +230,7 @@ async function main() {
     });
 
     await group('V5: modo manual', async () => {
-      config({ motores: { roles: { run: { motor: 'opencode-go', modelo: 'hy4-flash-free' } } } });
+      config({ motores: { roles: { run: { motor: 'opencode-go', modelo: 'deepseek-v4.1-flash' } } } });
       await conServidor(async (server, capture, cwd) => {
         const r = await server.callTool('agy_run', { prompt: 'x', cwd });
         check('con el rol en Go, run no se frena: corre en Go', /run failed on OpenCode Go/.test(texto(r)) && !/Manual mode is on/.test(texto(r)), texto(r).slice(0, 300));

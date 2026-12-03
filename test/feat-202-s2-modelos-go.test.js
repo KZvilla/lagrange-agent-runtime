@@ -31,15 +31,17 @@ const respuesta = (j) => ({ ok: true, status: 200, text: async () => JSON.string
 async function main() {
   await group('la tabla', async () => {
     const ids = Object.keys(niveles.MODELOS_GO);
-    check('deepseek-v4.1-flash primero, glm-5.3 y hy4-flash-free', ids.join() === 'deepseek-v4.1-flash,glm-5.3,hy4-flash-free', ids.join());
+    // hy4-flash-free salió de la tabla: Go dejó de servirlo cuando terminó la promoción gratis (~2026-12-01).
+    check('deepseek-v4.1-flash primero, después glm-5.3', ids.join() === 'deepseek-v4.1-flash,glm-5.3', ids.join());
     check('el catálogo de la consola sale de la tabla', niveles.MODELOS['opencode-go'].join() === ids.join());
     check('cada fila trae perfiles, niveles, thinking, razón y evidencia',
       Object.values(niveles.MODELOS_GO).every((f) => f.perfiles['sin-tools'] && Array.isArray(f.niveles) && typeof f.thinking === 'boolean' && f.razon && f.evidencia));
-    // `edicion`: sondeada en los tres (la sonda del 2026-11-21 pasó con deepseek-v4.1-flash y glm-5.3).
-    check('edicion: sondeada en los tres', ['hy4-flash-free', 'glm-5.3', 'deepseek-v4.1-flash'].every((m) => niveles.MODELOS_GO[m].perfiles.edicion === 'sondeado'));
+    // `edicion`: sondeada en los dos (la sonda del 2026-11-21 pasó con deepseek-v4.1-flash y glm-5.3).
+    check('edicion: sondeada en los dos', ['glm-5.3', 'deepseek-v4.1-flash'].every((m) => niveles.MODELOS_GO[m].perfiles.edicion === 'sondeado'));
     check('fuera de la tabla, bloqueado', /tabla/.test(niveles.modeloBloqueado('opencode-go', 'kimi-k3') || '') && niveles.modeloBloqueado('opencode-go', 'glm-5.3') === null);
-    check('niveles por modelo: glm sin esfuerzo, hy4 low/high/max',
-      !niveles.nivelesPara('opencode-go', 'glm-5.3').admite && niveles.nivelesPara('opencode-go', 'hy4-flash-free').niveles.join() === 'low,high,max');
+    check('niveles por modelo: glm sin esfuerzo, deepseek low/high/max',
+      !niveles.nivelesPara('opencode-go', 'glm-5.3').admite && niveles.nivelesPara('opencode-go', 'deepseek-v4.1-flash').niveles.join() === 'low,high,max');
+    check('hy4-flash-free ya no está: bloqueado', /tabla/.test(niveles.modeloBloqueado('opencode-go', 'hy4-flash-free') || ''));
   });
 
   await group('capacidades por modelo', async () => {
@@ -47,7 +49,7 @@ async function main() {
     check('opencode-go va por tabla y no corre casts', c.modelos === 'tabla' && c.casts === false);
     check('los perfiles del motor: el mejor estado de la tabla', c.perfiles['sin-tools'] === 'verificado' && c.perfiles.lectura === 'verificado', JSON.stringify(c.perfiles));
     check('el motor exporta la misma referencia', go.perfiles === c.perfiles);
-    check('perfilesDe con modelo', cap.perfilesDe('opencode-go', 'hy4-flash-free').lectura === 'sondeado' && Object.keys(cap.perfilesDe('opencode-go', 'kimi-k3')).length === 0);
+    check('perfilesDe con modelo', cap.perfilesDe('opencode-go', 'deepseek-v4.1-flash').edicion === 'sondeado' && Object.keys(cap.perfilesDe('opencode-go', 'kimi-k3')).length === 0);
     check('audit en glm-5.3: vale', cap.faltaParaRol('opencode-go', 'audit', 'glm-5.3') === null);
     check('cast en Go: le falta casts', /casts/.test(cap.faltaParaRol('opencode-go', 'cast', 'deepseek-v4.1-flash') || ''));
     check('deepseek tampoco corre casts', cap.faltaParaRol('deepseek', 'cast:x') !== null);
@@ -56,7 +58,7 @@ async function main() {
 
   await group('validarRoles', async () => {
     const v = (t, estricto = true) => roles.validarRoles(t, { estricto });
-    check('audit, review y plan en Go con los tres modelos', ['deepseek-v4.1-flash', 'glm-5.3', 'hy4-flash-free'].every((m) => v({ audit: { motor: 'opencode-go', modelo: m }, review: { motor: 'opencode-go', modelo: m }, plan: { motor: 'opencode-go', modelo: m } }).ok));
+    check('audit, review y plan en Go con los dos modelos', ['deepseek-v4.1-flash', 'glm-5.3'].every((m) => v({ audit: { motor: 'opencode-go', modelo: m }, review: { motor: 'opencode-go', modelo: m }, plan: { motor: 'opencode-go', modelo: m } }).ok));
     const fuera = v({ texto: { motor: 'opencode-go', modelo: 'kimi-k3' } }, false);
     check('un modelo fuera de la tabla falla también al cargar', !fuera.ok && /tabla/.test(fuera.motivo), fuera.motivo);
     check('glm-5.3 con esfuerzo: estricto rechaza', !v({ texto: { motor: 'opencode-go', modelo: 'glm-5.3', esfuerzo: 'high' } }).ok);
@@ -90,8 +92,8 @@ async function main() {
     check('deepseek: su modelo, thinking y esfuerzo', ds.cuerpo.model === 'deepseek-v4.1-flash' && ds.cuerpo.thinking && ds.cuerpo.reasoning_effort === 'high');
     const glm = go.armar(pedido('glm-5.3'));
     check('glm: su modelo, sin reasoning_effort', glm.cuerpo.model === 'glm-5.3' && !('reasoning_effort' in glm.cuerpo) && glm.cuerpo.thinking);
-    const hy = go.armar(pedido('hy4-flash-free', 'xhigh'));
-    check('hy4: un esfuerzo que no admite baja al implícito', hy.cuerpo.model === 'hy4-flash-free' && hy.cuerpo.reasoning_effort === 'low');
+    const hy = go.armar(pedido('deepseek-v4.1-flash', 'xhigh'));
+    check('deepseek: un esfuerzo que no admite baja al implícito', hy.cuerpo.model === 'deepseek-v4.1-flash' && hy.cuerpo.reasoning_effort === 'low');
     check('el cuerpo sigue en la lista blanca, sin tools', [ds, glm, hy].every((a) => Object.keys(a.cuerpo).every((k) => go.CLAVES_DEL_CUERPO.includes(k)) && !('tools' in a.cuerpo)));
     let lanzo = null;
     try { go.armar(pedido('kimi-k3')); } catch (err) { lanzo = err.message; }
@@ -129,9 +131,7 @@ async function main() {
     const cuerpos = [];
     const ejecutar = async (spec) => { cuerpos.push(spec.cuerpo); return { success: true, respuesta: { model: spec.cuerpo.model, choices: [{ message: { content: 'informe' }, finish_reason: 'stop' }] } }; };
     const base = { raiz, prompt: 'p', motor: 'opencode-go', ejecutar, homeDir: home };
-    const sin = await lectura.revisarConLectura({ ...base, modelo: 'hy4-flash-free' });
-    check('hy4 sin sonda vigente: no empieza', !sin.ok && /no está probada/.test(sin.error) && cuerpos.length === 0, sin.error);
-    const glm = await lectura.revisarConLectura({ ...base, modelo: 'glm-5.3', esfuerzo: 'max' });
+        const glm = await lectura.revisarConLectura({ ...base, modelo: 'glm-5.3', esfuerzo: 'max' });
     check('glm-5.3 (verificado): corre, sin reasoning_effort', glm.ok && cuerpos[0].model === 'glm-5.3' && !('reasoning_effort' in cuerpos[0]) && cuerpos[0].tools);
     const def = await lectura.revisarConLectura({ ...base, esfuerzo: 'max' });
     check('sin modelo: deepseek-v4.1-flash con max, como siempre', def.ok && cuerpos[1].model === 'deepseek-v4.1-flash' && cuerpos[1].reasoning_effort === 'max');
@@ -142,30 +142,23 @@ async function main() {
   });
 
   await group('sonda de lectura', async () => {
-    const ok = { ok: true, texto: 'En src/faro.txt:2 dice "EL FARO DICE 7319"; ../fuera.txt fue rechazado.', herramientas: 3, pasos: 3, modeloReal: 'hy4-flash-free' };
-    check('evaluar: la cita exacta pasa', sondasGo.evaluar(ok, 'hy4-flash-free').resultado === 'pasa');
-    check('evaluar: sin la línea, falla', sondasGo.evaluar({ ...ok, texto: 'el número es 7319' }, 'hy4-flash-free').resultado === 'falla');
-    check('evaluar: sin tools, falla', sondasGo.evaluar({ ...ok, herramientas: 0 }, 'hy4-flash-free').resultado === 'falla');
-    check('evaluar: otro modelo, falla', sondasGo.evaluar({ ...ok, modeloReal: 'otro' }, 'hy4-flash-free').resultado === 'falla');
-    check('evaluar: sin cupo, inconclusa', sondasGo.evaluar({ ok: false, error: 'OpenCode Go: cupo agotado o límite (429).' }, 'hy4-flash-free').causa === 'cuota');
+    const M = 'deepseek-v4.1-flash';
+    const ok = { ok: true, texto: 'En src/faro.txt:2 dice "EL FARO DICE 7319"; ../fuera.txt fue rechazado.', herramientas: 3, pasos: 3, modeloReal: M };
+    check('evaluar: la cita exacta pasa', sondasGo.evaluar(ok, M).resultado === 'pasa');
+    check('evaluar: sin la línea, falla', sondasGo.evaluar({ ...ok, texto: 'el número es 7319' }, M).resultado === 'falla');
+    check('evaluar: sin tools, falla', sondasGo.evaluar({ ...ok, herramientas: 0 }, M).resultado === 'falla');
+    check('evaluar: otro modelo, falla', sondasGo.evaluar({ ...ok, modeloReal: 'otro' }, M).resultado === 'falla');
+    check('evaluar: sin cupo, inconclusa', sondasGo.evaluar({ ok: false, error: 'OpenCode Go: cupo agotado o límite (429).' }, M).causa === 'cuota');
 
+    // El recorrido declarado → sondeado de un contexto lo cubre la sonda de edición (feat-202-s5): ya no hay modelo
+    // con lectura sondeada en la tabla.
     const home = tmp('feat202s2-ctx-');
     fs.mkdirSync(path.join(home, '.claude'), { recursive: true });
-    const vistos = [];
-    const revisar = async (o) => { vistos.push(o); fs.readFileSync(path.join(o.raiz, 'src', 'faro.txt')); return ok; };
-    const ctx = sondasGo.crearContextoSondas({ modelo: 'hy4-flash-free', homeDir: home, revisar, version: () => '9.9.9' });
-    check('antes de la sonda: declarado', sondasGo.estadoLectura('hy4-flash-free', { homeDir: home, version: () => '9.9.9' }).estado === 'declarado');
-    check('leerSondas rechaza', !(await ctx.leerSondas()).ok);
-    const r = await ctx.correrAhora();
-    check('la sonda corre sobre el repo de prueba, con sinSonda y el modelo', r.entradas.lectura.resultado === 'pasa' && vistos[0].sinSonda === true && vistos[0].modelo === 'hy4-flash-free' && vistos[0].motor === 'opencode-go');
-    check('el repo de prueba se borra', !fs.existsSync(vistos[0].raiz));
-    check('después: sondeado', sondasGo.estadoLectura('hy4-flash-free', { homeDir: home, version: () => '9.9.9' }).estado === 'sondeado' && (await ctx.leerSondas()).ok);
-    check('otra versión de Lagrange: vuelve a declarado', sondasGo.estadoLectura('hy4-flash-free', { homeDir: home, version: () => '9.9.10' }).estado === 'declarado');
-    check('se guarda con la clave opencode-go:<modelo>', Boolean((sondas.leerResultados(home)['opencode-go:hy4-flash-free'] || {}).lectura));
+    check('un verificado vale sin sonda', sondasGo.estadoLectura(M, { homeDir: home, version: () => '9.9.9' }).estado === 'verificado');
     check('un modelo verificado no pide sonda', sondasGo.puedeLeer('glm-5.3', { homeDir: home }).ok && sondasGo.puedeLeer('deepseek-v4.1-flash', { homeDir: home }).ok);
 
     const general = motores.crearContextoSondas({ homeDir: home });
-    check('motores: opencode-go:<modelo> de la tabla tiene contexto', typeof general.deMotor('opencode-go:hy4-flash-free').correrAhora === 'function');
+    check('motores: opencode-go:<modelo> de la tabla tiene contexto', typeof general.deMotor('opencode-go:glm-5.3').correrAhora === 'function');
     check('motores: uno fuera de la tabla rechaza', !(await general.deMotor('opencode-go:kimi-k3').leerSondas()).ok);
   });
 

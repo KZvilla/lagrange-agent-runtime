@@ -40,7 +40,7 @@ launching agy, also in agy manual mode, and without falling back. Without the ro
 now. The `engine` argument of a call still wins over the role, and `engine: "agy"` forces Antigravity.
 
 Since 2.10.0, `run` reads `roles.run`. On `opencode-go` with a model whose `edicion` profile is verified or probed
-(`deepseek-v4.1-flash`, `glm-5.3` or `hy4-flash-free`, each after its edit probe passes), run edits the **live working tree** with Lagrange's own tools,
+(`deepseek-v4.1-flash` or `glm-5.3`, each after its edit probe passes), run edits the **live working tree** with Lagrange's own tools,
 `edit_file` (one exact, unique replacement) and `write_file`, plus `list_files`, `read_file` and `grep`:
 - there is no shell and no network, so the caller runs tests afterwards;
 - paths outside the repo, `.git`, `.env` files, `deny_paths` and anything reached through a symlink are refused by
@@ -90,7 +90,7 @@ also be a KeePassXC reference in that `.env`; see [[Configuration#secrets-in-kee
   stored as `<soul>/hilos/<uuid>.jsonl`; if it is missing, truncated or past 200k prompt tokens (since 3.1.1), the next turn starts
   a new thread with the memory snapshot. Since 3.2.0 the first line also keeps the cost: on Go, what each turn took from the
   quota (`usage.opencode.allowance`) is added up per thread, with the last turn and its cache hit; the soul panel shows it. No live streaming; when DeepSeek cannot answer, the role's fallback applies (since 2.15.0).
-- **OpenCode Go** (`deepseek-v4.1-flash` by default; also `glm-5.3` and `hy4-flash-free`, the models of its table): same construction and thread handling, plus its own quota windows
+- **OpenCode Go** (`deepseek-v4.1-flash` by default; also `glm-5.3`, the models of its table): same construction and thread handling, plus its own quota windows
   (5-hour, weekly, monthly). If Go cannot answer, the role's fallback applies (since 2.15.0); with no fallback of its
   own, the turn is repeated once on agy with the bot's model (see below). The evaluation closed on 2026-11-10 after 10.3 days of continuous use; Go proved
   useful and remains available. FEAT-174 (photo mediator) is still deferred.

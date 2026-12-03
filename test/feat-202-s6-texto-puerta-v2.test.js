@@ -52,7 +52,7 @@ async function main() {
     check('el hilo de claude@trabajo tiene dueño', JSON.stringify(a.duenoDelHilo('ajeno')) === JSON.stringify({ motor: 'claude', cuenta: 'trabajo' }));
     check('pedido como de agy, el de claude no aparece', a.leerHilo('ajeno', { motor: 'antigravity' }) === null);
     check('un hilo sin registro no tiene dueño (se trata como de agy)', a.duenoDelHilo('nadie') === null);
-    a.registrarHilo({ conversationId: 'g1', modelo: 'hy4-flash-free', motor: 'opencode-go' });
+    a.registrarHilo({ conversationId: 'g1', modelo: 'deepseek-v4.1-flash', motor: 'opencode-go' });
     check('registrarHilo con motor guarda con prefijo', Boolean(a.leer().uso_por_hilo['opencode-go:g1']) && !a.leer().uso_por_hilo.g1);
     a.registrarHilo({ conversationId: 'viejo', herramienta: 'review' });
     const d = a.leer().uso_por_hilo.viejo;
@@ -60,7 +60,7 @@ async function main() {
   });
 
   await group('D3 · el dueño se resuelve antes de elegir', () => {
-    const conRol = { motores: { roles: { audit: { motor: 'opencode-go', modelo: 'hy4-flash-free' } } } };
+    const conRol = { motores: { roles: { audit: { motor: 'opencode-go', modelo: 'deepseek-v4.1-flash' } } } };
     const ajeno = motores.elegirLlamada(conRol, 'audit', { conversation_id: 'u1' }, { dueno: { motor: 'claude', cuenta: 'trabajo' } });
     check('un hilo de claude@trabajo se rechaza', Boolean(ajeno.error) && /claude@trabajo/.test(ajeno.error) && /no cambia de motor/.test(ajeno.error), ajeno.error);
     const conEngine = motores.elegirLlamada(null, 'review', { conversation_id: 'u1', engine: 'agy' }, { dueno: { motor: 'deepseek', cuenta: null } });
@@ -74,7 +74,7 @@ async function main() {
   });
 
   await group('Rol texto: corre en su motor, fijo', async () => {
-    const config = { motores: { roles: { texto: { motor: 'opencode-go', modelo: 'hy4-flash-free', esfuerzo: null } } } };
+    const config = { motores: { roles: { texto: { motor: 'opencode-go', modelo: 'deepseek-v4.1-flash', esfuerzo: null } } } };
     let agyLanzado = 0;
     const pedidos = [];
     const usos = [];
@@ -83,8 +83,8 @@ async function main() {
     const r = await respaldo.conFallback(base);
     check('responde el motor del rol', r.res.success && r.res.data.response === 'hola desde Go' && r.via === 'opencode-go' && r.motivo === 'rol');
     check('agy no se lanza', agyLanzado === 0);
-    check('con el modelo del rol', pedidos[0].modelo === 'hy4-flash-free');
-    check('el uso va al motor, con el rol texto', usos.length === 1 && usos[0].motor === 'opencode-go' && usos[0].rol === 'texto' && usos[0].modelo === 'hy4-flash-free');
+    check('con el modelo del rol', pedidos[0].modelo === 'deepseek-v4.1-flash');
+    check('el uso va al motor, con el rol texto', usos.length === 1 && usos[0].motor === 'opencode-go' && usos[0].rol === 'texto' && usos[0].modelo === 'deepseek-v4.1-flash');
     check('la nota dice que lo fijó el rol', /motores\.roles\.texto/.test(respaldo.notaDeVia(r)) && /OpenCode Go/.test(respaldo.notaDeVia(r)));
     modoManual(true);
     const m = await respaldo.conFallback(base);
@@ -158,13 +158,13 @@ async function main() {
   });
 
   await group('D9 · estadoDeMotores y la tabla de roles', async () => {
-    const config = { motores: { roles: { audit: { motor: 'opencode-go', modelo: 'hy4-flash-free' }, 'alma:alya': { motor: 'deepseek' } } } };
+    const config = { motores: { roles: { audit: { motor: 'opencode-go', modelo: 'deepseek-v4.1-flash' }, 'alma:alya': { motor: 'deepseek' } } } };
     const estados = await motores.estadoDeMotores({ config, leerCuota: () => null, dependencias: { resolverBinClaude: () => ({ ok: false }), leerKey: async () => ({ key: null }) } });
     const por = Object.fromEntries(estados.map((e) => [e.id, e]));
     check('cada motor con su código de motivo', por.claude.motivoCodigo === 'sin-cli' && por.deepseek.motivoCodigo === 'sin-key' && por.antigravity.motivoCodigo === null);
-    check('con sus capacidades y sus modelos', por['opencode-go'].capacidades.modelos === 'tabla' && por['opencode-go'].modelos.some((m) => m.modelo === 'hy4-flash-free' && m.perfiles.edicion === 'sondeado'));
+    check('con sus capacidades y sus modelos', por['opencode-go'].capacidades.modelos === 'tabla' && por['opencode-go'].modelos.some((m) => m.modelo === 'deepseek-v4.1-flash' && m.perfiles.edicion === 'sondeado'));
     const rs = Object.fromEntries(motores.rolesResueltos(config).map((r) => [r.rol, r]));
-    check('un rol de la config: su motor y origen config', rs.audit.motor === 'opencode-go' && rs.audit.modelo === 'hy4-flash-free' && rs.audit.origen === 'config');
+    check('un rol de la config: su motor y origen config', rs.audit.motor === 'opencode-go' && rs.audit.modelo === 'deepseek-v4.1-flash' && rs.audit.origen === 'config');
     check('un rol sin entrada: agy, origen defecto', rs.texto.motor === 'antigravity' && rs.texto.origen === 'defecto');
     check('los roles de la config que no son de intención también', rs['alma:alya'].motor === 'deepseek');
   });
@@ -181,8 +181,8 @@ async function main() {
       apodos: { principal: 'Spica' },
       deepseek: { key: true, origen: 'keepassxc', lectura: 'DEEPSEEK_API_KEY' },
       opencodeGo: { key: false, origen: null, lectura: 'OPENCODE_GO_API_KEY' },
-      motores: [{ id: 'opencode-go', disponible: false, motivo: 'falta OPENCODE_GO_API_KEY en /home/x/secreto/.env', capacidades: { perfiles: { lectura: 'sondeado' }, configDir: '/home/x/secreto' }, cupo: { ok: false, motivo: '401 Unauthorized: invalid sk-abc' }, roles: ['audit'], modelos: [{ modelo: 'hy4-flash-free', perfiles: { edicion: 'sondeado' }, sonda: { edicion: 'vigente', clave: 'OPENCODE_GO_API_KEY' } }] }],
-      roles: [{ rol: 'audit', motor: 'opencode-go', modelo: 'hy4-flash-free', esfuerzo: null, origen: 'config', configDir: '/home/x/secreto' }]
+      motores: [{ id: 'opencode-go', disponible: false, motivo: 'falta OPENCODE_GO_API_KEY en /home/x/secreto/.env', capacidades: { perfiles: { lectura: 'sondeado' }, configDir: '/home/x/secreto' }, cupo: { ok: false, motivo: '401 Unauthorized: invalid sk-abc' }, roles: ['audit'], modelos: [{ modelo: 'deepseek-v4.1-flash', perfiles: { edicion: 'sondeado' }, sonda: { edicion: 'vigente', clave: 'OPENCODE_GO_API_KEY' } }] }],
+      roles: [{ rol: 'audit', motor: 'opencode-go', modelo: 'deepseek-v4.1-flash', esfuerzo: null, origen: 'config', configDir: '/home/x/secreto' }]
     };
     const cupoCrudo = { ok: false, tipo: 'ventanas', motivo: 'falta OPENCODE_GO_API_KEY (401 Unauthorized: invalid sk-abc)' };
     const nucleo = {

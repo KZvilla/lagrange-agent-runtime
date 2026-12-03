@@ -140,7 +140,7 @@ async function main() {
       motores: {
         cuentas: { trabajo: { configDir: '/home/x/.claude-work' } },
         roles: {
-          audit: { motor: 'opencode-go', modelo: 'hy4-flash-free', esfuerzo: null },
+          audit: { motor: 'opencode-go', modelo: 'deepseek-v4.1-flash', esfuerzo: null },
           'alma:ana': { motor: 'deepseek', modelo: 'deepseek-flash', esfuerzo: null },
           'cast:lector': { motor: 'claude', modelo: 'sonnet', esfuerzo: null }
         }
@@ -190,7 +190,7 @@ async function main() {
       identidad_sesion: { principal: { nombre: 'Spica' } },
       motores: {
         cuentas: { trabajo: { configDir: '~/.claude-work' } },
-        roles: { audit: { motor: 'opencode-go', modelo: 'hy4-flash-free', esfuerzo: null } },
+        roles: { audit: { motor: 'opencode-go', modelo: 'glm-5.3', esfuerzo: null } },
         claude: { freno_cuota_5h: 0.7 },
         antigravity: { freno_cuota: 2 },
         'opencode-go': { freno_cuota_5h: 0.8 }
@@ -202,7 +202,7 @@ async function main() {
     check('solo las claves de la forma', JSON.stringify(Object.keys(v).sort()) === JSON.stringify(['avisos', 'colores', 'frenables', 'general', 'identidades', 'imagenes', 'limites', 'motores', 'ok', 'proyectoFija', 'versiones', 'voz']), Object.keys(v).join(','));
     const json = JSON.stringify(v);
     const suelta = VENENO.filter((x) => json.includes(x));
-    check('sin ruta, configDir, entorno ni roles', suelta.length === 0 && !/roles|hy4/.test(json), suelta.join(','));
+    check('sin ruta, configDir, entorno ni roles', suelta.length === 0 && !/roles|glm-5\.3/.test(json), suelta.join(','));
     check('cuentasFallback sin principal', JSON.stringify(v.motores.cuentasFallback) === '["trabajo"]');
     check('fallback_agy válido', v.motores.fallback_agy === 'claude@trabajo');
     check('frenables: los tres con ventanas', JSON.stringify(v.frenables.map((f) => f.motor).sort()) === JSON.stringify(['antigravity', 'claude', 'opencode-go']));
