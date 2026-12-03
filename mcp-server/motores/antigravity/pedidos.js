@@ -45,8 +45,8 @@ function validarId(id) {
   return String(id);
 }
 
-/** La raíz del proyecto: la del repo git si la hay, si no la carpeta tal cual. */
-function raizDe(cwd) {
+/** El árbol de trabajo del cwd: la raíz de su repo git (en un worktree, la del worktree); sin git, la carpeta tal cual. */
+function arbolDe(cwd) {
   const abs = path.resolve(cwd || process.cwd());
   try {
     const top = execFileSync('git', ['-C', abs, 'rev-parse', '--show-toplevel'], { encoding: 'utf8', windowsHide: true, stdio: ['ignore', 'pipe', 'ignore'] }).trim();
@@ -55,8 +55,32 @@ function raizDe(cwd) {
   return fs.realpathSync(abs);
 }
 
+/**
+ * La raíz de las colas (#430): la del checkout principal. En un worktree, `--show-toplevel` da la carpeta del worktree
+ * y cada worktree tendría su propia cola, invisible desde las otras sesiones; `--git-common-dir` es el mismo `.git`
+ * para todos. Si ese directorio no se llama `.git` (un submódulo, un repo bare), la raíz es el árbol, como antes.
+ */
+function raizDe(cwd) {
+  const arbol = arbolDe(cwd);
+  try {
+    const comun = execFileSync('git', ['-C', arbol, 'rev-parse', '--path-format=absolute', '--git-common-dir'], { encoding: 'utf8', windowsHide: true, stdio: ['ignore', 'pipe', 'ignore'] }).trim();
+    if (comun && path.basename(comun) === '.git') return fs.realpathSync(path.dirname(path.resolve(comun)));
+  } catch {}
+  return arbol;
+}
+
 const normal = (p) => p.replace(/\\/g, '/');
 const mismaRuta = (a, b) => (process.platform === 'win32' ? normal(a).toLowerCase() === normal(b).toLowerCase() : normal(a) === normal(b));
+
+/** #430 — Dónde trabaja el auditor. Si el pedido salió de un worktree, lo dice y avisa del workspace de agy. */
+function dondeTrabajar(arbol, raiz) {
+  const a = normal(arbol);
+  if (mismaRuta(a, normal(raiz))) return `Trabajá sobre el proyecto de esta carpeta (\`${a}\`).`;
+  return `Trabajá sobre el worktree \`${a}\` (el pedido está en la cola del checkout principal, \`${normal(raiz)}\`): abrí la sesión auditora en esa carpeta, o asegurate de que esté dentro de su workspace (agy no lee fuera del suyo).`;
+}
+
+/** #430 — El dueño de un pedido es la cola donde se escribió (`cola:`); los anteriores a #430 solo traen `cwd:`. */
+const colaDelPedido = (campos) => campos.cola || campos.cwd || null;
 
 /** Las rutas de un pedido en la cola `.lagrange/<carpeta>/` (FEAT-195: `agy` por defecto, o `auditorias`). */
 function rutas(raiz, id, carpeta = CARPETA) {
@@ -134,12 +158,13 @@ function crearPedido({ cwd, tipo, modo = null, prompt, denyPaths = [], ahora = n
   if (modo !== null && !TIPOS[tipo].modos.includes(modo)) throw new Error(`modo inválido para ${tipo}: "${modo}"`);
   if (!String(prompt || '').trim()) throw new Error('el pedido no tiene instrucciones');
   const raiz = raizDe(cwd);
+  const arbol = arbolDe(cwd);
   const base = path.join(raiz, '.lagrange', 'agy');
   asegurarCarpeta(base);
   const barridos = barrer(raiz, { ahora: ahora.getTime() });
   const id = nuevoId(raiz);
   const r = rutas(raiz, id);
-  const git = artefactosDeGit({ repo: raiz, destino: r.adjuntos, denyPaths });
+  const git = artefactosDeGit({ repo: arbol, destino: r.adjuntos, denyPaths });
   const t = TIPOS[tipo];
   const adjuntos = git ? git.archivos.map((a) => `\`${r.relAdjuntos}/${a}\``).join(', ') : null;
   const veredicto = tipo === 'audit'
@@ -151,14 +176,15 @@ tipo: ${tipo}
 ${modo ? `modo: ${modo}\n` : ''}creado: ${ahora.toISOString()}
 rama: ${git ? git.rama : '(sin git)'}
 head: ${git ? git.head : '(sin git)'}
-cwd: ${normal(raiz)}
+cwd: ${normal(arbol)}
+cola: ${normal(raiz)}
 informe: ${r.relInforme}
 ---
 
 # Pedido de ${t.titulo} ${id} (Lagrange, flujo manual de agy)
 
-Este pedido lo preparó Lagrange (FEAT-192) y lo corre el usuario en su sesión de agy. Trabajá sobre el proyecto
-de esta carpeta (\`${normal(raiz)}\`).${adjuntos ? ` El contexto de git está en ${adjuntos}; el código, en el árbol de trabajo.` : ''}
+Este pedido lo preparó Lagrange (FEAT-192) y lo corre el usuario en su sesión de agy.
+${dondeTrabajar(arbol, raiz)}${adjuntos ? ` El contexto de git está en ${adjuntos}; el código, en el árbol de trabajo.` : ''}
 
 **Entrega:** escribí el resultado completo en \`${r.relInforme}\`, empezando con este encabezado exacto:
 
@@ -175,7 +201,7 @@ No edites ningún otro archivo del proyecto. Cuando termines, decile al usuario 
 ${prompt}
 `;
   fs.writeFileSync(r.pedido, texto);
-  return { id, raiz, pedido: r.relPedido, informe: r.relInforme, adjuntos: git ? r.relAdjuntos : null, barridos };
+  return { id, raiz, arbol, pedido: r.relPedido, informe: r.relInforme, adjuntos: git ? r.relAdjuntos : null, barridos };
 }
 
 /** Lee pedido + informe asumiendo `raiz` ya resuelta y `id` validado. */
@@ -187,8 +213,9 @@ function recogerInformeEnRaiz(raiz, id) {
   }
   const fp = frontmatter(pedido).campos;
   if (fp.id !== id) throw new Error(`el pedido ${r.relPedido} dice id "${fp.id || ''}", no ${id}`);
-  if (fp.cwd && !mismaRuta(fp.cwd, normal(raiz))) {
-    throw new Error(`el pedido ${id} es de ${fp.cwd}, no de ${normal(raiz)}: recogelo con ese cwd`);
+  const dueno = colaDelPedido(fp);
+  if (dueno && !mismaRuta(dueno, normal(raiz))) {
+    throw new Error(`el pedido ${id} es de ${dueno}, no de ${normal(raiz)}: recogelo con ese cwd`);
   }
   const tipo = TIPOS[fp.tipo] ? fp.tipo : 'audit';
   const base = { id, tipo, modo: fp.modo || null, informe: r.relInforme, problemas: [] };
@@ -288,6 +315,6 @@ function instrucciones({ id, tipo, pedido }) {
 
 module.exports = {
   TIPOS, DIAS_BARRIDO, MAX_ESPERA_S, CARPETAS_COLA,
-  validarId, raizDe, crearPedido, recogerInforme, informeEstable, esperarInforme, listarInformes, listarPendientes, barrer, instrucciones, frontmatter,
+  validarId, raizDe, arbolDe, dondeTrabajar, colaDelPedido, crearPedido, recogerInforme, informeEstable, esperarInforme, listarInformes, listarPendientes, barrer, instrucciones, frontmatter,
   rutas, asegurarCarpeta, idLibre, nuevoId, normal, mismaRuta
 };

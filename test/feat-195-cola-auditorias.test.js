@@ -221,6 +221,36 @@ async function main() {
         && !fs.existsSync(r.pedido) && !fs.existsSync(r.tomado) && !fs.existsSync(r.adjuntos));
     });
 
+    await group('#430: un pedido hecho en un worktree va a la cola del checkout principal', () => {
+      const wt = dir + '-wt430';
+      execFileSync('git', ['-C', dir, 'worktree', 'add', '-q', '-b', 'rama430', wt], { stdio: 'ignore', windowsHide: true });
+      try {
+        const real = fs.realpathSync(wt);
+        fs.writeFileSync(path.join(real, 'a.txt'), 'uno\nen el worktree\n');
+        check('raizDe desde el worktree: el checkout principal', pedidosAgy.mismaRuta(pedidosAgy.raizDe(real), dir));
+        check('arbolDe desde el worktree: el worktree', pedidosAgy.mismaRuta(pedidosAgy.arbolDe(real), real));
+        const p = pedir(real);
+        check('el pedido queda en la cola del principal', fs.existsSync(path.join(dir, p.pedido)) && !fs.existsSync(path.join(real, '.lagrange')));
+        const texto = fs.readFileSync(path.join(dir, p.pedido), 'utf8');
+        const campos = pedidosAgy.frontmatter(texto).campos;
+        check('cwd: el worktree; cola: el principal', pedidosAgy.mismaRuta(campos.cwd, real) && pedidosAgy.mismaRuta(campos.cola, dir));
+        check('el pedido dice que es un worktree y avisa del workspace', /Trabajá sobre el worktree/.test(texto) && /workspace/.test(texto));
+        check('el contexto de git sale del worktree (rama430)', campos.rama === 'rama430');
+        check('desde el principal se lista para auditar', cola.listar({ cwd: dir, yo: B }).some((x) => x.id === p.id));
+        check('y se toma', cola.tomar({ cwd: dir, id: p.id, yo: B }).id === p.id);
+        cola.entregar({ cwd: dir, id: p.id, yo: B, informe: BIEN });
+        check('quien lo pidió lo recoge desde el worktree', cola.recoger({ cwd: real, id: p.id }).estado === 'listo');
+        const rv = pedidosAgy.crearPedido({ cwd: real, tipo: 'review', prompt: 'X' });
+        check('la cola de agy también vive en el principal', fs.existsSync(path.join(dir, rv.pedido)) && pedidosAgy.mismaRuta(rv.arbol, real));
+        check('y se recoge desde cualquiera de los dos', pedidosAgy.recogerInforme({ cwd: dir, id: rv.id }).estado === 'pendiente'
+          && pedidosAgy.recogerInforme({ cwd: real, id: rv.id }).estado === 'pendiente');
+      } finally {
+        execFileSync('git', ['-C', dir, 'worktree', 'remove', '--force', wt], { stdio: 'ignore', windowsHide: true });
+      }
+      const p = pedir(dir);
+      check('sin worktree: el texto de siempre', /Trabajá sobre el proyecto de esta carpeta/.test(fs.readFileSync(path.join(dir, p.pedido), 'utf8')));
+    });
+
     await group('I3: el módulo no toca cursores de sesión', () => {
       const fuente = fs.readFileSync(RUTA_COLA, 'utf8');
       check('no importa pedidos-sesion ni buzones', !/pedidos-sesion|buzones/.test(fuente));

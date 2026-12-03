@@ -160,12 +160,13 @@ function pedir({ cwd, modo, prompt, solicitante, nombre = null, denyPaths = [], 
   if (!String(prompt || '').trim()) throw new ErrorCola('EPROMPT', 'el pedido no tiene instrucciones');
   validarIdentidad(solicitante);
   const raiz = pedidosAgy.raizDe(cwd);
+  const arbol = pedidosAgy.arbolDe(cwd);
   const base = path.join(raiz, '.lagrange', CARPETA);
   pedidosAgy.asegurarCarpeta(base, GITIGNORE);
   const barridos = pedidosAgy.barrer(raiz, { ahora: ahora.getTime(), carpeta: CARPETA });
   const id = pedidosAgy.nuevoId(raiz, azar ? { azar } : undefined);
   const r = rutasCola(raiz, id);
-  const git = artefactosDeGit({ repo: raiz, destino: r.adjuntos, denyPaths });
+  const git = artefactosDeGit({ repo: arbol, destino: r.adjuntos, denyPaths });
   const n = nombreLimpio(nombre);
   const adjuntos = git ? git.archivos.map((a) => `\`${r.relAdjuntos}/${a}\``).join(', ') : null;
   const texto = `---
@@ -176,14 +177,15 @@ creado: ${ahora.toISOString()}
 solicitante: ${solicitante}
 ${n ? `nombre: ${n}\n` : ''}rama: ${git ? git.rama : '(sin git)'}
 head: ${git ? git.head : '(sin git)'}
-cwd: ${pedidosAgy.normal(raiz)}
+cwd: ${pedidosAgy.normal(arbol)}
+cola: ${pedidosAgy.normal(raiz)}
 informe: ${r.relInforme}
 ---
 
 # Pedido de auditoría ${id} (Lagrange, cola de auditorías)
 
 Lo pidió \`${solicitante}\`${n ? ` (${n})` : ''}. Lo corre a mano la sesión que elija el usuario (claude, opencode o agy),
-nunca la que lo pidió. Trabajá sobre el proyecto de esta carpeta (\`${pedidosAgy.normal(raiz)}\`).${adjuntos ? ` El contexto de git está en ${adjuntos}; el código, en el árbol de trabajo.` : ''}
+nunca la que lo pidió. ${pedidosAgy.dondeTrabajar(arbol, raiz)}${adjuntos ? ` El contexto de git está en ${adjuntos}; el código, en el árbol de trabajo.` : ''}
 
 **Tomalo antes de empezar.** Con la herramienta de Lagrange de tu harness (la tool \`audit_queue\`, o \`/lagrange-audit ${id}\`
 en agy): \`take\` lo reserva para vos y \`submit\` escribe el informe. Así nadie más lo audita a la vez.
@@ -205,7 +207,7 @@ No edites ningún otro archivo del proyecto. Cuando termines, decile al usuario 
 ${prompt}
 `;
   fs.writeFileSync(r.pedido, texto);
-  return { id, raiz, pedido: r.relPedido, informe: r.relInforme, adjuntos: git ? r.relAdjuntos : null, barridos };
+  return { id, raiz, arbol, pedido: r.relPedido, informe: r.relInforme, adjuntos: git ? r.relAdjuntos : null, barridos };
 }
 
 /**
@@ -330,8 +332,9 @@ function recoger({ cwd, id, umbralMs = UMBRAL_ESTABLE_MS, ahora = Date.now() } =
   const r = rutasCola(raiz, id);
   const p = leerPedido(r, id);
   if (p) {
-    if (p.campos.cwd && !pedidosAgy.mismaRuta(p.campos.cwd, pedidosAgy.normal(raiz))) {
-      throw new ErrorCola('EOTRARAIZ', `el pedido ${id} es de ${p.campos.cwd}, no de ${pedidosAgy.normal(raiz)}: recogelo con ese cwd`);
+    const dueno = pedidosAgy.colaDelPedido(p.campos);
+    if (dueno && !pedidosAgy.mismaRuta(dueno, pedidosAgy.normal(raiz))) {
+      throw new ErrorCola('EOTRARAIZ', `el pedido ${id} es de ${dueno}, no de ${pedidosAgy.normal(raiz)}: recogelo con ese cwd`);
     }
     const inf = estadoInforme(r, id, { umbralMs, ahora });
     const tomado = leerTomado(r);

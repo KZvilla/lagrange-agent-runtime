@@ -24,7 +24,8 @@ do not edit the queue's files by hand.
    the git context folder). If `take` says there is no such request but `.lagrange/agy/pedidos/<id>.md` exists, it is
    an older request: follow **Without the MCP** for that one. If someone else holds it, say who and stop; take it over with `force: true` only if the
    user asks.
-3. **Audit** exactly as the request says. The code is in this working tree. Do not edit any file of the project.
+3. **Audit** exactly as the request says. The code is in the folder its `cwd:` field names (a git worktree when it
+   differs from `cola:`). Do not edit any file of the project.
 4. **Submit the full report:** `audit_queue` with `action: "submit"`, `id` and `report` (the report in Markdown). It
    must contain exactly one of these lines, alone on its line: `## Verdict: PASS`, `## Verdict: PASS WITH RESERVATIONS`
    or `## Verdict: FAIL`. If the tool lists problems, fix them and submit again. If you cannot finish, release it
@@ -34,13 +35,16 @@ do not edit the queue's files by hand.
 ## Without the MCP (only files)
 
 1. **Find the request.** With an id, it is `.lagrange/auditorias/pedidos/<id>.md` or, for an older request,
-   `.lagrange/agy/pedidos/<id>.md`, at the root of this project. Without an id, list the `*.md` in both folders whose
+   `.lagrange/agy/pedidos/<id>.md`, at the root of the project's **main checkout**: in a git worktree, that is the
+   parent folder of `git rev-parse --path-format=absolute --git-common-dir`, not the worktree (#430). Without an id, list the `*.md` in both folders whose
    frontmatter says `tipo: audit` and that have no `informes/<id>.md` next to them yet (in `.lagrange/auditorias/`,
    also skip the ones with a `tomados/<id>.json`, which another session is auditing). Use the one with the newest
    `creado`; if there were more, name their ids (FEAT-200). If there is none, say so and stop.
 2. **Read the whole request** and follow its instructions. It carries the full process, the task and, in
-   `pedidos/<id>/`, the git context (status, log, diffs). The code is in this working tree.
-3. **Write the report** to the exact path in the request's `informe:` field, starting with the exact header
+   `pedidos/<id>/`, the git context (status, log, diffs). The code is in the folder of its `cwd:` field; if that
+   folder is outside your workspace, tell the user and stop.
+3. **Write the report** to the exact path in the request's `informe:` field (relative to the queue's root, the main
+   checkout), starting with the exact header
    `---` / `id: <id>` / `---`. The report MUST contain exactly one line `## Verdict: PASS`,
    `## Verdict: PASS WITH RESERVATIONS` or `## Verdict: FAIL`, alone on its line: Lagrange rejects it otherwise.
 4. Do not edit any other file of the project. When done, tell the user: "Informe <id> listo: recogelo en la sesión
