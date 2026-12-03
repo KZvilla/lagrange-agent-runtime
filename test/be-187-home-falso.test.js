@@ -135,7 +135,13 @@ const tmp = (p) => { const d = fs.mkdtempSync(path.join(os.tmpdir(), p)); tempor
       'telegram-bridge/test/esm-bien.test.js': ["import './harness.js';", "import '../bot.js';"],
       'telegram-bridge/test/esm-invertida.test.js': ["import '../bot.js';", "import './harness.js';"],
       'telegram-bridge/test/esm-dinamico.test.js': ["const m = await import('../bot.js');"],
-      'telegram-bridge/test/esm-dinamico-bien.test.js': ["import './harness.js';", "const m = await import('../bot.js');"]
+      'telegram-bridge/test/esm-dinamico-bien.test.js': ["import './harness.js';", "const m = await import('../bot.js');"],
+      'test/comentado.test.js': ["// require('./lib/assert');", "require('../mcp-server/x.js');"],
+      'test/comentado-al-final.test.js': ["const a = 1; // require('./lib/assert');", "require('../mcp-server/x.js');"],
+      'telegram-bridge/test/esm-comentado.test.js': ["// import './harness.js';", "import '../bot.js';"],
+      'test/home-falso-sin-llamar.test.js': ["const { MARCA } = require('./lib/home-falso');", "require('../mcp-server/x.js');"],
+      'test/home-falso-llamado.test.js': ["require('./lib/home-falso').asegurarHomeFalso();", "require('../mcp-server/x.js');"],
+      'test/url-en-string.test.js': ["require('./lib/assert');", "const u = 'http://x/y';", "require('../mcp-server/x.js');"]
     };
     for (const [f, lineas] of Object.entries(casos)) fs.writeFileSync(path.join(raiz, f), lineas.join('\n'));
     const c = crear(raiz);
@@ -148,6 +154,12 @@ const tmp = (p) => { const d = fs.mkdtempSync(path.join(os.tmpdir(), p)); tempor
     check('ESM con producción antes del harness (rutas relativas ../bot.js): falla', !ok('telegram-bridge/test/esm-invertida.test.js'));
     check('ESM con import() dinámico sin harness: falla', !ok('telegram-bridge/test/esm-dinamico.test.js'));
     check('ESM con harness estático e import() dinámico después: pasa', ok('telegram-bridge/test/esm-dinamico-bien.test.js'));
+    check('un arnés comentado con // no cuenta (auditoría 6af772, F1)', !ok('test/comentado.test.js'));
+    check('tampoco en un comentario al final de una línea', !ok('test/comentado-al-final.test.js'));
+    check('ni el import del harness comentado en ESM', !ok('telegram-bridge/test/esm-comentado.test.js'));
+    check('home-falso sin asegurarHomeFalso() no aísla (auditoría 6af772, F2)', !ok('test/home-falso-sin-llamar.test.js'));
+    check('require(home-falso).asegurarHomeFalso() sí', ok('test/home-falso-llamado.test.js'));
+    check('un // dentro de una URL no se toma como comentario', ok('test/url-en-string.test.js'));
   });
 
   report();

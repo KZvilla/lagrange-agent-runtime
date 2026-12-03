@@ -17,7 +17,8 @@
 const fs = require('node:fs');
 const path = require('node:path');
 
-const AISLACION = new Set(['test/lib/assert.js', 'test/lib/cierre.js', 'test/lib/home-falso.js', 'telegram-bridge/test/harness.js']);
+const HOME_FALSO = 'test/lib/home-falso.js';
+const AISLACION = new Set(['test/lib/assert.js', 'test/lib/cierre.js', HOME_FALSO, 'telegram-bridge/test/harness.js']);
 const RE = /\brequire\(\s*(['"])(\.{1,2}\/[^'"]+)\1\s*\)|^\s*import\s+(?:[^'"]*?\sfrom\s+)?(['"])(\.{1,2}\/[^'"]+)\3|\bimport\(\s*(['"])(\.{1,2}\/[^'"]+)\5\s*\)|\brequire\(\s*path\.(?:join|resolve)\(\s*__dirname\s*,([^)]*)\)\s*\)/gm;
 
 function crear(raiz) {
@@ -54,18 +55,26 @@ function crear(raiz) {
   }
 
   function revisar(archivo) {
-    // Los comentarios de bloque no cuentan (se conservan los saltos de línea para los números de línea).
-    const texto = fs.readFileSync(archivo, 'utf8').replace(/\/\*[\s\S]*?\*\//g, (m) => m.replace(/[^\n]/g, ' '));
+    // Los comentarios no cuentan, de bloque ni de línea (auditoría 6af772, F1); se conservan los saltos de línea para
+    // los números de línea. El `//` de línea solo se reconoce tras inicio, espacio o puntuación de código: el de
+    // `'http://…'` lleva `:` delante y queda.
+    const texto = fs.readFileSync(archivo, 'utf8')
+      .replace(/\/\*[\s\S]*?\*\//g, (m) => m.replace(/[^\n]/g, ' '))
+      .replace(/(^|[\s;{}()])\/\/[^\n]*/gm, (m, antes) => antes + ' '.repeat(m.length - antes.length));
     const esm = esESM(archivo);
     const specs = [];
     for (const m of texto.matchAll(RE)) {
       const spec = m[2] || m[4] || m[6] || (m[7] !== undefined ? especDePathJoin(m[7]) : null);
       if (!spec) continue;
       const tipo = m[2] || m[7] !== undefined ? 'require' : m[4] ? 'import' : 'import()';
-      specs.push({ linea: texto.slice(0, m.index).split('\n').length, tipo, destino: resolver(archivo, spec) });
+      // `home-falso.js` no aísla al cargarse (solo exporta): cuenta si en la misma expresión llama a `asegurarHomeFalso()`
+      // (auditoría 6af772, F2).
+      const asegura = /^\s*\.\s*asegurarHomeFalso\s*\(/.test(texto.slice(m.index + m[0].length));
+      specs.push({ linea: texto.slice(0, m.index).split('\n').length, tipo, destino: resolver(archivo, spec), asegura });
     }
     const orden = esm ? [...specs.filter((s) => s.tipo === 'import'), ...specs.filter((s) => s.tipo !== 'import')] : specs;
-    const iA = orden.findIndex((s) => AISLACION.has(s.destino) && (!esm || s.tipo === 'import'));
+    const aisla = (s) => AISLACION.has(s.destino) && (s.destino !== HOME_FALSO || s.asegura);
+    const iA = orden.findIndex((s) => aisla(s) && (!esm || s.tipo === 'import'));
     const iP = orden.findIndex((s) => esProduccion(s.destino));
     const ayudanteLibre = rel(archivo).startsWith('test/lib/') && iP === -1;
     return {
