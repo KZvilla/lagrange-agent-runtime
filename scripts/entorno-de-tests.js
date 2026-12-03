@@ -63,15 +63,31 @@ function entornoDeTests(env = process.env, { respetarDataDir = false } = {}) {
     hijo[clave] = valor;
   }
   Object.assign(hijo, modoAgy);
+  // BE-186 — La configuración global real (`~/.claude/antigravity.json`) tampoco decide: con el home real, la ruta se
+  // desvía a un directorio de la corrida (`mcp-server/lib/ruta-config-global.js`). Si ya viene fijado, se hereda.
+  const homeConfigHeredado = String(env.LAGRANGE_TESTS_HOME_CONFIG || '').trim();
   if (propio) {
     hijo.TELEGRAM_BRIDGE_DATA_DIR = propio;
-    return { env: hijo, limpiar: () => {} };
+    if (homeConfigHeredado) return { env: hijo, limpiar: () => {} };
+    // Auditoría a66cea F1 — El `dataDir` es del test: el directorio de la guarda va aparte y se borra en `limpiar`.
+    const propioHome = fs.mkdtempSync(path.join(os.tmpdir(), 'lagrange-home-config-'));
+    hijo.LAGRANGE_TESTS_HOME_CONFIG = propioHome;
+    return {
+      env: hijo,
+      limpiar: () => {
+        try { fs.rmSync(propioHome, { recursive: true, force: true, maxRetries: 3 }); } catch {}
+      }
+    };
   }
   // Con el mismo nombre final que el real: hay tests que lo muestran o lo buscan.
   const raiz = fs.mkdtempSync(path.join(os.tmpdir(), 'lagrange-tests-'));
   const dir = path.join(raiz, 'antigravity-telegram-bridge');
   fs.mkdirSync(dir);
   hijo.TELEGRAM_BRIDGE_DATA_DIR = dir;
+  if (!homeConfigHeredado) {
+    hijo.LAGRANGE_TESTS_HOME_CONFIG = path.join(raiz, 'home-config');
+    fs.mkdirSync(hijo.LAGRANGE_TESTS_HOME_CONFIG);
+  }
   // FEAT-129 — Un MCP de test que viva más de 10 s arma vistas: nunca en la base real.
   if (!String(env.LAGRANGE_CONOCIMIENTO_DIR || '').trim()) hijo.LAGRANGE_CONOCIMIENTO_DIR = path.join(raiz, 'lagrange-conocimiento');
   // FEAT-178 — Sin esto, en Windows los tests ven el Voicebox real de

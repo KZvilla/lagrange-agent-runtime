@@ -18,6 +18,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 const { execSync } = require('node:child_process');
 const { resolverBash } = require('./lib/bash');
+const rutaGlobal = require('./lib/ruta-config-global.js');
 const { corridaMasReciente, estaExpirada, armarLinea } = require('./lib/fanout-linea');
 
 const PRIMER_BYTE_TIMEOUT_MS = 250;
@@ -79,7 +80,7 @@ function leerConfigStatusline(cwd) {
   // el módulo de config del servidor MCP en un script standalone.
   const homeDir = process.env.HOME || process.env.USERPROFILE || '';
   const rutas = [
-    path.join(homeDir, '.claude', 'antigravity.json'),
+    rutaGlobal.rutaConfigGlobal(homeDir),
     path.join(cwd, '.claude', 'antigravity.json')
   ];
   let delegado = null;

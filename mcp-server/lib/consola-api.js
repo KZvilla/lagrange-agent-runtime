@@ -14,6 +14,7 @@ const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
 const { dataDirPath } = require('./buzones.js');
+const rutaGlobal = require('./ruta-config-global.js');
 const { enlaceDeNodo } = require('./almas-cliente.js');
 const identidadSesion = require('./identidad-sesion.js');
 
@@ -51,7 +52,7 @@ function leerAcceso({ dataDir = dataDirPath(), vivo = pidVivo, enlace = enlaceDe
 /** Quién orquesta: la identidad de la sesión (Spica, Epikouros) o, si no hay, el nombre de la cuenta. Nunca null. */
 function quienOrquesta({ env = process.env, home = os.homedir() } = {}) {
   let config = null;
-  try { config = JSON.parse(fs.readFileSync(path.join(home, '.claude', 'antigravity.json'), 'utf8')); } catch { /* sin config */ }
+  try { config = JSON.parse(fs.readFileSync(rutaGlobal.rutaConfigGlobal(home, { env }), 'utf8')); } catch { /* sin config */ }
   const configDir = env.CLAUDE_CONFIG_DIR;
   const identidad = identidadSesion.identidadDeConfig(config, { configDir, home });
   const candidatos = [identidad?.nombre, identidadSesion.resolverCuenta({ configDir, home, cuentas: config?.motores?.cuentas }), 'principal'];

@@ -63,6 +63,14 @@ async function main() {
     const delTest = entornoDeTests({ CLAUDE_CODE_SESSION_ID: 's', TELEGRAM_BRIDGE_DATA_DIR: '/datos/del-test' }, { respetarDataDir: true });
     check('respetarDataDir conserva el directorio que fijó el test', delTest.env.TELEGRAM_BRIDGE_DATA_DIR === '/datos/del-test');
     check('y saca igual las variables de sesión', !('CLAUDE_CODE_SESSION_ID' in delTest.env));
+    // BE-186 (auditoría a66cea F1) — Ahí el directorio de la guarda va aparte, fuera del `dataDir` del test, y `limpiar` lo borra.
+    const guardaDelTest = delTest.env.LAGRANGE_TESTS_HOME_CONFIG;
+    check('con dataDir del test: directorio propio de la guarda', Boolean(guardaDelTest) && fs.existsSync(guardaDelTest) && !guardaDelTest.startsWith('/datos/del-test'));
+    delTest.limpiar();
+    check('y su limpiar lo borra', !fs.existsSync(guardaDelTest));
+    const heredado = entornoDeTests({ TELEGRAM_BRIDGE_DATA_DIR: '/datos/del-test', LAGRANGE_TESTS_HOME_CONFIG: '/guarda/de-afuera' }, { respetarDataDir: true });
+    check('una guarda que viene fijada se hereda tal cual', heredado.env.LAGRANGE_TESTS_HOME_CONFIG === '/guarda/de-afuera');
+    heredado.limpiar();
     const sinDir = entornoDeTests({ CLAUDE_CODE_SESSION_ID: 's' }, { respetarDataDir: true });
     check('sin directorio fijado, usa un temporal', path.basename(sinDir.env.TELEGRAM_BRIDGE_DATA_DIR) === 'antigravity-telegram-bridge' && fs.existsSync(sinDir.env.TELEGRAM_BRIDGE_DATA_DIR));
     sinDir.limpiar();

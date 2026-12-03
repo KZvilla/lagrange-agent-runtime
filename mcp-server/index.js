@@ -438,7 +438,7 @@ function aplicarSaveConfig(existing, updates, { scope, homeDir, targetFile }) {
       const soloGlobal = tabla && typeof tabla === 'object' ? Object.entries(tabla).find(([, e]) => e && motoresRoles.SOLO_GLOBAL.includes(e.motor)) : null;
       if (soloGlobal) throw new Error(`el rol "${soloGlobal[0]}" en ${soloGlobal[1].motor} solo se guarda con scope "global".`);
       let global = {};
-      try { global = JSON.parse(fs.readFileSync(path.join(homeDir, '.claude', 'antigravity.json'), 'utf8')); } catch {}
+      try { global = JSON.parse(fs.readFileSync(rutaConfigGlobal(homeDir), 'utf8')); } catch {}
       const c = motoresRoles.validarCuentas(global && global.motores ? global.motores.cuentas : undefined, { homeDir });
       nombresCuentas = c.ok ? Object.keys(c.cuentas) : [];
     }

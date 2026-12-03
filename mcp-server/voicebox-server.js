@@ -28,6 +28,7 @@ const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
 const http = require('node:http');
+const rutaGlobal = require('./lib/ruta-config-global.js');
 const { spawn, execFileSync } = require('node:child_process');
 const { escribirAtomico } = require('./lib/fs-atomico.js');
 
@@ -182,7 +183,7 @@ function leerConfigVoicebox(cwd = null, env = process.env) {
     voiceboxUrl: env.VOICEBOX_URL || null,
     voiceboxPort: parseInt(env.VOICEBOX_PORT, 10) || null
   };
-  const rutas = [path.join(homeDir(env), '.claude', 'antigravity.json')];
+  const rutas = [rutaGlobal.rutaConfigGlobal(homeDir(env), { env })];
   if (cwd) rutas.push(path.join(cwd, '.claude', 'antigravity.json'));
   for (const ruta of rutas) {
     try {
