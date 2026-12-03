@@ -870,7 +870,7 @@ console.log('✔ Test 98 [FEAT-055]: respuesta parcial en vivo');
     assert.strictEqual(botMod.agregarRecuerdo('alya', 'alma', 'Le gusta el mate amargo').motivo, 'duplicado');
     const url = botMod.agregarRecuerdo('alya', 'alma', 'mirá https://ejemplo.com');
     assert(url.motivo === 'escaneo' && /URL/.test(url.mensaje), `el escaneo rechaza con motivo: ${JSON.stringify(url)}`);
-    for (let i = 0; i < 20; i++) botMod.agregarRecuerdo('alya', 'alma', `recuerdo largo número ${i} ${'y'.repeat(150)}`);
+    for (let i = 0; i < Math.ceil(recuerdos.TOPE_MEMORIA / 160) + 5; i++) botMod.agregarRecuerdo('alya', 'alma', `recuerdo largo número ${i} ${'y'.repeat(150)}`);
     assert.strictEqual(botMod.agregarRecuerdo('alya', 'alma', `uno más que no entra ${'z'.repeat(200)}`).motivo, 'lleno', 'tope lleno');
 
     // API.
