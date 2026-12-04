@@ -10,7 +10,7 @@ const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
 const { spawnSync } = require('node:child_process');
-const { armarHomeFalso, homeRealDelUsuario, MARCA } = require('./lib/home-falso');
+const { armarHomeFalso, homeRealDelUsuario, temporalDe, MARCA } = require('./lib/home-falso');
 const { usoTemporalNecesario } = require('./lib/mcp-client');
 const { crear } = require('./lib/control-aislacion');
 const { entornoDeTests } = require('../scripts/entorno-de-tests.js');
@@ -102,6 +102,64 @@ const tmp = (p) => { const d = fs.mkdtempSync(path.join(os.tmpdir(), p)); tempor
     c.limpiar();
     d.limpiar();
     check('limpiar() borra el home falso', !fs.existsSync(homeA));
+  });
+
+  await group('BE-188 D1: el home falso también es el temporal de la corrida', () => {
+    const marca = process.env[MARCA];
+    check('os.tmpdir() de la suite queda dentro del home falso', dentro(os.tmpdir(), marca), os.tmpdir());
+    const propio = fs.mkdtempSync(path.join(os.tmpdir(), 'be188-'));
+    check('un mkdtemp de la suite no cae en el TEMP real', dentro(propio, marca));
+    const hijo = spawnSync(process.execPath, ['-e', 'process.stdout.write(require("os").tmpdir())'], { env: process.env, encoding: 'utf8' });
+    check('ni el de un hijo', dentro(hijo.stdout, marca), hijo.stdout);
+
+    const base = { PATH: process.env.PATH, TEMP: 'C:\\real\\Temp', tmp: 'C:\\real\\Temp', TmpDir: '/real/tmp' };
+    const r = armarHomeFalso(base, { pythonReal: null });
+    temporales.push(r.home);
+    const temp = path.join(r.home, 'Temp');
+    check('TEMP, TMP y TMPDIR a <home>/Temp, que existe', r.env.TEMP === temp && r.env.TMP === temp && r.env.TMPDIR === temp && fs.existsSync(temp));
+    check('sin las claves reales con otra capitalización', !('tmp' in r.env) && !('TmpDir' in r.env));
+    check('el home se creó en el temporal de quien lo arma', mismo(path.dirname(r.home), os.tmpdir()));
+    fs.mkdirSync(path.join(temp, 'una-suite-que-no-limpia-x'));
+    r.limpiar();
+    check('limpiar() se lleva el temporal con lo que haya adentro', !fs.existsSync(temp));
+
+    const fixture = tmp('be188-temp-de-la-suite-');
+    const h = armarHomeFalso({ [MARCA]: marca, TEMP: fixture, TMP: fixture, TMPDIR: fixture });
+    check('heredado: no pisa un TEMP que la suite movió encima', h.env.TEMP === fixture && h.env.TMP === fixture && h.env.TMPDIR === fixture);
+  });
+
+  await group('BE-188: temporalDe sigue el orden de os.tmpdir()', () => {
+    check('Windows: TEMP antes que TMP', temporalDe({ TMP: 'C:\\b', TEMP: 'C:\\a' }, 'win32') === path.resolve('C:\\a'));
+    check('Windows: TMP si no hay TEMP, sin distinguir mayúsculas', temporalDe({ tmp: 'C:\\b' }, 'win32') === path.resolve('C:\\b'));
+    check('Windows ignora TMPDIR', temporalDe({ TMPDIR: 'C:\\c', TEMP: 'C:\\a' }, 'win32') === path.resolve('C:\\a'));
+    // Auditoría b2a6ab F1 — Sin TEMP ni TMP, Windows no toma TMPDIR de respaldo: cae al del proceso.
+    check('Windows ignora TMPDIR aunque falten TEMP y TMP', temporalDe({ TMPDIR: 'C:\\c' }, 'win32') === path.resolve(os.tmpdir()));
+    check('POSIX: TMPDIR primero', temporalDe({ TEMP: '/a', TMP: '/b', TMPDIR: '/c' }, 'linux') === path.resolve('/c'));
+    // Auditoría b2a6ab F2 — En POSIX las variables distinguen mayúsculas, como en os.tmpdir().
+    check('POSIX distingue mayúsculas', temporalDe({ tmpdir: '/a', TMP: '/b' }, 'linux') === path.resolve('/b'));
+    check('sin ninguna, el del proceso', temporalDe({}) === path.resolve(os.tmpdir()));
+  });
+
+  await group('BE-188: entornoDeTests arma la raíz en el temporal del hijo', () => {
+    const sinMarca = { ...process.env };
+    delete sinMarca[MARCA];
+    delete sinMarca.LAGRANGE_TESTS_AISLADOS;
+    const a = entornoDeTests(sinMarca);
+    const raiz = path.dirname(a.env.TELEGRAM_BRIDGE_DATA_DIR);
+    check('la raíz lagrange-tests-* cuelga del TEMP del hijo', mismo(path.dirname(raiz), a.env.TEMP) && path.basename(raiz).startsWith('lagrange-tests-'));
+    check('y queda dentro del home falso que arma', dentro(raiz, a.env[MARCA]));
+    const b = entornoDeTests(a.env);
+    check('evaluado desde el hijo, yaAislado lo reconoce: mismo data dir', b.env.TELEGRAM_BRIDGE_DATA_DIR === a.env.TELEGRAM_BRIDGE_DATA_DIR);
+    const sinGuarda = { ...sinMarca, TELEGRAM_BRIDGE_DATA_DIR: tmp('be188-dd-') };
+    delete sinGuarda.LAGRANGE_TESTS_HOME_CONFIG; // la de assert.js se hereda a propósito (BE-186)
+    const d = entornoDeTests(sinGuarda, { respetarDataDir: true });
+    check('con dataDir del test, la guarda va al TEMP del hijo', dentro(d.env.LAGRANGE_TESTS_HOME_CONFIG, d.env[MARCA]));
+    const homeA = a.env[MARCA];
+    const homeD = d.env[MARCA];
+    b.limpiar();
+    a.limpiar();
+    d.limpiar();
+    check('limpiar() borra home, temporal y raíz juntos', !fs.existsSync(homeA) && !fs.existsSync(raiz) && !fs.existsSync(homeD));
   });
 
   await group('keepassxc con un env sintético cae en el home falso (el origen de este plan)', () => {

@@ -14,6 +14,9 @@
  * - Python (S0 §3): en Windows, `python` es el gestor de instalaciones, que guarda sus runtimes en
  *   `%LOCALAPPDATA%\Python`. Sin ellos descarga e instala ~168 MB por corrida. Una junction a la carpeta real se lo
  *   evita; `limpiar()` la quita (sin recursión) antes de borrar el home.
+ * - BE-188 D1: `TEMP`, `TMP` y `TMPDIR` apuntan a `<home>/Temp`. Todo `mkdtemp` de una suite cae ahí y se borra con
+ *   el home, la limpie la suite o no. El propio `lagrange-home-*` se crea en el temporal de quien lo arma. La rama
+ *   heredada no los toca: valen los de la corrida, o los que la suite movió encima.
  *
  * Solo `node:fs`, `node:os` y `node:path`: lo cargan `assert.js`, `cierre.js`, `mcp-client.js`, el harness ESM del
  * bridge (con `createRequire`) y `scripts/entorno-de-tests.js` antes que cualquier módulo de producción.
@@ -25,6 +28,7 @@ const path = require('node:path');
 const MARCA = 'LAGRANGE_TESTS_HOME';
 const RAICES = ['HOME', 'USERPROFILE', 'LOCALAPPDATA', 'APPDATA'];
 const XDG = ['XDG_CONFIG_HOME', 'XDG_STATE_HOME', 'XDG_DATA_HOME'];
+const TEMPORALES = ['TEMP', 'TMP', 'TMPDIR'];
 
 /** El home del usuario según el sistema operativo, no según el env. Solo para la excepción declarada (D5). */
 function homeRealDelUsuario() {
@@ -42,6 +46,21 @@ function sinClaves(env, claves) {
 function valor(env, clave) {
   const k = Object.keys(env).find((x) => x.toUpperCase() === clave);
   return k ? String(env[k] || '').trim() : '';
+}
+
+/**
+ * BE-188 — El temporal que `os.tmpdir()` daría con este `env` (no con el del proceso), con el mismo orden que Node:
+ * en Windows `TEMP`, `TMP` (sin distinguir mayúsculas); en POSIX `TMPDIR`, `TMP`, `TEMP` (con la clave exacta). Sin
+ * ninguna, el del proceso.
+ */
+function temporalDe(env, plataforma = process.platform) {
+  const orden = plataforma === 'win32' ? ['TEMP', 'TMP'] : ['TMPDIR', 'TMP', 'TEMP'];
+  for (const k of orden) {
+    // Auditoría b2a6ab F2 — En POSIX la clave tiene que ser exacta, como la lee Node.
+    const v = plataforma === 'win32' ? valor(env, k) : String(env[k] || '').trim();
+    if (v) return path.resolve(v);
+  }
+  return path.resolve(os.tmpdir());
 }
 
 /** La carpeta real de runtimes de Python, o `null`. Solo Windows. */
@@ -66,6 +85,8 @@ function armarHomeFalso(env = process.env, { plataforma = process.platform, pyth
   const roaming = path.join(home, 'AppData', 'Roaming');
   fs.mkdirSync(local, { recursive: true });
   fs.mkdirSync(roaming, { recursive: true });
+  const temp = path.join(home, 'Temp');
+  fs.mkdirSync(temp);
 
   let enlace = null;
   const origen = pythonReal !== undefined ? pythonReal : pythonDelUsuario(env, plataforma);
@@ -76,8 +97,8 @@ function armarHomeFalso(env = process.env, { plataforma = process.platform, pyth
     } catch {}
   }
 
-  const nuevo = sinClaves(env, [...RAICES, ...XDG, MARCA]);
-  Object.assign(nuevo, { HOME: home, USERPROFILE: home, LOCALAPPDATA: local, APPDATA: roaming, [MARCA]: home });
+  const nuevo = sinClaves(env, [...RAICES, ...XDG, ...TEMPORALES, MARCA]);
+  Object.assign(nuevo, { HOME: home, USERPROFILE: home, LOCALAPPDATA: local, APPDATA: roaming, TEMP: temp, TMP: temp, TMPDIR: temp, [MARCA]: home });
   let limpio = false;
   return {
     env: nuevo,
@@ -100,11 +121,11 @@ function asegurarHomeFalso() {
   const r = armarHomeFalso(process.env);
   for (const k of Object.keys(process.env)) {
     const K = k.toUpperCase();
-    if (XDG.includes(K) || (!valor(process.env, MARCA) && RAICES.includes(K))) delete process.env[k];
+    if (XDG.includes(K) || (!valor(process.env, MARCA) && (RAICES.includes(K) || TEMPORALES.includes(K)))) delete process.env[k];
   }
   Object.assign(process.env, r.env);
   process.once('exit', r.limpiar);
   return r.home;
 }
 
-module.exports = { armarHomeFalso, asegurarHomeFalso, homeRealDelUsuario, sinClaves, MARCA };
+module.exports = { armarHomeFalso, asegurarHomeFalso, homeRealDelUsuario, sinClaves, temporalDe, MARCA };

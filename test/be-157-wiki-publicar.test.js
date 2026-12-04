@@ -106,7 +106,9 @@ async function main() {
         ...process.env,
         ...GIT_ENV,
         TEMP: tmpBase,
-        TMP: tmpBase
+        TMP: tmpBase,
+        // BE-188 (auditoría cb14f4, F1) — En POSIX `os.tmpdir()` lee primero TMPDIR, que el home falso fija.
+        TMPDIR: tmpBase
       }
     });
     return { status: r.status, stdout: String(r.stdout || ''), stderr: String(r.stderr || '') };
