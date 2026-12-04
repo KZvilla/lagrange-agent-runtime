@@ -85,9 +85,28 @@ ComfyUI; until then Ajustes lists which ones are missing and the case is lowered
 - Florence-2 needs its model (`microsoft/Florence-2-large`) in `ComfyUI\models\LLM\Florence-2-large`. The node tries to
   download it on the first run; with a recent `huggingface_hub`, get it yourself: `hf download
   microsoft/Florence-2-large --exclude pytorch_model.bin --local-dir <that folder>` (1.5 GB).
-- ComfyUI-SAM2 asks for `numpy<2`, which does not exist for Python 3.13: on a recent ComfyUI portable, its
-  requirements can break the installation. Prefer Florence-2 there.
+- **Which mask.** They complement each other. Measured on 2026-12-04 with WAI:
+  - **Florence-2** (the default) gets a small, single object right (a hair ornament, a cup). When the part comes in
+    two, it marks only one of them (one eye, one hand).
+  - **SAM 2** marks every match and big parts (both eyes, both hands, a pair of wings). It misses small objects and
+    can go past the edges (a leather jacket that also turns the skirt into leather).
+- **Installing ComfyUI-SAM2 on a recent portable (Python 3.13).**
+  - Its `requirements.txt` asks for `numpy<2`, which does not exist there. Do not install that file. Install the
+    missing packages by name instead: `python_embeded\python.exe -s -m pip install addict yapf hydra-core iopath
+    opencv-python timm`. numpy stays as it is.
+  - Models: `models\sam2\sam2.1_hiera_base_plus.pt`, `models\grounding-dino\groundingdino_swint_ogc.pth` (with its
+    `GroundingDINO_SwinT_OGC.cfg.py`) and `models\bert-base-uncased` (`config.json`, `model.safetensors`,
+    `tokenizer.json`, `tokenizer_config.json`, `vocab.txt`). The node downloads them on the first run if they are
+    missing.
+  - **With transformers 5 the node fails to load GroundingDINO.** The error is `'BertModel' object has no attribute
+    'get_extended_attention_mask'`. Until the node fixes it, add those two methods (`get_extended_attention_mask` and
+    `invert_attention_mask`) to the wrapper in `local_groundingdino/models/GroundingDINO/bertwarper.py`. The math is
+    the same: `(1 - mask) * finfo(dtype).min`, with the mask broadcast to 4 dimensions.
+- **Context (3.4.0):** the automatic SDXL templates crop the part with 2.5 times its size around it (it was 1.2). The
+  model sees enough of the image to keep the shape of what it repaints. With 1.2 it broke small parts (an ornament, a
+  hand) and redrew an eye with a different shape.
 - **Strength:** inpainting has its own (`fuerzaRetoque`, 0.9): with the 0.6 of a variation the part barely changes.
+  Lower values (0.55, 0.75) do not change a color or a material either. Measured, and kept at 0.9.
 - `comfyui.retoque` is `crop-stitch` (your main SDXL model), `fill` (Flux.1 Fill, in `comfyui.modelo_retoque`) or `no`.
 - **The zone check:** the mask comes back at 256×256. If it marks less than 0.05 % of the photo, or more than 98 %, the
   image is not used and the turn says why. Florence-2 always marks something, even when the part is not in the photo, so
