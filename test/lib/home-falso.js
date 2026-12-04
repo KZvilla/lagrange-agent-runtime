@@ -50,12 +50,14 @@ function valor(env, clave) {
 
 /**
  * BE-188 — El temporal que `os.tmpdir()` daría con este `env` (no con el del proceso), con el mismo orden que Node:
- * en Windows `TEMP`, `TMP`; en POSIX `TMPDIR`, `TMP`, `TEMP`. Sin ninguna, el del proceso.
+ * en Windows `TEMP`, `TMP` (sin distinguir mayúsculas); en POSIX `TMPDIR`, `TMP`, `TEMP` (con la clave exacta). Sin
+ * ninguna, el del proceso.
  */
 function temporalDe(env, plataforma = process.platform) {
   const orden = plataforma === 'win32' ? ['TEMP', 'TMP'] : ['TMPDIR', 'TMP', 'TEMP'];
   for (const k of orden) {
-    const v = valor(env, k);
+    // Auditoría b2a6ab F2 — En POSIX la clave tiene que ser exacta, como la lee Node.
+    const v = plataforma === 'win32' ? valor(env, k) : String(env[k] || '').trim();
     if (v) return path.resolve(v);
   }
   return path.resolve(os.tmpdir());

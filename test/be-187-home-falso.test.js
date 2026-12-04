@@ -132,7 +132,11 @@ const tmp = (p) => { const d = fs.mkdtempSync(path.join(os.tmpdir(), p)); tempor
     check('Windows: TEMP antes que TMP', temporalDe({ TMP: 'C:\\b', TEMP: 'C:\\a' }, 'win32') === path.resolve('C:\\a'));
     check('Windows: TMP si no hay TEMP, sin distinguir mayúsculas', temporalDe({ tmp: 'C:\\b' }, 'win32') === path.resolve('C:\\b'));
     check('Windows ignora TMPDIR', temporalDe({ TMPDIR: 'C:\\c', TEMP: 'C:\\a' }, 'win32') === path.resolve('C:\\a'));
+    // Auditoría b2a6ab F1 — Sin TEMP ni TMP, Windows no toma TMPDIR de respaldo: cae al del proceso.
+    check('Windows ignora TMPDIR aunque falten TEMP y TMP', temporalDe({ TMPDIR: 'C:\\c' }, 'win32') === path.resolve(os.tmpdir()));
     check('POSIX: TMPDIR primero', temporalDe({ TEMP: '/a', TMP: '/b', TMPDIR: '/c' }, 'linux') === path.resolve('/c'));
+    // Auditoría b2a6ab F2 — En POSIX las variables distinguen mayúsculas, como en os.tmpdir().
+    check('POSIX distingue mayúsculas', temporalDe({ tmpdir: '/a', TMP: '/b' }, 'linux') === path.resolve('/b'));
     check('sin ninguna, el del proceso', temporalDe({}) === path.resolve(os.tmpdir()));
   });
 
