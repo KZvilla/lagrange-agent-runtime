@@ -168,28 +168,36 @@ async function manejarEstadoBridge(args, deps = {}) {
   const mismaCopia = daemonDir ? norm(daemonDir) === norm(bridgeDir) : null;
   const enCopiaGestionada = /(\.claude|claude)\/plugins\/(cache|marketplaces)\//i.test(norm(bridgeDir) || '');
 
+  // FEAT-198 D7 — Un daemon que espera a KeePassXC todavía no tomó el lock: lo dice `arranque.json`.
+  // #355 — Ese daemon está vivo: la sección no dice «no hay proceso vivo» ni «ya no corre».
+  const arranque = botVivo ? null : leerArranque(dataDir);
+  const esperando = arranque
+    ? `⏳ el daemon (PID ${arranque.pid}) está vivo y espera KeePassXC desde ${arranque.desde || '¿?'}: ${arranque.motivo || 'sin motivo'}`
+    : null;
+  const lineaBot = () => botVivo
+    ? `✅ PID ${lock.pid} (desde ${lock.startedAt || 'desconocido'})`
+    : (esperando || '❌ no hay proceso vivo');
+
   let out = '### 🌉 Estado del Telegram Bridge\n\n';
 
   out += '**Daemon**\n';
   if (daemonTaskState) {
     out += `- Servicio (${gestorServicios}): \`${daemonTaskState}\`\n`;
-    out += `- Bot en ejecución: ${botVivo ? `✅ PID ${lock.pid} (desde ${lock.startedAt || 'desconocido'})` : '❌ no hay proceso vivo'}\n`;
+    out += `- Bot en ejecución: ${lineaBot()}\n`;
   } else if (gestorServicios) {
     out += `- Servicio (${gestorServicios}): _no registrado_ (\`npm run bridge:daemon:install\` desde un clon)\n`;
     if (botVivo) {
       out += `- Bot en ejecución: ✅ PID ${lock.pid} — arrancado a mano, no por el gestor de servicios\n`;
+    } else if (esperando) {
+      out += `- Bot en ejecución: ${esperando}\n`;
     }
   } else {
     // macOS y cualquier otra: el bridge funciona, solo que sin daemon.
     out += `- Servicio: _no hay gestor soportado en ${platform}_ (arráncalo con \`npm run bridge\`)\n`;
-    out += `- Bot en ejecución: ${botVivo ? `✅ PID ${lock.pid} (desde ${lock.startedAt || 'desconocido'})` : '❌ no hay proceso vivo'}\n`;
+    out += `- Bot en ejecución: ${lineaBot()}\n`;
   }
 
-  // FEAT-198 D7 — Un daemon que espera a KeePassXC todavía no tomó el lock: lo dice `arranque.json`.
-  const arranque = leerArranque(dataDir);
-  if (arranque) out += `- ⏳ El daemon (PID ${arranque.pid}) espera KeePassXC desde ${arranque.desde || '¿?'}: ${arranque.motivo || 'sin motivo'}.\n`;
-
-  out += `- Rol: \`${rolDaemon}\`${botVivo ? '' : ' _(del `.env`; no hay daemon vivo)_'}\n`;
+  out += `- Rol: \`${rolDaemon}\`${botVivo ? '' : arranque ? ' _(del `.env`; el daemon todavía espera KeePassXC)_' : ' _(del `.env`; no hay daemon vivo)_'}\n`;
   if (rolDaemon === 'nodo') {
     out += '- Consola web: _no aplica_ — los nodos no sirven consola (se ve desde la del servidor)\n';
     // FEAT-089 — Emparejamiento y conexión, de `nodo.json` y `enlace.json`.
@@ -210,6 +218,8 @@ async function manejarEstadoBridge(args, deps = {}) {
     // FEAT-170 — La del teléfono, por Tailscale Serve. La pista de un 403 por usuario está en /logs.
     if (web.tailnet?.url) out += `- Teléfono (Tailscale): ✅ ${web.tailnet.url} para ${web.tailnet.usuario} → 127.0.0.1:${web.tailnet.puerto} (link con \`/web\` en Telegram; si da 403, mirá \`/logs\`)\n`;
     else if (web.tailnet?.apagado) out += `- Teléfono (Tailscale): ⚠️ apagado — ${web.tailnet.apagado}\n`;
+  } else if (arranque) {
+    out += '- Consola web: ⏳ todavía no arrancó: el daemon espera KeePassXC\n';
   } else if (web) {
     out += '- Consola web: ⚠️ quedó el archivo de acceso de un daemon que ya no corre\n';
   } else {
