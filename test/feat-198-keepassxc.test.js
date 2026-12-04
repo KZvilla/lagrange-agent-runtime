@@ -437,7 +437,14 @@ export function bridgeEnvCandidates(dir) { return dir === f().bridgeDir ? f().en
       check('sin arranque.json no dice que espera', !texto.includes('espera KeePassXC'));
       fs.writeFileSync(path.join(data, 'arranque.json'), JSON.stringify({ estado: 'esperando-keepassxc', pid: process.pid, desde: '2026-11-17T10:00:00Z', motivo: 'la base de KeePassXC está bloqueada: desbloqueala' }));
       const texto2 = (await manejarEstadoBridge({}, deps)).content[0].text;
-      check('con arranque.json de un PID vivo: «espera KeePassXC» y el motivo', texto2.includes(`El daemon (PID ${process.pid}) espera KeePassXC`) && texto2.includes('desbloqueala'));
+      check('con arranque.json de un PID vivo: «espera KeePassXC» y el motivo', texto2.includes(`el daemon (PID ${process.pid}) está vivo y espera KeePassXC`) && texto2.includes('desbloqueala'));
+      // #355 — El resto de la sección Daemon no lo contradice.
+      check('#355: el bot en ejecución es el PID que espera, no «no hay proceso vivo»',
+        texto2.includes(`- Bot en ejecución: ⏳ el daemon (PID ${process.pid})`) && !texto2.includes('no hay proceso vivo'));
+      check('#355: el rol no dice «no hay daemon vivo»', texto2.includes('el daemon todavía espera KeePassXC') && !texto2.includes('no hay daemon vivo'));
+      check('#355: la consola todavía no arrancó (no «ya no corre» ni «apagada»)',
+        texto2.includes('Consola web: ⏳ todavía no arrancó') && !texto2.includes('ya no corre') && !texto2.includes('_apagada_'));
+      check('#355: sin arranque.json, «no hay daemon vivo» como antes', texto.includes('no hay daemon vivo'));
       fs.writeFileSync(path.join(data, 'arranque.json'), JSON.stringify({ estado: 'esperando-keepassxc', pid: 999999999, motivo: 'x' }));
       check('de un PID muerto se descarta', leerArranque(data) === null);
     } finally {
