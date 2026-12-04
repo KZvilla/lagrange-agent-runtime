@@ -19,7 +19,7 @@ const fs = require('fs');
 const os = require('os');
 const path = require('path');
 // BE-187 — Los hijos tampoco tienen home real (HOME, USERPROFILE, LOCALAPPDATA y APPDATA en un temporal).
-const { armarHomeFalso, sinClaves, MARCA: MARCA_HOME } = require('../test/lib/home-falso.js');
+const { armarHomeFalso, sinClaves, temporalDe, MARCA: MARCA_HOME } = require('../test/lib/home-falso.js');
 
 const VARIABLES_DE_SESION = ['CLAUDE_CODE_SESSION_ID', 'CLAUDE_PID'];
 const XDG = ['XDG_CONFIG_HOME', 'XDG_STATE_HOME', 'XDG_DATA_HOME'];
@@ -32,7 +32,9 @@ function yaAislado(env) {
   const dir = String(env.TELEGRAM_BRIDGE_DATA_DIR || '');
   const raiz = path.dirname(dir);
   return path.basename(dir) === 'antigravity-telegram-bridge'
-    && path.dirname(raiz) === path.resolve(os.tmpdir())
+    // BE-188 — Contra el temporal de `env`, no el del proceso que pregunta: gates arma la raíz en el temporal del home
+    // de la corrida, que es el que ven sus hijos.
+    && path.dirname(raiz) === temporalDe(env)
     && path.basename(raiz).startsWith('lagrange-tests-')
     && fs.existsSync(dir)
     // BE-187 — Y con su home falso: un entorno aislado sin él se vuelve a armar.
@@ -79,7 +81,8 @@ function entornoDeTests(env = process.env, { respetarDataDir = false } = {}) {
     hijo.TELEGRAM_BRIDGE_DATA_DIR = propio;
     if (homeConfigHeredado) return { env: hijo, limpiar: homeFalso.limpiar };
     // Auditoría a66cea F1 — El `dataDir` es del test: el directorio de la guarda va aparte y se borra en `limpiar`.
-    const propioHome = fs.mkdtempSync(path.join(os.tmpdir(), 'lagrange-home-config-'));
+    // BE-188 — En el temporal del hijo (el del home de la corrida), que se borra con él.
+    const propioHome = fs.mkdtempSync(path.join(temporalDe(hijo), 'lagrange-home-config-'));
     hijo.LAGRANGE_TESTS_HOME_CONFIG = propioHome;
     return {
       env: hijo,
@@ -90,7 +93,8 @@ function entornoDeTests(env = process.env, { respetarDataDir = false } = {}) {
     };
   }
   // Con el mismo nombre final que el real: hay tests que lo muestran o lo buscan.
-  const raiz = fs.mkdtempSync(path.join(os.tmpdir(), 'lagrange-tests-'));
+  // BE-188 — En el temporal del hijo, el mismo contra el que `yaAislado` lo compara desde adentro.
+  const raiz = fs.mkdtempSync(path.join(temporalDe(hijo), 'lagrange-tests-'));
   const dir = path.join(raiz, 'antigravity-telegram-bridge');
   fs.mkdirSync(dir);
   hijo.TELEGRAM_BRIDGE_DATA_DIR = dir;
