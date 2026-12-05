@@ -104,20 +104,24 @@ const ABRE_CAMBIO = String.raw`^\s*(?:(?:y|ahora|bien|dale|ok|bueno|listo|entonc
 const PUEDES = String.raw`\b(?:puedes|podes|podrias|podras|quiero que|vamos a)\s+`;
 // Que lo que sigue no sea un objeto de texto («retocá el texto del mail», «generá un resumen», «puedes generar el informe»).
 const SIN_TEXTO = String.raw`(?!\s*(?:me\s+)?(?:(?:el|la|los|las|un|una|unos|unas|otro|otra|este|esta)\s+)?(?:\w+\s+)?${DE_TEXTO}\b)`;
+// Un comentario en pasado («retocamos la taza y quedó genial») no es un pedido.
+const NO_PASADO = String.raw`(?!.*\b(?:quedo|quedaron|salio|salieron|funciono|anduvo)\b)`;
 const CAMBIOS = [
-  new RegExp(String.raw`\bretoc(?:a|as|an|ala|alo|ale|ales|ar|arla|arlo|arle|ame|amos|emos|ues|uen)\b` + SIN_TEXTO, 'g'),
+  // Sin «retoques/retoquen»: también es el sustantivo («los retoques quedaron bien»); «quiero que retoques» va aparte.
+  new RegExp(String.raw`\bretoc(?:a|as|an|ala|alo|ale|ales|ar|arla|arlo|arle|ame|amos|emos)\b` + NO_PASADO + SIN_TEXTO, 'g'),
   new RegExp(ABRE_CAMBIO + String.raw`(?:edit(?:a|ala|alo|ale|ales|emos)|gener(?:a|ala|alo|emos))\b` + SIN_TEXTO, 'g'),
   new RegExp(String.raw`\bedit(?:a|ala|alo|ale|ales|emos)\s+(?:la|el|los|las|esta|este|#)` + SIN_TEXTO, 'g'),
   // `gener…` en medio de la cláusula, solo con clítico («con la #29 generala de nuevo»): «esto genera la duda» no pide.
-  new RegExp(String.raw`\bgener(?:ala|alo|ale|ales|amela|amelo)\b` + SIN_TEXTO, 'g'),
+  // Sin «generales»: es el adjetivo («las líneas generales»).
+  new RegExp(String.raw`\bgener(?:ala|alo|ale|amela|amelo)\b` + SIN_TEXTO, 'g'),
   new RegExp(PUEDES + String.raw`(?:generar|generarla|generarlo|editar|editarla|editarlo|retocar|retocarla|retocarlo)\b` + SIN_TEXTO, 'g'),
   // «cambiamos» también es pasado: no si la cláusula sigue con «quedó/salió/funcionó/anduvo».
-  new RegExp(String.raw`\bcambi(?:amos|emos|alo|ala|ales)\b(?!\s+(?:de|el|la)\s+(?:tema|idea|plan)\b)(?!.*\b(?:quedo|salio|funciono|anduvo)\b)` + SIN_TEXTO, 'g'),
+  new RegExp(String.raw`\bcambi(?:amos|emos|alo|ala|ales)\b(?!\s+(?:de|el|la)\s+(?:tema|idea|plan)\b)` + NO_PASADO + SIN_TEXTO, 'g'),
   new RegExp(String.raw`\bcambia(?=\s+(?:el|la|los|las)\b)(?!\s+(?:el|la|los|las)\s+(?:tema|idea|plan|nombre|archivo)\b)` + SIN_TEXTO, 'g'),
   // La frase de color, solo al abrir la cláusula («…, que sea de color roja»): «me encanta que sea de color rojo» no pide.
   // Sin «esté»: sin acentos es «este» («este color me encanta»).
   /^\s*(?:(?:y|ahora|bien|que)\s+)*(?:sea|sean|quede|queden)\s+(?:de\s+)?color\b/g,
-  new RegExp(String.raw`\bcoloc(?:a|ale|ala|alo|ar|arle|arla|arlo|amos|emos)\b` + SIN_TEXTO, 'g'),
+  new RegExp(String.raw`\bcoloc(?:a|ale|ala|alo|ar|arle|arla|arlo|amos|emos)\b` + NO_PASADO + SIN_TEXTO, 'g'),
   new RegExp(String.raw`\bquiero que (?:me |te )?(?:la |lo |le )?(?:retoques|edites|generes)\b` + SIN_TEXTO, 'g'),
   // «¿me retocás la taza?», «¿me editás la foto?».
   new RegExp(String.raw`\bme (?:la |lo )?(?:retocas|editas|generas)\b` + SIN_TEXTO, 'g'),

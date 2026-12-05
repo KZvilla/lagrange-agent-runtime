@@ -480,7 +480,7 @@ async function main() {
     const e4 = guionAgy(['<alma>\nbuscar-web: cuidados del potus\n</alma>', 'Listo.'], { conversationId: 'conv-web-233' });
     const base233 = () => ({ ruta: path.join(home, 'base-233.png'), externo: false, segura: true });
     const t4 = await charla.charlar({ clave: 'alya', texto: 'buscá los cuidados del potus y retocá la taza, que sea de color roja', agyBin: 'agy', ejecutar: e4, homeDir: home, env, mediador: alcanza, contextoMotor: ctxWeb, opciones: { fresco: true, herramientas: ['web'], puedePedirImagen: true, ultimaImagen: base233 } });
-    check('233: la pasada 1 ofreció las líneas y la 2 no', /imagen-desde-anterior:/.test(e4.prompt(0)) && /En este hilo no podés hacer imágenes/.test(e4.prompt(1)));
+    check('233: la pasada 1 ofreció las líneas (con el recordatorio) y la 2 no', /imagen-desde-anterior:/.test(e4.prompt(0)) && /El usuario te pide una imagen en este mensaje/.test(e4.prompt(0)) && /En este hilo no podés hacer imágenes/.test(e4.prompt(1)));
     check('233: sin línea en la pasada 2, sin aviso', t4.ok && t4.imagenRechazo === null, JSON.stringify(t4.imagenRechazo));
   });
 
