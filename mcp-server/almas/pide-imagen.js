@@ -93,5 +93,41 @@ function pideImagen(texto, { respondeImagen = false, usarUltima = false } = {}) 
   return false;
 }
 
+/*
+ * FEAT-233 (D1) — Un pedido de cambio sobre una imagen que ya está, con los verbos que `pideImagen` no cuenta. Solo vale
+ * con una base (la foto del turno o la última del hilo) y solo para el recordatorio y el aviso `no-pedida`: nunca decide
+ * si un hilo con contenido de afuera puede hacer una imagen (eso sigue siendo `pideImagen`, estricto). Medido en S0
+ * (2026-12-04): los 11 pedidos de la tanda de Alya, de 2 a 11; sobre 364 mensajes reales, ningún falso positivo.
+ */
+const ABRE_CAMBIO = String.raw`^\s*(?:(?:y|ahora|bien|dale|ok|bueno|listo|entonces|si|porfa|por favor)\s+)*`;
+const PUEDES = String.raw`\b(?:puedes|podes|podrias|podras|quiero que|vamos a)\s+`;
+// Que lo que sigue no sea un objeto de texto («retocá el texto del mail», «generá un resumen», «puedes generar el informe»).
+const SIN_TEXTO = String.raw`(?!\s*(?:me\s+)?(?:(?:el|la|los|las|un|una|unos|unas|otro|otra|este|esta)\s+)?(?:\w+\s+)?${DE_TEXTO}\b)`;
+const CAMBIOS = [
+  new RegExp(String.raw`\bretoc(?:a|ala|alo|ale|ales|ar|arla|arlo|arle|ame|amos|emos|ues|uen)\b` + SIN_TEXTO, 'g'),
+  new RegExp(ABRE_CAMBIO + String.raw`(?:edit(?:a|ala|alo|ale|ales|emos)|gener(?:a|ala|alo|emos))\b` + SIN_TEXTO, 'g'),
+  new RegExp(String.raw`\bedit(?:a|ala|alo|ale|ales|emos)\s+(?:la|el|los|las|esta|este|#)` + SIN_TEXTO, 'g'),
+  new RegExp(PUEDES + String.raw`(?:generar|generarla|generarlo|editar|editarla|editarlo|retocar|retocarla|retocarlo)\b` + SIN_TEXTO, 'g'),
+  // «cambiamos» también es pasado: no si la cláusula sigue con «quedó/salió/funcionó/anduvo».
+  new RegExp(String.raw`\bcambi(?:amos|emos|alo|ala|ales)\b(?!\s+de\s+(?:tema|idea|plan))(?!.*\b(?:quedo|salio|funciono|anduvo)\b)` + SIN_TEXTO, 'g'),
+  new RegExp(String.raw`\bcambia(?=\s+(?:el|la|los|las)\b)(?!\s+(?:el|la|los|las)\s+(?:tema|idea|plan|nombre|archivo)\b)` + SIN_TEXTO, 'g'),
+  // La frase de color, solo al abrir la cláusula («…, que sea de color roja»): «me encanta que sea de color rojo» no pide.
+  // Sin «esté»: sin acentos es «este» («este color me encanta»).
+  /^\s*(?:(?:y|ahora|bien|que)\s+)*(?:sea|sean|quede|queden)\s+(?:de\s+)?color\b/g,
+  new RegExp(String.raw`\bcoloc(?:a|ale|ala|alo|ar|arle|arla|arlo|amos|emos)\b` + SIN_TEXTO, 'g'),
+  new RegExp(String.raw`\bquiero que (?:me |te )?(?:la |lo |le )?(?:retoques|edites|generes)\b` + SIN_TEXTO, 'g'),
+  // «¿me retocás la taza?», «¿me editás la foto?».
+  new RegExp(String.raw`\bme (?:la |lo )?(?:retocas|editas|generas)\b` + SIN_TEXTO, 'g'),
+  /\b(?:hace|haceme|hagamos|dame|genera|generame)\s+(?:una|otra)\s+edicion\b/g
+];
+
+/** `true` si alguna cláusula pide un cambio sin una negación antes. */
+function pideCambio(texto) {
+  for (const c of clausulas(texto)) {
+    for (const re of CAMBIOS) for (const m of c.matchAll(re)) if (!NEGACION.test(c.slice(0, m.index))) return true;
+  }
+  return false;
+}
+
 // FEAT-226 — `NEGACION` también la usa el refinador para las LoRAs y plantillas negadas en el mensaje.
-module.exports = { pideImagen, normalizar, NEGACION };
+module.exports = { pideImagen, pideCambio, normalizar, NEGACION };
