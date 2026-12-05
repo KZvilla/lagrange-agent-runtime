@@ -426,12 +426,11 @@ function cortarZona(zona) {
  * espacio. `rating` no está: la pide la consigna.
  */
 const ESCENA_EXACTA = new Set(['still life', 'close up', '1girl', '1boy', '2girls', '2boys', 'solo', 'bg']);
-// Una frase larga que nombra el fondo («a red cup on a white background», prosa en un perfil de etiquetas) no sale entera:
-// también describe la parte, y el prompt caería a la zona (auditoría I1, F5). Solo una etiqueta corta, de hasta 4 palabras.
-const esEscena = (k) => {
-  const t = String(k || '').replace(/[-_]/g, ' ').replace(/\s+/g, ' ').trim();
-  return (/background|scenery/.test(t) && t.split(' ').length <= 4) || ESCENA_EXACTA.has(t);
-};
+const normaEscena = (k) => String(k || '').replace(/[-_]/g, ' ').replace(/\s+/g, ' ').trim();
+const esEscena = (k) => { const t = normaEscena(k); return /background|scenery/.test(t) || ESCENA_EXACTA.has(t); };
+// Si sacar todo dejaría el prompt vacío, una frase larga que nombra el fondo («a red cup on a white background», prosa en
+// un perfil de etiquetas) queda: también describe la parte, y si no el prompt caería a la zona (auditoría I1, F5; I2, F1).
+const esEscenaCorta = (k) => { const t = normaEscena(k); return (/background|scenery/.test(t) && t.split(' ').length <= 4) || ESCENA_EXACTA.has(t); };
 
 /**
  * FEAT-234 (S3) — Un retoque con D1 y D2 aplicadas: `{ zona, prompt, sacado }`. `estilo`: el del perfil del retoque (D2 solo
@@ -448,7 +447,8 @@ function limpiarRetoque(o, { estilo = 'etiquetas' } = {}) {
   const crudo = texto(o.prompt) || texto(o.instruccion);
   let prompt = crudo;
   if (estilo === 'etiquetas' && crudo) {
-    const f = perfilesLib.filtrarEtiquetas(crudo, esEscena);
+    let f = perfilesLib.filtrarEtiquetas(crudo, esEscena);
+    if (!f.texto) f = perfilesLib.filtrarEtiquetas(crudo, esEscenaCorta);
     if (f.sacadas.length) {
       sacado.prompt = f.sacadas;
       const instruccion = texto(o.prompt) ? perfilesLib.filtrarEtiquetas(texto(o.instruccion), esEscena).texto : '';
