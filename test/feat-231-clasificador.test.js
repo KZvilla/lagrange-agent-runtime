@@ -263,6 +263,18 @@ async function main() {
     check('sin motivo, el paréntesis igual', sinMotivo.logs.some((m) => /el clasificador eligió edicion \(sin motivo\)$/.test(m)));
   });
 
+  await group('D3 — el clasificador real en la cola (auditoría, F4)', async () => {
+    const vistas = [];
+    const vision = { async llamar(o) { vistas.push(o.modo); return o.modo === 'clasificar' ? { ok: true, texto: json({ caso: 'edicion', cambio: '', motivo: 'conserva la cara' }) } : { ok: false }; } };
+    const logs = [];
+    const ref = refinador();
+    const id = nuevaTarea();
+    const cola = crearColaImagenes({ registro, proveedor: (p) => (p === 'comfyui' ? prov('comfyui') : null), leerConfig: () => config(), refinador: ref, vision, manual: () => false, catalogoDe: async () => null, catalogoEnCache: () => null, log: (m) => logs.push(m), env: process.env, dirAdjuntos: () => adjuntos, taller: { flujosElegibles: () => [], preparar() {}, fallo() {} } });
+    cola.encolar({ tareaId: id, clave, pedido: 'la misma de noche', mensaje: 'otra igual pero de noche', desdeFoto: true, baseFija: true, foto: { ruta: foto, segura: true } });
+    await hasta(() => entrada(id) && entrada(id).estado !== 'generando');
+    check('el módulo real llama a la visión en modo clasificar y el refinador recibe el caso', vistas.includes('clasificar') && ref.vistos.length === 1 && ref.vistos[0].caso === 'edicion' && logs.some((m) => /el clasificador eligió edicion \(conserva la cara\)/.test(m)), `${vistas.join()} | ${logs.join(' | ')}`);
+  });
+
   await group('D6 — si el clasificador falla, elige el refinador', async () => {
     const nulo = await corrida({ k: clasificadorQue((o) => { o.log('OpenCode Go rechazó el pedido (500)'); return null; }) });
     check('null: el refinador sin caso, con la consigna completa', nulo.ref.vistos.length === 1 && nulo.ref.vistos[0].caso === undefined);
