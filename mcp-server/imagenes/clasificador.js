@@ -34,6 +34,8 @@ const CONSIGNA = Object.freeze([
   'Sacar algo de la foto es edicion, aunque se vea.',
   '«otra», «otra vez» o «repetila» sin ningún cambio pedido son variacion leve, salvo que el usuario rechace la imagen («no me convence», «no me gusta», «probá de nuevo»): ahí es variacion medio, o nueva si no hay que partir de la foto.',
   'Con una foto que vino con el mensaje, poner al asistente u otro personaje en una escena distinta es nueva.',
+  // FEAT-234 (D1) — Sin descripción, la foto de partida se leía como ausente y salía `nueva` (la #129).
+  'Si hay foto de partida y el asistente parte de ella, nueva no corresponde: elegí entre edicion, retoque y variacion.',
   'Respondé SOLO un objeto JSON: {"caso": "nueva|edicion|retoque|variacion", "cambio": "leve|medio|fuerte|", "motivo": "<hasta 15 palabras>"}.'
 ].join('\n'));
 

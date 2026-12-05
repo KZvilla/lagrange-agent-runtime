@@ -37,6 +37,8 @@ const WAI = 'WAI-Nsfw-Illustrious-17.safetensors';
 const PONY = 'ponyDiffusionV6XL.safetensors';
 const CANDIDATOS = [{ archivo: WAI, para: 'anime' }, { archivo: PONY, para: 'pony' }];
 const json = (o) => JSON.stringify(o);
+/** FEAT-234 D1 — La línea entera, con las alternativas. */
+const LINEA_D1 = 'Si hay foto de partida y el asistente parte de ella, nueva no corresponde: elegí entre edicion, retoque y variacion.';
 /** Una visión falsa que responde `texto` y anota cada llamada. */
 const visionQue = (r) => ({ vistas: [], async llamar(o) { this.vistas.push(o); return typeof r === 'function' ? r(o) : r; } });
 
@@ -231,11 +233,11 @@ async function main() {
   /** Un refinador falso que anota lo que recibe y devuelve una edición (o lo que pida el caso fijo). */
   const refinador = () => ({ vistos: [], async refinar(o) { this.vistos.push(o); const caso = o.caso || 'variacion'; return { ...R.sanear({ caso, prompt: 'x', instruccion: caso === 'edicion' ? 'make it night' : '' }, { disponibles: o.disponibles, desdeFoto: o.desdeFoto, base: o.base, caso: o.caso, casoPedido: o.casoPedido, cambio: o.cambio }), refinado: true }; }, sinRefinar: R.sinRefinar });
   const clasificadorQue = (salida) => ({ vistos: [], async clasificar(o) { this.vistos.push(o); return typeof salida === 'function' ? salida(o) : salida; } });
-  const corrida = async ({ cfg = config(), k = clasificadorQue({ caso: 'edicion', cambio: '', motivo: 'conserva la cara' }), job = {} } = {}) => {
+  const corrida = async ({ cfg = config(), k = clasificadorQue({ caso: 'edicion', cambio: '', motivo: 'conserva la cara' }), job = {}, taller = { flujosElegibles: () => [], preparar() {}, fallo() {} } } = {}) => {
     const logs = [];
     const ref = refinador();
     const id = nuevaTarea();
-    const cola = crearColaImagenes({ registro, proveedor: (p) => (p === 'comfyui' ? prov('comfyui') : null), leerConfig: () => cfg, refinador: ref, clasificador: k, vision: { llamar: async () => ({ ok: false }) }, manual: () => false, catalogoDe: async () => null, catalogoEnCache: () => null, log: (m) => logs.push(m), env: process.env, dirAdjuntos: () => adjuntos, taller: { flujosElegibles: () => [], preparar() {}, fallo() {} } });
+    const cola = crearColaImagenes({ registro, proveedor: (p) => (p === 'comfyui' ? prov('comfyui') : null), leerConfig: () => cfg, refinador: ref, clasificador: k, vision: { llamar: async () => ({ ok: false }) }, manual: () => false, catalogoDe: async () => null, catalogoEnCache: () => null, log: (m) => logs.push(m), env: process.env, dirAdjuntos: () => adjuntos, taller });
     cola.encolar({ tareaId: id, clave, pedido: 'la misma de noche', mensaje: 'otra igual pero de noche', desdeFoto: true, baseFija: true, foto: { ruta: foto, segura: true }, ...job });
     await hasta(() => entrada(id) && entrada(id).estado !== 'generando');
     return { logs, k, ref, e: entrada(id) };
@@ -283,6 +285,47 @@ async function main() {
     check('ningún caso disponible: elige el refinador, y el log no dice que falló', nada.k.vistos.length === 1 && nada.ref.vistos.length === 1 && nada.ref.vistos[0].caso === undefined && nada.logs.some((m) => /eligió edicion \(m\), pero ningún caso está disponible; elige el refinador/.test(m)) && !nada.logs.some((m) => /sin clasificador/.test(m)), nada.logs.join(' | '));
     const cancel = await corrida({ k: clasificadorQue({ cancelado: true }) });
     check('cancelado: no refina', cancel.ref.vistos.length === 0 && cancel.e.estado !== 'lista');
+  });
+
+  // ------------------------------------------------------------------ FEAT-234 S1: nueva con base fija (la #129)
+  await group('FEAT-234 D1 — la consigna: con foto de partida, nueva no corresponde', async () => {
+    const lineas = K.CONSIGNA.split('\n');
+    const i = lineas.indexOf(LINEA_D1);
+    check('la línea está, justo antes de la del JSON', i >= 0 && i === lineas.length - 2 && lineas[i + 1].startsWith('Respondé SOLO un objeto JSON'));
+  });
+
+  await group('FEAT-234 D2 — con base fija, el nueva del clasificador se descarta', async () => {
+    const nueva = () => clasificadorQue({ caso: 'nueva', cambio: '', motivo: 'Sin foto de partida, no hay imagen que editar' });
+    const fija = await corrida({ k: nueva() });
+    check('el refinador recibe el trabajo sin caso (elige él)', fija.k.vistos.length === 1 && fija.ref.vistos.length === 1 && fija.ref.vistos[0].caso === undefined && fija.ref.vistos[0].casoPedido === undefined, json(fija.ref.vistos[0] && { caso: fija.ref.vistos[0].caso, casoPedido: fija.ref.vistos[0].casoPedido }));
+    check('el log dice que se descartó, y no que corre una variación', fija.logs.some((m) => /el clasificador eligió nueva con base fija \(Sin foto de partida, no hay imagen que editar\); se descarta y elige el refinador$/.test(m)) && !fija.logs.some((m) => /corre variacion/.test(m)), fija.logs.join(' | '));
+    check('la imagen sale igual (no queda en error)', fija.e && fija.e.estado === 'lista', json(fija.e && { estado: fija.e.estado, codigo: fija.e.codigo }));
+
+    const preparados = [];
+    const taller = { flujosElegibles: () => [], preparar(p) { preparados.push(p); return { ok: true }; }, fallo() {} };
+    const enTaller = await corrida({ k: nueva(), job: { destino: 'taller' }, taller });
+    check('con destino taller, lo mismo: sin caso y el log', enTaller.ref.vistos.length === 1 && enTaller.ref.vistos[0].caso === undefined && enTaller.logs.some((m) => /nueva con base fija .*; se descarta y elige el refinador$/.test(m)), enTaller.logs.join(' | '));
+    check('y el preparado llega al taller', preparados.length === 1, json(preparados.length));
+
+    const opcional = await corrida({ k: nueva(), job: { baseFija: false, fotoOpcional: true } });
+    check('con fotoOpcional, nueva pasa como siempre', opcional.k.vistos[0].base === 'opcional' && opcional.ref.vistos.length === 1 && opcional.ref.vistos[0].caso === 'nueva' && opcional.ref.vistos[0].casoPedido === 'nueva' && !opcional.logs.some((m) => /se descarta/.test(m)), json(opcional.ref.vistos[0] && { caso: opcional.ref.vistos[0].caso, casoPedido: opcional.ref.vistos[0].casoPedido }) + ' | ' + opcional.logs.join(' | '));
+
+    const edicion = await corrida();
+    check('con base fija y edicion, igual que antes', edicion.ref.vistos[0].caso === 'edicion' && edicion.ref.vistos[0].casoPedido === 'edicion' && !edicion.logs.some((m) => /se descarta/.test(m)));
+  });
+
+  await group('FEAT-234 D2 — con el clasificador real: la entrada de la #129', async () => {
+    const vistas = [];
+    const vision = { async llamar(o) { vistas.push(o); return o.modo === 'clasificar' ? { ok: true, texto: json({ caso: 'nueva', cambio: '', motivo: 'no hay foto' }) } : { ok: false }; } };
+    const logs = [];
+    const ref = refinador();
+    const id = nuevaTarea();
+    const cola = crearColaImagenes({ registro, proveedor: (p) => (p === 'comfyui' ? prov('comfyui') : null), leerConfig: () => config(), refinador: ref, vision, manual: () => false, catalogoDe: async () => null, catalogoEnCache: () => null, log: (m) => logs.push(m), env: process.env, dirAdjuntos: () => adjuntos, taller: { flujosElegibles: () => [], preparar() {}, fallo() {} } });
+    cola.encolar({ tareaId: id, clave, pedido: 'las dos manos con cinco dedos, el resto de la escena sin cambios', mensaje: 'procede con tu plan/prompt, genera la imagen', desdeFoto: true, baseFija: true, foto: { ruta: foto, segura: true } });
+    await hasta(() => entrada(id) && entrada(id).estado !== 'generando');
+    const k = vistas.find((o) => o.modo === 'clasificar');
+    check('el clasificador recibe la foto de partida sin descripción y la consigna con D1', k && /Foto de partida \(el asistente parte de ella\): \(sin descripción\)/.test(k.partes.texto) && k.sistema === K.CONSIGNA && k.sistema.split('\n').includes(LINEA_D1), k && k.partes.texto);
+    check('y su nueva se descarta: el refinador elige', ref.vistos.length === 1 && ref.vistos[0].caso === undefined && logs.some((m) => /nueva con base fija \(no hay foto\); se descarta y elige el refinador$/.test(m)), logs.join(' | '));
   });
 
   // ------------------------------------------------------------------ D8: el ajuste
