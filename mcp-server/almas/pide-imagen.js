@@ -99,17 +99,20 @@ function pideImagen(texto, { respondeImagen = false, usarUltima = false } = {}) 
  * si un hilo con contenido de afuera puede hacer una imagen (eso sigue siendo `pideImagen`, estricto). Medido en S0
  * (2026-12-04): los 11 pedidos de la tanda de Alya, de 2 a 11; sobre 364 mensajes reales, ningún falso positivo.
  */
-const ABRE_CAMBIO = String.raw`^\s*(?:(?:y|ahora|bien|dale|ok|bueno|listo|entonces|si|porfa|por favor)\s+)*`;
+// Al abrir la cláusula, también después de nombrar la imagen: «sobre la #29 generá la variante de noche».
+const ABRE_CAMBIO = String.raw`^\s*(?:(?:y|ahora|bien|dale|ok|bueno|listo|entonces|si|porfa|por favor)\s+)*(?:(?:sobre|con|desde|en)\s+(?:la|el)\s+(?:imagen\s+)?#\d+\s+)?`;
 const PUEDES = String.raw`\b(?:puedes|podes|podrias|podras|quiero que|vamos a)\s+`;
 // Que lo que sigue no sea un objeto de texto («retocá el texto del mail», «generá un resumen», «puedes generar el informe»).
 const SIN_TEXTO = String.raw`(?!\s*(?:me\s+)?(?:(?:el|la|los|las|un|una|unos|unas|otro|otra|este|esta)\s+)?(?:\w+\s+)?${DE_TEXTO}\b)`;
 const CAMBIOS = [
-  new RegExp(String.raw`\bretoc(?:a|ala|alo|ale|ales|ar|arla|arlo|arle|ame|amos|emos|ues|uen)\b` + SIN_TEXTO, 'g'),
+  new RegExp(String.raw`\bretoc(?:a|as|an|ala|alo|ale|ales|ar|arla|arlo|arle|ame|amos|emos|ues|uen)\b` + SIN_TEXTO, 'g'),
   new RegExp(ABRE_CAMBIO + String.raw`(?:edit(?:a|ala|alo|ale|ales|emos)|gener(?:a|ala|alo|emos))\b` + SIN_TEXTO, 'g'),
   new RegExp(String.raw`\bedit(?:a|ala|alo|ale|ales|emos)\s+(?:la|el|los|las|esta|este|#)` + SIN_TEXTO, 'g'),
+  // `gener…` en medio de la cláusula, solo con clítico («con la #29 generala de nuevo»): «esto genera la duda» no pide.
+  new RegExp(String.raw`\bgener(?:ala|alo|ale|ales|amela|amelo)\b` + SIN_TEXTO, 'g'),
   new RegExp(PUEDES + String.raw`(?:generar|generarla|generarlo|editar|editarla|editarlo|retocar|retocarla|retocarlo)\b` + SIN_TEXTO, 'g'),
   // «cambiamos» también es pasado: no si la cláusula sigue con «quedó/salió/funcionó/anduvo».
-  new RegExp(String.raw`\bcambi(?:amos|emos|alo|ala|ales)\b(?!\s+de\s+(?:tema|idea|plan))(?!.*\b(?:quedo|salio|funciono|anduvo)\b)` + SIN_TEXTO, 'g'),
+  new RegExp(String.raw`\bcambi(?:amos|emos|alo|ala|ales)\b(?!\s+(?:de|el|la)\s+(?:tema|idea|plan)\b)(?!.*\b(?:quedo|salio|funciono|anduvo)\b)` + SIN_TEXTO, 'g'),
   new RegExp(String.raw`\bcambia(?=\s+(?:el|la|los|las)\b)(?!\s+(?:el|la|los|las)\s+(?:tema|idea|plan|nombre|archivo)\b)` + SIN_TEXTO, 'g'),
   // La frase de color, solo al abrir la cláusula («…, que sea de color roja»): «me encanta que sea de color rojo» no pide.
   // Sin «esté»: sin acentos es «este» («este color me encanta»).
