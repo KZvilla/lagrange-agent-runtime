@@ -426,7 +426,12 @@ function sanear(o, { disponibles, candidatos = null, desdeFoto = false, base = n
   // FEAT-218 — El modelo: la clave que eligió el refinador entre los candidatos. Si el elegido no puede el caso pedido y
   // el fijo sí, va el fijo sin bajar el caso (un retoque no se vuelve variación porque el elegido no retoca).
   const clave = texto(o.modelo).toLowerCase();
-  const elegido = candidatos && clave ? candidatos.find((c) => c.clave === clave) || null : null;
+  let elegido = candidatos && clave ? candidatos.find((c) => c.clave === clave) || null : null;
+  // FEAT-231 (auditoría, F2) — Un caso fijo que solo puede un candidato: si el refinador no eligió uno que lo pueda, va el
+  // primero que sí (si no, el caso bajaría sobre el fijo aunque el clasificador lo haya dejado disponible).
+  if (CASOS.includes(fijo) && Array.isArray(candidatos) && !casos.estaDisponible(disponibles, fijo) && !(elegido && elegido.puede.includes(fijo))) {
+    elegido = candidatos.find((c) => c.puede.includes(fijo)) || elegido;
+  }
   let usar = disponibles;
   let conElegido = false;
   if (elegido) {

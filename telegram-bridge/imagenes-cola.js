@@ -357,11 +357,12 @@ export function crearColaImagenes({
         const k = await clasificador.clasificar({ mensaje: job.mensaje, pedido: job.pedido, foto: job.foto, base, signal, vision, registrarUso, clave: job.clave, origen: job.origen, log: (m) => { motivo = m; } });
         if ((k && k.cancelado) || signal.aborted) return error(job, job.codigoCorte || 'cancelada');
         const corre = k ? casosLib.casoQueCorre(k.caso, disponibles, candidatos, { base: base === 'fija' }) : null;
-        if (k && !corre) motivo = `ningún caso disponible para ${k.caso}`;
+        const eligio = k ? `el clasificador eligió ${k.caso}${k.cambio ? `/${k.cambio}` : ''} (${k.motivo || 'sin motivo'})` : '';
         if (corre) {
           elegido = { caso: corre, casoPedido: base === 'fija' && k.caso === 'nueva' ? 'variacion' : k.caso, cambio: k.cambio || null };
-          log(`[imagenes] ${job.tareaId}/${job.n}: el clasificador eligió ${k.caso}${k.cambio ? `/${k.cambio}` : ''}${corre !== k.caso ? ` (corre ${corre})` : ''}${k.motivo ? ` (${k.motivo})` : ''}`);
-        } else log(`[imagenes] ${job.tareaId}/${job.n}: sin clasificador (${String(motivo || 'sin motivo').slice(0, 200)}); elige el refinador`);
+          log(`[imagenes] ${job.tareaId}/${job.n}: ${eligio}${corre !== k.caso ? `; corre ${corre}, que sí está disponible` : ''}`);
+        } else if (k) log(`[imagenes] ${job.tareaId}/${job.n}: ${eligio}, pero ningún caso está disponible; elige el refinador`);
+        else log(`[imagenes] ${job.tareaId}/${job.n}: sin clasificador (${String(motivo || 'sin motivo').slice(0, 200)}); elige el refinador`);
       }
       r = config.refinar
         ? await refinador.refinar({ pedido: job.pedido, mensaje: job.mensaje, foto: job.foto, disponibles, candidatos, flujos: flujos.length ? flujos : null, desdeFoto: conFoto, base, fuerzaAutomatica: config.fuerza_automatica !== false, signal, vision, registrarUso, clave: job.clave, origen: job.origen, ...(elegido || {}) })

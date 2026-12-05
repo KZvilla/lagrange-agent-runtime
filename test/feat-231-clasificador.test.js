@@ -209,6 +209,11 @@ async function main() {
     check('una nueva clasificada con base fija se informa como variación', nuevaFija.caso === 'variacion' && nuevaFija.casoPedido === 'variacion');
     const hoy = R.sanear({ caso: 'retoque', zona: 'cup', prompt: 'red cup' }, { disponibles: todo, desdeFoto: true, base: 'fija' });
     check('sin caso dado, como hoy', hoy.caso === 'retoque' && hoy.casoPedido === 'retoque');
+    // Auditoría, F2: un caso fijo que solo puede un candidato no baja sobre el fijo si el refinador no eligió modelo.
+    const soloCand = [{ clave: 'c1', archivo: 'c1.safetensors', para: 'x', puede: ['nueva', 'variacion', 'retoque'], disponibles: todo }];
+    const sinRet = C.disponiblesDe(config({}, { retoque: 'no' }), { ...auto, desdeFoto: true });
+    const porCand = R.sanear({ caso: 'retoque', zona: 'cup', prompt: 'red cup' }, { disponibles: sinRet, candidatos: soloCand, desdeFoto: true, base: 'fija', caso: C.casoQueCorre('retoque', sinRet, soloCand, { base: true }), casoPedido: 'retoque' });
+    check('un retoque que solo puede un candidato va con ese candidato', porCand && porCand.caso === 'retoque' && porCand.modelo === 'c1.safetensors', json(porCand && { caso: porCand.caso, modelo: porCand.modelo }));
   });
 
   // ------------------------------------------------------------------ D3 y D6: la cola
@@ -253,15 +258,17 @@ async function main() {
     const variacion = await corrida({ k: clasificadorQue({ caso: 'variacion', cambio: 'fuerte', motivo: 'otro estilo' }) });
     check('una variación lleva su cambio al refinador', variacion.ref.vistos[0].caso === 'variacion' && variacion.ref.vistos[0].cambio === 'fuerte' && variacion.logs.some((m) => /eligió variacion\/fuerte/.test(m)));
     const sube = await corrida({ cfg: config({}, { retoque: 'no' }), k: clasificadorQue({ caso: 'retoque', cambio: '', motivo: 'el color de la taza' }) });
-    check('un retoque sin flujo corre como edición, y el log lo dice', sube.ref.vistos[0].caso === 'edicion' && sube.ref.vistos[0].casoPedido === 'retoque' && sube.logs.some((m) => /eligió retoque \(corre edicion\)/.test(m)));
+    check('un retoque sin flujo corre como edición, y el log lo dice', sube.ref.vistos[0].caso === 'edicion' && sube.ref.vistos[0].casoPedido === 'retoque' && sube.logs.some((m) => /eligió retoque \(el color de la taza\); corre edicion, que sí está disponible$/.test(m)), sube.logs.join(' | '));
+    const sinMotivo = await corrida({ k: clasificadorQue({ caso: 'edicion', cambio: '', motivo: '' }) });
+    check('sin motivo, el paréntesis igual', sinMotivo.logs.some((m) => /el clasificador eligió edicion \(sin motivo\)$/.test(m)));
   });
 
   await group('D6 — si el clasificador falla, elige el refinador', async () => {
     const nulo = await corrida({ k: clasificadorQue((o) => { o.log('OpenCode Go rechazó el pedido (500)'); return null; }) });
     check('null: el refinador sin caso, con la consigna completa', nulo.ref.vistos.length === 1 && nulo.ref.vistos[0].caso === undefined);
     check('el log: sin clasificador, con el motivo', nulo.logs.some((m) => /sin clasificador \(OpenCode Go rechazó el pedido \(500\)\); elige el refinador/.test(m)), nulo.logs.join(' | '));
-    const nada = await corrida({ cfg: config({ orden: [] }), k: clasificadorQue({ caso: 'edicion', cambio: '', motivo: 'm' }) });
-    check('ningún caso disponible: elige el refinador', nada.ref.vistos.length <= 1 && (nada.ref.vistos.length === 0 || nada.ref.vistos[0].caso === undefined));
+    const nada = await corrida({ cfg: config({ orden: ['antigravity'] }), k: clasificadorQue({ caso: 'edicion', cambio: '', motivo: 'm' }) });
+    check('ningún caso disponible: elige el refinador, y el log no dice que falló', nada.k.vistos.length === 1 && nada.ref.vistos.length === 1 && nada.ref.vistos[0].caso === undefined && nada.logs.some((m) => /eligió edicion \(m\), pero ningún caso está disponible; elige el refinador/.test(m)) && !nada.logs.some((m) => /sin clasificador/.test(m)), nada.logs.join(' | '));
     const cancel = await corrida({ k: clasificadorQue({ cancelado: true }) });
     check('cancelado: no refina', cancel.ref.vistos.length === 0 && cancel.e.estado !== 'lista');
   });
