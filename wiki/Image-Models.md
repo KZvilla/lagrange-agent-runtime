@@ -127,6 +127,14 @@ Since 2.20.0. Each one has its own switch in the `imagenes` section, on by defau
   (`sin-base`) instead of coming out as a new one.
 - **`fuerza_automatica`:** a variation changes as much as the request does. The refiner says `leve`, `medio` or
   `fuerte`, and the strength is the profile's one −0.15, +0 or +0.2 (0.45, 0.6 or 0.8 with SDXL).
+- **`clasificar_caso`** (since 3.5.0, on by default): when there is a photo (the last image of the thread, one the
+  Soul starts from, or one that came with the message), a separate call decides the case before the refiner: new,
+  edit, retouch or variation (and, for a variation, `leve`, `medio` or `fuerte`). With a photo that only came with the
+  message, it can decide a new image that does not use it. The refiner
+  then writes the prompt for that case only. The decision reads only text: the message, the Soul's request and the
+  photo's description. A retouch is only for the color or the material of one small visible part. If that case cannot
+  run now, an edit falls back to a variation and a retouch moves up to an edit. «Variar esta» and images without a
+  photo skip it. If the call fails, the refiner chooses as before. Off, or with the refiner off, nothing changes.
 
 What the Soul writes depends on the line (since 3.0.1). With `imagen:` it writes the whole scene, because the refiner
 reads only that line. With `imagen-desde-…` it writes only the change, in as much detail as it likes, and does not
