@@ -339,6 +339,10 @@ async function main() {
     check('paraEnviar: una vista a la vista lo lleva', texto(hiloLocal.paraEnviar(m('vista'), { ver })[0]).endsWith(`${R}]`));
     check('paraEnviar: una propia o una marcada, no', !texto(hiloLocal.paraEnviar(m('propia'), { ver })[0]).includes(R) && !texto(hiloLocal.paraEnviar(m('marcada'), { ver })[0]).includes(R));
     check('paraEnviar: una vista que ya no está a la vista, no', !texto(hiloLocal.paraEnviar(m('vista'), { ver, delTurno: 2 })[0]).includes(R));
+    const mixto = [{ role: 'user', content: 'a', imagenes: [{ ruta: 'v.png', tipo: 'vista', texto: null }, { ruta: 'p.png', tipo: 'propia', texto: null }] }, { role: 'assistant', content: 'b' }];
+    const soloPropia = (refs) => refs.map((r) => (r.tipo === 'propia' ? 'data:image/png;base64,AA==' : null));
+    const t = texto(hiloLocal.paraEnviar(mixto, { ver: soloPropia })[0]);
+    check('paraEnviar: con la vista fuera y la propia a la vista, aviso sin recordatorio', t.includes('[La imagen va en este mensaje') && !t.includes(R));
     check('paraEnviar sin ver (deepseek), no', !JSON.stringify(hiloLocal.paraEnviar(m('vista'))).includes(R));
   });
 
