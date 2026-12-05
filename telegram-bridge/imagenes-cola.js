@@ -380,6 +380,17 @@ export function crearColaImagenes({
       if (r.flujoDescartado) log(`[imagenes] ${job.tareaId}/${job.n}: el refinador eligió el flujo "${String(r.flujoDescartado).slice(0, 20)}", que no sirve para este pedido${r.flujoMotivo ? ` (${String(r.flujoMotivo).slice(0, 120)})` : ''}; va el flujo de siempre.`);
       // FEAT-226 (P5.2) — Las LoRAs que el mensaje niega y el refinador había puesto.
       for (const k of Array.isArray(r.lorasNegadas) ? r.lorasNegadas : []) log(`[imagenes] ${job.tareaId}/${job.n}: el mensaje pide no usar la LoRA "${String(k).slice(0, 80)}"; se saca.`);
+      // FEAT-234 (S3) — Lo que el refinador puso en el retoque y se sacó: la zona después de la relación, las etiquetas de
+      // escena del prompt y su negativo. Los valores finales van en la ficha de la imagen, no acá.
+      if (r.retoqueLimpio) {
+        const s = r.retoqueLimpio;
+        const partes = [
+          ...(s.zona ? [`«${String(s.zona).slice(0, 120)}» (zona)`] : []),
+          ...(Array.isArray(s.prompt) && s.prompt.length ? [`«${s.prompt.slice(0, 8).join(', ').slice(0, 200)}» (prompt)`] : []),
+          ...(s.negativo ? [`«${String(s.negativo).slice(0, 200)}» (negativo)`] : [])
+        ];
+        if (partes.length) log(`[imagenes] ${job.tareaId}/${job.n}: el refinador puso en el retoque ${partes.length > 1 ? `${partes.slice(0, -1).join(', ')} y ${partes[partes.length - 1]}` : partes[0]}; se sacó.`);
+      }
       if (r.modeloCambiado && r.flujoRef) log(`[imagenes] ${job.tareaId}/${job.n}: el refinador eligió "${String(r.modeloCambiado).slice(0, 60)}"; la plantilla "${String(r.flujoNombre || '').slice(0, 80)}" no lo acepta y va con "${String(r.modelo || config.comfyui.modelo || '').slice(0, 120)}".`);
       if (r.sinCaso) return sinCaso(disponibles);
     }

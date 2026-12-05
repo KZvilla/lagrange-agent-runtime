@@ -40,9 +40,18 @@ const QUE_ES = Object.freeze({
   variacion: 'another image based on the attached photo: same idea, freely redrawn',
   // FEAT-231 (D10) — La zona nombra solo la cosa (con «the teacup on the saucer» Florence marcó el plato) y el prompt no
   // describe lo que se conserva («blue greek key pattern band» volvió azul la taza que se pedía roja).
-  retoque: 'change only one part of the attached photo and leave the rest untouched; "zona" names that part, the one that was asked for, and only the thing itself, never what it rests on or what is next to it: "teacup", never "the teacup on the saucer". "prompt" describes only the thing that fills that part, with its own shape, size, material and color, as it has to look at the end. Nothing else: no other object of the photo (what it rests on, what holds it, what is next to it), no place, no background, never the old look it replaces, and never what stays as it is, least of all with its color: the retouch does not touch what is outside that part. A cup on a saucer is only the cup: write "red ceramic cup, glossy glaze, small handle", without the saucer. Choose it only if the photo, or its description, shows that part: if what must change is not there, choose "variacion" instead',
+  retoque: 'change only one part of the attached photo and leave the rest untouched; "zona" names that part, the one that was asked for, and only the thing itself, never what it rests on or what is next to it: "teacup", never "the teacup on the saucer". "prompt" describes only the thing that fills that part, with its own shape, size, material and color, as it has to look at the end. Nothing else: no other object of the photo (what it rests on, what holds it, what is next to it), no place, no background, never the old look it replaces, and never what stays as it is, least of all with its color: the retouch does not touch what is outside that part. A cup on a saucer is only the cup: write "red ceramic cup, glossy glaze, small handle", without the saucer. Choose it only if the photo, or its description, shows that part: if what must change is not there, choose "variacion" instead. In a retouch leave "negativo" empty: the system takes care of it. Describe the part in "prompt" as it has to look, also without what the user\'s message excludes',
   edicion: 'change the attached photo by following one instruction, keeping its identity; the instruction goes in "instruccion"'
 });
+
+/**
+ * FEAT-234 (S3, D4) — La regla de la silueta del clasificador (`clasificador.js`, «si el contorno cambia… es edicion»), para
+ * cuando el refinador elige el caso (sin clasificador o sin respuesta). Con el caso fijo no va: la consigna dice «Do not change
+ * it». Se agrega a la línea del retoque en la lista de casos, antes del punto.
+ */
+const SILUETA = '. If the outline of that part changes (loose hair into a ponytail), it is not a retouch: choose "edicion"';
+/** La descripción de un caso en la lista de casos: la del retoque suma la silueta si el caso no viene fijo. */
+const queEs = (caso, fijo) => `${QUE_ES[caso]}${caso === 'retoque' && !fijo ? SILUETA : ''}`;
 
 /** FEAT-226 (P3) — El pedido del alma que lee el refinador: el mismo tope que `MAX_IMAGEN` del bloque. */
 const MAX_PEDIDO = 900;
@@ -84,9 +93,9 @@ function consigna(disponibles, { base = null, fuerzaAutomatica = false, candidat
   for (const caso of fijo ? [fijo] : CASOS) {
     const d = disponibles[caso];
     const hay = casos.estaDisponible(disponibles, caso);
-    lineas.push(`- ${caso}: ${QUE_ES[caso]}. ${hay ? 'Available.' : 'Not available now.'}`);
+    lineas.push(`- ${caso}: ${queEs(caso, fijo)}. ${hay ? 'Available.' : 'Not available now.'}`);
     if (!hay) continue;
-    lineas.push(...lineasDePerfil(d, { campo: caso === 'edicion' ? '"instruccion"' : '"prompt"', tope: d.tope, caso }));
+    lineas.push(...lineasDePerfil(d, { campo: caso === 'edicion' ? '"instruccion"' : '"prompt"', tope: d.tope, caso, sinNegativo: caso === 'retoque' }));
   }
   return lineas.join('\n');
 }
@@ -111,8 +120,12 @@ function cabeza(disponibles, { base, fuerzaAutomatica, conModelo = false, conFlu
   return lineas;
 }
 
-/** Las líneas del perfil de un caso (o de un candidato): el estilo, las reglas, los pesos, el negativo, el tope, las fijas y las LoRAs. */
-function lineasDePerfil(d, { campo = '"prompt"', tope = d.tope, soloTopeYLoras = false, igualA = null, caso = null } = {}) {
+/**
+ * Las líneas del perfil de un caso (o de un candidato): el estilo, las reglas, los pesos, el negativo, el tope, las fijas y las LoRAs.
+ * FEAT-234 (S3, D3) — `sinNegativo`: sin la línea que pide escribir el negativo (el retoque lo deja al sistema). La de un
+ * perfil sin negativo queda: no pide nada. No se pasa `caso` para esto: con `edicion` también cambia el estilo.
+ */
+function lineasDePerfil(d, { campo = '"prompt"', tope = d.tope, soloTopeYLoras = false, igualA = null, caso = null, sinNegativo = false } = {}) {
   const lineas = [];
   const p = d.perfil.prompt;
   if (soloTopeYLoras) lineas.push(`  Same profile as "${igualA}".`);
@@ -124,7 +137,7 @@ function lineasDePerfil(d, { campo = '"prompt"', tope = d.tope, soloTopeYLoras =
     lineas.push(`  Model profile: ${d.perfil.nombre}. ${estilo}`);
     if (p.reglas) for (const l of p.reglas.split('\n')) lineas.push(`  ${l}`);
     lineas.push(`  Weights like (word:1.2) are ${p.pesos ? 'allowed' : 'not allowed'}.`);
-    lineas.push(`  ${p.negativo === 'no' ? 'This model has no negative prompt: leave "negativo" empty.' : p.negativo === 'si' ? 'Write a "negativo".' : 'Write a "negativo" only if something specific must be avoided.'}`);
+    if (p.negativo === 'no' || !sinNegativo) lineas.push(`  ${p.negativo === 'no' ? 'This model has no negative prompt: leave "negativo" empty.' : p.negativo === 'si' ? 'Write a "negativo".' : 'Write a "negativo" only if something specific must be avoided.'}`);
   }
   lineas.push(`  Its ${campo} has at most ${tope} characters.`);
   // FEAT-216 — Solo si ComfyUI puede hacerlo: es el único que agrega el prefijo y el modo seguro.
@@ -140,6 +153,8 @@ const SOBRE_MODELO = Object.freeze([
   'If the user\'s message names one of these models, or a style that only one of them is for, choose it.'
 ]);
 const SOBRE_MODELO_FIN = 'Write "prompt" and "negativo" with the rules of the model you chose.';
+/** FEAT-234 (S3, D3) — La misma, con el retoque fijo: el negativo lo pone el sistema. */
+const SOBRE_MODELO_FIN_RETOQUE = 'Write "prompt" with the rules of the model you chose.';
 const JSON_MODELO = '"modelo": "<model key>", ';
 /** FEAT-221 — Lo que suma al JSON la elección del flujo. */
 const JSON_FLUJO = '"flujo": "<workflow key, or empty>", ';
@@ -195,7 +210,8 @@ function consignaConCandidatos(disponibles, { base, fuerzaAutomatica, candidatos
   const lineas = cabeza(disponibles, { base, fuerzaAutomatica, conModelo: true, conFlujo: Boolean(flujos && flujos.length), fijo, conCambio });
   lineas.push(...SOBRE_MODELO);
   if (conFoto) lineas.push(SOBRE_MODELO_FOTO);
-  lineas.push(SOBRE_MODELO_FIN);
+  // FEAT-234 (S3, D3) — Con el retoque fijo, el negativo no se pide: lo pone el sistema.
+  lineas.push(fijo === 'retoque' ? SOBRE_MODELO_FIN_RETOQUE : SOBRE_MODELO_FIN);
   lineas.push('', 'Models:');
   const perfilesVistos = new Map();
   for (const c of candidatos) {
@@ -203,7 +219,7 @@ function consignaConCandidatos(disponibles, { base, fuerzaAutomatica, candidatos
     const d = c.disponibles[c.puede[0]];
     const tope = Math.min(...c.puede.map((k) => c.disponibles[k].tope));
     const igualA = perfilesVistos.get(d.perfil.id);
-    lineas.push(...lineasDePerfil(d, { tope, soloTopeYLoras: Boolean(igualA), igualA }));
+    lineas.push(...lineasDePerfil(d, { tope, soloTopeYLoras: Boolean(igualA), igualA, sinNegativo: fijo === 'retoque' }));
     if (!igualA) perfilesVistos.set(d.perfil.id, c.clave);
   }
   // FEAT-221 (detalle 11) — Después de «Models:» y antes de los casos.
@@ -212,12 +228,12 @@ function consignaConCandidatos(disponibles, { base, fuerzaAutomatica, candidatos
   for (const caso of fijo ? [fijo] : CASOS) {
     const cubre = candidatos.some((c) => c.puede.includes(caso));
     const hay = cubre || casos.estaDisponible(disponibles, caso);
-    lineas.push(`- ${caso}: ${QUE_ES[caso]}. ${hay ? 'Available.' : 'Not available now.'}`);
+    lineas.push(`- ${caso}: ${queEs(caso, fijo)}. ${hay ? 'Available.' : 'Not available now.'}`);
     if (cubre || !hay) continue;
     const d = disponibles[caso];
     // FEAT-224 — La edición no reusa un perfil escrito con otro estilo: necesita la línea de la instrucción.
     const igualA = caso === 'edicion' && d.perfil.prompt.estilo !== 'instruccion' ? null : perfilesVistos.get(d.perfil.id);
-    lineas.push(...lineasDePerfil(d, { campo: caso === 'edicion' ? '"instruccion"' : '"prompt"', tope: d.tope, soloTopeYLoras: Boolean(igualA), igualA, caso }));
+    lineas.push(...lineasDePerfil(d, { campo: caso === 'edicion' ? '"instruccion"' : '"prompt"', tope: d.tope, soloTopeYLoras: Boolean(igualA), igualA, caso, sinNegativo: caso === 'retoque' }));
     if (!igualA) perfilesVistos.set(d.perfil.id, caso);
   }
   return lineas.join('\n');
@@ -377,6 +393,69 @@ function conLasNombradas(o, mensaje, lista) {
   return { ...o, loras: [...nombradas, ...(Array.isArray(o.loras) ? o.loras : [])] };
 }
 
+/**
+ * FEAT-234 (S3, D1) — La zona del retoque, cortada en la primera relación con otro objeto: la máscara la busca por nombre,
+ * y con «the cup on the right side of the table» marcó la mesa (#133); con «the teacup on the saucer», el plato (#124).
+ * Una posición en la imagen («on the right», «to the top left side») queda, y se corta lo que la sigue. `of`, `in` y
+ * `with` no cortan («the eyes of the girl», «the woman in red», «the girl with red hair»). Un participio que queda al
+ * final de la cosa («the girl sitting») también sale. Si no queda nada, la zona como vino.
+ */
+const RELACIONES = ['in front of', 'on top of', 'next to', 'against', 'beside', 'behind', 'below', 'above', 'under', 'near', 'over', 'on', 'at', 'by'];
+const POSICIONES = ['far left', 'far right', 'top left', 'top right', 'bottom left', 'bottom right', 'upper left', 'upper right', 'lower left', 'lower right', 'left', 'right', 'top', 'bottom'];
+const RE_POSICION = new RegExp(`^(?:on|at|to) (?:the )?(?:${POSICIONES.join('|')})(?: side)?(?![\\p{L}\\p{N}])`, 'iu');
+const RE_RELACION = new RegExp(`^(?:${RELACIONES.join('|')})(?![\\p{L}\\p{N}])`, 'iu');
+// Una lista y no «-ing»: «the ring», «the painting» y «the ceiling» son cosas.
+const RE_PARTICIPIO = /\s+(?:sitting|standing|lying|leaning|resting|hanging|kneeling|walking|holding|wearing|floating|sleeping|crouching|posing|perched|placed|located|positioned)$/i;
+function cortarZona(zona) {
+  const z = String(zona || '').trim().replace(/\s+/g, ' ');
+  for (let i = z.indexOf(' '); i > 0; i = z.indexOf(' ', i + 1)) {
+    const resto = z.slice(i + 1);
+    const cabeza = () => z.slice(0, i).replace(RE_PARTICIPIO, '').trim();
+    if (/^on top of(?![\p{L}\p{N}])/iu.test(resto)) return cabeza() || z;
+    const pos = resto.match(RE_POSICION);
+    if (pos) return cabeza() ? `${cabeza()} ${pos[0]}` : z;
+    if (RE_RELACION.test(resto)) return cabeza() || z;
+  }
+  return z;
+}
+
+/**
+ * FEAT-234 (S3, D2) — Las etiquetas de escena que el refinador pone en el relleno de una parte: el fondo agrega fondo donde
+ * estaba la taza (#131, «clean white background») y `1girl` agrega una persona (#126). `background` y `scenery`, en
+ * cualquier etiqueta que las contenga; las demás, exactas («close-up of a red ceramic cup» queda). `-` y `_` cuentan como
+ * espacio. `rating` no está: la pide la consigna.
+ */
+const ESCENA_EXACTA = new Set(['still life', 'close up', '1girl', '1boy', '2girls', '2boys', 'solo', 'bg']);
+const esEscena = (k) => {
+  const t = String(k || '').replace(/[-_]/g, ' ').replace(/\s+/g, ' ').trim();
+  return /background|scenery/.test(t) || ESCENA_EXACTA.has(t);
+};
+
+/**
+ * FEAT-234 (S3) — Un retoque con D1 y D2 aplicadas: `{ zona, prompt, sacado }`. `estilo`: el del perfil del retoque (D2 solo
+ * corre con `etiquetas`). El prompt que se limpia es el efectivo (`prompt`, o la `instruccion` si no hay, como
+ * `ajustarAlCaso`); si se vacía, va la `instruccion` limpia y si no la zona: nunca vuelve el original, que sería solo escena.
+ * Aplicada dos veces da lo mismo que una.
+ */
+function limpiarRetoque(o, { estilo = 'etiquetas' } = {}) {
+  const zonaCruda = texto(o.zona).replace(/\s+/g, ' ');
+  const zona = zonaCruda ? cortarZona(zonaCruda) : '';
+  const sacado = {};
+  // Lo que seguía al corte; si también salió un participio del medio, la zona entera como vino.
+  if (zona !== zonaCruda) sacado.zona = zonaCruda.startsWith(zona) ? zonaCruda.slice(zona.length).trim() : zonaCruda;
+  const crudo = texto(o.prompt) || texto(o.instruccion);
+  let prompt = crudo;
+  if (estilo === 'etiquetas' && crudo) {
+    const f = perfilesLib.filtrarEtiquetas(crudo, esEscena);
+    if (f.sacadas.length) {
+      sacado.prompt = f.sacadas;
+      const instruccion = texto(o.prompt) ? perfilesLib.filtrarEtiquetas(texto(o.instruccion), esEscena).texto : '';
+      prompt = f.texto || instruccion || zona || crudo;
+    }
+  }
+  return { zona, prompt, sacado };
+}
+
 /** La salida del refinador, con su caso bajado y cada campo limpio. `null` si no queda prompt; `{ sinCaso }` si no hay ningún caso. */
 function sanear(o, { disponibles, candidatos = null, desdeFoto = false, base = null, fuerzaAutomatica = false, flujos = null, mensaje = '', caso: fijo = null, casoPedido: clasificado = null, cambio: cambioFijo = null }) {
   // FEAT-231 (D4) — Con el caso del clasificador, la bajada parte del que corre (`fijo`, ya bajado por disponibilidad: un
@@ -444,11 +523,21 @@ function sanear(o, { disponibles, candidatos = null, desdeFoto = false, base = n
   }
   const caso = casos.bajarCaso(casoPedido, usar, campos, opciones);
   if (!caso) return { sinCaso: true, casoPedido: informado };
+  // FEAT-234 (S3) — El retoque, limpio antes de ajustarlo: la zona (D1), el prompt (D2) y el negativo (D3, decisión del
+  // usuario: siempre el del perfil). El negativo del refinador se guarda en `negativoRefinador` por si la cola baja el caso.
+  let retoque = {};
+  if (caso === 'retoque') {
+    const l = limpiarRetoque(o, { estilo: usar[caso].perfil.prompt.estilo });
+    const negativoRefinador = texto(o.negativo);
+    if (negativoRefinador) l.sacado.negativo = negativoRefinador;
+    o = { ...o, zona: l.zona, prompt: l.prompt, negativo: '' };
+    retoque = { ...(negativoRefinador ? { negativoRefinador } : {}), ...(Object.keys(l.sacado).length ? { retoqueLimpio: l.sacado } : {}) };
+  }
   // FEAT-213 — La fuerza la calcula el código: de la salida solo vale `cambio`, y solo con el interruptor prendido.
   const r = casos.ajustarAlCaso({ ...conLasNombradas(o, mensaje, usar[caso].loras), fuerza: undefined, cambio: fuerzaAutomatica ? o.cambio : undefined }, caso, usar[caso]);
   if (!r) return null;
   const modelo = conElegido ? { modelo: elegido.archivo, modeloAuto: true } : elegido ? { modeloDescartado: elegido.clave } : {};
-  return { ...r, caso, casoPedido: informado, ...modelo, ...descartado, ...negadas };
+  return { ...r, caso, casoPedido: informado, ...modelo, ...descartado, ...negadas, ...retoque };
 }
 
 /**
@@ -545,4 +634,4 @@ async function refinar({ pedido, mensaje = '', foto = null, disponibles, candida
   return sinRefinar(pedido, { disponibles, desdeFoto, base, motivo, mensaje });
 }
 
-module.exports = { PROPORCIONES, ESTILOS, MAX_PEDIDO, QUE_ES, consigna, parsearSalida, sanear, sinRefinar, refinar, lineaDelJson, lineasDeFlujos, lorasDelMensaje, lorasNegadasDelMensaje, flujoNombrado, flujoNegado, mencionNegada };
+module.exports = { PROPORCIONES, ESTILOS, MAX_PEDIDO, QUE_ES, SILUETA, consigna, cortarZona, limpiarRetoque, parsearSalida, sanear, sinRefinar, refinar, lineaDelJson, lineasDeFlujos, lorasDelMensaje, lorasNegadasDelMensaje, flujoNombrado, flujoNegado, mencionNegada };

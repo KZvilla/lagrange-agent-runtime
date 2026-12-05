@@ -38,11 +38,22 @@ const REGLA_226 = 'Follow the user\'s message first: its explicit choices (model
 // FEAT-231 (D10) — El retoque del fixture y el de hoy: la zona nombra solo la cosa y el prompt no describe lo que se conserva.
 const RETOQUE_FIXTURE = 'change only one part of the attached photo and leave the rest untouched; "zona" names that part, the one that was asked for, and "prompt" describes only the thing that fills that part, with its own shape, size, material and color, as it has to look at the end. Nothing else: no other object of the photo (what it rests on, what holds it, what is next to it), no place, no background, and never the old look it replaces. A cup on a saucer is only the cup: write "red ceramic cup, glossy glaze, small handle", without the saucer. Choose it only if the photo, or its description, shows that part: if what must change is not there, choose "variacion" instead';
 const RETOQUE_231 = 'change only one part of the attached photo and leave the rest untouched; "zona" names that part, the one that was asked for, and only the thing itself, never what it rests on or what is next to it: "teacup", never "the teacup on the saucer". "prompt" describes only the thing that fills that part, with its own shape, size, material and color, as it has to look at the end. Nothing else: no other object of the photo (what it rests on, what holds it, what is next to it), no place, no background, never the old look it replaces, and never what stays as it is, least of all with its color: the retouch does not touch what is outside that part. A cup on a saucer is only the cup: write "red ceramic cup, glossy glaze, small handle", without the saucer. Choose it only if the photo, or its description, shows that part: if what must change is not there, choose "variacion" instead';
+// FEAT-234 (S3, D3) — El retoque de hoy suma la oración del negativo; sin caso fijo, también la silueta (D4).
+const RETOQUE_234 = `${RETOQUE_231}. In a retouch leave "negativo" empty: the system takes care of it. Describe the part in "prompt" as it has to look, also without what the user's message excludes`;
+const LINEAS_NEGATIVO = new Set(['  Write a "negativo".', '  Write a "negativo" only if something specific must be avoided.']);
 const conFeat226 = (s) => {
   const l = s.split('\n');
   if (l[2] !== JSON_2251) return `sin la línea del JSON de 2.25.1: ${l[2]}`;
   if (!s.includes(RETOQUE_FIXTURE)) return 'sin el retoque del fixture';
-  return [l[0], l[1], REGLA_226, JSON_226, ...l.slice(3)].join('\n').split(RETOQUE_FIXTURE).join(RETOQUE_231);
+  const salida = [l[0], l[1], REGLA_226, JSON_226, ...l.slice(3)].join('\n').split(RETOQUE_FIXTURE).join(`${RETOQUE_234}${R.SILUETA}`).split('\n');
+  // FEAT-234 (S3, D3) — El bloque del perfil del retoque, sin la línea que pide el negativo (la de un perfil sin negativo queda).
+  const i = salida.findIndex((x) => x.startsWith('- retoque:'));
+  if (i >= 0) {
+    for (let j = i + 1; j < salida.length && !salida[j].startsWith('- '); j++) {
+      if (LINEAS_NEGATIVO.has(salida[j])) { salida.splice(j, 1); break; }
+    }
+  }
+  return salida.join('\n');
 };
 const hasta = async (cond, ms = 3000) => { const fin = Date.now() + ms; while (Date.now() < fin) { if (cond()) return true; await new Promise((r) => setTimeout(r, 5)); } return cond(); };
 const config = (extra = {}, comfy = {}) => { const d = A.defectos(); return { ...d, ...extra, comfyui: { ...d.comfyui, ...comfy } }; };
