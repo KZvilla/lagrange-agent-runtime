@@ -356,10 +356,14 @@ export function crearColaImagenes({
         let motivo = null;
         const k = await clasificador.clasificar({ mensaje: job.mensaje, pedido: job.pedido, foto: job.foto, base, signal, vision, registrarUso, clave: job.clave, origen: job.origen, log: (m) => { motivo = m; } });
         if ((k && k.cancelado) || signal.aborted) return error(job, job.codigoCorte || 'cancelada');
-        const corre = k ? casosLib.casoQueCorre(k.caso, disponibles, candidatos, { base: base === 'fija' }) : null;
+        // FEAT-234 (D2) — Con base fija, `nueva` es una mala lectura (la #129: «no hay foto de partida»), no un pedido de
+        // redibujar: se descarta y elige el refinador, como sin clasificador. Antes subía a variación y salía otra imagen.
+        const nuevaConBase = Boolean(k && base === 'fija' && k.caso === 'nueva');
+        const corre = k && !nuevaConBase ? casosLib.casoQueCorre(k.caso, disponibles, candidatos, { base: base === 'fija' }) : null;
         const eligio = k ? `el clasificador eligió ${k.caso}${k.cambio ? `/${k.cambio}` : ''} (${k.motivo || 'sin motivo'})` : '';
-        if (corre) {
-          elegido = { caso: corre, casoPedido: base === 'fija' && k.caso === 'nueva' ? 'variacion' : k.caso, cambio: k.cambio || null };
+        if (nuevaConBase) log(`[imagenes] ${job.tareaId}/${job.n}: el clasificador eligió nueva con base fija (${k.motivo || 'sin motivo'}); se descarta y elige el refinador`);
+        else if (corre) {
+          elegido = { caso: corre, casoPedido: k.caso, cambio: k.cambio || null };
           log(`[imagenes] ${job.tareaId}/${job.n}: ${eligio}${corre !== k.caso ? `; corre ${corre}, que sí está disponible` : ''}`);
         } else if (k) log(`[imagenes] ${job.tareaId}/${job.n}: ${eligio}, pero ningún caso está disponible; elige el refinador`);
         else log(`[imagenes] ${job.tareaId}/${job.n}: sin clasificador (${String(motivo || 'sin motivo').slice(0, 200)}); elige el refinador`);
