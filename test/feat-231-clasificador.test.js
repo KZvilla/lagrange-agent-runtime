@@ -37,6 +37,8 @@ const WAI = 'WAI-Nsfw-Illustrious-17.safetensors';
 const PONY = 'ponyDiffusionV6XL.safetensors';
 const CANDIDATOS = [{ archivo: WAI, para: 'anime' }, { archivo: PONY, para: 'pony' }];
 const json = (o) => JSON.stringify(o);
+/** FEAT-234 D1 — La línea entera, con las alternativas. */
+const LINEA_D1 = 'Si hay foto de partida y el asistente parte de ella, nueva no corresponde: elegí entre edicion, retoque y variacion.';
 /** Una visión falsa que responde `texto` y anota cada llamada. */
 const visionQue = (r) => ({ vistas: [], async llamar(o) { this.vistas.push(o); return typeof r === 'function' ? r(o) : r; } });
 
@@ -288,7 +290,7 @@ async function main() {
   // ------------------------------------------------------------------ FEAT-234 S1: nueva con base fija (la #129)
   await group('FEAT-234 D1 — la consigna: con foto de partida, nueva no corresponde', async () => {
     const lineas = K.CONSIGNA.split('\n');
-    const i = lineas.findIndex((l) => l.startsWith('Si hay foto de partida y el asistente parte de ella, nueva no corresponde'));
+    const i = lineas.indexOf(LINEA_D1);
     check('la línea está, justo antes de la del JSON', i >= 0 && i === lineas.length - 2 && lineas[i + 1].startsWith('Respondé SOLO un objeto JSON'));
   });
 
@@ -322,7 +324,7 @@ async function main() {
     cola.encolar({ tareaId: id, clave, pedido: 'las dos manos con cinco dedos, el resto de la escena sin cambios', mensaje: 'procede con tu plan/prompt, genera la imagen', desdeFoto: true, baseFija: true, foto: { ruta: foto, segura: true } });
     await hasta(() => entrada(id) && entrada(id).estado !== 'generando');
     const k = vistas.find((o) => o.modo === 'clasificar');
-    check('el clasificador recibe la foto de partida sin descripción y la consigna con D1', k && /Foto de partida \(el asistente parte de ella\): \(sin descripción\)/.test(k.partes.texto) && k.sistema === K.CONSIGNA && k.sistema.includes('nueva no corresponde'), k && k.partes.texto);
+    check('el clasificador recibe la foto de partida sin descripción y la consigna con D1', k && /Foto de partida \(el asistente parte de ella\): \(sin descripción\)/.test(k.partes.texto) && k.sistema === K.CONSIGNA && k.sistema.split('\n').includes(LINEA_D1), k && k.partes.texto);
     check('y su nueva se descarta: el refinador elige', ref.vistos.length === 1 && ref.vistos[0].caso === undefined && logs.some((m) => /nueva con base fija \(no hay foto\); se descarta y elige el refinador$/.test(m)), logs.join(' | '));
   });
 
