@@ -330,6 +330,17 @@ function formaDePalabra(v) {
   return null;
 }
 
+/**
+ * FEAT-234 (S3, D2) — El texto sin las etiquetas que `fuera(clave)` descarta, también dentro de un grupo (con o sin peso,
+ * que se rearma con las que quedan). Las claves que salen se juntan en `sacadas`, en orden.
+ */
+function filtrarEtiquetas(texto, fuera) {
+  const sacadas = [];
+  const anota = (k) => { const s = Boolean(fuera(k)); if (s) sacadas.push(k); return s; };
+  const queda = etiquetasDe(texto).map((e) => filtrarEtiqueta(e, anota)).filter(Boolean).join(', ');
+  return { texto: queda, sacadas };
+}
+
 /** El texto sin las etiquetas de la lista `quitar` (también las de un grupo, de los dos lados). */
 function quitarEtiquetas(texto, quitar) {
   const lista = new Set(clavesDe(quitar));
@@ -467,6 +478,6 @@ function perfilDe(imagenes, modelo, catalogo = null, { cargaSugerida = null } = 
 module.exports = {
   FAMILIAS, CARGA_DE_FAMILIA, CLIPS_DE_FAMILIA, CASOS, PROPORCIONES, ESTILOS, NEGATIVOS, RESERVADAS, RE_ID, MAX_PROPIOS, PERFILES,
   formaDeArchivo, validarPerfil, perfil, perfilesEfectivos, perfilDePartida, idPorNombre, enLista, cargasEnCatalogo, pareceUnet, perfilDe,
-  claveNormal, mismaClave, buscarLora, MAX_FIJO, MAX_SEGURO, claveEtiqueta, etiquetasDe, unirEtiquetas, quitarEtiquetas, clavesDe, seguroActivo, componerPrompt, sinFijas, MAX_PALABRA, formaDePalabra,
+  claveNormal, mismaClave, buscarLora, MAX_FIJO, MAX_SEGURO, claveEtiqueta, etiquetasDe, unirEtiquetas, quitarEtiquetas, filtrarEtiquetas, clavesDe, seguroActivo, componerPrompt, sinFijas, MAX_PALABRA, formaDePalabra,
   HIRES_ESCALA, HIRES_FUERZA, hiresActivo, hiresDe, mismoArchivo, METODOS_LATENTE, METODO_LATENTE, hiresModeloDe
 };

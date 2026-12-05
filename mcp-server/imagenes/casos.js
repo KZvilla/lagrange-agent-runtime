@@ -300,7 +300,9 @@ function ajustarAlCaso(r, caso, d) {
   prompt = cortarPrompt(completo, d.tope, reglas.estilo);
   if (!prompt) return null;
   const cortado = prompt.length < completo.length ? { promptCortado: { de: completo.length, a: prompt.length } } : {};
-  const propio = limpio(r.negativo, MAX_NEGATIVO);
+  // FEAT-234 (S3, D3) — Un retoque que la cola bajó a otro caso vuelve al negativo que había escrito el refinador: el del
+  // perfil es solo para el retoque.
+  const propio = limpio(caso !== 'retoque' && r.negativoRefinador ? r.negativoRefinador : r.negativo, MAX_NEGATIVO);
   const negativo = reglas.negativo === 'no' ? '' : propio || reglas.negativoPorDefecto;
   const pedidas = (Array.isArray(r.loras) ? r.loras : []).map((l) => (typeof l === 'string' ? l : l && l.clave)).filter((l) => typeof l === 'string');
   const loras = [];
