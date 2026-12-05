@@ -149,12 +149,12 @@ function anotarTexto(clave, hilo, rutaImagen, texto, env = process.env, { espera
   return tocado;
 }
 
-/** Medido: con una memoria que habla del «descriptor», decía que no la veía. Se agrega al enviar; no queda en el hilo. */
 /**
  * FEAT-234 (D1) — Con una imagen suya que vuelve para que la mire (`vista`), el alma contaba lo que había pedido y no lo que
  * salió (la #123, la #126). Medido: con esta línea, 0 de 12 respuestas afirmaron un cambio que no salió (6 de 12 sin ella).
  */
 const RECORDATORIO = 'Antes de contar cómo salió una imagen tuya, mirala: lo que pediste no siempre es lo que salió.';
+/** Medido: con una memoria que habla del «descriptor», decía que no la veía. Se agrega al enviar; no queda en el hilo. */
 const avisoConImagen = (n, { recordar = false } = {}) => `[${n > 1 ? `Las ${n} imágenes van en este mensaje: las ves vos, no una descripción.` : 'La imagen va en este mensaje: la ves vos, no una descripción.'}${recordar ? ` ${RECORDATORIO}` : ''}]`;
 /** El `content` de un mensaje con imágenes a la vista. `recordar`: si entre ellas va una `vista` (FEAT-234). */
 const conPartes = (texto, urls, { recordar = false } = {}) => [{ type: 'text', text: `${texto}\n\n${avisoConImagen(urls.length, { recordar })}` }, ...urls.map((u) => ({ type: 'image_url', image_url: { url: u } }))];

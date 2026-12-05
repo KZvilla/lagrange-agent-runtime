@@ -330,6 +330,7 @@ async function main() {
 
   await group('FEAT-234 — el recordatorio: conPartes y paraEnviar', async () => {
     const R = hiloLocal.RECORDATORIO;
+    check('el texto medido, palabra por palabra', R === 'Antes de contar cómo salió una imagen tuya, mirala: lo que pediste no siempre es lo que salió.');
     const aviso = (c) => c[0].text.slice(c[0].text.lastIndexOf('\n\n') + 2);
     check('sin recordar, el aviso de siempre', aviso(hiloLocal.conPartes('x', ['u'])) === '[La imagen va en este mensaje: la ves vos, no una descripción.]' && aviso(hiloLocal.conPartes('x', ['u', 'v'])) === '[Las 2 imágenes van en este mensaje: las ves vos, no una descripción.]');
     check('con recordar, dentro del corchete', aviso(hiloLocal.conPartes('x', ['u'], { recordar: true })) === `[La imagen va en este mensaje: la ves vos, no una descripción. ${R}]`);
