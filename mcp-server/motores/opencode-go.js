@@ -101,7 +101,8 @@ function esfuerzoDe(modelo, pedido) {
  */
 function armar(pedido, { env = process.env, uuid = crypto.randomUUID, ahora = new Date() } = {}) {
   validarPedido(pedido);
-  // FEAT-215 — `imagenes`: las del turno (`{ url }`). `ver`: las del hilo que siguen a la vista; sin ella, ninguna.
+  // FEAT-215 — `imagenes`: las del turno (`{ ruta, tipo, texto, url }`, de `ojos.delTurno`). `ver`: las del hilo que
+  // siguen a la vista; sin ella, ninguna.
   const { prompt, modelo, esfuerzo, hilo, aislado, clave = null, imagenes = [], ver = null } = pedido;
   if (!modelo) throw new Error('motor opencode-go: el pedido no trae modelo.');
   const bloqueado = modeloBloqueado(ID, modelo);
@@ -114,7 +115,8 @@ function armar(pedido, { env = process.env, uuid = crypto.randomUUID, ahora = ne
   const messages = [
     { role: 'system', content: sistema },
     ...hiloLocal.paraEnviar(previo ? previo.mensajes : [], { delTurno: imagenes.length, ver }),
-    { role: 'user', content: imagenes.length ? hiloLocal.conPartes(user, hiloLocal.enOrden(imagenes).map(({ ref }) => ref.url)) : user }
+    // FEAT-234 (D1) — Con una imagen suya que vuelve (`vista`), el aviso le recuerda mirarla antes de contar cómo salió.
+    { role: 'user', content: imagenes.length ? hiloLocal.conPartes(user, hiloLocal.enOrden(imagenes).map(({ ref }) => ref.url), { recordar: hiloLocal.conVista(imagenes) }) : user }
   ];
 
   // S2 — El modelo del pedido (ya validado contra la tabla); `thinking` y `reasoning_effort` viajan si el modelo los usa.
