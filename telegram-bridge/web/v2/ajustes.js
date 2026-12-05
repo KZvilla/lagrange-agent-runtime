@@ -38,7 +38,7 @@ const RE_ALMA = /^[a-z0-9][a-z0-9-]{0,63}$/;
 const MAX_ALTERNATIVAS = 3;
 const SECCIONES_V2 = Object.freeze(['motores', 'general', 'identidades', 'voz', 'imagenes']);
 // FEAT-210 — Los campos de la sección `imagenes` (la forma; el núcleo valida el resto).
-const CAMPOS_IMAGENES = Object.freeze(['activas', 'refinar', 'alma_la_ve', 'otra_version', 'fotos_seguras', 'reconocer_propias', 'reconocer_telegram', 'responder_usa_imagen', 'usar_ultima', 'foto_cuenta', 'fuerza_automatica', 'vision_propia', 'variar', 'partir', 'varias_bases', 'hilo_externo', 'varias_versiones', 'tope_por_alma', 'orden', 'por_alma', 'comfyui', 'perfiles_propios', 'openai_imagen', 'gemini_imagen', 'taller']);
+const CAMPOS_IMAGENES = Object.freeze(['activas', 'refinar', 'alma_la_ve', 'otra_version', 'fotos_seguras', 'reconocer_propias', 'reconocer_telegram', 'responder_usa_imagen', 'usar_ultima', 'foto_cuenta', 'fuerza_automatica', 'clasificar_caso', 'vision_propia', 'variar', 'partir', 'varias_bases', 'hilo_externo', 'varias_versiones', 'tope_por_alma', 'orden', 'por_alma', 'comfyui', 'perfiles_propios', 'openai_imagen', 'gemini_imagen', 'taller']);
 const PROVEEDORES_IMAGEN = Object.freeze(['comfyui', 'antigravity', 'openai', 'gemini']);
 // FEAT-212 — Los casos y las cargas de un perfil de modelo (las familias, de perfiles.js: `familiasImagen`).
 const CASOS_IMAGEN = Object.freeze(['nueva', 'variacion', 'retoque', 'edicion']);
@@ -330,7 +330,7 @@ function imagenesV2(i) {
   return {
     activas: b(o.activas), refinar: b(o.refinar), alma_la_ve: b(o.alma_la_ve), otra_version: b(o.otra_version),
     fotos_seguras: b(o.fotos_seguras), reconocer_propias: b(o.reconocer_propias), reconocer_telegram: b(o.reconocer_telegram),
-    responder_usa_imagen: b(o.responder_usa_imagen), usar_ultima: b(o.usar_ultima), foto_cuenta: b(o.foto_cuenta), fuerza_automatica: b(o.fuerza_automatica), vision_propia: b(o.vision_propia),
+    responder_usa_imagen: b(o.responder_usa_imagen), usar_ultima: b(o.usar_ultima), foto_cuenta: b(o.foto_cuenta), fuerza_automatica: b(o.fuerza_automatica), clasificar_caso: b(o.clasificar_caso), vision_propia: b(o.vision_propia),
     variar: b(o.variar), partir: b(o.partir), varias_bases: b(o.varias_bases), hilo_externo: b(o.hilo_externo), varias_versiones: o.varias_versiones === 'ultima' ? 'ultima' : 'preguntar',
     tope_por_alma: entero(o.tope_por_alma),
     perfiles_propios: Object.fromEntries(Object.entries(esObjeto(o.perfiles_propios) ? o.perfiles_propios : {}).slice(0, 20).map(([id, p]) => [id, perfilImagenV2(id, p)]).filter(([, p]) => p)),

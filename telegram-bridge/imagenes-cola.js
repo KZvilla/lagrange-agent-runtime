@@ -32,6 +32,7 @@ const indice = perezoso('../mcp-server/imagenes/indice.js');
 const codigos = perezoso('../mcp-server/imagenes/codigos.js');
 const disponible = perezoso('../mcp-server/imagenes/disponible.js');
 const refinadorReal = perezoso('../mcp-server/imagenes/refinador.js');
+const clasificadorReal = perezoso('../mcp-server/imagenes/clasificador.js');
 const visionReal = perezoso('../mcp-server/imagenes/vision.js');
 const casosLib = perezoso('../mcp-server/imagenes/casos.js');
 const catalogos = perezoso('../mcp-server/imagenes/catalogo.js');
@@ -54,12 +55,12 @@ const EXT = Object.freeze({ 'image/png': 'png', 'image/jpeg': 'jpg', 'image/webp
  * - `leerConfig()`: la sección `imagenes` normalizada, leída ahora;
  * - `catalogoDe(url)`: el catálogo de ComfyUI (de su caché) o `null`;
  * - FEAT-218: `catalogoEnCache(url)`: el catálogo que ya está en la caché, sin pedirlo, o `null`;
- * - `refinador`, `vision`, `registrarUso`, `log`, `env` (para las rutas de las almas);
+ * - `refinador`, `clasificador` (FEAT-231), `vision`, `registrarUso`, `log`, `env` (para las rutas de las almas);
  * - FEAT-213: `comfy` (`comprobar(config)`, `levantar(config)` y `anotarUso(config)` del proceso de ComfyUI), `dirAdjuntos()`,
  *   `fotosEnUso()` (las rutas de las fotos de los turnos abiertos) y `alCambiar(clave)` (una imagen nueva, borrada o podada).
  */
 export function crearColaImagenes({
-  registro, proveedor, leerConfig = () => disponible.leerImagenes(), refinador = refinadorReal, vision = visionReal,
+  registro, proveedor, leerConfig = () => disponible.leerImagenes(), refinador = refinadorReal, clasificador = clasificadorReal, vision = visionReal,
   catalogoDe = (url) => catalogos.catalogoDe(url), catalogoEnCache = (url) => catalogos.enCache(url), registrarUso = () => {}, log = () => {}, env = process.env, ahora = () => new Date(), manual = undefined,
   comfy = null, dirAdjuntos = () => null, fotosEnUso = () => [], alCambiar = () => {},
   // FEAT-214 — `preparar(datos)` → `{ ok, id }` y `fallo({ tareaId, clave, codigo })`: «Que lo prepare el alma».
@@ -347,8 +348,23 @@ export function crearColaImagenes({
         elegibles, imagenes: config, catalogo: await catalogoPara(config), candidatos, modeloFijo: config.comfyui.modelo, disponibles, base, destino: job.destino || null,
         log: (m) => log(`[imagenes] ${job.tareaId}/${job.n}: ${m}`)
       }) : [];
+      // FEAT-231 (D3, D5, D6) — El caso lo elige el clasificador, antes de refinar: solo con el refinador y el ajuste
+      // prendidos, con foto de partida (sin foto es `nueva`) y fuera de «Variar esta» (ya dice que es una variación).
+      let elegido = null;
+      const esVariar = job.origenImagen === 'variante' || job.pedido === PEDIDO_VARIAR;
+      if (config.refinar && config.clasificar_caso !== false && conFoto && !esVariar) {
+        let motivo = null;
+        const k = await clasificador.clasificar({ mensaje: job.mensaje, pedido: job.pedido, foto: job.foto, base, signal, vision, registrarUso, clave: job.clave, origen: job.origen, log: (m) => { motivo = m; } });
+        if ((k && k.cancelado) || signal.aborted) return error(job, job.codigoCorte || 'cancelada');
+        const corre = k ? casosLib.casoQueCorre(k.caso, disponibles, candidatos, { base: base === 'fija' }) : null;
+        if (k && !corre) motivo = `ningún caso disponible para ${k.caso}`;
+        if (corre) {
+          elegido = { caso: corre, casoPedido: base === 'fija' && k.caso === 'nueva' ? 'variacion' : k.caso, cambio: k.cambio || null };
+          log(`[imagenes] ${job.tareaId}/${job.n}: el clasificador eligió ${k.caso}${k.cambio ? `/${k.cambio}` : ''}${corre !== k.caso ? ` (corre ${corre})` : ''}${k.motivo ? ` (${k.motivo})` : ''}`);
+        } else log(`[imagenes] ${job.tareaId}/${job.n}: sin clasificador (${String(motivo || 'sin motivo').slice(0, 200)}); elige el refinador`);
+      }
       r = config.refinar
-        ? await refinador.refinar({ pedido: job.pedido, mensaje: job.mensaje, foto: job.foto, disponibles, candidatos, flujos: flujos.length ? flujos : null, desdeFoto: conFoto, base, fuerzaAutomatica: config.fuerza_automatica !== false, signal, vision, registrarUso, clave: job.clave, origen: job.origen })
+        ? await refinador.refinar({ pedido: job.pedido, mensaje: job.mensaje, foto: job.foto, disponibles, candidatos, flujos: flujos.length ? flujos : null, desdeFoto: conFoto, base, fuerzaAutomatica: config.fuerza_automatica !== false, signal, vision, registrarUso, clave: job.clave, origen: job.origen, ...(elegido || {}) })
         : refinador.sinRefinar(job.pedido, { disponibles, desdeFoto: conFoto, base, mensaje: job.mensaje });
       if (r.cancelado || signal.aborted) return error(job, job.codigoCorte || 'cancelada');
       if (fijo && !r.sinCaso) r = { ...r, modelo: fijo, modeloAuto: true };

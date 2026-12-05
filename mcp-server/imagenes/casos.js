@@ -233,6 +233,46 @@ function bajarCaso(caso, disponibles, { zona = '', instruccion = '', prompt = ''
   return null;
 }
 
+/**
+ * FEAT-231 (D5 y D10) — Por dónde sigue el caso del clasificador cuando no está disponible, antes de refinar. No es
+ * `BAJADA`: una edición sin su flujo va directo a variación (sin `zona`, un retoque tendría que inventar la parte) y un
+ * retoque sin su flujo sube a edición (Qwen hace cualquier retoque; una variación no conserva la imagen).
+ */
+const SIGUE_A = Object.freeze({
+  edicion: ['edicion', 'variacion', 'nueva'],
+  retoque: ['retoque', 'edicion', 'variacion', 'nueva'],
+  variacion: ['variacion', 'nueva'],
+  nueva: ['nueva']
+});
+
+/**
+ * FEAT-231 (D5) — El caso que corre, solo por disponibilidad: `bajarCaso` sin mirar `zona`, `instruccion` ni `prompt`, que
+ * todavía no existen. Con `base`, `nueva` sube a `variacion` y nunca se da. `null` si no queda ninguno.
+ */
+function bajarPorDisponibilidad(caso, disponibles, { base = false } = {}) {
+  if (base && caso === 'nueva') caso = 'variacion';
+  for (const c of SIGUE_A[caso] || []) {
+    if (base && c === 'nueva') continue;
+    if (estaDisponible(disponibles, c)) return c;
+  }
+  return null;
+}
+
+/**
+ * FEAT-231 (D5) — Lo mismo, en el fijo y en cada candidato: gana el que queda más cerca del pedido (el primero en
+ * `SIGUE_A[caso]`; con el retoque que sube a edición, «el más alto en `BAJADA`» elegiría la edición sobre el retoque de un
+ * candidato).
+ */
+function casoQueCorre(caso, disponibles, candidatos = null, { base = false } = {}) {
+  const orden = SIGUE_A[base && caso === 'nueva' ? 'variacion' : caso] || [];
+  let mejor = null;
+  for (const d of [disponibles, ...(Array.isArray(candidatos) ? candidatos.map((c) => c.disponibles) : [])]) {
+    const k = d ? bajarPorDisponibilidad(caso, d, { base }) : null;
+    if (k && (mejor === null || orden.indexOf(k) < orden.indexOf(mejor))) mejor = k;
+  }
+  return mejor;
+}
+
 /** Saca la sintaxis de pesos: `(red hat:1.2)` queda `red hat`. */
 function sinPesos(texto) {
   let t = String(texto || '');
@@ -370,7 +410,7 @@ function elegiblesDe({ elegibles = [], imagenes, catalogo = null, candidatos = n
 }
 module.exports = {
   CASOS, PROPORCIONES, CAMBIOS, fuerzaDeCambio, BAJADA, DECLARA, NO_IMPLEMENTADOS, TOPE_AGY, MAX_NEGATIVO, MAX_ZONA, MAX_INSTRUCCION,
-  declara, modeloDeCaso, valoresDeCarga, comoLosLista, lorasDe, topeDelPrompt, estadoComfyui, disponiblesDe, estaDisponible, bajarCaso, sinPesos, ajustarAlCaso, cortarPrompt, recortarParaAgy,
+  declara, modeloDeCaso, valoresDeCarga, comoLosLista, lorasDe, topeDelPrompt, estadoComfyui, disponiblesDe, estaDisponible, bajarCaso, SIGUE_A, bajarPorDisponibilidad, casoQueCorre, sinPesos, ajustarAlCaso, cortarPrompt, recortarParaAgy,
   MAX_CANDIDATOS, usaModeloPrincipal, loraVaCon, claveDeModelo, candidatosDe, conPalabra, palabrasDe,
   compatibleCon, elegiblesDe, FIJO
 };

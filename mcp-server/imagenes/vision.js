@@ -43,7 +43,8 @@ const SISTEMAS = Object.freeze({
     'Respondé en español, en 1500 caracteres como mucho, solo con la descripción.'
   ].join('\n')
 });
-const TOPES = Object.freeze({ refinar: { tokens: 1500, salida: null }, mirar: { tokens: 400, salida: 600 }, 'foto-segura': { tokens: 1000, salida: 1500 } });
+// FEAT-231 (D2) — `clasificar`: el JSON corto del clasificador del caso, crudo como `refinar`.
+const TOPES = Object.freeze({ refinar: { tokens: 1500, salida: null }, clasificar: { tokens: 200, salida: null }, mirar: { tokens: 400, salida: 600 }, 'foto-segura': { tokens: 1000, salida: 1500 } });
 
 /** Los bytes de la imagen (`{ ruta }` o `{ bytes, mime }`) como data URI, o `{ motivo }`. */
 function imagenComoDato(imagen) {
@@ -133,6 +134,7 @@ function dispararSonda({ homeDir = os.homedir(), log = () => {}, ejecutar, leer,
 async function llamar({ partes, modo, sistema = null, signal, timeoutMs = TIEMPO_MS, homeDir = os.homedir(), ejecutar = ejecutarOpencodeGo, leer, fetchImpl, headers = null, log = () => {} }) {
   // FEAT-212 — La consigna del refinador la arma `refinador.js` con las reglas del modelo: sin ella no se llama.
   if (modo === 'refinar' && !sistema) return { ok: false, motivo: 'el refinador no tiene consigna' };
+  if (modo === 'clasificar' && !sistema) return { ok: false, motivo: 'el clasificador no tiene consigna' };
   if (partes.imagen) {
     const v = sondaVision.vigente({ homeDir });
     if (!v.ok) {
@@ -141,7 +143,7 @@ async function llamar({ partes, modo, sistema = null, signal, timeoutMs = TIEMPO
     }
   }
   const r = await llamarCrudo(partes, { modo, sistema, signal, timeoutMs, ejecutar, leer, fetchImpl, headers });
-  if (!r.ok || modo === 'refinar') return r;
+  if (!r.ok || modo === 'refinar' || modo === 'clasificar') return r;
   const limpia = limpiarSalida(r.texto);
   const tope = TOPES[modo] && TOPES[modo].salida;
   const texto = tope ? limpia.texto.slice(0, tope) : limpia.texto;

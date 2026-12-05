@@ -31,6 +31,8 @@ const REMOTOS = Object.freeze({ openai: 'openai_imagen', gemini: 'gemini_imagen'
 const BOOLEANOS = Object.freeze(['activas', 'refinar', 'alma_la_ve', 'otra_version', 'fotos_seguras', 'reconocer_propias', 'reconocer_telegram',
   // FEAT-213 — Partir de una imagen.
   'responder_usa_imagen', 'usar_ultima', 'foto_cuenta', 'fuerza_automatica',
+  // FEAT-231 — Un clasificador aparte elige el caso antes del refinador.
+  'clasificar_caso',
   // FEAT-215 — El alma ve con la visión de su modelo.
   'vision_propia', 'variar', 'partir', 'varias_bases',
   // Imágenes en un hilo con contenido de afuera aunque el usuario no las pida en ese mensaje (apagada: una instrucción
@@ -86,6 +88,7 @@ function defectos() {
     usar_ultima: true,
     foto_cuenta: true,
     fuerza_automatica: true,
+    clasificar_caso: true,
     vision_propia: true,
     variar: true,
     partir: true,
