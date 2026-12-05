@@ -85,6 +85,9 @@ async function main() {
     check('el prompt vacío: se limpia la instruccion', R.limpiarRetoque({ zona: 'the cup', prompt: '', instruccion: '1girl, solo, red cup' }).prompt === 'red cup');
     check('solo escena: va la zona, no el original', R.limpiarRetoque({ zona: 'the cup', prompt: '1girl, solo, close-up, still life' }).prompt === 'the cup');
     check('solo escena con instruccion: va la instruccion limpia', R.limpiarRetoque({ zona: 'the cup', prompt: '1girl, white background', instruccion: 'solo, red cup' }).prompt === 'red cup');
+    check('una frase larga con el fondo, en un perfil de etiquetas, queda (I1, F5)', R.limpiarRetoque({ zona: 'the cup', prompt: 'a red cup on a white background' }).prompt === 'a red cup on a white background');
+    check('una zona vacía no la inventa (I1, F2)', R.limpiarRetoque({ zona: '', prompt: 'red cup' }).zona === '');
+    check('el participio: lo sacado es la zona como vino (I1, F3)', R.limpiarRetoque({ zona: 'the girl sitting on the left', prompt: 'x' }).sacado.zona === 'the girl sitting on the left');
     check('en un perfil de prosa no corre', R.limpiarRetoque({ zona: 'the cup', prompt: 'a red cup on a white background' }, { estilo: 'natural' }).prompt === 'a red cup on a white background');
     const una = R.limpiarRetoque({ zona: 'the cup on the right side of the table', prompt: '1girl, red cup, white background' });
     const dos = R.limpiarRetoque({ zona: una.zona, prompt: una.prompt });

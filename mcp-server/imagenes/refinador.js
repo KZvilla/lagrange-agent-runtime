@@ -426,9 +426,11 @@ function cortarZona(zona) {
  * espacio. `rating` no está: la pide la consigna.
  */
 const ESCENA_EXACTA = new Set(['still life', 'close up', '1girl', '1boy', '2girls', '2boys', 'solo', 'bg']);
+// Una frase larga que nombra el fondo («a red cup on a white background», prosa en un perfil de etiquetas) no sale entera:
+// también describe la parte, y el prompt caería a la zona (auditoría I1, F5). Solo una etiqueta corta, de hasta 4 palabras.
 const esEscena = (k) => {
   const t = String(k || '').replace(/[-_]/g, ' ').replace(/\s+/g, ' ').trim();
-  return /background|scenery/.test(t) || ESCENA_EXACTA.has(t);
+  return (/background|scenery/.test(t) && t.split(' ').length <= 4) || ESCENA_EXACTA.has(t);
 };
 
 /**
