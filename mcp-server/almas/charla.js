@@ -42,7 +42,7 @@ const mediadorReal = require('./mediador.js');
 const webReal = require('./web.js');
 const { usoDe: usoDeDeepseek } = require('../motores/deepseek.js');
 // FEAT-210 — Las imágenes del alma.
-const { pideImagen } = require('./pide-imagen.js');
+const { pideImagen, pideCambio } = require('./pide-imagen.js');
 const visionReal = require('../imagenes/vision.js');
 
 const MOTIVO_EXTERNO = 'hilo con contenido externo';
@@ -566,8 +566,14 @@ async function charlar({
   // («ponele…», «sacale…») también la recuerda, como al responder a una imagen. Solo acá: `pideEnEste` decide además los
   // hilos con contenido de afuera, y eso no cambia. El recordatorio dice «si la vas a hacer»: no obliga.
   const conBase = () => Boolean(ofreceAnterior || imagen);
-  const recordarLinea = () => puedePedirImagen && (pideEnEste() || (conBase() && pideImagen(mensaje, { respondeImagen: true }))
+  // FEAT-233 (D1) — Con base, también los pedidos que `pideImagen` no cuenta («retocá», «editá», «que sea de color…»).
+  const pidioConBase = () => conBase() && (pideImagen(mensaje, { respondeImagen: true }) || pideCambio(mensaje));
+  const recordarLinea = () => puedePedirImagen && (pideEnEste() || pidioConBase()
     || Boolean(ofrecidas && ofrecidas.sinElegir.length > 1 && versionesLib.nombraVersion(mensaje, ofrecidas.sinElegir)));
+  // FEAT-233 (D3) — ¿El último prompt que se mandó ofreció las líneas de imagen? (`hiloExterno` en `false`). La primera
+  // pasada y la segunda de FEAT-172 lo deciden con condiciones distintas: vale la de la última.
+  let lineasOfrecidas = false;
+  const conLineas = (hiloExterno) => { lineasOfrecidas = puedePedirImagen && !hiloExterno; return hiloExterno; };
 
   const eleccionDelRol = motorExplicito
     ? { motor: motorExplicito, modelo: null, esfuerzo: null, cuenta: null, fijo: true }
@@ -700,7 +706,7 @@ async function charlar({
     }
     const pedido = {
       perfil: 'sin-tools',
-      prompt: turno ? turno.prompt : armarPrompt({ clave, mensaje: mensajeConVistas, hilo, env, tablero: opciones.tablero ?? null, profundos, pedidos: herramientas, conFecha: !motor.fechaEnTurno, puedePedirImagen, puedePedirAnterior: ofreceAnterior, pideImagen: recordarLinea(), versiones: ofrecidas, hiloExterno: sinImagenPorAfuera(externo && !fotoSegura ? externo : null, hilo), traspaso: !hilo && alNacer ? alNacer.inyectar : null }),
+      prompt: turno ? turno.prompt : armarPrompt({ clave, mensaje: mensajeConVistas, hilo, env, tablero: opciones.tablero ?? null, profundos, pedidos: herramientas, conFecha: !motor.fechaEnTurno, puedePedirImagen, puedePedirAnterior: ofreceAnterior, pideImagen: recordarLinea(), versiones: ofrecidas, hiloExterno: conLineas(sinImagenPorAfuera(externo && !fotoSegura ? externo : null, hilo)), traspaso: !hilo && alNacer ? alNacer.inyectar : null }),
       hilo,
       modelo,
       esfuerzo,
@@ -875,7 +881,7 @@ async function charlar({
     herramienta = ejecucion.herramienta;
     externo = sumarExterno(externo, ejecucion.externo);
     if (cancelado()) return cancelada();
-    const prompt = armarPrompt({ clave, mensaje: ejecucion.mensaje, hilo: hiloNuevo, env, tablero: opciones.tablero ?? null, conFecha: !motor.fechaEnTurno, puedePedirImagen, puedePedirAnterior: ofreceAnterior, pideImagen: recordarLinea(), versiones: ofrecidas, hiloExterno: sinImagenPorAfuera(externo, hiloNuevo) });
+    const prompt = armarPrompt({ clave, mensaje: ejecucion.mensaje, hilo: hiloNuevo, env, tablero: opciones.tablero ?? null, conFecha: !motor.fechaEnTurno, puedePedirImagen, puedePedirAnterior: ofreceAnterior, pideImagen: recordarLinea(), versiones: ofrecidas, hiloExterno: conLineas(sinImagenPorAfuera(externo, hiloNuevo)) });
     const segundo = await intentarCon(eleccion, { prompt, hilo: hiloNuevo });
     if (segundo.resultado.preflight) return { ...base(), ok: false, motivo: segundo.resultado.error, herramienta };
     resultado = segundo.resultado;
@@ -963,7 +969,9 @@ async function charlar({
   let imagenPedida = null;
   // La pidió el usuario y el alma no la pidió (la omitió o no quiso): se dice, para que no parezca que falló.
   // FEAT-215 — Si había varias versiones sin elegir, lo que corresponde es que pregunte.
-  if (!linea && !rechazosImagen.length && puedePedirImagen && pideEnEste()) {
+  // FEAT-233 (D3) — También un pedido de cambio con base, si el prompt ofreció las líneas. Elegir una versión («la
+  // segunda») no cuenta: FEAT-215.
+  if (!linea && !rechazosImagen.length && puedePedirImagen && (pideEnEste() || (pidioConBase() && lineasOfrecidas))) {
     if (ofrecidas && ofrecidas.sinElegir.length > 1) { versionesPendientes = ofrecidas.sinElegir; rechazosImagen.push('cual-version'); } else rechazosImagen.push('no-pedida');
   }
   if (linea) {

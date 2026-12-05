@@ -177,6 +177,23 @@ async function main() {
     check('con las imágenes apagadas, tampoco', !d.prompt.includes(RECUERDO) && d.r.imagenRechazo === null);
     const e = await pide('haceme otra parecida', 'Ahí va.', { ultimaImagen: () => null });
     check('«otra parecida» cuenta con usar_ultima', e.prompt.includes(RECUERDO) && e.r.imagenRechazo === 'no-pedida');
+    // FEAT-233 — Con una imagen de la que partir, «retocá…» o «que sea de color…» también recuerdan la línea y avisan.
+    const base = () => ({ ruta: path.join(raiz, 'base.png'), externo: false, segura: true });
+    const RETOQUE = 'Retoca la tasa, que sea de color roja.';
+    const f = await pide(RETOQUE, 'Anotado. Va.', { ultimaImagen: base });
+    check('233: «retocá…» con base lleva el recordatorio y, sin línea, el aviso', f.prompt.includes(RECUERDO) && f.r.imagenRechazo === 'no-pedida');
+    const g = await pide(RETOQUE, 'Va.\n<alma>\nimagen-desde-anterior: la taza roja\n</alma>', { ultimaImagen: base });
+    check('233: con la línea, sin aviso', Boolean(g.r.imagenPedida) && g.r.imagenRechazo === null);
+    const h = await pide(RETOQUE, 'Anotado.');
+    check('233: sin base, ni recordatorio ni aviso', !h.prompt.includes(RECUERDO) && h.r.imagenRechazo === null);
+    // Un hilo con contenido de afuera: la consigna le dice que no haga imágenes, así que no se avisa.
+    hilos.olvidarHilo('alya');
+    await turno(guion('Hola.', 'h233'), { puedePedirImagen: true, traspaso: false }, 'hola');
+    contaminados.marcar('alya', 'h233', { motivo: 'web' }, process.env);
+    const gx = guion('Anotado. Va.', 'h233');
+    const x = await turno(gx, { puedePedirImagen: true, traspaso: false, ultimaImagen: base }, RETOQUE);
+    check('233: en un hilo con contenido de afuera, sin aviso', gx.prompts[0].includes('En este hilo no podés hacer imágenes') && x.imagenRechazo === null);
+
     const bot = await importar('telegram-bridge/bot.js');
     check('el pie', bot.pieDeMemoria({ imagenRechazo: 'no-pedida' }).includes('no hizo la imagen: el alma no la pidió en su respuesta'));
 
