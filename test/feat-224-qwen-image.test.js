@@ -62,7 +62,8 @@ async function main() {
     const p = P.perfil(A.defectos(), 'qwen-image');
     check('perfil() da el del plugin, no null', p !== null && p.id === 'qwen-image' && p.carga.clip1 === QWEN_CLIP && p.carga.vae === QWEN_VAE && !p.carga.clip2);
     check('los valores de S0: B (35, CFG 5, er_sde/simple), negativo opcional y vacío', p.muestreo.pasos === 35 && p.muestreo.cfg === 5 && p.muestreo.guia === null && p.muestreo.sampler === 'er_sde' && p.muestreo.scheduler === 'simple' && p.prompt.negativo === 'opcional' && p.prompt.negativoPorDefecto === '' && p.prompt.estilo === 'natural');
-    check('solo nueva y edición', p.casos.join() === 'nueva,edicion');
+    // FEAT-234 S4 (R2 F4) — Y el retoque, con `comfyui.retoque: "qwen"`.
+    check('nueva, retoque y edición', p.casos.join() === 'nueva,retoque,edicion');
     const pd = P.perfilDe(config(), QWEN, catalogo());
     check('perfilDe con el catálogo: qwen-image, carga unet', pd.perfil && pd.perfil.id === 'qwen-image' && pd.cargaDelModelo === 'unet');
     check('perfilDe sin catálogo, solo por el nombre: igual', P.perfilDe(config(), QWEN, null).perfil.id === 'qwen-image' && P.perfilDe(config(), QWEN, null).cargaDelModelo === 'unet');

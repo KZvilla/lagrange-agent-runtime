@@ -50,8 +50,21 @@ const QUE_ES = Object.freeze({
  * it». Se agrega a la línea del retoque en la lista de casos, antes del punto.
  */
 const SILUETA = '. If the outline of that part changes (loose hair into a ponytail), it is not a retouch: choose "edicion"';
-/** La descripción de un caso en la lista de casos: la del retoque suma la silueta si el caso no viene fijo. */
-const queEs = (caso, fijo) => `${QUE_ES[caso]}${caso === 'retoque' && !fijo ? SILUETA : ''}`;
+/**
+ * FEAT-234 S4 (D4) — El retoque con Qwen dentro del recorte se escribe como instrucción corta sobre la parte (lo medido en
+ * P3). Solo se suma cuando ese retoque está disponible: con otro modo la consigna sale igual que antes.
+ */
+const RETOQUE_QWEN = '. With this model "prompt" is one short instruction about that part only: what to change, remove or add there; it may say that its shape and position stay';
+/**
+ * FEAT-234 S4 (D4, R2 F1) — ¿El perfil de este caso se escribe como instrucción? La edición siempre; el retoque, si su perfil
+ * es Qwen-Image (después de la guardia de `plantillaDe`, eso pasa solo con `comfyui.retoque: "qwen"`).
+ */
+const esInstruccion = (caso, d) => caso === 'edicion' || (caso === 'retoque' && Boolean(d && d.perfil && d.perfil.plantillas === 'qwen-image'));
+/**
+ * La descripción de un caso en la lista de casos: la del retoque suma la silueta si el caso no viene fijo y, con Qwen, la
+ * frase de la instrucción (`d`: el disponible del caso, solo si está disponible).
+ */
+const queEs = (caso, fijo, d = null) => `${QUE_ES[caso]}${caso === 'retoque' && esInstruccion(caso, d) ? RETOQUE_QWEN : ''}${caso === 'retoque' && !fijo ? SILUETA : ''}`;
 
 /** FEAT-226 (P3) — El pedido del alma que lee el refinador: el mismo tope que `MAX_IMAGEN` del bloque. */
 const MAX_PEDIDO = 900;
@@ -93,7 +106,7 @@ function consigna(disponibles, { base = null, fuerzaAutomatica = false, candidat
   for (const caso of fijo ? [fijo] : CASOS) {
     const d = disponibles[caso];
     const hay = casos.estaDisponible(disponibles, caso);
-    lineas.push(`- ${caso}: ${queEs(caso, fijo)}. ${hay ? 'Available.' : 'Not available now.'}`);
+    lineas.push(`- ${caso}: ${queEs(caso, fijo, hay ? d : null)}. ${hay ? 'Available.' : 'Not available now.'}`);
     if (!hay) continue;
     lineas.push(...lineasDePerfil(d, { campo: caso === 'edicion' ? '"instruccion"' : '"prompt"', tope: d.tope, caso, sinNegativo: caso === 'retoque' }));
   }
@@ -132,7 +145,8 @@ function lineasDePerfil(d, { campo = '"prompt"', tope = d.tope, soloTopeYLoras =
   else {
     // FEAT-216 — Con prefijo, la calidad la pone el sistema: la línea de estilo no la pide.
     // FEAT-224 — Una edición se escribe siempre como instrucción: un perfil que también genera (Qwen) tiene estilo natural.
-    const base = caso === 'edicion' ? 'instruccion' : p.estilo;
+    // FEAT-234 S4 (D4) — Y el retoque con Qwen dentro del recorte.
+    const base = esInstruccion(caso, d) ? 'instruccion' : p.estilo;
     const estilo = p.prefijo && base === 'etiquetas' ? ESTILO_CON_PREFIJO : ESTILOS[base];
     lineas.push(`  Model profile: ${d.perfil.nombre}. ${estilo}`);
     if (p.reglas) for (const l of p.reglas.split('\n')) lineas.push(`  ${l}`);
@@ -228,11 +242,12 @@ function consignaConCandidatos(disponibles, { base, fuerzaAutomatica, candidatos
   for (const caso of fijo ? [fijo] : CASOS) {
     const cubre = candidatos.some((c) => c.puede.includes(caso));
     const hay = cubre || casos.estaDisponible(disponibles, caso);
-    lineas.push(`- ${caso}: ${queEs(caso, fijo)}. ${hay ? 'Available.' : 'Not available now.'}`);
-    if (cubre || !hay) continue;
     const d = disponibles[caso];
+    lineas.push(`- ${caso}: ${queEs(caso, fijo, !cubre && hay ? d : null)}. ${hay ? 'Available.' : 'Not available now.'}`);
+    if (cubre || !hay) continue;
     // FEAT-224 — La edición no reusa un perfil escrito con otro estilo: necesita la línea de la instrucción.
-    const igualA = caso === 'edicion' && d.perfil.prompt.estilo !== 'instruccion' ? null : perfilesVistos.get(d.perfil.id);
+    // FEAT-234 S4 (R2 F1) — El retoque con Qwen tampoco: sin esto salía «Same profile as» y sin la instrucción.
+    const igualA = esInstruccion(caso, d) && d.perfil.prompt.estilo !== 'instruccion' ? null : perfilesVistos.get(d.perfil.id);
     lineas.push(...lineasDePerfil(d, { campo: caso === 'edicion' ? '"instruccion"' : '"prompt"', tope: d.tope, soloTopeYLoras: Boolean(igualA), igualA, caso, sinNegativo: caso === 'retoque' }));
     if (!igualA) perfilesVistos.set(d.perfil.id, caso);
   }
@@ -636,4 +651,4 @@ async function refinar({ pedido, mensaje = '', foto = null, disponibles, candida
   return sinRefinar(pedido, { disponibles, desdeFoto, base, motivo, mensaje });
 }
 
-module.exports = { PROPORCIONES, ESTILOS, MAX_PEDIDO, QUE_ES, SILUETA, consigna, cortarZona, limpiarRetoque, parsearSalida, sanear, sinRefinar, refinar, lineaDelJson, lineasDeFlujos, lorasDelMensaje, lorasNegadasDelMensaje, flujoNombrado, flujoNegado, mencionNegada };
+module.exports = { PROPORCIONES, ESTILOS, MAX_PEDIDO, QUE_ES, SILUETA, RETOQUE_QWEN, esInstruccion, consigna, cortarZona, limpiarRetoque, parsearSalida, sanear, sinRefinar, refinar, lineaDelJson, lineasDeFlujos, lorasDelMensaje, lorasNegadasDelMensaje, flujoNombrado, flujoNegado, mencionNegada };

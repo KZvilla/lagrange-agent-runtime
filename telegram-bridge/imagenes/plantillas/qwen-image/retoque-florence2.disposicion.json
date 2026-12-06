@@ -1,0 +1,224 @@
+{
+  "nodos": {
+    "3": {
+      "tipo": "KSampler",
+      "pos": [
+        2960,
+        30
+      ],
+      "tam": [
+        308,
+        262
+      ]
+    },
+    "4": {
+      "tipo": "UNETLoader",
+      "pos": [
+        0,
+        30
+      ],
+      "tam": [
+        275,
+        82
+      ]
+    },
+    "6": {
+      "tipo": "TextEncodeQwenImage21",
+      "pos": [
+        760,
+        30
+      ],
+      "tam": [
+        400,
+        290
+      ]
+    },
+    "8": {
+      "tipo": "VAEDecode",
+      "pos": [
+        3328,
+        30
+      ],
+      "tam": [
+        260,
+        46
+      ]
+    },
+    "9": {
+      "tipo": "SaveImage",
+      "pos": [
+        3968,
+        30
+      ],
+      "tam": [
+        400,
+        460
+      ]
+    },
+    "10": {
+      "tipo": "LoadImage",
+      "pos": [
+        0,
+        394
+      ],
+      "tam": [
+        340,
+        440
+      ]
+    },
+    "13": {
+      "tipo": "CLIPLoader",
+      "pos": [
+        0,
+        192
+      ],
+      "tam": [
+        270,
+        106
+      ]
+    },
+    "14": {
+      "tipo": "VAELoader",
+      "pos": [
+        0,
+        378
+      ],
+      "tam": [
+        270,
+        58
+      ]
+    },
+    "15": {
+      "tipo": "QwenImage21Cache",
+      "pos": [
+        400,
+        30
+      ],
+      "tam": [
+        270,
+        82
+      ]
+    },
+    "20": {
+      "tipo": "MaskToImage",
+      "pos": [
+        860,
+        30
+      ],
+      "tam": [
+        260,
+        26
+      ]
+    },
+    "21": {
+      "tipo": "PreviewImage",
+      "pos": [
+        1631,
+        236
+      ],
+      "tam": [
+        400,
+        460
+      ]
+    },
+    "22": {
+      "tipo": "ImageScale",
+      "pos": [
+        1277,
+        30
+      ],
+      "tam": [
+        284,
+        130
+      ]
+    },
+    "30": {
+      "tipo": "DownloadAndLoadFlorence2Model",
+      "pos": [
+        0,
+        208
+      ],
+      "tam": [
+        333,
+        106
+      ]
+    },
+    "31": {
+      "tipo": "Florence2Run",
+      "pos": [
+        400,
+        30
+      ],
+      "tam": [
+        400,
+        364
+      ]
+    },
+    "40": {
+      "tipo": "InpaintCropImproved",
+      "pos": [
+        860,
+        136
+      ],
+      "tam": [
+        357,
+        650
+      ]
+    },
+    "43": {
+      "tipo": "InpaintStitchImproved",
+      "pos": [
+        3648,
+        30
+      ],
+      "tam": [
+        260,
+        46
+      ]
+    },
+    "101": {
+      "tipo": "LoraLoaderModelOnly",
+      "pos": [
+        400,
+        170
+      ],
+      "tam": [
+        271,
+        82
+      ]
+    },
+    "102": {
+      "tipo": "LoraLoaderModelOnly",
+      "pos": [
+        400,
+        290
+      ],
+      "tam": [
+        271,
+        82
+      ]
+    },
+    "103": {
+      "tipo": "LoraLoaderModelOnly",
+      "pos": [
+        400,
+        410
+      ],
+      "tam": [
+        271,
+        82
+      ]
+    },
+    "104": {
+      "tipo": "LoraLoaderModelOnly",
+      "pos": [
+        400,
+        530
+      ],
+      "tam": [
+        271,
+        82
+      ]
+    }
+  }
+}
