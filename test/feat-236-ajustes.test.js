@@ -80,7 +80,8 @@ function crearGo(respuesta = 'Mirá.') {
   const cuerpos = [];
   const fn = async (spec) => {
     cuerpos.push(JSON.parse(JSON.stringify(spec.cuerpo)));
-    return { success: true, cancelled: false, hilo: spec.hiloPrevisto, user: spec.user, respuesta: { model: 'deepseek-v4.1-flash', choices: [{ message: { content: respuesta }, finish_reason: 'stop' }], usage: { prompt_tokens: 10, completion_tokens: 1, total_tokens: 11 } } };
+    const contenido = Array.isArray(respuesta) ? (respuesta[cuerpos.length - 1] ?? respuesta[respuesta.length - 1]) : respuesta;
+    return { success: true, cancelled: false, hilo: spec.hiloPrevisto, user: spec.user, respuesta: { model: 'deepseek-v4.1-flash', choices: [{ message: { content: contenido }, finish_reason: 'stop' }], usage: { prompt_tokens: 10, completion_tokens: 1, total_tokens: 11 } } };
   };
   fn.cuerpos = cuerpos;
   fn.mensajes = () => cuerpos[cuerpos.length - 1].messages;
@@ -92,9 +93,9 @@ const mediador = { describirImagen: async () => ({ ok: true, texto: 'lo que vio 
 const PERMISOS = { marcadas: true, propias: true, vistas: true, dirAdjuntos: ADJ };
 const ROLES = { motores: { roles: { alma: { motor: 'opencode-go', modelo: MODELO_OPENCODE_GO, esfuerzo: 'low' } } } };
 const agy = async () => ({ success: true, cancelled: false, data: { response: 'agy', conversation_id: 'agy-1', usage: { total_tokens: 1 } }, error: null });
-const turno = (g, { pend = [], msg = 'hola', ve = true } = {}) => charla.charlar({
+const turno = (g, { pend = [], msg = 'hola', ve = true, herramientas } = {}) => charla.charlar({
   clave: 'alya', texto: msg, agyBin: 'agy', ejecutar: agy, ejecutarOpencodeGo: g, homeDir: home,
-  opciones: { traspaso: false, vision: PERMISOS, vistasPendientes: () => pend }, vision: crearVision(ve), mediador, registrarUso: () => {},
+  opciones: { traspaso: false, vision: PERMISOS, vistasPendientes: () => pend, ...(herramientas ? { herramientas } : {}) }, vision: crearVision(ve), mediador, registrarUso: () => {},
   contextoMotor: { config: ROLES, leerKeyOpencodeGo: () => ({ key: 'k' }), modelosServidos: async () => null, cupoSinEsperar: () => null, leerKeyGo: () => null, leerKeyDeepseek: () => null }
 });
 
@@ -191,6 +192,26 @@ async function main() {
     await turno(g3, { msg: 'hola', ve: false });
     await turno(g3, { msg: 'compará con la #2', ve: false });
     check('sin visión: ni viaja ni se nombra', !JSON.stringify(g3.cuerpos).includes('image_url') && !texto(g3.ultimo()).includes('Imagen #2'));
+    // R1-F2 — Dos referidas fuera del hilo con el tope lleno: la base (#1) gana sobre la #N del mensaje (#2).
+    for (let i = 6; i <= 8; i++) entrada(`t_vvv${i}`, 1, { num: i });
+    hilos.olvidarHilo('alya');
+    const g4 = crearGo();
+    await turno(g4, { msg: 'hola' });
+    await turno(g4, { pend: [vista('t_vvv6', 6), vista('t_vvv7', 7), vista('t_vvv8', 8, { baseNum: 1 })], msg: 'compará con la #2' });
+    const u4 = urls(g4.ultimo());
+    check('R1-F2: con el tope lleno, viaja la base y no la #N', u4.length === 4 && u4.includes(dataDe(indice.porNumero('alya', 1).ruta)) && !u4.includes(dataDe(indice.porNumero('alya', 2).ruta)), String(u4.length));
+    // R1-F1 — La segunda pasada (después de una herramienta) conserva la prioridad: la base, ya en el hilo, sigue a la vista.
+    hilos.olvidarHilo('alya');
+    const g5 = crearGo(['Hola.', 'Mirá.', 'Mirá.', 'Mirá.', '<alma>\nbuscar: taza\n</alma>', 'Listo.']);
+    await turno(g5, { msg: 'hola' });
+    await turno(g5, { pend: [vista('t_vvv1', 1)] });
+    await turno(g5, { pend: [vista('t_vvv2', 2)] });
+    await turno(g5, { pend: [vista('t_vvv3', 3)] });
+    await turno(g5, { pend: [vista('t_vvv4', 4, { baseNum: 1 })], msg: '¿cómo salió?', herramientas: ['archivo'] });
+    const segunda = g5.cuerpos[5];
+    const en2 = segunda ? segunda.messages.flatMap(urls) : [];
+    check('R1-F1: hubo segunda pasada', g5.cuerpos.length === 6, String(g5.cuerpos.length));
+    check('R1-F1: en la segunda pasada viaja la base (#1) por prioridad, y la #2 no', en2.includes(dataDe(indice.porNumero('alya', 1).ruta)) && en2.includes(dataDe(indice.porNumero('alya', 4).ruta)) && !en2.includes(dataDe(indice.porNumero('alya', 2).ruta)), String(en2.length));
   });
 
   await group('D1: sin descripción, el bloque de la vista dice el autor', async () => {

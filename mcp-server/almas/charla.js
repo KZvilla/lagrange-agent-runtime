@@ -733,13 +733,14 @@ async function charlar({
     const tipoFoto = fotoSegura === 'reconocida' ? 'propia' : 'marcada';
     const vistasDelTurno = !turno && vistas ? vistas : [];
     // FEAT-236 (D2) — Solo con `ojos` (sin visión, `rutasEnElHilo` puede venir vacío y todo parecería fuera del hilo). Una
-    // referida que no está en el hilo va por `delTurno`, después de las vistas del turno (`delTurno` las recorre al revés);
-    // es una copia: `vistas` no se toca. Las que están en el hilo van a `prioridad`, para `paraEnviar`.
+    // referida que no está en el hilo va por `delTurno`, después de las vistas del turno (`delTurno` las recorre al revés,
+    // así que se invierten también entre ellas: la base gana sobre las #N del mensaje); es una copia: `vistas` no se toca.
+    // Las que están en el hilo van a `prioridad`, para `paraEnviar`.
     const enElHilo = ojos ? rutasEnElHilo(motor, clave, hilo, env) : new Set();
     const lasReferidas = ojos ? (referidas || []) : [];
     const fueraDelHilo = !turno ? lasReferidas.filter((r) => !enElHilo.has(r.ruta)) : [];
     const miradas = ojos && !turno
-      ? ojos.delTurno({ foto: fotoSegura ? { ruta: imagen.ruta, tipo: tipoFoto } : null, vistas: [...fueraDelHilo, ...vistasDelTurno], enElHilo })
+      ? ojos.delTurno({ foto: fotoSegura ? { ruta: imagen.ruta, tipo: tipoFoto } : null, vistas: [...fueraDelHilo.slice().reverse(), ...vistasDelTurno], enElHilo })
       : { imagenes: [], foto: false, conImagen: [], enTexto: vistasDelTurno };
     const viajanEnElTurno = new Set(miradas.imagenes.map((i) => i.ruta));
     const prioridad = lasReferidas.filter((r) => enElHilo.has(r.ruta) && !viajanEnElTurno.has(r.ruta)).map((r) => ({ ruta: r.ruta, num: r.num }));
