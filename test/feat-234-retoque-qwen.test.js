@@ -146,6 +146,13 @@ async function main() {
     const b = K.CONSIGNA_QWEN.split('\n');
     check('CONSIGNA_QWEN: cambian solo las líneas de edicion, retoque, el verbo y la de sacar', a.length === b.length && a.filter((l) => !b.includes(l)).length === 4 && b.filter((l) => !a.includes(l)).length === 4, json({ fuera: a.filter((l) => !b.includes(l)).map((l) => l.slice(0, 30)), nuevas: b.filter((l) => !a.includes(l)).map((l) => l.slice(0, 30)) }));
     check('CONSIGNA (la de siempre): no cambió', K.CONSIGNA.includes('- retoque: cambia solo el color o el material de una sola parte chica') && K.CONSIGNA.includes('Sacar algo de la foto es edicion, aunque se vea.'));
+    // R1-F3 (impl): la copia congelada. Los hashes salen de main 3.5.3 (49050e6): con otro modo, nada cambia letra por letra.
+    // Si una FEAT cambia a propósito la consigna o el refinador, se actualizan acá.
+    const sha = (t) => require('node:crypto').createHash('sha256').update(t).digest('hex');
+    check('CONSIGNA: idéntica a la de 3.5.3', sha(K.CONSIGNA) === '689e7882da78538f99d4cc4786c5cbd500edd3aa73365ce7b9dc2a1e3aab9e12', sha(K.CONSIGNA));
+    const dw = C.disponiblesDe(config(), { ...auto, desdeFoto: true });
+    check('refinador con crop-stitch: la consigna del retoque fijo, idéntica a 3.5.3', sha(R.consigna(dw, { base: 'fija', conFoto: true, caso: 'retoque' })) === '49eb136063098edb857c6508c3ae03a36eaa04f570d9d02862dd5ed0b42324db');
+    check('refinador con crop-stitch: la consigna del caso libre, idéntica a 3.5.3', sha(R.consigna(dw, { base: 'fija', conFoto: true })) === 'f136c9fc5313c6c6140e70f9f517d6a3584eff77149849fda57c229148f6ce2b');
     const ok = { ok: true, texto: '{"caso": "retoque", "cambio": "", "motivo": "x"}' };
     const v1 = visionQue(ok);
     await K.clasificar({ mensaje: 'sacale la flor', pedido: 'x', foto: { ruta: 'f' }, base: 'fija', vision: v1 });
@@ -164,7 +171,7 @@ async function main() {
     const adjuntos = path.join(raiz, 'datos', 'adjuntos');
     const foto = path.join(adjuntos, 'foto.png');
     fs.writeFileSync(foto, PNG);
-    const refinador = { async refinar(o) { return { ...R.sanear({ caso: 'retoque', zona: 'the flower', prompt: 'Remove the flower from her hair.' }, { disponibles: o.disponibles, desdeFoto: o.desdeFoto, base: o.base, caso: o.caso, casoPedido: o.casoPedido }), refinado: true }; }, sinRefinar: R.sinRefinar };
+    const refinador = { async refinar(o) { return { ...R.sanear({ caso: 'retoque', zona: 'the flower', prompt: 'Remove the flower from her hair.', negativo: 'saucer, table' }, { disponibles: o.disponibles, desdeFoto: o.desdeFoto, base: o.base, caso: o.caso, casoPedido: o.casoPedido }), refinado: true }; }, sinRefinar: R.sinRefinar };
     const corrida = async (cfg) => {
       const vistos = [];
       const recibido = [];
@@ -179,9 +186,16 @@ async function main() {
     const conQwen = await corrida(qwen());
     check('qwen disponible: el clasificador recibe qwen', conQwen.recibido[0] === 'qwen', json(conQwen.recibido));
     check('…y a ComfyUI le llega el retoque con qwen-image y el modelo de edición', conQwen.vistos[0] && conQwen.vistos[0].caso === 'retoque' && conQwen.vistos[0].perfil.id === 'qwen-image' && conQwen.vistos[0].modelo === QWEN, json(conQwen.vistos[0] && { caso: conQwen.vistos[0].caso, perfil: conQwen.vistos[0].perfil.id, modelo: conQwen.vistos[0].modelo }));
-    check('…con la instrucción y sin negativo propio', conQwen.vistos[0] && conQwen.vistos[0].prompt.includes('Remove the flower') && conQwen.e && conQwen.e.estado === 'lista');
+    check('…con la instrucción y sin negativo propio', conQwen.vistos[0] && conQwen.vistos[0].prompt.includes('Remove the flower') && conQwen.vistos[0].negativo === '' && conQwen.e && conQwen.e.estado === 'lista', json(conQwen.vistos[0] && conQwen.vistos[0].negativo));
     const sinQwen = await corrida(qwen({ modelo_edicion: null }));
     check('qwen elegido pero no disponible: el clasificador recibe la consigna base (R2 F3)', sinQwen.recibido[0] === 'otro', json(sinQwen.recibido));
+    // R1-F3 (impl): una copia propia de qwen-image sin «retoque» (anterior a 3.5.4) apaga el retoque qwen.
+    const { id: _i, ...pq } = P.perfil(A.defectos(), 'qwen-image');
+    const copia = qwen();
+    copia.perfiles_propios = { 'qwen-image': { ...pq, casos: ['nueva', 'edicion'] } };
+    check('copia propia sin retoque: el retoque qwen no está disponible', !C.estaDisponible(C.disponiblesDe(copia, { ...auto, desdeFoto: true }), 'retoque'));
+    const conCopia = await corrida(copia);
+    check('…y el clasificador recibe la consigna base', conCopia.recibido[0] === 'otro', json(conCopia.recibido));
     const wai = await corrida(config());
     check('crop-stitch: el clasificador recibe la base y el retoque va con WAI, como antes', wai.recibido[0] === 'otro' && wai.vistos[0] && wai.vistos[0].modelo === WAI && wai.vistos[0].perfil.id !== 'qwen-image', json(wai.vistos[0] && { perfil: wai.vistos[0].perfil.id, modelo: wai.vistos[0].modelo }));
   });
@@ -194,6 +208,13 @@ async function main() {
     require('../mcp-server/imagenes/catalogo.js').olvidarParaTests();
     const fetchImpl = async (u) => { if (new URL(u).pathname === '/system_stats') return new Response('{"system":{},"devices":[]}'); throw new Error('sin catálogo'); };
     const r = await probarComfyui({ url: 'http://127.0.0.1:8188', fetchImpl, config: qwen() });
+    const inv = await probarComfyui({ url: 'http://127.0.0.1:8188', fetchImpl, config: config({}, { modelo: QWEN }) });
+    check('Probar con crop-stitch y Qwen de principal: el retoque no se ofrece (guardia inversa)', inv.ok && inv.casos.retoque.perfil === 'qwen-image' && /Qwen dentro del recorte/.test(inv.casos.retoque.motivo || ''), json(inv.casos && inv.casos.retoque));
+    const { armarPedido } = await importar('telegram-bridge/imagenes/comfyui.js');
+    const pqw = P.perfil(A.defectos(), 'qwen-image');
+    const arm = armarPedido({ seccion: config({}, { modelo: QWEN }), caso: 'retoque', modelo: QWEN, perfil: pqw, pedido: { prompt: 'x', zona: 'the cup' } });
+    check('el taller (armarPedido) con crop-stitch y qwen-image: no arma el retoque', !arm.ok && arm.codigo === 'fallo-del-flujo' && /Qwen dentro del recorte/.test(arm.detalle || ''), json(arm));
+    check('el taller: retoque-a-mano no existe para qwen-image', !F.resolverPlantillaTaller(pqw, 'retoque-a-mano').ok);
     check('Probar con qwen: el retoque con qwen-image y el modelo de edición', r.ok && r.casos.retoque.perfil === 'qwen-image' && r.casos.retoque.modelo === QWEN, json(r.casos && r.casos.retoque));
   });
 
