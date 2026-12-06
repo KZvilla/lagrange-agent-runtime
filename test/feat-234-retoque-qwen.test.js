@@ -113,6 +113,8 @@ async function main() {
     const dq = C.disponiblesDe(qwen(), { ...auto, desdeFoto: true });
     const fijo = R.consigna(dq, { base: 'fija', conFoto: true, caso: 'retoque' });
     check('retoque qwen fijo: la frase de la instrucción', fijo.includes(R.RETOQUE_QWEN.slice(2)), fijo);
+    // M2: Qwen ve solo el recorte; la ubicación va en la zona, no en la instrucción (#131).
+    check('…y la ubicación fuera de la instrucción', /sees only a close crop/.test(R.RETOQUE_QWEN) && /where it is goes in "zona"/.test(R.RETOQUE_QWEN));
     check('…y el estilo de la instrucción, no el natural', fijo.includes(R.ESTILOS.instruccion) && !fijo.includes(R.ESTILOS.natural));
     const libre = R.consigna(dq, { base: 'fija', conFoto: true });
     const bloque = libre.slice(libre.indexOf('- retoque:'), libre.indexOf('- edicion:'));

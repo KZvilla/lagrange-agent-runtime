@@ -56,7 +56,9 @@ const SILUETA = '. If the outline of that part changes (loose hair into a ponyta
  */
 // M1 (2026-12-05): sin «starts with a verb», 4 de 13 salieron como descripción; y para agregar, la zona nombraba lo nuevo
 // («the glasses»), que no está en la foto: la máscara tiene que salir de la parte donde va.
-const RETOQUE_QWEN = '. With this model "prompt" is one short instruction about that part only, starting with a verb (Change, Remove, Add, Replace): what to change, remove or add there; it may say that its shape and position stay. To add something, "zona" names the part of the photo where it goes ("the eyes" for glasses, "the neck" for a choker), never the new thing';
+// M2 (2026-12-06): Qwen ve solo el recorte; con «the teacup on the right side of the image» dibujó otra taza a la derecha de
+// la taza (#131). Dónde está la parte va en la zona, nunca en la instrucción.
+const RETOQUE_QWEN = '. With this model "prompt" is one short instruction about that part only, starting with a verb (Change, Remove, Add, Replace): what to change, remove or add there; it may say that its shape and position stay. The model sees only a close crop around that part, so "prompt" never says where the part is in the photo (no left, right, top, on the table, in her hand): just "the teacup", "the hair flower"; where it is goes in "zona". To add something, "zona" names the part of the photo where it goes ("the eyes" for glasses, "the neck" for a choker), never the new thing';
 /**
  * FEAT-234 S4 (D4, R2 F1) — ¿El perfil de este caso se escribe como instrucción? La edición siempre; el retoque, si su perfil
  * es Qwen-Image (después de la guardia de `plantillaDe`, eso pasa solo con `comfyui.retoque: "qwen"`).
