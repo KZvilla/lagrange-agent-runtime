@@ -11,14 +11,16 @@
 const fs = require('node:fs');
 const path = require('node:path');
 
-const FAMILIAS = Object.freeze(['sdxl', 'flux', 'flux-fp8', 'flux-fill', 'flux-kontext', 'qwen-image']);
+// FEAT-235 — anima: Anima (CircleStone Labs, sobre Cosmos-Predict2), carga unet con un codificador (Qwen3 0.6B).
+const FAMILIAS = Object.freeze(['sdxl', 'flux', 'flux-fp8', 'flux-fill', 'flux-kontext', 'qwen-image', 'anima']);
 /** La carga de las plantillas que trae el plugin, por familia. */
-const CARGA_DE_FAMILIA = Object.freeze({ sdxl: 'checkpoint', 'flux-fp8': 'checkpoint', flux: 'unet', 'flux-fill': 'unet', 'flux-kontext': 'unet', 'qwen-image': 'unet' });
+const CARGA_DE_FAMILIA = Object.freeze({ sdxl: 'checkpoint', 'flux-fp8': 'checkpoint', flux: 'unet', 'flux-fill': 'unet', 'flux-kontext': 'unet', 'qwen-image': 'unet', anima: 'unet' });
 /** FEAT-224 — Los codificadores que pide la carga `unet` de cada familia: Flux usa dos (DualCLIPLoader), Qwen uno (CLIPLoader). */
-const CLIPS_DE_FAMILIA = Object.freeze({ flux: Object.freeze(['clip1', 'clip2']), 'flux-fill': Object.freeze(['clip1', 'clip2']), 'flux-kontext': Object.freeze(['clip1', 'clip2']), 'qwen-image': Object.freeze(['clip1']) });
+const CLIPS_DE_FAMILIA = Object.freeze({ flux: Object.freeze(['clip1', 'clip2']), 'flux-fill': Object.freeze(['clip1', 'clip2']), 'flux-kontext': Object.freeze(['clip1', 'clip2']), 'qwen-image': Object.freeze(['clip1']), anima: Object.freeze(['clip1']) });
 const CASOS = Object.freeze(['nueva', 'variacion', 'retoque', 'edicion']);
 const PROPORCIONES = Object.freeze(['1:1', '3:4', '4:3', '16:9', '9:16']);
-const ESTILOS = Object.freeze(['etiquetas', 'natural', 'instruccion']);
+// FEAT-235 (D4) — mixto: unas etiquetas y después oraciones (Anima). El texto del refinador no pasa por `unirEtiquetas`.
+const ESTILOS = Object.freeze(['etiquetas', 'natural', 'instruccion', 'mixto']);
 const NEGATIVOS = Object.freeze(['si', 'no', 'opcional']);
 const RESERVADAS = Object.freeze(['__proto__', 'constructor', 'prototype']);
 const RE_ID = /^[a-z0-9][a-z0-9-]{0,39}$/;
@@ -161,7 +163,7 @@ function validarPerfil(id, p) {
 const congelar = (o) => { for (const v of Object.values(o)) if (v && typeof v === 'object') congelar(v); return Object.freeze(o); };
 
 /** Los perfiles que trae el plugin, en el orden en que los ofrece la pestaña. */
-const PERFILES = new Map(['sdxl', 'sdxl-rapido', 'sdxl-pony', 'sdxl-illustrious', 'sdxl-anything', 'flux', 'flux-fp8', 'flux-fill', 'flux-kontext', 'qwen-image'].map((id) => {
+const PERFILES = new Map(['sdxl', 'sdxl-rapido', 'sdxl-pony', 'sdxl-illustrious', 'sdxl-anything', 'flux', 'flux-fp8', 'flux-fill', 'flux-kontext', 'qwen-image', 'anima'].map((id) => {
   const r = validarPerfil(id, JSON.parse(fs.readFileSync(path.join(__dirname, 'perfiles', `${id}.json`), 'utf8')));
   if (!r.ok) throw new Error(`El perfil ${id} del plugin no vale: ${r.campo} ${r.motivo}`);
   return [id, congelar(r.perfil)];
@@ -192,9 +194,18 @@ function perfilDePartida(p) {
   return [...PERFILES.values()].find((x) => x.plantillas === p.plantillas) || PERFILES.get('sdxl');
 }
 
+/**
+ * FEAT-235 (D2) — «anima» como palabra: anima-turbo-v1.2, Anima_base. No atrapa animagine, animate ni Anima Pencil XL (un
+ * SDXL), con -, _, espacio o punto antes de «pencil». La misma para `idPorNombre` y `pareceUnet` (R1-F3).
+ */
+const RE_ANIMA = /(^|[^a-z])anima(?![-_ .]?pencil)([^a-z]|$)/i;
+
 /** El id que le toca a un modelo solo por su nombre, dada su carga. */
 function idPorNombre(modelo, carga) {
   const m = String(modelo || '').toLowerCase();
+  // FEAT-235 — Antes de «turbo» (anima-turbo-v1.2). Anima se distribuye solo como unet: un checkpoint con «anima» en el
+  // nombre o la carpeta es un SDXL y sigue con las reglas de siempre.
+  if (carga !== 'checkpoint' && RE_ANIMA.test(m)) return 'anima';
   if (m.includes('kontext')) return 'flux-kontext';
   if (/(^|[^a-z])fill([^a-z]|$)/.test(m)) return 'flux-fill';
   if (m.includes('flux')) return carga === 'checkpoint' ? 'flux-fp8' : 'flux';
@@ -341,6 +352,61 @@ function filtrarEtiquetas(texto, fuera) {
   return { texto: queda, sacadas };
 }
 
+/**
+ * FEAT-235 (D4, R2-F2) — Los trozos de un texto `mixto` (etiquetas y prosa). Separan, fuera de paréntesis y corchetes, la
+ * coma, el punto y coma, el salto de línea y un punto, `!` o `?` seguido de espacio o al final (el de `v1.2` no; impl
+ * R1-F2: `nsfw! She stands` son dos trozos). Cada trozo es
+ * `{ texto, sep }`, con `sep` el separador que lo sigue y sus espacios: `texto + sep`, en orden, rearma el original.
+ */
+function trozosDe(texto) {
+  const t = String(texto || '');
+  const salida = [];
+  let prof = 0;
+  let inicio = 0;
+  for (let i = 0; i < t.length; i++) {
+    const ch = t[i];
+    if (ch === '(' || ch === '[') prof++;
+    else if ((ch === ')' || ch === ']') && prof > 0) prof--;
+    if (prof) continue;
+    if (!(ch === ',' || ch === ';' || ch === '\n' || ('.!?'.includes(ch) && (i + 1 === t.length || /\s/.test(t[i + 1]))))) continue;
+    let j = i + 1;
+    while (j < t.length && /\s/.test(t[j])) j++;
+    salida.push({ texto: t.slice(inicio, i), sep: t.slice(i, j) });
+    inicio = j;
+    i = j - 1;
+  }
+  salida.push({ texto: t.slice(inicio), sep: '' });
+  return salida;
+}
+
+/** Cuánto separa un separador de `trozosDe`: el que cierra una oración (`.`, `!`, `?`, salto de línea) más que la coma y el punto y coma. */
+const fuerzaSep = (s) => (/[.!?\n]/.test(s) ? 2 : s ? 1 : 0);
+
+/**
+ * FEAT-235 (D4, R2-F2, R3-F1) — El texto sin los trozos que `fuera(clave)` descarta, comparados con `filtrarEtiqueta`
+ * (así cubre `(nsfw)`, `[nsfw]`, `nsfw:1.2` y un grupo, que se rearma) y sin un `!` o `?` final. Lo demás queda letra
+ * por letra. De los separadores que rodean un trozo que sale queda el más fuerte; el primero se va con el que lo sigue, y
+ * el último con el que lo precede, aunque el `.`, `!` o `?` final queda. `soloAlPrincipio`: para en el primer trozo que
+ * queda. Un trozo que no sale va letra por letra (impl R1-F1: rearmarlo contra el limpio duplicaba su `!` o `?`).
+ */
+function sacarTrozos(texto, fuera, { soloAlPrincipio = false } = {}) {
+  const quedan = [];
+  let parar = false;
+  for (const x of trozosDe(texto)) {
+    const limpio = x.texto.trim().replace(/[!?]+$/, '');
+    const f = parar || !limpio ? x.texto : filtrarEtiqueta(limpio, fuera);
+    if (f === '' && limpio) {
+      const prev = quedan[quedan.length - 1];
+      if (prev) prev.sep = x.sep === '' ? (/[.!?]/.exec(prev.sep) || [''])[0] : fuerzaSep(x.sep) > fuerzaSep(prev.sep) ? x.sep : prev.sep;
+      continue;
+    }
+    if (!limpio && !quedan.length && !parar) continue;
+    quedan.push({ texto: parar || !limpio || f === limpio ? x.texto : f + x.texto.trim().slice(limpio.length), sep: x.sep });
+    if (soloAlPrincipio) parar = true;
+  }
+  return quedan.map((x) => x.texto + x.sep).join('').replace(/[\s,;]+$/, '');
+}
+
 /** El texto sin las etiquetas de la lista `quitar` (también las de un grupo, de los dos lados). */
 function quitarEtiquetas(texto, quitar) {
   const lista = new Set(clavesDe(quitar));
@@ -397,6 +463,7 @@ function seguroActivo(imagenes, p) {
 function componerPrompt(p, { prompt = '', negativo = '', seguro = false, palabras = [] } = {}) {
   const q = p && p.prompt ? p.prompt : {};
   const s = seguro && q.seguro ? q.seguro : null;
+  if (q.estilo === 'mixto') return componerMixto(q, s, { prompt, negativo, palabras });
   const positivo = s ? quitarEtiquetas(prompt, s.quitar) : prompt;
   // Del negativo del refinador también salen las de rating (y la segura: negar «general» sería pedir lo contrario); el
   // modo seguro pone las suyas.
@@ -414,12 +481,42 @@ function componerPrompt(p, { prompt = '', negativo = '', seguro = false, palabra
 }
 
 /**
+ * FEAT-235 (D4) — `componerPrompt` con el estilo `mixto`: lo fijo (el prefijo, la etiqueta del modo seguro y las palabras
+ * de las LoRAs) se arma con `unirEtiquetas`; el texto del refinador no, para no reordenar ni recortar la prosa.
+ * - Primero pierde las fijas del principio: volver a componer un prompt compuesto no repite nada (R2-F1).
+ * - Con el modo seguro, pierde los ratings que son un trozo entero (`sacarTrozos`).
+ * - Una palabra de LoRA que ya está en el texto, etiqueta por etiqueta, no se agrega (R3-F2).
+ */
+function componerMixto(q, s, { prompt, negativo, palabras }) {
+  const fijas = new Set(clavesDe(unirEtiquetas(q.prefijo, s ? s.positivo : '')));
+  let texto = sacarTrozos(prompt, (k) => fijas.has(k), { soloAlPrincipio: true });
+  if (s && s.quitar) {
+    const quitar = new Set(clavesDe(s.quitar));
+    texto = sacarTrozos(texto, (k) => quitar.has(k));
+  }
+  const neg = s ? quitarEtiquetas(negativo, unirEtiquetas(s.quitar, s.positivo)) : negativo;
+  const lista = Array.isArray(palabras) ? palabras.filter((x) => typeof x === 'string' && x.trim()) : [];
+  const presentes = trozosDe(texto).map((x) => x.texto.trim()).filter(Boolean).join(', ');
+  const nuevas = lista.length ? quitarEtiquetas(unirEtiquetas(...lista), unirEtiquetas(q.prefijo, s ? s.positivo : '', presentes)) : '';
+  return {
+    prompt: [unirEtiquetas(q.prefijo, s ? s.positivo : '', nuevas), texto].filter(Boolean).join(', '),
+    negativo: q.negativo === 'no' ? '' : q.negativoFijo || s ? unirEtiquetas(q.negativoFijo, s ? s.negativo : '', neg) : String(negativo || ''),
+    ...(lista.length ? { agregadas: nuevas ? clavesDe(nuevas).length : 0 } : {})
+  };
+}
+
+/**
  * El prompt sin lo que el sistema agrega por su cuenta (el prefijo y, con el modo seguro, su etiqueta): un prompt que ya
  * pasó por `componerPrompt` (el del taller, al hacer «otra versión») vuelve a ocupar solo lo suyo dentro del tope.
+ * FEAT-235 (R2-F3) — Con `mixto`, por trozos: cubre una fija cerrada con punto o salto de línea.
  */
 function sinFijas(p, prompt, seguro = false) {
   const q = p && p.prompt ? p.prompt : {};
   const fijas = unirEtiquetas(q.prefijo, seguro && q.seguro ? q.seguro.positivo : '');
+  if (q.estilo === 'mixto') {
+    const claves = new Set(clavesDe(fijas));
+    return claves.size ? sacarTrozos(prompt, (k) => claves.has(k), { soloAlPrincipio: true }) : String(prompt || '');
+  }
   return fijas ? quitarEtiquetas(prompt, fijas) : String(prompt || '');
 }
 
@@ -450,8 +547,8 @@ function cargasEnCatalogo(modelo, catalogo) {
   return { checkpoint: Boolean(catalogo) && en(catalogo.checkpoints), unet: Boolean(catalogo) && en(catalogo.unets) };
 }
 
-/** Si el modelo tiene `flux`, `kontext`, `qwen` o `fill` en el nombre. */
-const pareceUnet = (modelo) => /flux|kontext|qwen/i.test(String(modelo || '')) || /(^|[^a-z])fill([^a-z]|$)/i.test(String(modelo || ''));
+/** Si el modelo tiene `flux`, `kontext`, `qwen`, `fill` o (FEAT-235) `anima` como palabra en el nombre. */
+const pareceUnet = (modelo) => /flux|kontext|qwen/i.test(String(modelo || '')) || /(^|[^a-z])fill([^a-z]|$)/i.test(String(modelo || '')) || RE_ANIMA.test(String(modelo || ''));
 
 /**
  * El perfil de un modelo. `catalogo` es el de `catalogo.js` o `null`. Devuelve `{ perfil, cargaDelModelo, aviso, fuente }`:
@@ -478,6 +575,6 @@ function perfilDe(imagenes, modelo, catalogo = null, { cargaSugerida = null } = 
 module.exports = {
   FAMILIAS, CARGA_DE_FAMILIA, CLIPS_DE_FAMILIA, CASOS, PROPORCIONES, ESTILOS, NEGATIVOS, RESERVADAS, RE_ID, MAX_PROPIOS, PERFILES,
   formaDeArchivo, validarPerfil, perfil, perfilesEfectivos, perfilDePartida, idPorNombre, enLista, cargasEnCatalogo, pareceUnet, perfilDe,
-  claveNormal, mismaClave, buscarLora, MAX_FIJO, MAX_SEGURO, claveEtiqueta, etiquetasDe, unirEtiquetas, quitarEtiquetas, filtrarEtiquetas, clavesDe, seguroActivo, componerPrompt, sinFijas, MAX_PALABRA, formaDePalabra,
+  claveNormal, mismaClave, buscarLora, MAX_FIJO, MAX_SEGURO, claveEtiqueta, etiquetasDe, unirEtiquetas, quitarEtiquetas, filtrarEtiquetas, clavesDe, seguroActivo, componerPrompt, sinFijas, trozosDe, sacarTrozos, RE_ANIMA, MAX_PALABRA, formaDePalabra,
   HIRES_ESCALA, HIRES_FUERZA, hiresActivo, hiresDe, mismoArchivo, METODOS_LATENTE, METODO_LATENTE, hiresModeloDe
 };

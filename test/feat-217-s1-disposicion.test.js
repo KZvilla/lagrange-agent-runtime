@@ -161,7 +161,7 @@ async function main() {
         cuantas++;
       }
     }
-    check('son 15 (FEAT-218 suma sdxl/nueva-hires y, en S1.1, sdxl/nueva-hires-modelo; FEAT-224, las dos de qwen-image; FEAT-234 S4, qwen-image/retoque-florence2)', cuantas === 15);
+    check('son 15 (FEAT-218 suma sdxl/nueva-hires y, en S1.1, sdxl/nueva-hires-modelo; FEAT-224, las dos de qwen-image; FEAT-234 S4, qwen-image/retoque-florence2; FEAT-235, anima/nueva y anima/variacion)', cuantas === 17);
     check('las retoque-sam2 no traen (sus nodos no estaban en el ComfyUI de la medición)', D.delPlugin('plugin:sdxl/retoque-sam2') === null && D.delPlugin('plugin:flux-fill/retoque-sam2') === null && D.delPlugin('plugin:qwen-image/retoque-sam2') === null);
   });
 
