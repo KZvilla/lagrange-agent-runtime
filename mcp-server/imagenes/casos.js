@@ -38,12 +38,12 @@ function fuerzaDeCambio(cambio, fuerza) {
 const declara = (proveedor, caso) => (DECLARA[proveedor] || []).includes(caso);
 
 /**
- * FEAT-218 — ¿El caso usa `comfyui.modelo`? Nueva, variación y el retoque que no es `fill`. Es la única condición de
- * dónde se puede elegir el modelo: edición y el retoque `fill` tienen el suyo (Kontext y Fill).
+ * FEAT-218 — ¿El caso usa `comfyui.modelo`? Nueva, variación y el retoque `crop-stitch`. Es la única condición de
+ * dónde se puede elegir el modelo: edición y los retoques `fill` y `qwen` tienen el suyo (Kontext, Fill y el de edición).
  */
 function usaModeloPrincipal(imagenes, caso) {
   if (caso === 'nueva' || caso === 'variacion') return true;
-  return caso === 'retoque' && imagenes.comfyui.retoque !== 'fill';
+  return caso === 'retoque' && !['fill', 'qwen'].includes(imagenes.comfyui.retoque);
 }
 
 /** El modelo de ComfyUI de un caso, o `null`. FEAT-218 — `modelo` reemplaza a `comfyui.modelo` donde se usa. */
@@ -51,6 +51,8 @@ function modeloDeCaso(imagenes, caso, modelo = null) {
   const c = imagenes.comfyui;
   if (caso === 'edicion') return c.modelo_edicion || null;
   if (caso === 'retoque' && c.retoque === 'fill') return c.modelo_retoque || null;
+  // FEAT-234 S4 (D1) — El retoque `qwen` usa el modelo de edición.
+  if (caso === 'retoque' && c.retoque === 'qwen') return c.modelo_edicion || null;
   return modelo || c.modelo || null;
 }
 

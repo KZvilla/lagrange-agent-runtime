@@ -50,7 +50,9 @@ const CAMPOS = Object.freeze([...BOOLEANOS, 'varias_versiones', 'tope_por_alma',
 const TALLER_BOOLEANOS = Object.freeze(['activo', 'abrir_en_taller', 'prepara_alma', 'mirar', 'disposicion_plugin', 'limpiar_salida']);
 const AL_CERRAR = Object.freeze(['preguntar', 'descartar', 'quedar']);
 const MASCARAS = Object.freeze(['florence2', 'sam2', 'no']);
-const RETOQUES = Object.freeze(['crop-stitch', 'fill', 'no']);
+// FEAT-234 S4 (D1) — `qwen`: el retoque con el modelo de edición (Qwen-Image) dentro del Crop&Stitch. El de siempre sigue
+// siendo `crop-stitch`.
+const RETOQUES = Object.freeze(['crop-stitch', 'fill', 'qwen', 'no']);
 const MAX_LORAS = 20;
 const MAX_INVALIDOS = 40;
 const URL_COMFYUI = 'http://127.0.0.1:8188';

@@ -248,6 +248,10 @@ function leerFlujo(ruta, { caso = 'nueva', denyPaths = null } = {}) {
 function plantillaDe(imagenes, perfil, caso, { hires = true, conModelo = true } = {}) {
   // Con `fill`, el modelo de retoque tiene que ser un Fill: otro repintaría con Crop and Stitch sin que nadie lo pidiera.
   if (caso === 'retoque' && imagenes.comfyui.retoque === 'fill' && perfil.plantillas !== 'flux-fill') return { ok: false, motivo: 'el modelo de retoque no es un Fill' };
+  // FEAT-234 S4 (D1) — Con `qwen`, el modelo de edición tiene que ser Qwen-Image; y al revés (R1 F2), Qwen solo retoca
+  // con `qwen`: con `crop-stitch` un Qwen principal o candidato no retoca, como hasta 3.5.3.
+  if (caso === 'retoque' && imagenes.comfyui.retoque === 'qwen' && perfil.plantillas !== 'qwen-image') return { ok: false, motivo: 'el modelo de edición no es Qwen-Image' };
+  if (caso === 'retoque' && imagenes.comfyui.retoque !== 'qwen' && perfil.plantillas === 'qwen-image') return { ok: false, motivo: 'para retocar con Qwen, elegí «Qwen dentro del recorte»' };
   const nombre = caso === 'retoque' ? `retoque-${imagenes.comfyui.mascara}` : caso;
   const ruta = path.join(DIR_PLANTILLAS, perfil.plantillas, `${nombre}.json`);
   if (!fs.existsSync(ruta)) return { ok: false, motivo: 'no hay plantilla para este caso' };

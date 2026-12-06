@@ -39,6 +39,22 @@ const CONSIGNA = Object.freeze([
   'Respondé SOLO un objeto JSON: {"caso": "nueva|edicion|retoque|variacion", "cambio": "leve|medio|fuerte|", "motivo": "<hasta 15 palabras>"}.'
 ].join('\n'));
 
+// FEAT-234 S4 (D5, D6) — Con el retoque de Qwen dentro del recorte (`comfyui.retoque: "qwen"` y disponible), el retoque
+// también saca, pone encima y cambia por algo del mismo tamaño (P3: 7 de 8 contra 3 de 8 de WAI, sin tocar lo de afuera de
+// la máscara). Lo que necesita más lugar, los pares y lo grande siguen en edicion. Con otro modo va `CONSIGNA`, letra por letra.
+const LINEA_RETOQUE = CONSIGNA.split('\n').find((l) => l.startsWith('- retoque:'));
+const LINEA_RETOQUE_QWEN = '- retoque: cambia, saca o reemplaza una sola parte chica que ya se ve en la foto (su color, su material, sacarla, ponerle algo encima como anteojos o una gargantilla, o cambiarla por algo de su mismo tamaño), y el resto queda intacto. Lo que no es retoque está más abajo.';
+const SACAR = 'Sacar algo de la foto es edicion, aunque se vea.';
+// M3 (2026-12-05): con las excepciones al final de la línea del retoque, el modelo las salteaba (los guantes, la copa y las
+// manos fueron a retoque en una de dos corridas). Van en su propia línea, en el lugar de la de «sacar».
+const NO_ES_RETOQUE = 'Aunque cambie una sola cosa, NO es retoque y es edicion: lo nuevo que necesita más lugar que lo que había (una taza que pasa a copa de vino), dos partes iguales (las dos manos, los dedos de las manos, los dos guantes, los dos ojos), un cambio de expresión o de pose, una parte grande (las alas, toda la ropa), un contorno que cambia (el pelo suelto pasa a una coleta) o algo que no está en la foto.';
+const CONSIGNA_QWEN = Object.freeze(CONSIGNA.split('\n')
+  .map((l) => (l === SACAR ? NO_ES_RETOQUE : l === LINEA_RETOQUE ? LINEA_RETOQUE_QWEN : l
+    .replace('«cambiale los ojos a dorado» es retoque', '«cambiale la taza a rojo» es retoque')
+    // La edición sigue sacando y agregando, salvo una sola parte chica (eso es el retoque de arriba).
+    .replace('o agrega o saca algo.', 'o agrega o saca algo que no es una sola parte chica.')))
+  .join('\n'));
+
 /** El texto que recibe: el mensaje, el pedido (cortado como en el refinador) y la foto. `base`: `'fija'` u `'opcional'`. */
 function entrada({ mensaje = '', pedido = '', foto = null, base = null }) {
   const msj = String(mensaje || '').slice(0, 1000).trim();
@@ -62,13 +78,14 @@ function validar(o) {
 
 /**
  * `clasificar({ mensaje, pedido, foto, base, signal, … })` → `{ caso, cambio, motivo }`, `{ cancelado: true }` o `null`.
+ * FEAT-234 S4 — `retoque`: `'qwen'` si el retoque de Qwen dentro del recorte está elegido y disponible (`CONSIGNA_QWEN`).
  * `log(motivo)` recibe por qué no hay caso. Nunca lanza.
  */
-async function clasificar({ mensaje = '', pedido = '', foto = null, base = null, signal, vision = visionReal, homeDir, leer, ejecutar, fetchImpl, registrarUso = () => {}, clave = null, origen = 'usuario', log = () => {} } = {}) {
+async function clasificar({ mensaje = '', pedido = '', foto = null, base = null, retoque = 'otro', signal, vision = visionReal, homeDir, leer, ejecutar, fetchImpl, registrarUso = () => {}, clave = null, origen = 'usuario', log = () => {} } = {}) {
   const inicio = Date.now();
   let r;
   try {
-    r = await vision.llamar({ partes: { texto: entrada({ mensaje, pedido, foto, base }) }, modo: 'clasificar', sistema: CONSIGNA, signal, homeDir, leer, ejecutar, fetchImpl });
+    r = await vision.llamar({ partes: { texto: entrada({ mensaje, pedido, foto, base }) }, modo: 'clasificar', sistema: retoque === 'qwen' ? CONSIGNA_QWEN : CONSIGNA, signal, homeDir, leer, ejecutar, fetchImpl });
   } catch (err) {
     r = { ok: false, motivo: err && err.message };
   }
@@ -82,4 +99,4 @@ async function clasificar({ mensaje = '', pedido = '', foto = null, base = null,
   return salida;
 }
 
-module.exports = { CONSIGNA, MAX_MOTIVO, entrada, validar, clasificar };
+module.exports = { CONSIGNA, CONSIGNA_QWEN, MAX_MOTIVO, entrada, validar, clasificar };

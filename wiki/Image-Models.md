@@ -107,7 +107,15 @@ ComfyUI; until then Ajustes lists which ones are missing and the case is lowered
   hand) and redrew an eye with a different shape.
 - **Strength:** inpainting has its own (`fuerzaRetoque`, 0.9): with the 0.6 of a variation the part barely changes.
   Lower values (0.55, 0.75) do not change a color or a material either. Measured, and kept at 0.9.
-- `comfyui.retoque` is `crop-stitch` (your main SDXL model), `fill` (Flux.1 Fill, in `comfyui.modelo_retoque`) or `no`.
+- `comfyui.retoque` is `crop-stitch` (your main SDXL model), `fill` (Flux.1 Fill, in `comfyui.modelo_retoque`), `qwen` or
+  `no`.
+- **`qwen`, Qwen inside the crop (3.5.4, off by default):** the edit model (`comfyui.modelo_edicion`, Qwen-Image) edits
+  only the cropped part and the stitch pastes back only what is inside the mask. Measured on the 2026-12-05 requests:
+  the color went in 4 of 4 (SDXL: 3 of 10), nothing outside the mask changed and the image kept its size; removing,
+  adding on top (glasses, a choker) and swapping for something of the same size also worked (7 of 8, SDXL 3 of 8). The
+  crop is a fixed 768×768. With it on, the case classifier also sends «remove», «put on» and «swap for something of the
+  same size» of one small part to inpainting; what needs more room (a cup into a wine glass), pairs (both gloves) and
+  large parts still go to editing. With `crop-stitch`, a Qwen main model does not inpaint, as before.
 - **The zone check:** the mask comes back at 256×256. If it marks less than 0.05 % of the photo, or more than 98 %, the
   image is not used and the turn says why. Florence-2 always marks something, even when the part is not in the photo, so
   for it the check only catches an empty or full mask; the refiner is told to choose inpainting only if the photo shows

@@ -104,7 +104,9 @@ async function main() {
       for (const caso of p.casos) {
         for (const motor of caso === 'retoque' ? ['florence2', 'sam2'] : ['florence2']) {
           const f = comfyFalso();
-          const r = await generar(config({}, { mascara: motor }), caso, id, {}, f);
+          // FEAT-234 S4 — Qwen-Image retoca solo con `retoque: "qwen"` (con `crop-stitch`, la guardia de `plantillaDe`).
+          const conQwen = id === 'qwen-image' && caso === 'retoque';
+          const r = await generar(config({}, { mascara: motor, ...(conQwen ? { retoque: 'qwen' } : {}) }), caso, id, {}, f);
           const g = f.grafo() || {};
           const ks = Object.values(g).find((n) => n.class_type === 'KSampler')?.inputs || {};
           const m = p.muestreo;
@@ -112,7 +114,9 @@ async function main() {
           check(`${que}: sale`, r.ok, JSON.stringify(r));
           check(`${que}: sin marcadores sueltos`, F.marcadoresDe(g).size === 0);
           check(`${que}: pasos, cfg, sampler y scheduler del perfil`, ks.steps === m.pasos && ks.cfg === m.cfg && typeof ks.cfg === 'number' && ks.sampler_name === m.sampler && ks.scheduler === m.scheduler);
-          if (caso === 'variacion' || caso === 'retoque') check(`${que}: la fuerza del perfil para ese caso`, ks.denoise === (caso === 'retoque' ? m.fuerzaRetoque : m.fuerza));
+          // FEAT-234 S4 (D3) — Qwen dentro del recorte edita con denoise 1, como la edición: lo medido en P3.
+          if (conQwen) check(`${que}: denoise 1, como la edición`, ks.denoise === 1);
+          else if (caso === 'variacion' || caso === 'retoque') check(`${que}: la fuerza del perfil para ese caso`, ks.denoise === (caso === 'retoque' ? m.fuerzaRetoque : m.fuerza));
           if (m.guia !== null) check(`${que}: la guía`, Object.values(g).find((n) => n.class_type === 'FluxGuidance').inputs.guidance === m.guia);
           if (caso === 'nueva') { const l = Object.values(g).find((n) => /Latent(Image)?$/.test(n.class_type) && n.inputs.width); check(`${que}: las medidas`, l.inputs.width === p.medidas['3:4'][0] && l.inputs.height === p.medidas['3:4'][1]); }
           if (p.carga.tipo === 'unet') check(`${que}: unet, clips y vae`, g[4].inputs.unet_name === 'modelo.safetensors' && (g[13].class_type === 'CLIPLoader' ? g[13].inputs.clip_name : g[13].inputs.clip_name1) === p.carga.clip1 && g[14].inputs.vae_name === p.carga.vae);

@@ -24,6 +24,9 @@ const formaFallback = () => requireCjs('../../../mcp-server/lib/forma-fallback.j
 // FEAT-224 — Las familias, de perfiles.js: la copia propia filtraba las nuevas (qwen-image llegaba como null).
 const perfilesImagen = () => requireCjs('../../../mcp-server/imagenes/perfiles.js');
 const familiasImagen = () => perfilesImagen().FAMILIAS;
+// FEAT-234 S4 (R1 F11) — Los modos de retoque, de una sola lista: la del núcleo.
+const ajustesImagen = () => requireCjs('../../../mcp-server/lib/ajustes-imagenes.js');
+const retoquesImagen = () => ajustesImagen().RETOQUES;
 
 const PRINCIPAL = 'principal';
 const RE_CUENTA = /^[a-z0-9][a-z0-9-]{0,31}$/;
@@ -280,7 +283,9 @@ function comfyuiV2(c) {
     modelo_automatico: c.modelo_automatico !== false, candidatos,
     // FEAT-221 — `flujo_automatico` es también la señal de que el plugin sabe elegir el flujo (Desktop muestra la casilla).
     flujo_automatico: c.flujo_automatico !== false, hires_de: Object.fromEntries(hiresDe), hires_modelo_de: Object.fromEntries(hiresModeloDe),
-    mascara: ['florence2', 'sam2', 'no'].includes(c.mascara) ? c.mascara : 'florence2', retoque: ['crop-stitch', 'fill', 'no'].includes(c.retoque) ? c.retoque : 'crop-stitch',
+    mascara: ['florence2', 'sam2', 'no'].includes(c.mascara) ? c.mascara : 'florence2', retoque: retoquesImagen().includes(c.retoque) ? c.retoque : 'crop-stitch',
+    // FEAT-234 S4 (R2 F2) — Los modos de retoque que este plugin conoce: con `qwen`, Desktop ofrece «Qwen dentro del recorte».
+    retoques: [...retoquesImagen()],
     // FEAT-220 — `loras_palabras` es también la señal de que el plugin conoce la palabra clave (Desktop muestra el campo).
     chequeo_zona: c.chequeo_zona !== false, loras_activos: c.loras_activos !== false, loras_palabras: c.loras_palabras !== false, arranque: arranqueV2(c.arranque),
     loras: (Array.isArray(c.loras) ? c.loras : []).filter((l) => esObjeto(l) && texto(l.archivo, 200) && texto(l.clave, 30)).slice(0, 20).map((l) => ({

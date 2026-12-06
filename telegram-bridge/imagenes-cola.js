@@ -354,7 +354,9 @@ export function crearColaImagenes({
       const esVariar = job.origenImagen === 'variante' || job.pedido === PEDIDO_VARIAR;
       if (config.refinar && config.clasificar_caso !== false && conFoto && !esVariar) {
         let motivo = null;
-        const k = await clasificador.clasificar({ mensaje: job.mensaje, pedido: job.pedido, foto: job.foto, base, signal, vision, registrarUso, clave: job.clave, origen: job.origen, log: (m) => { motivo = m; } });
+        // FEAT-234 S4 (D5, R2 F3) — La consigna ampliada del retoque, solo con Qwen dentro del recorte elegido y disponible.
+        const retoque = config.comfyui.retoque === 'qwen' && casosLib.estaDisponible(disponibles, 'retoque') ? 'qwen' : 'otro';
+        const k = await clasificador.clasificar({ mensaje: job.mensaje, pedido: job.pedido, foto: job.foto, base, retoque, signal, vision, registrarUso, clave: job.clave, origen: job.origen, log: (m) => { motivo = m; } });
         if ((k && k.cancelado) || signal.aborted) return error(job, job.codigoCorte || 'cancelada');
         // FEAT-234 (D2) — Con base fija, `nueva` es una mala lectura (la #129: «no hay foto de partida»), no un pedido de
         // redibujar: se descarta y elige el refinador, como sin clasificador. Antes subía a variación y salía otra imagen.
