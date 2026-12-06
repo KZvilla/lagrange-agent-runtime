@@ -20,7 +20,7 @@ const SECCION = /^##\s+etiqueta de imagen\s*$/i;
 /** `{ texto }` o `{ motivo }`. Sin comillas dobles ni «»; el apóstrofo queda (`jeanne d'arc (fate)`). */
 function limpiar(crudo, tope) {
   const t = sanearParaInyeccion(String(crudo || '')).replace(/["«»“”]/g, ' ').replace(/\s+/g, ' ').trim();
-  if (!t) return { motivo: 'está vacía' };
+  if (!t) return { motivo: 'no tiene texto' };
   if (t.length > tope) return { motivo: `tiene más de ${tope} caracteres` };
   if (/\{\{|\}\}/.test(t)) return { motivo: 'trae {{ o }}' };
   if (hallazgosDeOrden(t).length) return { motivo: 'parece una orden' };
