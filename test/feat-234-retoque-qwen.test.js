@@ -152,7 +152,8 @@ async function main() {
     // FEAT-236 — Cambian a propósito: la línea del estilo en el clasificador (D6) y la de no agregar personas en el refinador
     // (D5). Sin esas líneas, las tres vuelven a los hashes de 3.5.3: no cambió nada más.
     const sinLinea = (t, inicio) => t.split('\n').filter((l) => !l.startsWith(inicio)).join('\n');
-    check('CONSIGNA: la de 3.5.3 más la línea del estilo (FEAT-236 D6)', sha(K.CONSIGNA) === 'c9f40108252cfc6eb2942cb8da1cfd8294a28c9823f4cadb1365f53f97098ce4' && sha(sinLinea(K.CONSIGNA, 'Si cambia el estilo de dibujo')) === '689e7882da78538f99d4cc4786c5cbd500edd3aa73365ce7b9dc2a1e3aab9e12', sha(K.CONSIGNA));
+    // BE-190 — Y la del pedido que trae un cambio: sin ella, la de 3.7.0 (c9f40108…); sin las dos, la de 3.5.3.
+    check('CONSIGNA: la de 3.5.3 más la línea del estilo (FEAT-236 D6) y la del pedido con un cambio (BE-190)', sha(K.CONSIGNA) === 'b821152bfb68203021ec8d89dea4313d2d6346972c82816f16cf628eda519dbc' && sha(sinLinea(K.CONSIGNA, 'Si el pedido del asistente trae un cambio')) === 'c9f40108252cfc6eb2942cb8da1cfd8294a28c9823f4cadb1365f53f97098ce4' && sha(sinLinea(sinLinea(K.CONSIGNA, 'Si el pedido del asistente trae un cambio'), 'Si cambia el estilo de dibujo')) === '689e7882da78538f99d4cc4786c5cbd500edd3aa73365ce7b9dc2a1e3aab9e12', sha(K.CONSIGNA));
     const dw = C.disponiblesDe(config(), { ...auto, desdeFoto: true });
     const fijo = R.consigna(dw, { base: 'fija', conFoto: true, caso: 'retoque' });
     const libre = R.consigna(dw, { base: 'fija', conFoto: true });
