@@ -43,7 +43,7 @@ const CONSIGNA = Object.freeze([
 // también saca, pone encima y cambia por algo del mismo tamaño (P3: 7 de 8 contra 3 de 8 de WAI, sin tocar lo de afuera de
 // la máscara). Lo que necesita más lugar, los pares y lo grande siguen en edicion. Con otro modo va `CONSIGNA`, letra por letra.
 const LINEA_RETOQUE = CONSIGNA.split('\n').find((l) => l.startsWith('- retoque:'));
-const LINEA_RETOQUE_QWEN = '- retoque: cambia, saca o reemplaza una sola parte chica que ya se ve en la foto (su color, su material, sacarla, ponerle algo encima como anteojos o una gargantilla, o cambiarla por algo de su mismo tamaño), y el resto queda intacto. Si lo nuevo necesita más lugar que lo que había (una taza que pasa a copa), si son dos partes iguales (los dos guantes, los dos ojos), si la parte es grande (las alas, toda la ropa), si el contorno cambia (el pelo suelto pasa a una coleta) o si no está en la foto, es edicion.';
+const LINEA_RETOQUE_QWEN = '- retoque: cambia, saca o reemplaza una sola parte chica que ya se ve en la foto (su color, su material, sacarla, ponerle algo encima como anteojos o una gargantilla, o cambiarla por algo de su mismo tamaño), y el resto queda intacto. Si lo nuevo necesita más lugar que lo que había (una taza que pasa a copa), si son dos partes iguales (las dos manos, los dos guantes, los dos ojos), si cambia la expresión o la pose, si la parte es grande (las alas, toda la ropa), si el contorno cambia (el pelo suelto pasa a una coleta) o si no está en la foto, es edicion.';
 const SACAR = 'Sacar algo de la foto es edicion, aunque se vea.';
 const CONSIGNA_QWEN = Object.freeze(CONSIGNA.split('\n')
   .filter((l) => l !== SACAR)
