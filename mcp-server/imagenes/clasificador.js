@@ -43,11 +43,13 @@ const CONSIGNA = Object.freeze([
 // también saca, pone encima y cambia por algo del mismo tamaño (P3: 7 de 8 contra 3 de 8 de WAI, sin tocar lo de afuera de
 // la máscara). Lo que necesita más lugar, los pares y lo grande siguen en edicion. Con otro modo va `CONSIGNA`, letra por letra.
 const LINEA_RETOQUE = CONSIGNA.split('\n').find((l) => l.startsWith('- retoque:'));
-const LINEA_RETOQUE_QWEN = '- retoque: cambia, saca o reemplaza una sola parte chica que ya se ve en la foto (su color, su material, sacarla, ponerle algo encima como anteojos o una gargantilla, o cambiarla por algo de su mismo tamaño), y el resto queda intacto. Si lo nuevo necesita más lugar que lo que había (una taza que pasa a copa), si son dos partes iguales (las dos manos, los dos guantes, los dos ojos), si cambia la expresión o la pose, si la parte es grande (las alas, toda la ropa), si el contorno cambia (el pelo suelto pasa a una coleta) o si no está en la foto, es edicion.';
+const LINEA_RETOQUE_QWEN = '- retoque: cambia, saca o reemplaza una sola parte chica que ya se ve en la foto (su color, su material, sacarla, ponerle algo encima como anteojos o una gargantilla, o cambiarla por algo de su mismo tamaño), y el resto queda intacto. Lo que no es retoque está más abajo.';
 const SACAR = 'Sacar algo de la foto es edicion, aunque se vea.';
+// M3 (2026-12-05): con las excepciones al final de la línea del retoque, el modelo las salteaba (los guantes, la copa y las
+// manos fueron a retoque en una de dos corridas). Van en su propia línea, en el lugar de la de «sacar».
+const NO_ES_RETOQUE = 'Aunque cambie una sola cosa, NO es retoque y es edicion: lo nuevo que necesita más lugar que lo que había (una taza que pasa a copa de vino), dos partes iguales (las dos manos, los dedos de las manos, los dos guantes, los dos ojos), un cambio de expresión o de pose, una parte grande (las alas, toda la ropa), un contorno que cambia (el pelo suelto pasa a una coleta) o algo que no está en la foto.';
 const CONSIGNA_QWEN = Object.freeze(CONSIGNA.split('\n')
-  .filter((l) => l !== SACAR)
-  .map((l) => (l === LINEA_RETOQUE ? LINEA_RETOQUE_QWEN : l
+  .map((l) => (l === SACAR ? NO_ES_RETOQUE : l === LINEA_RETOQUE ? LINEA_RETOQUE_QWEN : l
     .replace('«cambiale los ojos a dorado» es retoque', '«cambiale la taza a rojo» es retoque')
     // La edición sigue sacando y agregando, salvo una sola parte chica (eso es el retoque de arriba).
     .replace('o agrega o saca algo.', 'o agrega o saca algo que no es una sola parte chica.')))

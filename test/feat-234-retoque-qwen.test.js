@@ -136,11 +136,12 @@ async function main() {
   });
 
   await group('D5 y D6 — el clasificador', async () => {
-    check('CONSIGNA_QWEN: el retoque saca, pone encima y cambia del mismo tamaño', K.CONSIGNA_QWEN.includes('cambia, saca o reemplaza una sola parte chica') && K.CONSIGNA_QWEN.includes('una taza que pasa a copa') && K.CONSIGNA_QWEN.includes('los dos guantes'));
+    check('CONSIGNA_QWEN: el retoque saca, pone encima y cambia del mismo tamaño', K.CONSIGNA_QWEN.includes('cambia, saca o reemplaza una sola parte chica'));
+    check('CONSIGNA_QWEN: lo que no es retoque, en su propia línea (M3)', K.CONSIGNA_QWEN.split('\n').some((l) => l.startsWith('Aunque cambie una sola cosa, NO es retoque') && l.includes('una taza que pasa a copa') && l.includes('las dos manos') && l.includes('los dos guantes') && l.includes('expresión')));
     check('CONSIGNA_QWEN: sin «Sacar algo de la foto es edicion» y sin los ojos como ejemplo', !K.CONSIGNA_QWEN.includes('Sacar algo de la foto es edicion') && !K.CONSIGNA_QWEN.includes('los ojos a dorado') && K.CONSIGNA_QWEN.includes('«cambiale la taza a rojo» es retoque'));
     const a = K.CONSIGNA.split('\n');
     const b = K.CONSIGNA_QWEN.split('\n');
-    check('CONSIGNA_QWEN: cambian solo las líneas de edicion, retoque, el verbo y la de sacar', a.length === b.length + 1 && a.filter((l) => !b.includes(l)).length === 4 && b.filter((l) => !a.includes(l)).length === 3, json({ fuera: a.filter((l) => !b.includes(l)).map((l) => l.slice(0, 30)), nuevas: b.filter((l) => !a.includes(l)).map((l) => l.slice(0, 30)) }));
+    check('CONSIGNA_QWEN: cambian solo las líneas de edicion, retoque, el verbo y la de sacar', a.length === b.length && a.filter((l) => !b.includes(l)).length === 4 && b.filter((l) => !a.includes(l)).length === 4, json({ fuera: a.filter((l) => !b.includes(l)).map((l) => l.slice(0, 30)), nuevas: b.filter((l) => !a.includes(l)).map((l) => l.slice(0, 30)) }));
     check('CONSIGNA (la de siempre): no cambió', K.CONSIGNA.includes('- retoque: cambia solo el color o el material de una sola parte chica') && K.CONSIGNA.includes('Sacar algo de la foto es edicion, aunque se vea.'));
     const ok = { ok: true, texto: '{"caso": "retoque", "cambio": "", "motivo": "x"}' };
     const v1 = visionQue(ok);
