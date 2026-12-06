@@ -99,6 +99,6 @@ const quienMando = (tipo, { num = null, deOtra = false } = {}) => (tipo !== 'pro
   : deOtra ? 'El usuario te mandó una imagen que hizo otra alma' : `El usuario te mandó una imagen que hiciste vos${num ? `: la #${num}` : ''}`);
 /** Los textos de lo que viaja como imagen. No dicen «a la vista»: quedan en el hilo cuando la imagen ya no viaja. */
 const textoDeFoto = (tipo, quien) => `[${quienMando(tipo, quien)}. ${AVISO}]`;
-const textoDeVista = (v) => `[${versiones.rotulo(v)}. Hecha con este prompt: «${versiones.promptDe(v)}». ${AVISO}]`;
+const textoDeVista = (v) => `[${versiones.rotulo(v)}. ${versiones.frasePrompt(v)}. ${AVISO}]`;
 
 module.exports = { MAX_POR_TURNO, TOPE_PEDIDO_BYTES, crearOjos, quienMando, textoDeFoto, textoDeVista };

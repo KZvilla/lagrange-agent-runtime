@@ -29,7 +29,24 @@ function rotulo(v) {
   return partes.join(' · ');
 }
 
-const promptDe = (v) => sanearParaInyeccion(String(v.prompt || '')).replace(/\s+/g, ' ').trim().slice(0, 300);
+/** FEAT-236 (D1) — Cuánto del prompt de una imagen ve el alma: cada vista pesa en el contexto de cada turno. */
+const TOPE_PROMPT_VISTO = 300;
+/**
+ * FEAT-236 (D1) — El prompt de una imagen tal como lo ve el alma: `{ texto, cortado }`. Cortado, termina en «…»: antes el
+ * corte no se veía y el alma creyó que el modelo recibía el prompt cortado (FEAT-235 §7).
+ */
+function promptDe(v) {
+  const t = sanearParaInyeccion(String(v.prompt || '')).replace(/\s+/g, ' ').trim();
+  return t.length > TOPE_PROMPT_VISTO ? { texto: `${t.slice(0, TOPE_PROMPT_VISTO).trimEnd()}…`, cortado: true } : { texto: t, cortado: false };
+}
+/**
+ * FEAT-236 (D1) — La frase con el prompt: dice quién lo escribió (el refinador, no la línea del alma) y, si está cortado,
+ * que el modelo lo recibió entero.
+ */
+function frasePrompt(v) {
+  const p = promptDe(v);
+  return `El prompt que escribió el refinador a partir de tu pedido (no es tu línea)${p.cortado ? ` (acá ves los primeros ${TOPE_PROMPT_VISTO} caracteres; el modelo lo recibió entero)` : ''}: «${p.texto}»`;
+}
 
 /** Lo que antecede a las vistas de un turno si algunas son del mismo pedido, o `''`. */
 function avisoDeGrupos(vistas) {
@@ -54,13 +71,30 @@ function avisoDeGrupos(vistas) {
 
 const ORDINALES = [['primera', 'primer', 'first'], ['segunda', 'second'], ['tercera', 'third'], ['cuarta', 'fourth']];
 
+/*
+ * FEAT-236 (D2, R2-F1) — Los números de imagen que nombra un mensaje, únicos y en orden. `estricto` (D2): solo «#N» y
+ * «imagen / versión / número N»; «a la 1» o «el 2 de mayo» son horas y fechas. Amplio (`nombraVersion`, que después filtra
+ * contra su lista cerrada): también «la N», «el N» y un número suelto.
+ */
+const RE_NUMEROS_ESTRICTO = /(?:#\s*|\b(?:version|imagen|numero)\s+#?)(\d{1,6})\b/g;
+const RE_NUMEROS_AMPLIO = /(?:#|\bla |\bel |\bversion |\bimagen |\bnumero )\s*#?(\d{1,6})\b|^\s*(\d{1,6})\s*[.!]?\s*$/g;
+function numerosNombrados(mensaje, { estricto = true } = {}) {
+  const t = normalizar(String(mensaje || ''));
+  const nums = [];
+  for (const m of t.matchAll(estricto ? RE_NUMEROS_ESTRICTO : RE_NUMEROS_AMPLIO)) {
+    const n = Number(m[1] || m[2]);
+    if (Number.isInteger(n) && n > 0 && !nums.includes(n)) nums.push(n);
+  }
+  return nums;
+}
+
 /** ¿El usuario nombra una (o todas) de esas versiones? Solo para el recordatorio: no vale como pedido. */
 function nombraVersion(mensaje, nums) {
   const t = normalizar(mensaje);
-  for (const m of t.matchAll(/(?:#|\bla |\bel |\bversion |\bimagen |\bnumero )\s*#?(\d{1,6})\b|^\s*(\d{1,6})\s*[.!]?\s*$/g)) if (nums.includes(Number(m[1] || m[2]))) return true;
+  if (numerosNombrados(mensaje, { estricto: false }).some((n) => nums.includes(n))) return true;
   if (/\b(?:las|los) (?:dos|tres|cuatro|\d)\b|\bambas\b|\bambos\b|\btodas\b|\btodos\b|\bcada una\b|\bboth\b|\ball of them\b/.test(t)) return true;
   if (/\bla (?:ultima|anterior|mas nueva|nueva)\b/.test(t)) return true;
   return ORDINALES.slice(0, nums.length).some((o) => o.some((p) => new RegExp(`\\b${p}\\b`).test(t)));
 }
 
-module.exports = { lista, rotulo, promptDe, avisoDeGrupos, nombraVersion };
+module.exports = { TOPE_PROMPT_VISTO, lista, rotulo, promptDe, frasePrompt, avisoDeGrupos, numerosNombrados, nombraVersion };
