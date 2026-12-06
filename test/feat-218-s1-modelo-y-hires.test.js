@@ -53,6 +53,9 @@ const conFeat226 = (s) => {
       if (LINEAS_NEGATIVO.has(salida[j])) { salida.splice(j, 1); break; }
     }
   }
+  // FEAT-236 (D5) — La regla de no agregar personas va justo antes de «Choose "caso"…», la última línea de BASE.
+  const k = salida.findIndex((x) => x.startsWith('Choose "caso" by what was asked'));
+  if (k >= 0) salida.splice(k, 0, R.consigna({}, {}).split('\n').find((x) => x.startsWith('Count only the people')));
   return salida.join('\n');
 };
 const hasta = async (cond, ms = 3000) => { const fin = Date.now() + ms; while (Date.now() < fin) { if (cond()) return true; await new Promise((r) => setTimeout(r, 5)); } return cond(); };

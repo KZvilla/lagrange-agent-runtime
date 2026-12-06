@@ -149,10 +149,15 @@ async function main() {
     // R1-F3 (impl): la copia congelada. Los hashes salen de main 3.5.3 (49050e6): con otro modo, nada cambia letra por letra.
     // Si una FEAT cambia a propósito la consigna o el refinador, se actualizan acá.
     const sha = (t) => require('node:crypto').createHash('sha256').update(t).digest('hex');
-    check('CONSIGNA: idéntica a la de 3.5.3', sha(K.CONSIGNA) === '689e7882da78538f99d4cc4786c5cbd500edd3aa73365ce7b9dc2a1e3aab9e12', sha(K.CONSIGNA));
+    // FEAT-236 — Cambian a propósito: la línea del estilo en el clasificador (D6) y la de no agregar personas en el refinador
+    // (D5). Sin esas líneas, las tres vuelven a los hashes de 3.5.3: no cambió nada más.
+    const sinLinea = (t, inicio) => t.split('\n').filter((l) => !l.startsWith(inicio)).join('\n');
+    check('CONSIGNA: la de 3.5.3 más la línea del estilo (FEAT-236 D6)', sha(K.CONSIGNA) === 'c9f40108252cfc6eb2942cb8da1cfd8294a28c9823f4cadb1365f53f97098ce4' && sha(sinLinea(K.CONSIGNA, 'Si cambia el estilo de dibujo')) === '689e7882da78538f99d4cc4786c5cbd500edd3aa73365ce7b9dc2a1e3aab9e12', sha(K.CONSIGNA));
     const dw = C.disponiblesDe(config(), { ...auto, desdeFoto: true });
-    check('refinador con crop-stitch: la consigna del retoque fijo, idéntica a 3.5.3', sha(R.consigna(dw, { base: 'fija', conFoto: true, caso: 'retoque' })) === '49eb136063098edb857c6508c3ae03a36eaa04f570d9d02862dd5ed0b42324db');
-    check('refinador con crop-stitch: la consigna del caso libre, idéntica a 3.5.3', sha(R.consigna(dw, { base: 'fija', conFoto: true })) === 'f136c9fc5313c6c6140e70f9f517d6a3584eff77149849fda57c229148f6ce2b');
+    const fijo = R.consigna(dw, { base: 'fija', conFoto: true, caso: 'retoque' });
+    const libre = R.consigna(dw, { base: 'fija', conFoto: true });
+    check('refinador con crop-stitch: la consigna del retoque fijo, la de 3.5.3 más la de las personas (FEAT-236 D5)', sha(fijo) === '70e80f996163c28723b90795e006147588525789c3e0ccd0e1f047af862a2703' && sha(sinLinea(fijo, 'Count only the people')) === '49eb136063098edb857c6508c3ae03a36eaa04f570d9d02862dd5ed0b42324db', sha(fijo));
+    check('refinador con crop-stitch: la consigna del caso libre, la de 3.5.3 más la de las personas (FEAT-236 D5)', sha(libre) === 'f7ff30822b6069ddf90ea0fc2cc2d099a7f82c9c7b4eeced6a4c95e8b6f4ff66' && sha(sinLinea(libre, 'Count only the people')) === 'f136c9fc5313c6c6140e70f9f517d6a3584eff77149849fda57c229148f6ce2b', sha(libre));
     const ok = { ok: true, texto: '{"caso": "retoque", "cambio": "", "motivo": "x"}' };
     const v1 = visionQue(ok);
     await K.clasificar({ mensaje: 'sacale la flor', pedido: 'x', foto: { ruta: 'f' }, base: 'fija', vision: v1 });

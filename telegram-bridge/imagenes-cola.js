@@ -38,6 +38,7 @@ const casosLib = perezoso('../mcp-server/imagenes/casos.js');
 const catalogos = perezoso('../mcp-server/imagenes/catalogo.js');
 const perfilesLib = perezoso('../mcp-server/imagenes/perfiles.js');
 const flujosLib = perezoso('../mcp-server/imagenes/flujos.js');
+const etiquetaImagen = perezoso('../mcp-server/almas/etiqueta-imagen.js');
 
 export const TOPE_COLA_IMAGENES = 4;
 export const TOPE_IMAGENES_TURNO = 4;
@@ -371,7 +372,11 @@ export function crearColaImagenes({
         else log(`[imagenes] ${job.tareaId}/${job.n}: sin clasificador (${String(motivo || 'sin motivo').slice(0, 200)}); elige el refinador`);
       }
       r = config.refinar
-        ? await refinador.refinar({ pedido: job.pedido, mensaje: job.mensaje, foto: job.foto, disponibles, candidatos, flujos: flujos.length ? flujos : null, desdeFoto: conFoto, base, fuerzaAutomatica: config.fuerza_automatica !== false, signal, vision, registrarUso, clave: job.clave, origen: job.origen, ...(elegido || {}) })
+        ? await refinador.refinar({
+          pedido: job.pedido, mensaje: job.mensaje, foto: job.foto, disponibles, candidatos, flujos: flujos.length ? flujos : null, desdeFoto: conFoto, base, fuerzaAutomatica: config.fuerza_automatica !== false, signal, vision, registrarUso, clave: job.clave, origen: job.origen, ...(elegido || {}),
+          // FEAT-236 (D3, D4) — El prompt de la base de «Variar esta» y la etiqueta de imagen del alma, si los hay.
+          referencia: job.referencia || null, alma: etiquetaDelAlma(job)
+        })
         : refinador.sinRefinar(job.pedido, { disponibles, desdeFoto: conFoto, base, mensaje: job.mensaje });
       if (r.cancelado || signal.aborted) return error(job, job.codigoCorte || 'cancelada');
       if (fijo && !r.sinCaso) r = { ...r, modelo: fijo, modeloAuto: true };
@@ -885,6 +890,36 @@ export function crearColaImagenes({
     });
   }
 
+  /** FEAT-236 (D4) — La etiqueta de imagen del alma (`## Etiqueta de imagen` de su `alma.md`), o `null`. */
+  function etiquetaDelAlma(job) {
+    if (!job.clave) return null;
+    try {
+      return etiquetaImagen.etiquetaDeImagen(job.clave, { env, log: (m) => log(`[imagenes] ${job.tareaId}/${job.n}: ${m}`) });
+    } catch {
+      return null;
+    }
+  }
+
+  /**
+   * FEAT-236 (D3) — El prompt que describe la escena entera de la base: el suyo si es `nueva` o `variacion`; si es una
+   * edición o un retoque (su prompt describe el cambio), el de la primera de sus bases que lo sea (R1-F2: la #146 sale de
+   * la #144, una edición de la #141). Hasta 4 saltos, en la misma alma, sin ciclos y nunca de afuera (R2-F4). `null` si no hay.
+   */
+  function referenciaDe(clave, priv) {
+    const vistos = new Set();
+    let e = priv;
+    for (let saltos = 0; e && saltos <= 4; saltos++) {
+      if (indice.esExterna(e)) return null;
+      if (e.caso === 'nueva' || e.caso === 'variacion') return String(e.prompt || '').trim() || null;
+      if (e.caso !== 'edicion' && e.caso !== 'retoque') return null;
+      const b = Number.isInteger(e.baseNum) && e.baseNum > 0 ? e.baseNum : null;
+      if (!b || vistos.has(b)) return null;
+      vistos.add(b);
+      try { e = indice.porNumero(clave, b, env); } catch { return null; }
+    }
+    return null;
+  }
+
   const PEDIDO_VARIAR = 'Otra parecida a esta: la misma escena y el mismo estilo, con pequeñas diferencias.';
   /**
    * FEAT-215 — «Variar esta»: parte de esa imagen. Sin el prompt con que se hizo (el de un retoque describe solo la zona): el refinador
@@ -902,7 +937,9 @@ export function crearColaImagenes({
     const ruta = priv && priv.lista ? indice.archivoDe(clave, priv, env) : null;
     if (!ruta || !fs.existsSync(ruta)) return { ok: false, codigo: 'no-existe' };
     const externo = indice.esExterna(priv);
+    const referencia = externo ? null : referenciaDe(clave, priv);
     return encolar({
+      ...(referencia ? { referencia } : {}),
       tareaId, clave, hilo: priv.hilo || null, pedido: PEDIDO_VARIAR, mensaje: '', desdeFoto: true, baseFija: true, foto: { ruta, segura: !externo }, externo,
       origenImagen: 'variante', deNum: priv.num || null, envio, crearEnvio, origen: 'usuario',
       // FEAT-218 — La base la eligió el refinador: la variación sale con el mismo modelo.

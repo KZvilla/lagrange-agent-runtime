@@ -27,6 +27,9 @@ const CONSIGNA = Object.freeze([
   '- retoque: cambia solo el color o el material de una sola parte chica que ya se ve en la foto (los ojos, la taza, el plato), y el resto queda intacto. El cambio respeta la forma y el contorno de esa parte: si el contorno cambia (el pelo suelto pasa a una coleta), si la parte es grande (las alas, toda la ropa), si se reemplaza por otra cosa o si no está en la foto, es edicion.',
   '- variacion: otra imagen inspirada en la foto, redibujada libremente, sin exigir que sea la misma: «otra parecida», «otra versión», «algo en esta onda», «inspirate en esta».',
   'Si dudás entre edicion y variacion: edicion cuando el pedido habla de esta imagen o de su personaje; variacion cuando pide otra imagen con el mismo espíritu.',
+  // FEAT-236 (D6) — La #152: el cel shading con un arreglo de la mano fue a edicion y Qwen aplanó todo; M1 (antes): el JoJo
+  // y el cel shading, 8 de 8 a edicion.
+  'Si cambia el estilo de dibujo de toda la imagen (otro trazo, otro sombreado, otro género de dibujo, como «estilo JoJo» o «cel shading»), es variacion con cambio fuerte, aunque también pida arreglar una parte.',
   // D10 — «cambiale» no decide el caso.
   'El verbo no decide: decide qué cambia. «cambiale los ojos a dorado» es retoque; «cambiale el fondo» es edicion.',
   'Solo para variacion, "cambio": "leve" (casi la misma), "medio" (la misma idea con otra escena o pose) o "fuerte" (otro estilo, otra estación, casi todo distinto).',

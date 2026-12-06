@@ -254,7 +254,7 @@ async function main() {
     const nueva = escribir(dirAlya(), 'nueva.png');
     const pend = [{ tareaId: 't9', n: 1, vista: 'lo que describió otro', prompt: 'a lighthouse', externo: false, vistaOrden: false, ruta: nueva }];
     const r = await turno(g, { opciones: { vision: PERMISOS, vistasPendientes: () => pend }, msg: '¿cómo salió?' });
-    check('la ve, con su prompt', urls(g.ultimo()).join() === dataDe(nueva) && texto(g.ultimo()).includes('Hecha con este prompt: «a lighthouse»') && !texto(g.ultimo()).includes('lo que describió otro'));
+    check('la ve, con su prompt', urls(g.ultimo()).join() === dataDe(nueva) && texto(g.ultimo()).includes('El prompt que escribió el refinador a partir de tu pedido (no es tu línea): «a lighthouse»') && !texto(g.ultimo()).includes('lo que describió otro'));
     check('FEAT-234: con su vista, el aviso termina con el recordatorio', texto(g.ultimo()).endsWith(`[La imagen va en este mensaje: la ves vos, no una descripción. ${hiloLocal.RECORDATORIO}]`), texto(g.ultimo()).slice(-200));
     check('FEAT-234: el hilo guardado no lo tiene', !fs.readFileSync(hiloLocal.rutaHilo('alya', hiloActual()), 'utf8').includes('Antes de contar'));
     check('queda entregada, y su descripción en el hilo', r.vistasIncluidas.length === 1 && r.vision === 'propia' && hiloLocal.leerHilo('alya', hiloActual()).mensajes[2].imagenes[0].texto === 'lo que describió otro');
