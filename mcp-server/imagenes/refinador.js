@@ -28,11 +28,17 @@ const { PROPORCIONES, CASOS } = casos;
 const ESTILOS = Object.freeze({
   etiquetas: 'Write comma-separated tags and short phrases, most important first. Put style and quality tags at the end. Use (word:1.2) weights only if the profile allows them.',
   natural: 'Write one or two plain English sentences describing subject, setting, lighting and style. No tag lists, no weights.',
-  instruccion: 'Write one imperative instruction that says what to change and what to keep, for example "change the hat to red, keep everything else". Do not describe the whole image.'
+  instruccion: 'Write one imperative instruction that says what to change and what to keep, for example "change the hat to red, keep everything else". Do not describe the whole image.',
+  // FEAT-235 (D4) — Anima: unas etiquetas y después oraciones.
+  // M5: sin el tope y el ejemplo, el refinador escribía solo etiquetas (9 de 10).
+  mixto: 'Write at most eight comma-separated tags first (the count, the character with its series, key traits), then at least two full plain English sentences ending with periods, about subject, clothes, pose, setting, lighting and framing. Most of the prompt is sentences, not a tag list. Example: "1girl, hatsune miku (vocaloid), twin tails. She sings on a small stage under warm spotlights, holding a microphone. The crowd below waves glowsticks, in a full body shot."'
 });
 
 /** FEAT-216 — La línea de etiquetas de un perfil con prefijo: sin etiquetas de calidad (las pone el sistema). */
 const ESTILO_CON_PREFIJO = 'Write comma-separated tags and short phrases, most important first. Do not write quality tags. Use (word:1.2) weights only if the profile allows them.';
+
+/** FEAT-235 (D4) — La de `mixto` con prefijo: tampoco etiquetas de calidad. */
+const ESTILO_MIXTO_CON_PREFIJO = `${ESTILOS.mixto} Do not write quality tags.`;
 
 /** Qué es cada caso, para que el modelo elija. */
 const QUE_ES = Object.freeze({
@@ -154,7 +160,8 @@ function lineasDePerfil(d, { campo = '"prompt"', tope = d.tope, soloTopeYLoras =
     // FEAT-224 — Una edición se escribe siempre como instrucción: un perfil que también genera (Qwen) tiene estilo natural.
     // FEAT-234 S4 (D4) — Y el retoque con Qwen dentro del recorte.
     const base = esInstruccion(caso, d) ? 'instruccion' : p.estilo;
-    const estilo = p.prefijo && base === 'etiquetas' ? ESTILO_CON_PREFIJO : ESTILOS[base];
+    // FEAT-235 (D4) — Y `mixto`, con su propia variante.
+    const estilo = p.prefijo && base === 'etiquetas' ? ESTILO_CON_PREFIJO : p.prefijo && base === 'mixto' ? ESTILO_MIXTO_CON_PREFIJO : ESTILOS[base];
     lineas.push(`  Model profile: ${d.perfil.nombre}. ${estilo}`);
     if (p.reglas) for (const l of p.reglas.split('\n')) lineas.push(`  ${l}`);
     lineas.push(`  Weights like (word:1.2) are ${p.pesos ? 'allowed' : 'not allowed'}.`);

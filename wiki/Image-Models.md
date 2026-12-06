@@ -32,6 +32,7 @@ file is loaded and which cases it can do.
 | `flux-fp8` | Flux.1 as one fp8 checkpoint | checkpoint | same as `flux` | same as `flux` |
 | `flux-fill` | Flux.1 Fill (`retoque`) | UNET + two CLIPs + VAE | what goes inside the zone | 25 steps, guidance 30 |
 | `flux-kontext` | Flux.1 Kontext (`edicion`) | UNET + two CLIPs + VAE | one instruction | 25 steps, guidance 2.5 |
+| `anima` | Anima Turbo (anime, 3.6.0) | UNET + one text encoder + VAE | a few tags, then sentences (`mixto`), no negative | 8 steps, CFG 1, `euler` + `simple` |
 
 - **Which profile a model uses:** the one you assigned (`comfyui.perfil_de`); if not, the folder where ComfyUI lists
   the file; if ComfyUI cannot be asked, its name.
@@ -42,6 +43,21 @@ file is loaded and which cases it can do.
   copy of `sdxl-rapido` with yours. For Flux schnell, copy `flux` with 4 steps.
 - **Files the Flux profiles expect** in ComfyUI: `clip_l.safetensors`, `t5xxl_fp8_e4m3fn_scaled.safetensors` and
   `ae.safetensors`. Change them in a copy of the profile if yours have other names.
+- **Anima** (3.6.0): an anime model of 2B parameters by CircleStone Labs, on Cosmos-Predict2. The profile is for the
+  Turbo versions (`anima-turbo-v1.2.safetensors` in `diffusion_models`). It expects `qwen_3_06b_base.safetensors` in
+  `text_encoders` and `qwen_image_vae.safetensors` (the Qwen-Image 1 VAE, not the 2.1 one) in `vae`. It does new
+  images and variations; inpainting goes through «Qwen inside the crop», and editing through the edit model.
+  - **The `mixto` prompt style:** the refiner writes a few tags (the count, the character with its series) and then at
+    least two sentences. Naming the character matters: with sentences only, Anima draws a generic one. The system puts
+    `masterpiece, best quality, score_7` in front and leaves the refiner's text as it is: it does not reorder it or drop
+    repeated words.
+  - **Safe mode in Anima** adds `safe` and removes the rating tags the refiner wrote, when they stand alone between
+    commas, periods or line breaks. With CFG 1 there is no negative prompt, so the tag only softens: if the prompt asks
+    for nudity, the image can still show it. Safe mode relies on the refiner not writing it.
+  - **Artists** go as `@name`. Some bring their watermark (`@wlop`), and without a negative prompt it cannot be removed.
+  - **License:** the weights are non-commercial; the images can be used commercially.
+  - A name with `anima` as a word is recognised as Anima only if it is not loaded as a checkpoint: `animagine`, Anima
+    Pencil XL and the like are SDXL.
 
 ## Your own workflows
 
@@ -245,3 +261,4 @@ be recompressed once more and is not recognised.
 | Flux.1 Fill: guidance 30, `InpaintModelConditioning` + `DifferentialDiffusion` | [Comfy docs](https://docs.comfy.org/tutorials/flux/flux-1-fill-dev) and its template |
 | Flux.1 Kontext: guidance 2.5, `ReferenceLatent`; how to write the instruction | [Comfy docs](https://docs.comfy.org/tutorials/flux/flux-1-kontext-dev), [BFL prompt reference](https://docs.bfl.ml/guides/prompting_unified_reference) |
 | No negative prompt in Flux: describe what is there | [BFL technical parameters](https://docs.bfl.ml/guides/prompting_unified_technical) |
+| Anima: Turbo with CFG 1 and 8 steps, tags and prose mixed, `@artist`, ratings, license | [circlestone-labs/Anima](https://huggingface.co/circlestone-labs/Anima), [Civitai](https://civitai.com/models/2458426/anima); the numbers measured in FEAT-235 S0 |

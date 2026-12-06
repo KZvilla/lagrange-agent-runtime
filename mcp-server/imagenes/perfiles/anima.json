@@ -1,0 +1,58 @@
+{
+  "id": "anima",
+  "nombre": "Anima Turbo (anime)",
+  "plantillas": "anima",
+  "carga": {
+    "tipo": "unet",
+    "clip1": "qwen_3_06b_base.safetensors",
+    "vae": "qwen_image_vae.safetensors"
+  },
+  "prompt": {
+    "estilo": "mixto",
+    "reglas": "Anima: an anime illustration model that reads Danbooru tags and plain English together.\nTags are lowercase, with spaces instead of underscores: the count (1girl, 2boys) and the character with its series in parentheses.\nAn artist goes as @name, and only if the request names that artist.\nShort prompts give random results: describe enough.",
+    "tope": 1200,
+    "negativo": "no",
+    "negativoPorDefecto": "",
+    "pesos": false,
+    "prefijo": "masterpiece, best quality, score_7",
+    "seguro": {
+      "positivo": "safe",
+      "negativo": "",
+      "quitar": "safe, sensitive, nsfw, explicit"
+    }
+  },
+  "muestreo": {
+    "pasos": 8,
+    "cfg": 1,
+    "guia": null,
+    "sampler": "euler",
+    "scheduler": "simple",
+    "fuerza": 0.6
+  },
+  "medidas": {
+    "1:1": [
+      1024,
+      1024
+    ],
+    "3:4": [
+      896,
+      1152
+    ],
+    "4:3": [
+      1152,
+      896
+    ],
+    "16:9": [
+      1344,
+      768
+    ],
+    "9:16": [
+      768,
+      1344
+    ]
+  },
+  "casos": [
+    "nueva",
+    "variacion"
+  ]
+}

@@ -200,7 +200,7 @@ async function main() {
     const propios = Array.from({ length: P.MAX_PROPIOS }, (_, i) => ({ ...copia(P.PERFILES.get('sdxl')), id: `propio-${i}`, nombre: `Propio ${i}`, origen: 'propio' }));
     const todos = [...efectivos, ...propios];
     const v = ajustesV2({ imagenes: { ...d, perfiles: todos } }, { completo: true }).imagenes;
-    check(`la API v2 saca los ${todos.length} perfiles (10 del plugin y ${P.MAX_PROPIOS} propios; FEAT-224: qwen-image)`, todos.length === 10 + P.MAX_PROPIOS && v.perfiles.length === todos.length);
+    check(`la API v2 saca los ${todos.length} perfiles (11 del plugin y ${P.MAX_PROPIOS} propios; FEAT-224: qwen-image; FEAT-235: anima)`, todos.length === 11 + P.MAX_PROPIOS && v.perfiles.length === todos.length);
   });
 
   await group('Ronda 2: pesos por parte, la línea de estilo, la edición y seguro_de', async () => {
