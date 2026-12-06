@@ -105,6 +105,10 @@ async function main() {
       ['nsfw. She stands.', `${PREFIJO}, safe, She stands.`],
       ['She smiles. nsfw', `${PREFIJO}, safe, She smiles.`],
       ['1girl, explicit, sensitive, solo', `${PREFIJO}, safe, 1girl, solo`],
+      // Impl R1-F2 — `!` y `?` seguidos de espacio también separan.
+      ['1girl, nsfw! She stands.', `${PREFIJO}, safe, 1girl! She stands.`],
+      ['She smiles! nsfw', `${PREFIJO}, safe, She smiles!`],
+      ['1girl, nsfw?', `${PREFIJO}, safe, 1girl?`],
       ['nsfw', `${PREFIJO}, safe`]
     ];
     for (const [entra, sale] of casos) {
@@ -142,6 +146,15 @@ async function main() {
     check('sinFijas para en el primer trozo que no es fijo', P.sinFijas(anima, `1girl, ${PREFIJO}. She stands.`, true) === `1girl, ${PREFIJO}. She stands.`);
     const apagado = P.componerPrompt(anima, { prompt: c1.prompt, seguro: false });
     check('seguro prendido y después apagado: no duplica el prefijo', apagado.prompt === c1.prompt, apagado.prompt);
+    const libre = P.componerPrompt(anima, { prompt: '1girl, nsfw. She smiles!', seguro: false });
+    const prendido = P.componerPrompt(anima, { prompt: libre.prompt, seguro: true });
+    check('seguro apagado y después prendido: saca el rating y pone safe (impl R1-F3)', prendido.prompt === `${PREFIJO}, safe, 1girl. She smiles!`, prendido.prompt);
+    // Impl R1-F1 — Un trozo que queda va letra por letra: su `!` o `?` final no se duplica, ni al componer otra vez.
+    for (const texto of ['1girl. She smiles!', '1girl. Who is there?', '1girl. Wow! She smiles?']) {
+      const una = P.componerPrompt(anima, { prompt: texto, seguro: true }).prompt;
+      check(`«${texto}»: sale igual y componer otra vez no cambia nada`, una === `${PREFIJO}, safe, ${texto}` && P.componerPrompt(anima, { prompt: una, seguro: true }).prompt === una, una);
+      check(`«${texto}»: sinFijas lo devuelve igual`, P.sinFijas(anima, una, true) === texto, P.sinFijas(anima, una, true));
+    }
   });
 
   await group('Los otros estilos no cambian (tabla sacada de main 3.5.4)', async () => {
@@ -227,6 +240,9 @@ async function main() {
     const conQwen = C.disponiblesDe(config({ orden: ['comfyui'], alma_la_ve: false }, { modelo: ANIMA, retoque: 'qwen', modelo_edicion: QWEN }), { ...auto, desdeFoto: true });
     check('retoque «qwen» con modelo de edición: lo hace Qwen, no Anima', C.estaDisponible(conQwen, 'retoque') && conQwen.retoque.perfil.id === 'qwen-image');
     check('y la edición también es de Qwen', C.estaDisponible(conQwen, 'edicion') && conQwen.edicion.perfil.id === 'qwen-image');
+    // Impl R1-F3 — El cuarto modo: con `fill` el retoque es del modelo de relleno, no de Anima.
+    const conFill = C.disponiblesDe(config({ orden: ['comfyui'], alma_la_ve: false }, { modelo: ANIMA, retoque: 'fill', modelo_retoque: 'flux1-fill-dev.safetensors' }), { ...auto, desdeFoto: true });
+    check('retoque «fill» con modelo de relleno: lo hace Flux Fill, no Anima', C.estaDisponible(conFill, 'retoque') && conFill.retoque.perfil.id === 'flux-fill', JSON.stringify(conFill.retoque.motivo || conFill.retoque.perfil && conFill.retoque.perfil.id));
     const sinEdicion = C.disponiblesDe(config({ orden: ['comfyui'], alma_la_ve: false }, { modelo: ANIMA, retoque: 'qwen' }), op);
     check('retoque «qwen» sin modelo de edición: no está y baja a la variación', !C.estaDisponible(sinEdicion, 'retoque') && C.bajarPorDisponibilidad('retoque', sinEdicion) === 'variacion');
     check('una edición sin modelo de edición baja a la variación', C.bajarPorDisponibilidad('edicion', sinEdicion) === 'variacion');

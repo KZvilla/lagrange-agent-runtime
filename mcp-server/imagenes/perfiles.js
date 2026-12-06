@@ -354,7 +354,8 @@ function filtrarEtiquetas(texto, fuera) {
 
 /**
  * FEAT-235 (D4, R2-F2) — Los trozos de un texto `mixto` (etiquetas y prosa). Separan, fuera de paréntesis y corchetes, la
- * coma, el punto y coma, el salto de línea y un punto seguido de espacio o al final (el de `v1.2` no). Cada trozo es
+ * coma, el punto y coma, el salto de línea y un punto, `!` o `?` seguido de espacio o al final (el de `v1.2` no; impl
+ * R1-F2: `nsfw! She stands` son dos trozos). Cada trozo es
  * `{ texto, sep }`, con `sep` el separador que lo sigue y sus espacios: `texto + sep`, en orden, rearma el original.
  */
 function trozosDe(texto) {
@@ -367,7 +368,7 @@ function trozosDe(texto) {
     if (ch === '(' || ch === '[') prof++;
     else if ((ch === ')' || ch === ']') && prof > 0) prof--;
     if (prof) continue;
-    if (!(ch === ',' || ch === ';' || ch === '\n' || (ch === '.' && (i + 1 === t.length || /\s/.test(t[i + 1]))))) continue;
+    if (!(ch === ',' || ch === ';' || ch === '\n' || ('.!?'.includes(ch) && (i + 1 === t.length || /\s/.test(t[i + 1]))))) continue;
     let j = i + 1;
     while (j < t.length && /\s/.test(t[j])) j++;
     salida.push({ texto: t.slice(inicio, i), sep: t.slice(i, j) });
@@ -378,14 +379,15 @@ function trozosDe(texto) {
   return salida;
 }
 
-/** Cuánto separa un separador de `trozosDe`: el punto y el salto de línea más que la coma y el punto y coma. */
-const fuerzaSep = (s) => (/[.\n]/.test(s) ? 2 : s ? 1 : 0);
+/** Cuánto separa un separador de `trozosDe`: el que cierra una oración (`.`, `!`, `?`, salto de línea) más que la coma y el punto y coma. */
+const fuerzaSep = (s) => (/[.!?\n]/.test(s) ? 2 : s ? 1 : 0);
 
 /**
  * FEAT-235 (D4, R2-F2, R3-F1) — El texto sin los trozos que `fuera(clave)` descarta, comparados con `filtrarEtiqueta`
  * (así cubre `(nsfw)`, `[nsfw]`, `nsfw:1.2` y un grupo, que se rearma) y sin un `!` o `?` final. Lo demás queda letra
  * por letra. De los separadores que rodean un trozo que sale queda el más fuerte; el primero se va con el que lo sigue, y
- * el último con el que lo precede, aunque un punto final queda. `soloAlPrincipio`: para en el primer trozo que queda.
+ * el último con el que lo precede, aunque el `.`, `!` o `?` final queda. `soloAlPrincipio`: para en el primer trozo que
+ * queda. Un trozo que no sale va letra por letra (impl R1-F1: rearmarlo contra el limpio duplicaba su `!` o `?`).
  */
 function sacarTrozos(texto, fuera, { soloAlPrincipio = false } = {}) {
   const quedan = [];
@@ -395,11 +397,11 @@ function sacarTrozos(texto, fuera, { soloAlPrincipio = false } = {}) {
     const f = parar || !limpio ? x.texto : filtrarEtiqueta(limpio, fuera);
     if (f === '' && limpio) {
       const prev = quedan[quedan.length - 1];
-      if (prev) prev.sep = x.sep === '' ? (prev.sep.includes('.') ? '.' : '') : fuerzaSep(x.sep) > fuerzaSep(prev.sep) ? x.sep : prev.sep;
+      if (prev) prev.sep = x.sep === '' ? (/[.!?]/.exec(prev.sep) || [''])[0] : fuerzaSep(x.sep) > fuerzaSep(prev.sep) ? x.sep : prev.sep;
       continue;
     }
     if (!limpio && !quedan.length && !parar) continue;
-    quedan.push({ texto: f === limpio ? x.texto : f + x.texto.trim().slice(limpio.length), sep: x.sep });
+    quedan.push({ texto: parar || !limpio || f === limpio ? x.texto : f + x.texto.trim().slice(limpio.length), sep: x.sep });
     if (soloAlPrincipio) parar = true;
   }
   return quedan.map((x) => x.texto + x.sep).join('').replace(/[\s,;]+$/, '');
