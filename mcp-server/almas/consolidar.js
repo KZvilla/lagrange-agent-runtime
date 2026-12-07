@@ -387,8 +387,10 @@ async function procesarTomado(tomado, {
   for (const a of aplicadas) {
     anotar(clave, { tipo: `memoria:${a.tipo}`, id: a.id, resumen: a.texto, ...prov }, env);
   }
+  // FEAT-237 D8 — Qué operación y qué id, y de dónde vino; nunca el texto rechazado.
   for (const r of rechazadas) {
-    anotar(clave, { tipo: 'rechazo', motivo: r.motivo }, env);
+    const op = r && r.op ? r.op : {};
+    anotar(clave, { tipo: 'rechazo', motivo: r.motivo, ...(op.tipo ? { op: String(op.tipo) } : {}), ...(op.id ? { id: String(op.id) } : {}), origen: 'voz' }, env);
   }
 
   borrar(tomado);

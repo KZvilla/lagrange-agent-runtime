@@ -17,7 +17,9 @@
 const APERTURA = '<alma>';
 const CIERRE = '</alma>';
 const MAX_OPERACIONES = 4;
-const MAX_TEXTO = 300;
+// FEAT-237 D9 — 450 (antes 300): el 23 % de las entradas de Alya quedaban a mitad de frase. La única constante: la
+// usan `recuerdos.js` y `archivo.js`.
+const MAX_TEXTO = 450;
 
 const ENCABEZADO_CHARLA = 'Si algo de esta conversación te sirve para la próxima vez, agregá al final un bloque así:';
 
@@ -161,8 +163,8 @@ function instruccionDeCierre({ encabezado = ENCABEZADO_CHARLA, conTema = false, 
     'olvidar u2',
     CIERRE,
     '',
-    `Una operación por línea, máximo ${MAX_OPERACIONES}. Los ids salen de tu memoria, tal como`,
-    'aparecen ahí. `archivar` saca una entrada para hacer lugar, pero la podés volver a',
+    `Una operación por línea, máximo ${MAX_OPERACIONES}, y cada una hasta ${MAX_TEXTO} caracteres. Los ids salen de tu`,
+    'memoria, tal como aparecen ahí. `archivar` saca una entrada para hacer lugar, pero la podés volver a',
     'encontrar más adelante; `olvidar` la borra de verdad, también de lo archivado: usalo',
     'cuando te piden olvidar algo. Si no aprendiste nada nuevo, omití el bloque entero:',
     'una memoria vacía es peor que ninguna. Lo que escribas ahí no se le muestra al usuario.',
@@ -186,8 +188,16 @@ function parsearPedido(linea) {
   return null;
 }
 
+/** FEAT-237 D9 — `{ texto, cortado }`: en una palabra, no en mitad. */
 function recortar(texto) {
-  return String(texto || '').trim().replace(/\s+/g, ' ').slice(0, MAX_TEXTO);
+  const limpio = String(texto || '').trim().replace(/\s+/g, ' ');
+  return { texto: cortarEnPalabra(limpio, MAX_TEXTO), cortado: limpio.length > MAX_TEXTO };
+}
+
+/** La operación con su texto recortado, y `cortado: true` si no entraba. */
+function conTexto(op, crudo) {
+  const r = recortar(crudo);
+  return { ...op, texto: r.texto, ...(r.cortado ? { cortado: true } : {}) };
 }
 
 /** Los marcadores de la plantilla no son contenido: si vuelven, no se guardan. */
@@ -197,13 +207,13 @@ function esPlantilla(texto) {
 
 function parsearLinea(linea) {
   let m = /^recordar\s*:\s*(.+)$/i.exec(linea);
-  if (m) return { tipo: 'agregar', prefijo: 'm', texto: recortar(m[1]) };
+  if (m) return conTexto({ tipo: 'agregar', prefijo: 'm' }, m[1]);
 
   m = /^sobre[\s-]?vos\s*:\s*(.+)$/i.exec(linea);
-  if (m) return { tipo: 'agregar', prefijo: 'u', texto: recortar(m[1]) };
+  if (m) return conTexto({ tipo: 'agregar', prefijo: 'u' }, m[1]);
 
   m = /^reemplaz[aá]r?\s+([mu])(\d+)\s*:\s*(.+)$/i.exec(linea);
-  if (m) return { tipo: 'reemplazar', prefijo: m[1].toLowerCase(), id: `${m[1].toLowerCase()}${m[2]}`, texto: recortar(m[3]) };
+  if (m) return conTexto({ tipo: 'reemplazar', prefijo: m[1].toLowerCase(), id: `${m[1].toLowerCase()}${m[2]}` }, m[3]);
 
   // FEAT-171 — También un id del archivo (`tm…`/`tu…`), que el alma ve entre
   // los recuerdos archivados.
@@ -258,8 +268,9 @@ function imagenAlInicio(respuesta) {
   return { respuesta: lineas.slice(abre + 1).join('\n').trim(), imagen };
 }
 
-function extraerBloque(textoCrudo, { conTema = false } = {}) {
-  const r = extraerBloqueCrudo(textoCrudo, { conTema });
+/** FEAT-237 — `maxOperaciones`: el cierre del hilo (D6) tiene su propio tope. */
+function extraerBloque(textoCrudo, { conTema = false, maxOperaciones = MAX_OPERACIONES } = {}) {
+  const r = extraerBloqueCrudo(textoCrudo, { conTema, maxOperaciones });
   if (r.imagenPedida || r.pedido || !r.respuesta) return r;
   const suelta = imagenAlFinal(r.respuesta) || imagenAlInicio(r.respuesta);
   return suelta ? { ...r, respuesta: suelta.respuesta, imagenPedida: suelta.imagen } : r;
@@ -268,7 +279,7 @@ function extraerBloque(textoCrudo, { conTema = false } = {}) {
 /** Un bloque completo, con la apertura sola en su línea: una mención en la prosa no lo es. */
 const BLOQUE_ENTERO = /(^|\n)[ \t]*<alma>[ \t]*\r?\n((?:(?!<alma>)[\s\S])*?)<\/alma>/g;
 
-function extraerBloqueCrudo(textoCrudo, { conTema = false } = {}) {
+function extraerBloqueCrudo(textoCrudo, { conTema = false, maxOperaciones = MAX_OPERACIONES } = {}) {
   const texto = String(textoCrudo || '');
   const inicio = texto.lastIndexOf(APERTURA);
   if (inicio === -1) {
@@ -314,7 +325,7 @@ function extraerBloqueCrudo(textoCrudo, { conTema = false } = {}) {
       if (!pedido) pedido = pedida;
       continue;
     }
-    if (operaciones.length >= MAX_OPERACIONES) continue;
+    if (operaciones.length >= maxOperaciones) continue;
     const op = parsearLinea(linea);
     if (!op) continue;
     if (op.texto !== undefined && (!op.texto || esPlantilla(op.texto))) continue;

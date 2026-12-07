@@ -1,8 +1,15 @@
 /**
  * FEAT-171 — El archivo de un alma: lo que salió de la memoria caliente, legible.
  *
- *   <alma>/archivo.md        lo archivado de esa alma (`m…`, `tm…`)
- *   archivo-usuario.md       lo archivado de `usuario.md`, compartido (`u…`, `tu…`)
+ * FEAT-237 D2 — Partido por mes, sin tope global:
+ *
+ *   <alma>/archivo/AAAA-MM.md        lo archivado de esa alma (`m…`, `tm…`)
+ *   _archivo-usuario/AAAA-MM.md      lo archivado de `usuario.md`, compartido (`u…`, `tu…`)
+ *
+ * El compartido empieza con `_`: `rutas.listarClaves()` toma como alma toda
+ * carpeta que cumpla `CLAVE_VALIDA`, y `archivo-usuario` la cumplía. Sin punto
+ * inicial, para que se vea en Obsidian. Cada partición tiene su tope
+ * (`TOPE_BYTES`); una llena sigue en `AAAA-MM-2.md`.
  *
  * Una entrada por línea, el mismo formato que la memoria más un tema opcional
  * (tag de Obsidian: el directorio de almas se puede abrir como vault):
@@ -10,19 +17,30 @@
  *   - [m5] [2026-09-12] estuvo considerando comprar un juego de mesa #juegos
  *
  * No es `recuerdos.js` a propósito: acá los ids vienen de afuera (el de la
- * entrada archivada, o uno sintético `tm…`/`tu…` en base 36 para un rechazo por
- * tope) y nunca se renumeran. El parser de la memoria no acepta esos ids y le
- * daría uno nuevo a la línea. Una línea que no se entiende (edición a mano) se
- * conserva tal cual y no entra en las búsquedas.
+ * entrada archivada, o uno sintético `tm…`/`tu…` en base 36) y nunca se
+ * renumeran. El parser de la memoria no acepta esos ids y le daría uno nuevo a
+ * la línea. Una línea que no se entiende (edición a mano) se conserva tal cual y
+ * no entra en las búsquedas.
  *
- * Reemplaza a la memoria profunda (FEAT-046) como almacén frío de las almas:
- * se busca acá, sin servicio, con una búsqueda léxica que entiende castellano.
+ * La migración: el archivo de antes (`<alma>/archivo.md`, `archivo-usuario.md`)
+ * se lee como si ya estuviera partido, y la primera escritura lo reparte por la
+ * fecha de cada entrada, escribe las particiones y recién después lo renombra a
+ * `.migrado`. Si se corta a la mitad, el original sigue ahí y la próxima
+ * escritura la rehace entera, pisando las particiones. Las líneas sin fecha o
+ * editadas a mano van tal cual a la partición del mes de la migración.
+ * Deshacerla es volver a poner el `.migrado` en su lugar.
+ *
+ * Un solo lock por directorio (`<dir>/.lock`) para escribir, fusionar, olvidar
+ * y migrar.
  */
 
+const fs = require('node:fs');
 const path = require('node:path');
 const { conLock, escribirAtomico, leerTexto } = require('./archivos.js');
 const { escanear } = require('./escaneo.js');
 const rutas = require('./rutas.js');
+// FEAT-237 D9 — Una sola constante para lo que escribe el alma (bloque, memoria y archivo).
+const { MAX_TEXTO } = require('./bloque.js');
 
 // Lo mismo que `plegar` de `conocimiento/buscar.js` (FEAT-129): sin tildes y en
 // minúsculas. Copiado y no requerido: `almas/` viaja sola (el bridge la carga
@@ -32,13 +50,19 @@ function plegar(texto) {
 }
 
 const TOPE_BYTES = 64 * 1024;
-const MAX_TEXTO = 300;
 const LIMITE = 3;
+const DIR_COMPARTIDO = '_archivo-usuario';
+const SUFIJO_MIGRADO = '.migrado';
+// FEAT-237 D5 — Lo que se le antepone al texto viejo de un `reemplazar`. El archivo
+// le hace lugar: una entrada de `MAX_TEXTO` no pierde su final.
+const PREFIJO_SUPERADO_MAX = '[superado por m99999] '.length;
+const MAX_TEXTO_ARCHIVO = MAX_TEXTO + PREFIJO_SUPERADO_MAX;
 
 const LINEA = /^\s*[-*]\s*\[(t?[mu][0-9a-z]+)\]\s*\[(\d{4}-\d{2}-\d{2})\]\s*(.*)$/i;
 const ID_VALIDO = /^t?[mu][0-9a-z]+$/;
 const TEMA_FINAL = /\s+#([a-z0-9-]{1,30})\s*$/i;
 const TEMA_VALIDO = /^[a-z0-9-]{1,30}$/;
+const PARTICION = /^(\d{4}-\d{2})(?:-(\d+))?\.md$/;
 
 // ---------------------------------------------------------------- rutas e ids
 
@@ -47,16 +71,24 @@ function esCompartido(id) {
   return /^(?:u|tu)/.test(String(id || '').toLowerCase());
 }
 
+/** FEAT-237 D2 — El directorio de las particiones. */
 function rutaDe(clave, compartido, env = process.env) {
+  return compartido
+    ? path.join(rutas.dirAlmas(env), DIR_COMPARTIDO)
+    : path.join(rutas.rutasDe(clave, env).dir, 'archivo');
+}
+
+/** El archivo de antes de FEAT-237, de un solo `.md`. */
+function rutaVieja(clave, compartido, env = process.env) {
   return compartido
     ? path.join(rutas.dirAlmas(env), 'archivo-usuario.md')
     : path.join(rutas.rutasDe(clave, env).dir, 'archivo.md');
 }
 
 /**
- * Id de un rechazo por tope, que no tiene id de archivo pero tiene que poder
- * olvidarse. Lleva la letra del archivo de origen: `olvidar` decide por ella
- * en cuál de los dos archivos buscar.
+ * Id de un rechazo por tope o de un texto superado, que no tiene id de archivo
+ * pero tiene que poder olvidarse. Lleva la letra del archivo de origen:
+ * `olvidar` decide por ella en cuál de los dos archivos buscar.
  */
 function idSintetico(prefijo, ahora = Date.now()) {
   return `t${prefijo === 'u' ? 'u' : 'm'}${ahora.toString(36)}`;
@@ -100,16 +132,153 @@ function entradas(modelo) {
   return modelo.items.filter(it => it.tipo === 'entrada');
 }
 
-/** Lectura sin lock, para mostrar y buscar. Nunca para decidir una escritura. */
-function leer(clave, { compartido = false, env = process.env } = {}) {
-  return entradas(parsear(leerTexto(rutaDe(clave, compartido, env))));
-}
-
-// ---------------------------------------------------------------- escritura
+// ---------------------------------------------------------------- el almacén
 
 function hoyIso() {
   return new Date().toISOString().slice(0, 10);
 }
+
+/** Los nombres de las particiones del directorio, en orden de mes y de número. */
+function nombresDeParticiones(dir) {
+  let nombres;
+  try { nombres = fs.readdirSync(dir); } catch (err) { if (err.code === 'ENOENT' || err.code === 'ENOTDIR') return []; throw err; }
+  return nombres.filter(n => PARTICION.test(n)).sort(compararNombres);
+}
+
+function compararNombres(a, b) {
+  const [, ma, na] = PARTICION.exec(a);
+  const [, mb, nb] = PARTICION.exec(b);
+  return ma.localeCompare(mb) || (Number(na || 1) - Number(nb || 1));
+}
+
+/** El archivo de antes, repartido en memoria por mes. Una línea `otra` va a la partición de `hoy`. */
+function repartir(texto, hoy) {
+  const particiones = new Map();
+  const de = (mes) => {
+    const nombre = `${mes}.md`;
+    if (!particiones.has(nombre)) particiones.set(nombre, { items: [] });
+    return particiones.get(nombre);
+  };
+  for (const it of parsear(texto).items) {
+    if (it.tipo === 'otra') {
+      if (it.linea.trim()) de(hoy.slice(0, 7)).items.push(it);
+      continue;
+    }
+    de(it.fecha.slice(0, 7)).items.push(it);
+  }
+  // Una partición que se pasa del tope sigue en `-2`, `-3`…
+  for (const [nombre, modelo] of [...particiones]) {
+    if (Buffer.byteLength(serializar(modelo), 'utf8') <= TOPE_BYTES) continue;
+    const mes = nombre.slice(0, 7);
+    particiones.delete(nombre);
+    let n = 1;
+    let actual = { items: [] };
+    for (const it of modelo.items) {
+      const prueba = { items: [...actual.items, it] };
+      if (actual.items.length && Buffer.byteLength(serializar(prueba), 'utf8') > TOPE_BYTES) {
+        particiones.set(n === 1 ? `${mes}.md` : `${mes}-${n}.md`, actual);
+        n++;
+        actual = { items: [it] };
+      } else {
+        actual = prueba;
+      }
+    }
+    particiones.set(n === 1 ? `${mes}.md` : `${mes}-${n}.md`, actual);
+  }
+  return particiones;
+}
+
+/**
+ * Lo que hay en disco: `{dir, vieja, sinMigrar, particiones: Map<nombre, modelo>}`.
+ * Sin migrar, las particiones salen del archivo de antes, en memoria.
+ */
+function cargar(clave, compartido, env, hoy = hoyIso()) {
+  const dir = rutaDe(clave, compartido, env);
+  const vieja = rutaVieja(clave, compartido, env);
+  const textoViejo = fs.existsSync(vieja) ? leerTexto(vieja) : null;
+  if (textoViejo !== null) return { dir, vieja, sinMigrar: true, particiones: repartir(textoViejo, hoy) };
+  const particiones = new Map();
+  for (const nombre of nombresDeParticiones(dir)) particiones.set(nombre, parsear(leerTexto(path.join(dir, nombre))));
+  return { dir, vieja, sinMigrar: false, particiones };
+}
+
+/**
+ * Escribe las particiones `cambiadas`. Sin migrar, escribe TODAS (pisando las que
+ * hubiera de un intento cortado) y después renombra el archivo de antes.
+ */
+function guardar(almacen, cambiadas) {
+  fs.mkdirSync(almacen.dir, { recursive: true });
+  if (almacen.sinMigrar) {
+    for (const nombre of nombresDeParticiones(almacen.dir)) {
+      if (!almacen.particiones.has(nombre)) fs.unlinkSync(path.join(almacen.dir, nombre));
+    }
+    for (const [nombre, modelo] of almacen.particiones) escribirAtomico(path.join(almacen.dir, nombre), serializar(modelo));
+    fs.renameSync(almacen.vieja, `${almacen.vieja}${SUFIJO_MIGRADO}`);
+    almacen.sinMigrar = false;
+    return;
+  }
+  for (const nombre of cambiadas) {
+    const modelo = almacen.particiones.get(nombre);
+    const ruta = path.join(almacen.dir, nombre);
+    // Una partición que quedó vacía (olvidar la última entrada) se borra.
+    if (!modelo.items.some(it => it.tipo === 'entrada' || it.linea.trim())) { try { fs.unlinkSync(ruta); } catch {} continue; }
+    escribirAtomico(ruta, serializar(modelo));
+  }
+}
+
+function conLockDelDirectorio(clave, compartido, env, fn) {
+  const dir = rutaDe(clave, compartido, env);
+  fs.mkdirSync(dir, { recursive: true });
+  // `conLock` agrega `.lock` a la ruta: con el separador al final queda `<dir>/.lock`.
+  return conLock(dir + path.sep, fn);
+}
+
+/** Todas las entradas del almacén, con su partición: `[{nombre, i, entrada}]`. */
+function todas(almacen) {
+  const salida = [];
+  for (const [nombre, modelo] of almacen.particiones) {
+    modelo.items.forEach((it, i) => { if (it.tipo === 'entrada') salida.push({ nombre, i, entrada: it }); });
+  }
+  return salida;
+}
+
+/** La partición en la que entra `e`: la última de su mes, o la siguiente si se pasaría del tope. */
+function particionPara(almacen, e) {
+  const mes = e.fecha.slice(0, 7);
+  const delMes = [...almacen.particiones.keys()].filter(n => PARTICION.exec(n)[1] === mes).sort(compararNombres);
+  if (!delMes.length) {
+    almacen.particiones.set(`${mes}.md`, { items: [] });
+    return `${mes}.md`;
+  }
+  const ultima = delMes[delMes.length - 1];
+  const modelo = almacen.particiones.get(ultima);
+  if (Buffer.byteLength(serializar({ items: [...modelo.items, e] }), 'utf8') <= TOPE_BYTES) return ultima;
+  const n = Number(PARTICION.exec(ultima)[2] || 1) + 1;
+  const nueva = `${mes}-${n}.md`;
+  almacen.particiones.set(nueva, { items: [] });
+  return nueva;
+}
+
+/** Lectura sin lock, para mostrar y buscar. Nunca para decidir una escritura. En orden de fecha. */
+function leer(clave, { compartido = false, env = process.env } = {}) {
+  return todas(cargar(clave, compartido, env)).map(x => x.entrada).sort((a, b) => a.fecha.localeCompare(b.fecha));
+}
+
+/**
+ * FEAT-237 D2 — Migra el archivo de antes, si queda. `{migrado: bool, particiones: n}`.
+ * Escribir ya migra solo; esto es para hacerlo a propósito (arranque, tests).
+ */
+function migrar(clave, { compartido = false, env = process.env, hoy = hoyIso() } = {}) {
+  if (!fs.existsSync(rutaVieja(clave, compartido, env))) return { migrado: false, particiones: 0 };
+  return conLockDelDirectorio(clave, compartido, env, () => {
+    const almacen = cargar(clave, compartido, env, hoy);
+    if (!almacen.sinMigrar) return { migrado: false, particiones: almacen.particiones.size };
+    guardar(almacen, []);
+    return { migrado: true, particiones: almacen.particiones.size };
+  });
+}
+
+// ---------------------------------------------------------------- escritura
 
 /** La entrada lista para escribir, o `{ motivo }`. */
 function normalizarEntrada(e, hoy) {
@@ -117,42 +286,45 @@ function normalizarEntrada(e, hoy) {
   if (!ID_VALIDO.test(id)) return { motivo: 'id inválido' };
   const escaneo = escanear(e.texto);
   if (!escaneo.ok) return { motivo: escaneo.motivo };
-  const texto = escaneo.texto.slice(0, MAX_TEXTO);
+  const texto = escaneo.texto.slice(0, MAX_TEXTO_ARCHIVO);
   const fecha = /^\d{4}-\d{2}-\d{2}$/.test(e.fecha || '') ? e.fecha : hoy;
   return { entrada: { tipo: 'entrada', id, fecha, texto, tema: temaValido(e.tema) } };
 }
 
 /**
- * Escribe entradas bajo lock. Un id que ya está reemplaza su línea; con
- * `dedupTexto` (importar, migrar, volcar), una entrada con el mismo texto que
- * otra ya archivada no entra. Si el resultado pasa `TOPE_BYTES`, no se escribe
- * NADA: `{ok: false, motivo: 'archivo lleno'}`, para que quien archiva sepa que
- * no puede sacar la entrada de la memoria caliente.
+ * Escribe entradas bajo el lock del directorio. Un id que ya está, en cualquier
+ * partición, reemplaza su línea; con `dedupTexto` (importar, migrar, volcar),
+ * una entrada con el mismo texto que otra ya archivada no entra. Sin tope
+ * global: una partición llena sigue en la siguiente.
  *
  * `{ok: true, escritas: [ids], duplicadas: [ids], rechazadas: [{id, motivo}]}`.
+ * Con `simular`, no toma el lock ni escribe nada (tampoco migra).
  * Lanza `ErrorLock` como `recuerdos.aplicar`.
  */
 function escribir(clave, nuevas, { compartido = false, dedupTexto = false, simular = false, env = process.env, hoy = hoyIso() } = {}) {
-  const ruta = rutaDe(clave, compartido, env);
   const hacer = () => {
-    const modelo = parsear(leerTexto(ruta));
+    const almacen = cargar(clave, compartido, env, hoy);
     const escritas = [];
     const duplicadas = [];
     const rechazadas = [];
+    const cambiadas = new Set();
     for (const cruda of nuevas || []) {
       const n = normalizarEntrada(cruda, hoy);
       if (n.motivo) { rechazadas.push({ id: (cruda && cruda.id) || null, motivo: n.motivo }); continue; }
       const e = n.entrada;
       if (esCompartido(e.id) !== Boolean(compartido)) { rechazadas.push({ id: e.id, motivo: 'id de otro archivo' }); continue; }
-      const i = modelo.items.findIndex(it => it.tipo === 'entrada' && it.id === e.id);
-      if (i >= 0) {
+      const existente = todas(almacen).find(x => x.entrada.id === e.id);
+      if (existente) {
         if (dedupTexto) { duplicadas.push(e.id); continue; }
-        modelo.items[i] = e;
+        almacen.particiones.get(existente.nombre).items[existente.i] = e;
+        cambiadas.add(existente.nombre);
         escritas.push(e.id);
         continue;
       }
-      if (dedupTexto && entradas(modelo).some(it => plegar(it.texto) === plegar(e.texto))) { duplicadas.push(e.id); continue; }
-      modelo.items.push(e);
+      if (dedupTexto && todas(almacen).some(x => plegar(x.entrada.texto) === plegar(e.texto))) { duplicadas.push(e.id); continue; }
+      const nombre = particionPara(almacen, e);
+      almacen.particiones.get(nombre).items.push(e);
+      cambiadas.add(nombre);
       escritas.push(e.id);
     }
     if (!escritas.length) {
@@ -161,12 +333,10 @@ function escribir(clave, nuevas, { compartido = false, dedupTexto = false, simul
       if (rechazadas.length && !duplicadas.length) return { ok: false, motivo: rechazadas[0].motivo, escritas, duplicadas, rechazadas };
       return { ok: true, escritas, duplicadas, rechazadas };
     }
-    const texto = serializar(modelo);
-    if (Buffer.byteLength(texto, 'utf8') > TOPE_BYTES) return { ok: false, motivo: 'archivo lleno', escritas: [], duplicadas, rechazadas };
-    if (!simular) escribirAtomico(ruta, texto);
+    if (!simular) guardar(almacen, cambiadas);
     return { ok: true, escritas, duplicadas, rechazadas };
   };
-  return simular ? hacer() : conLock(ruta, hacer);
+  return simular ? hacer() : conLockDelDirectorio(clave, compartido, env, hacer);
 }
 
 /** Lo mismo que `escribir`, para importar y migrar: nunca pisa, deduplica por id y por texto. */
@@ -175,19 +345,22 @@ function fusionar(clave, nuevas, opciones = {}) {
 }
 
 /**
- * Borra una entrada por id. El archivo se elige por el id (`u…`/`tu…` →
- * `archivo-usuario.md`). `{ok: true, borrado: bool, texto?}`. Lanza `ErrorLock`.
+ * Borra una entrada por id, en la partición en la que esté. El archivo se elige
+ * por el id (`u…`/`tu…` → el compartido). `{ok: true, borrado: bool, texto?}`.
+ * Lanza `ErrorLock`.
  */
 function olvidar(clave, id, { env = process.env } = {}) {
   const idNorm = String(id || '').trim().toLowerCase();
   if (!ID_VALIDO.test(idNorm)) return { ok: false, motivo: 'id inválido', borrado: false };
-  const ruta = rutaDe(clave, esCompartido(idNorm), env);
-  return conLock(ruta, () => {
-    const modelo = parsear(leerTexto(ruta));
-    const i = modelo.items.findIndex(it => it.tipo === 'entrada' && it.id === idNorm);
-    if (i < 0) return { ok: true, borrado: false };
-    const [quitada] = modelo.items.splice(i, 1);
-    escribirAtomico(ruta, serializar(modelo));
+  const compartido = esCompartido(idNorm);
+  const dir = rutaDe(clave, compartido, env);
+  if (!fs.existsSync(dir) && !fs.existsSync(rutaVieja(clave, compartido, env))) return { ok: true, borrado: false };
+  return conLockDelDirectorio(clave, compartido, env, () => {
+    const almacen = cargar(clave, compartido, env);
+    const x = todas(almacen).find(y => y.entrada.id === idNorm);
+    if (!x) return { ok: true, borrado: false };
+    const [quitada] = almacen.particiones.get(x.nombre).items.splice(x.i, 1);
+    guardar(almacen, [x.nombre]);
     return { ok: true, borrado: true, texto: quitada.texto };
   });
 }
@@ -296,15 +469,19 @@ function buscar(clave, mensaje, { env = process.env, limite = LIMITE, estricto =
 module.exports = {
   TOPE_BYTES,
   LIMITE,
+  MAX_TEXTO_ARCHIVO,
+  DIR_COMPARTIDO,
   ID_VALIDO,
   VACIAS,
   esCompartido,
   rutaDe,
+  rutaVieja,
   idSintetico,
   temaValido,
   parsear,
   serializar,
   leer,
+  migrar,
   escribir,
   fusionar,
   olvidar,

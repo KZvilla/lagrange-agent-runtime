@@ -31,7 +31,8 @@ const hilos = require('./hilos.js');
 const registry = require('../agents/registry.js');
 
 const SCHEMA_VERSION = 1;
-const TOPE_CONTENIDO_BYTES = 256 * 1024;
+// FEAT-237 D2 — 2 MB (antes 256 KB): el archivo partido por mes ya no tiene tope global.
+const TOPE_CONTENIDO_BYTES = 2 * 1024 * 1024;
 
 class ErrorPortable extends Error {
   constructor(motivo, codigo) {

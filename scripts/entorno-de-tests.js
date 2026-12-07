@@ -57,7 +57,9 @@ function entornoDeTests(env = process.env, { respetarDataDir = false } = {}) {
   const modoAgy = {
     LAGRANGE_AGY_MODO_CONFIG: String(env.LAGRANGE_AGY_MODO_CONFIG || '').trim()
       || path.join(os.tmpdir(), 'lagrange-tests-sin-config', 'antigravity.json'),
-    LAGRANGE_AGY_MODO: ''
+    LAGRANGE_AGY_MODO: '',
+    // FEAT-237 D3 — El buscador del archivo nunca llama a Go en los tests: la búsqueda léxica, salvo que el test inyecte su doble.
+    LAGRANGE_BUSCADOR: 'lexico'
   };
   if (yaAislado(env)) return { env: { ...sinClaves(env, XDG), LAGRANGE_SIN_REFRESCO_CUOTA: sinRefrescoCuota, ...modoAgy }, limpiar: () => {} };
   const propio = respetarDataDir ? String(env.TELEGRAM_BRIDGE_DATA_DIR || '').trim() : '';

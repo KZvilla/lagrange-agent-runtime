@@ -163,12 +163,17 @@ function cerradoDe(clave, { env = process.env, motor = MOTOR_POR_DEFECTO } = {})
  * Lo que el alma vio de su memoria en el hilo de ese motor (`memoria-del-hilo.js`). Va aparte de `hilos_por_motor`, que se
  * reescribe en cada turno.
  */
-function anotarMemoriaVista(clave, { motor = MOTOR_POR_DEFECTO, hilo, vista, rechazos }, env = process.env) {
+function anotarMemoriaVista(clave, { motor = MOTOR_POR_DEFECTO, hilo, vista, rechazos, archivo = [], cortadas = [], desde = null }, env = process.env) {
   validarClave(clave);
   const estado = leerEstado(env);
   const previo = estado.almas[clave];
   if (!previo) return;
-  estado.almas[clave] = { ...previo, memoria_vista: { ...(previo.memoria_vista || {}), [motor]: { hilo, vista, rechazos } } };
+  // FEAT-237 — Un turno que empezó antes de un «hilo nuevo» no revive lo visto del hilo olvidado (como `registrarTurno`).
+  const inicio = desde ? Date.parse(desde) : NaN;
+  if (previo.olvidado && Number.isFinite(inicio) && inicio < Date.parse(previo.olvidado)) return;
+  // FEAT-237 D4 — `archivo`: los ids del archivo que ya se le mostraron en este hilo. D9 — `cortadas`: lo que se cortó.
+  const extra = { ...(archivo.length ? { archivo } : {}), ...(cortadas.length ? { cortadas } : {}) };
+  estado.almas[clave] = { ...previo, memoria_vista: { ...(previo.memoria_vista || {}), [motor]: { hilo, vista, rechazos, ...extra } } };
   guardar(estado, env);
 }
 

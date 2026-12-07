@@ -415,7 +415,10 @@ export function crearNucleoWeb({
   // FEAT-171 — El buscador del panel busca en el archivo local: está si el
   // módulo está inyectado, sin servicio de por medio.
   const profundaActiva = () => Boolean(almas.archivo);
-  const vistaArchivo = (clave) => {
+  // FEAT-237 D2 — Sin tope global, el archivo crece: la vista lleva las últimas `VISTA_ARCHIVO` y el total aparte
+  // (`archivoTotal`). `archivo` sigue siendo una lista, para la consola y la v2.
+  const VISTA_ARCHIVO = 200;
+  const archivoEntero = (clave) => {
     if (!almas.archivo) return [];
     try {
       // Los dos archivos intercalados por fecha (el panel lo invierte: lo nuevo arriba).
@@ -425,6 +428,10 @@ export function crearNucleoWeb({
     } catch {
       return [];
     }
+  };
+  const vistaArchivo = (clave) => {
+    const todas = archivoEntero(clave);
+    return { entradas: todas.slice(-VISTA_ARCHIVO), total: todas.length };
   };
   const vistaRecuerdos = (modelo, tope) => ({
     usado: almas.recuerdos.usado(modelo),
@@ -488,7 +495,7 @@ export function crearNucleoWeb({
         // FEAT-081 — Si el panel muestra el buscador (FEAT-171: del archivo).
         profunda: profundaActiva(),
         // FEAT-171 — Lo archivado, de solo lectura.
-        archivo: vistaArchivo(a.clave)
+        ...(() => { const v = vistaArchivo(a.clave); return { archivo: v.entradas, archivoTotal: v.total }; })()
       };
     },
 

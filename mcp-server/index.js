@@ -2074,7 +2074,7 @@ const TOOLS = [
   },
   {
     name: 'alma',
-    description: 'Souls for the voices (phase 0: data layer only, no surface uses them yet). Each voice can have an identity file (alma.md, seeded once from its Voicebox profile and then edited by hand), a bounded memory of the relationship (memoria.md, entries with stable ids like m3), a file shared by every voice with what is known about the user (usuario.md, ids like u2), an archive of what left those files (archivo.md / archivo-usuario.md, FEAT-171: same ids, plus tm…/tu… for cap rejections), and a diary written by code. Actions: "list" lists the souls on disk and the voices without one; "show" shows one soul in full; "forget" deletes one memory entry by id; "seed" seeds alma.md from a Voicebox profile (exact name match, never a fallback voice); "agent" installs and verifies the tool-less lagrange-alma agent that soul calls will run as, and shows whether its isolation probes (SEC-018) are current for the installed agy; "export"/"import" (FEAT-051) move identity, memory, usuario.md and the archive between machines through a portable JSON envelope file — never Voicebox writes, never a bare file copy. Never launches agy, except "agent" with `probes: true`, which runs the isolation probes (a few cheap agy calls, one to two minutes).',
+    description: 'Souls for the voices (phase 0: data layer only, no surface uses them yet). Each voice can have an identity file (alma.md, seeded once from its Voicebox profile and then edited by hand), a bounded memory of the relationship (memoria.md, entries with stable ids like m3), a file shared by every voice with what is known about the user (usuario.md, ids like u2), an archive of what left those files (<soul>/archivo/YYYY-MM.md / _archivo-usuario/YYYY-MM.md, FEAT-171 and FEAT-237: same ids, plus tm…/tu… for cap rejections), and a diary written by code. Actions: "list" lists the souls on disk and the voices without one; "show" shows one soul in full; "forget" deletes one memory entry by id; "seed" seeds alma.md from a Voicebox profile (exact name match, never a fallback voice); "agent" installs and verifies the tool-less lagrange-alma agent that soul calls will run as, and shows whether its isolation probes (SEC-018) are current for the installed agy; "export"/"import" (FEAT-051) move identity, memory, usuario.md and the archive between machines through a portable JSON envelope file — never Voicebox writes, never a bare file copy. Never launches agy, except "agent" with `probes: true`, which runs the isolation probes (a few cheap agy calls, one to two minutes).',
     inputSchema: {
       type: 'object',
       properties: {
@@ -2089,7 +2089,7 @@ const TOOLS = [
         },
         id: {
           type: 'string',
-          description: 'Entry id for forget: m<n> for the soul memory, u<n> for what is known about the user, or tm…/tu… for an entry rejected for lack of room (it lives in the archive, FEAT-171). Deletes it from the memory and from the archive (archivo.md / archivo-usuario.md), and every old copy left in the deep memory.'
+          description: 'Entry id for forget: m<n> for the soul memory, u<n> for what is known about the user, or tm…/tu… for an entry rejected for lack of room (it lives in the archive, FEAT-171). Deletes it from the memory and from the archive (<soul>/archivo/ / _archivo-usuario/), and every old copy left in the deep memory.'
         },
         forzar: {
           type: 'boolean',
