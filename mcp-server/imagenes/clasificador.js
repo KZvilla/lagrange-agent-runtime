@@ -36,6 +36,9 @@ const CONSIGNA = Object.freeze([
   // Las tres correcciones de S0 (#12, #28, #36); la segunda, con el rechazo de D10.
   'Sacar algo de la foto es edicion, aunque se vea.',
   '«otra», «otra vez» o «repetila» sin ningún cambio pedido son variacion leve, salvo que el usuario rechace la imagen («no me convence», «no me gusta», «probá de nuevo»): ahí es variacion medio, o nueva si no hay que partir de la foto.',
+  // BE-190 — La #159: «falto bloquee, repite» con la cinta azul en el pedido fue a variacion medio. Sin la descripción de la
+  // foto (`imagen-desde #N` no la trae), la regla de arriba le ganaba al pedido (M1, sin descripción: 3 de 8 a variacion).
+  'Si el pedido del asistente trae un cambio, decide ese cambio, aunque el mensaje diga «otra vez», «repetí», «no salió» o «no llegó»: eso habla de un pedido que no se hizo, no rechaza una imagen.',
   'Con una foto que vino con el mensaje, poner al asistente u otro personaje en una escena distinta es nueva.',
   // FEAT-234 (D1) — Sin descripción, la foto de partida se leía como ausente y salía `nueva` (la #129).
   'Si hay foto de partida y el asistente parte de ella, nueva no corresponde: elegí entre edicion, retoque y variacion.',
