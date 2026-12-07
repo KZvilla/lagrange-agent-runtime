@@ -290,6 +290,109 @@ async function main() {
     check('no la anota', !hilos.leerEstado(env).almas.alya.memoria_vista);
   });
 
+  // Auditoría de la implementación R1 (J1) — §6: el aislamiento entre almas, `portable.importarArchivo` y D8 en la voz.
+  await group('J1: el aislamiento entre almas', async () => {
+    vaciar();
+    semilla.sembrar('nora', { ...PERFIL, name: 'Nora' }, { env });
+    const dirNora = archivo.rutaDe('nora', false, env);
+    fs.rmSync(dirNora, { recursive: true, force: true });
+    archivo.escribir('nora', [{ id: 'm1', fecha: '2026-09-01', texto: 'el secreto de nora sobre el cedrón' }, { id: 'm2', fecha: '2026-09-02', texto: 'nora y el cedrón del jardín' }], { env });
+    archivo.escribir('alya', [{ id: 'm1', fecha: '2026-09-01', texto: 'alya y el cedrón' }], { env });
+    check('cada alma tiene su directorio de particiones', fs.existsSync(path.join(dirNora, '2026-09.md')) && dirNora !== archivo.rutaDe('alya', false, env));
+    check('leer no cruza almas', !archivo.leer('alya', { env }).some((e) => /nora/.test(e.texto)) && !archivo.leer('nora', { env }).some((e) => /alya/.test(e.texto)));
+
+    let pedido = null;
+    const r = await buscador.buscarEnArchivo({ clave: 'alya', consulta: 'el cedrón', env, llamar: async (partes) => { pedido = partes; return { ok: true, texto: '{"ids": ["m2", "m1"]}' }; } });
+    check('el buscador no le manda al modelo las notas de otra alma', pedido && !/nora/.test(pedido.texto), pedido && pedido.texto);
+    check('un id que solo existe en otra alma se descarta como inventado', r.inventados === 1 && r.resultados.map((x) => x.id).join() === 'm1' && r.resultados[0].texto === 'alya y el cedrón', JSON.stringify(r));
+    const lex = await buscador.buscarEnArchivo({ clave: 'alya', consulta: 'secreto de nora', env, estricto: false });
+    check('la léxica tampoco cruza', !lex.resultados.some((x) => /nora/.test(x.texto)), JSON.stringify(lex.resultados));
+
+    const m = agregar('alya vive en Rosario');
+    const antesNora = fs.readFileSync(path.join(dirNora, '2026-09.md'), 'utf8');
+    const rep = charla.aplicarOperaciones('alya', [{ tipo: 'reemplazar', prefijo: 'm', id: m.id, texto: 'alya se mudó' }], env);
+    check('lo superado va al archivo de su alma', archivo.leer('alya', { env }).some((e) => e.id === rep.aplicadas[0].superado));
+    check('y el de la otra no se toca', fs.readFileSync(path.join(dirNora, '2026-09.md'), 'utf8') === antesNora && !archivo.leer('nora', { env }).some((e) => e.tema === 'superado'));
+    archivo.olvidar('alya', 'm1', { env });
+    check('olvidar un id no borra el mismo id en otra alma', !archivo.leer('alya', { env }).some((e) => e.id === 'm1') && archivo.leer('nora', { env }).some((e) => e.id === 'm1'));
+    fs.rmSync(dirNora, { recursive: true, force: true });
+  });
+
+  await group('J1: portable.importarArchivo escribe particiones', () => {
+    vaciar();
+    fs.writeFileSync(archivo.rutaVieja('alya', false, env), '- [m5] [2026-09-02] de antes de partir\n');
+    const r = portable.importarArchivo([{ id: 'm6', fecha: '2026-08-05', texto: 'importada de otra máquina' }, { texto: '' }], 'alya', { env });
+    const todas = archivo.leer('alya', { env });
+    check('importa al mes de su fecha y migra lo de antes', r && r.ok && particiones().join() === '2026-08.md,2026-09.md' && fs.existsSync(`${archivo.rutaVieja('alya', false, env)}.migrado`), JSON.stringify({ r, p: particiones() }));
+    check('sin perder lo que había', todas.some((e) => e.texto === 'de antes de partir') && todas.some((e) => e.texto === 'importada de otra máquina'));
+  });
+
+  await group('J1 y J2: D8 y lo superado sin archivar en la voz', async () => {
+    vaciar();
+    const consolidar = require('../mcp-server/almas/consolidar.js');
+    fs.appendFileSync(rutaM(), '- [m91] [2026-09-30] editada a mano con https://ejemplo.com\n');
+    const turnos = [
+      { rol: 'usuario', texto: 'Hola, ¿cómo va?' }, { rol: 'alma', texto: 'Bien.' },
+      { rol: 'usuario', texto: 'Te cuento algo.' }, { rol: 'alma', texto: 'Dale.' },
+      { rol: 'usuario', texto: 'Listo, chau.' }
+    ];
+    consolidar.volcar({ clave: 'alya', streamId: 'vs_j1', turnos }, env);
+    const ejecutar = async () => ({ success: true, data: { response: '<alma>\narchivar m77\nreemplazar m91: limpia por voz\n</alma>' }, error: null });
+    await consolidar.consolidarTodos({ ejecutar, agyBin: 'agy', homeDir: home, env });
+    const ult = diario.ultimas('alya', 20, env);
+    const rech = ult.find((e) => e.tipo === 'rechazo' && e.id === 'm77' && e.superficie === 'voz');
+    check('el rechazo de la voz anota op, id y origen voz', rech && rech.op === 'archivar' && rech.origen === 'voz', JSON.stringify(ult.filter((e) => e.tipo === 'rechazo')));
+    const rep = ult.find((e) => e.tipo === 'memoria:reemplazar' && e.id === 'm91');
+    check('el reemplazo sin archivar queda marcado en el diario, sin el texto viejo', rep && rep.superado_sin_archivar === true && !JSON.stringify(rep).includes('ejemplo.com'), JSON.stringify(rep));
+  });
+
+  await group('J2: lo superado sin archivar en el diario del turno', async () => {
+    vaciar();
+    fs.appendFileSync(rutaM(), '- [m92] [2026-09-30] editada a mano con https://ejemplo.com\n');
+    const ejecutar = guionAgy(['Hecho.\n<alma>\nreemplazar m92: limpia en el turno\n</alma>']);
+    await charla.charlar({ clave: 'alya', texto: 'corregí eso', agyBin: 'agy', ejecutar, homeDir: home, env, opciones: { fresco: true } });
+    const rep = diario.ultimas('alya', 20, env).find((e) => e.tipo === 'memoria:reemplazar' && e.id === 'm92');
+    check('queda la marca y no el texto viejo', rep && rep.superado_sin_archivar === true && !JSON.stringify(rep).includes('ejemplo.com'), JSON.stringify(rep));
+  });
+
+  await group('J3: el /cancel llega al buscador', async () => {
+    vaciar();
+    archivo.escribir('alya', [{ id: 'm40', fecha: '2026-09-01', texto: 'le gusta el mate amargo' }], { env });
+    const ctrl = new AbortController();
+    ctrl.abort();
+    let llamado = false;
+    const r = await buscador.buscarEnArchivo({ clave: 'alya', consulta: 'el mate amargo', env, signal: ctrl.signal, llamar: async () => { llamado = true; return { ok: true, texto: '{"ids":["m40"]}' }; } });
+    check('con la señal abortada no llama al modelo ni trae nada', !llamado && r.metodo === 'nada' && !r.resultados.length, JSON.stringify(r));
+    const vivo = new AbortController();
+    const espia = buscadorEspia(() => []);
+    await charla.charlar({ clave: 'alya', texto: '¿te acordás del mate amargo?', agyBin: 'agy', ejecutar: guionAgy(['Sí.']), homeDir: home, env, opciones: { fresco: true, signal: vivo.signal }, buscador: espia });
+    check('la charla le pasa su señal al buscador', espia.llamadas.length && espia.llamadas.every((a) => a.signal === vivo.signal));
+  });
+
+  await group('J4: lo que mostró un buscar: explícito cuenta como visto', async () => {
+    vaciar();
+    const m41 = { id: 'm41', fecha: '2026-09-02', texto: 'el tereré con limón', tema: null };
+    const espia = buscadorEspia((a) => (a.consulta === 'tereré limón' ? [m41] : []));
+    archivo.escribir('alya', [m41], { env });
+    const pide = guionAgy(['<alma>\nbuscar: tereré limón\n</alma>', 'Con limón.']);
+    await charla.charlar({ clave: 'alya', texto: '¿cómo era lo del tereré?', agyBin: 'agy', ejecutar: pide, homeDir: home, env, opciones: { fresco: true, herramientas: ['archivo'] }, buscador: espia });
+    const vista = hilos.leerEstado(env).almas.alya.memoria_vista || {};
+    check('queda en memoria_vista.archivo', Object.keys(vista).some((motor) => memoriaDelHilo.archivoVisto('alya', 'conv-237', { motor, env }).includes('m41')), JSON.stringify(vista));
+  });
+
+  await group('J5: las viejas que no entran en la llamada no quedan tapadas por las nuevas', async () => {
+    vaciar();
+    const meses = ['02', '03', '04', '05', '06', '07', '08', '09', '10', '11'];
+    const muchas = Array.from({ length: 400 }, (_, i) => ({ id: `m${1000 + i}`, fecha: `2026-${meses[Math.floor(i / 40)]}-${String((i % 28) + 1).padStart(2, '0')}`, texto: `cedrón ${i} ${'palabra '.repeat(45).trim()}` }));
+    archivo.escribir('alya', muchas, { env });
+    const todas = archivo.leer('alya', { env }).sort((a, b) => a.fecha.localeCompare(b.fecha));
+    const { afuera, enLlamada } = buscador.repartirPorTope(todas);
+    check('el archivo pasa el tope del buscador', afuera.length > 0 && enLlamada.length > 53, `${afuera.length} afuera, ${enLlamada.length} adentro`);
+    const viejas = new Set(afuera.map((e) => e.id));
+    const r = await buscador.buscarEnArchivo({ clave: 'alya', consulta: 'cedrón', env, estricto: false, llamar: async () => ({ ok: true, texto: '{"ids": []}' }) });
+    check('la léxica completa con las viejas aunque muchas nuevas también coincidan', r.metodo === 'modelo' && r.resultados.length === 3 && r.resultados.every((x) => viejas.has(x.id)), JSON.stringify(r.resultados.map((x) => x.id)));
+  });
+
   process.exit(report() ? 0 : 1);
 }
 

@@ -72,16 +72,18 @@ function escaneadas(entradas, limite) {
     if (resultados.length >= limite) break;
     const r = escanear(e.texto);
     if (!r.ok) { omitidas.push(e.id); continue; }
-    resultados.push({ id: e.id, fecha: e.fecha, texto: r.texto, tema: e.tema || null });
+    resultados.push({ id: e.id, fecha: e.fecha, texto: sanearParaInyeccion(r.texto), tema: e.tema || null });
   }
   return { resultados, omitidas };
 }
 
 /** La búsqueda léxica de hoy, sin los excluidos y, si se pasa `solo`, únicamente entre esos ids. */
 function lexica(clave, consulta, { env, limite, excluir, estricto, solo = null }) {
-  const r = archivo.buscar(clave, consulta, { env, limite: limite + excluir.size + (solo ? 50 : 0), estricto });
-  const quedan = r.resultados.filter((e) => !excluir.has(e.id) && (!solo || solo.has(e.id))).slice(0, limite);
-  return { resultados: quedan.map(({ puntaje: _p, ...e }) => ({ ...e, tema: e.tema || null })), omitidas: r.omitidas };
+  // Con `solo`, sin corte previo: las nuevas que también coinciden no pueden dejar afuera a las viejas.
+  const r = archivo.buscar(clave, consulta, { env, limite: solo ? Infinity : limite + excluir.size, estricto });
+  const vale = (id) => !excluir.has(id) && (!solo || solo.has(id));
+  const quedan = r.resultados.filter((e) => vale(e.id)).slice(0, limite);
+  return { resultados: quedan.map(({ puntaje: _p, ...e }) => ({ ...e, texto: sanearParaInyeccion(e.texto), tema: e.tema || null })), omitidas: r.omitidas.filter(vale) };
 }
 
 /**
@@ -108,6 +110,7 @@ async function buscarEnArchivo({ clave, consulta, limite = archivo.LIMITE, exclu
     const llamada = llamar || (soloLexica ? null : require('../imagenes/vision.js').llamarCrudo);
     if (!llamada) return { ok: true, ...lexica(clave, texto, { env, limite, excluir, estricto }), metodo: 'lexico' };
 
+    if (signal && signal.aborted) return { ok: true, resultados: [], omitidas: [], metodo: 'nada', error: 'cancelado' };
     const { enLlamada, afuera } = repartirPorTope(todas);
     const porId = new Map(enLlamada.map((e) => [e.id, e]));
     const pedido = `Notas archivadas:\n${enLlamada.map(lineaDe).join('\n')}\n\nMensaje del usuario: ${sanearParaInyeccion(texto)}`;
@@ -119,6 +122,8 @@ async function buscarEnArchivo({ clave, consulta, limite = archivo.LIMITE, exclu
       r = { ok: false, motivo: err.message };
     }
     const ms = Date.now() - t0;
+    // Un `/cancel` mientras esperaba: nada más que hacer.
+    if (signal && signal.aborted) return { ok: true, resultados: [], omitidas: [], metodo: 'nada', error: 'cancelado', ms };
     const ids = r && r.ok ? idsDe(r.texto) : null;
     if (!ids) {
       const error = r && r.ok ? 'el buscador no devolvió JSON' : String((r && r.motivo) || 'el buscador no respondió');
