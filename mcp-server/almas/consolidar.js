@@ -17,6 +17,15 @@
  *      "como `lagrange-alma`" correría con las 20 tools nativas. Este proceso
  *      abre un hilo NUEVO, sin tools, y le pasa la transcripción como material.
  *
+ * FEAT-237 D6b — La voz por tramos. Antes, la transcripción se recortaba en vivo
+ * a los últimos 40 turnos y 12 000 caracteres, y lo de antes se perdía. Ahora,
+ * al llegar al tope, el tramo se vuelca a `.pendientes/` (`<stream>-tNNN.json`)
+ * y la transcripción sigue vacía. Cada tramo es una llamada de cierre con la
+ * memoria al día, `conTema` y `olvidar` como `archivar`. Los tramos de una
+ * charla van en orden: uno no se toma mientras exista uno anterior del mismo
+ * stream (pendiente o tomado), así que si el tramo k falla, de k en adelante
+ * siguen en `.pendientes/` para el próximo intento.
+ *
  * La propiedad de cada pendiente se toma con un rename atómico y no con
  * `conLock`: el lock de `archivos.js` corre su función sincrónica y vence a
  * los 5 s, dos cosas incompatibles con esperar una llamada de hasta 90 s
@@ -34,9 +43,10 @@ const diario = require('./diario.js');
 const bloque = require('./bloque.js');
 const motores = require('../motores/index.js');
 const { aplicarOperaciones, registrarSinRomper } = require('./charla.js');
+const { sinBorrar, MAX_OPERACIONES_CIERRE } = require('./cierre.js');
 const fallbackAgy = require('../motores/respaldo.js');
 
-// Transcripción acotada: se guardan los últimos turnos, nunca los primeros.
+// El tope de un tramo: al pasarlo, el tramo se vuelca y la transcripción sigue vacía (D6b).
 const MAX_TURNOS = 40;
 const MAX_CARACTERES = 12000;
 // Menos de esto no vale una llamada a agy: un "probando" y un "chau" no dejan
@@ -70,18 +80,31 @@ function dirPendientes(env = process.env) {
 // ==============================================================================
 
 /**
- * Agrega un turno y recorta por los dos topes, quedándose con los últimos.
- * Devuelve el mismo array, mutado: la sesión de voz lo guarda tal cual.
+ * Agrega un turno. Devuelve el mismo array, mutado: la sesión de voz lo guarda tal cual.
+ *
+ * FEAT-237 D6b — Con `volcarTramo`, si el turno nuevo pasa alguno de los dos topes, lo que había se vuelca como un tramo
+ * (`volcarTramo(turnos)`) y la transcripción sigue con el turno nuevo solo. Sin `volcarTramo`, o si volcar falla, se
+ * recorta como antes, quedándose con los últimos: la charla no se corta por esto.
  */
-function agregarTurno(transcripcion, { rol, texto }) {
+function agregarTurno(transcripcion, { rol, texto }, { volcarTramo = null } = {}) {
   const limpio = String(texto || '').trim();
   if (!limpio) return transcripcion;
-  transcripcion.push({ rol, texto: limpio.slice(0, MAX_CARACTERES) });
+  const turno = { rol, texto: limpio.slice(0, MAX_CARACTERES) };
+  const total = transcripcion.reduce((n, t) => n + t.texto.length, 0) + turno.texto.length;
+  if (typeof volcarTramo === 'function' && transcripcion.length && (transcripcion.length + 1 > MAX_TURNOS || total > MAX_CARACTERES)) {
+    try {
+      volcarTramo(transcripcion.slice());
+      transcripcion.length = 0;
+    } catch (err) {
+      process.stderr.write(`[almas] No se pudo volcar el tramo de la charla de voz: ${err.message}\n`);
+    }
+  }
+  transcripcion.push(turno);
 
   while (transcripcion.length > MAX_TURNOS) transcripcion.shift();
-  let total = transcripcion.reduce((n, t) => n + t.texto.length, 0);
-  while (transcripcion.length > 1 && total > MAX_CARACTERES) {
-    total -= transcripcion.shift().texto.length;
+  let resto = transcripcion.reduce((n, t) => n + t.texto.length, 0);
+  while (transcripcion.length > 1 && resto > MAX_CARACTERES) {
+    resto -= transcripcion.shift().texto.length;
   }
   return transcripcion;
 }
@@ -90,18 +113,51 @@ function cuentaTurnosUsuario(transcripcion) {
   return (transcripcion || []).filter(t => t && t.rol === 'usuario').length;
 }
 
-/** Vuelca la transcripción a `.pendientes/<streamId>.json`. Devuelve la ruta. */
-function volcar({ clave, streamId, turnos }, env = process.env) {
+const esTramo = (n) => Number.isInteger(n) && n > 0 && n < 1000;
+
+/**
+ * Vuelca la transcripción a `.pendientes/<streamId>.json`. Devuelve la ruta.
+ * FEAT-237 D6b — Un tramo (`tramo`, desde 1) va a `<streamId>-tNNN.json` y lo lleva adentro.
+ */
+function volcar({ clave, streamId, turnos, tramo = null }, env = process.env) {
   rutas.validarClave(clave);
-  const nombre = `${String(streamId).replace(/[^a-zA-Z0-9_-]/g, '')}.json`;
+  const id = String(streamId).replace(/[^a-zA-Z0-9_-]/g, '');
+  const nombre = esTramo(tramo) ? `${id}-t${String(tramo).padStart(3, '0')}.json` : `${id}.json`;
   const archivo = path.join(dirPendientes(env), nombre);
   escribirAtomico(archivo, JSON.stringify({
     clave,
     streamId,
+    ...(esTramo(tramo) ? { tramo } : {}),
     ts: new Date().toISOString(),
     turnos
   }, null, 2));
   return archivo;
+}
+
+/**
+ * FEAT-237 D6b — El `volcarTramo` de una charla de voz: vuelca el tramo siguiente y lleva la cuenta en `estado.tramos`
+ * (la sesión).
+ */
+function volcadorDeTramos({ clave, streamId, estado, env = process.env }) {
+  return (turnos) => {
+    const tramo = (estado.tramos || 0) + 1;
+    volcar({ clave, streamId, turnos, tramo }, env);
+    estado.tramos = tramo;
+  };
+}
+
+/**
+ * Al cerrar la charla: qué se vuelca y si hay que lanzar el consolidador. `{ lanzar, archivo }`.
+ * Sin tramos, como siempre: hacen falta `MIN_TURNOS_USUARIO` turnos del usuario. FEAT-237 D6b — Con tramos ya volcados,
+ * lo que quedó se vuelca como el último tramo si el usuario dijo algo, y se lanza igual: los anteriores esperan.
+ */
+function volcarAlCerrar({ clave, streamId, transcripcion, tramos = 0 }, env = process.env) {
+  const usuario = cuentaTurnosUsuario(transcripcion);
+  if (!tramos) {
+    if (usuario < MIN_TURNOS_USUARIO) return { lanzar: false, archivo: null };
+    return { lanzar: true, archivo: volcar({ clave, streamId, turnos: transcripcion }, env) };
+  }
+  return { lanzar: true, archivo: usuario > 0 ? volcar({ clave, streamId, turnos: transcripcion, tramo: tramos + 1 }, env) : null };
 }
 
 // ==============================================================================
@@ -121,7 +177,7 @@ function sanear(texto) {
   return { texto: limpio, reemplazos };
 }
 
-function armarPrompt({ clave, turnos, env = process.env }) {
+function armarPrompt({ clave, turnos, tramo = null, env = process.env }) {
   const ctx = contexto.componerContexto(clave, { conMemoria: true }, env);
   if (!ctx) return null;
 
@@ -138,11 +194,16 @@ function armarPrompt({ clave, turnos, env = process.env }) {
     '---',
     '',
     ENCABEZADO,
+    // FEAT-237 D6b — Un tramo de una charla larga: lo de los anteriores ya está en la memoria de arriba.
+    ...(esTramo(tramo) ? ['', tramo > 1
+      ? `Es el tramo ${tramo} de una charla larga. Lo que guardaste de los tramos anteriores ya está en tu memoria.`
+      : 'Es el primer tramo de una charla larga: el resto llega después, en otros tramos.'] : []),
     '',
     '<transcripcion>',
     lineas.join('\n'),
     '</transcripcion>',
-    bloque.instruccionDeCierre({ encabezado: 'El bloque, y nada más:' })
+    // FEAT-237 D6b — Una llamada de cierre: su tope, `#tema` y `olvidar` como `archivar`.
+    bloque.instruccionDeCierre({ encabezado: 'El bloque, y nada más:', conTema: true, maxOperaciones: MAX_OPERACIONES_CIERRE, enCierre: true })
   ].join('\n');
 
   return { prompt, reemplazos };
@@ -264,7 +325,7 @@ async function procesarTomado(tomado, {
   }
   const { clave, turnos } = datos;
 
-  const armado = armarPrompt({ clave, turnos, env });
+  const armado = armarPrompt({ clave, turnos, tramo: datos.tramo, env });
   if (!armado) {
     anotar(clave, { tipo: 'consolidacion', motivo: 'sin alma.md' }, env);
     borrar(tomado);
@@ -360,8 +421,12 @@ async function procesarTomado(tomado, {
   }
 
   const crudo = resultado.texto;
-  const { operaciones } = bloque.extraerBloque(crudo);
-  const { aplicadas, rechazadas } = aplicarOperaciones(clave, operaciones, env);
+  // FEAT-237 D6b — Como el cierre del hilo: `olvidar` se aplica como `archivar`, y un olvido de lo archivado se rechaza.
+  const { operaciones } = bloque.extraerBloque(crudo, { conTema: true, maxOperaciones: MAX_OPERACIONES_CIERRE });
+  const { aplicar, rechazadas: deBorrar } = sinBorrar(operaciones);
+  const aplicadoEn = aplicar.length ? aplicarOperaciones(clave, aplicar, env) : { aplicadas: [], rechazadas: [] };
+  const aplicadas = aplicadoEn.aplicadas;
+  const rechazadas = [...deBorrar, ...aplicadoEn.rechazadas];
 
   // SEC-021 — Procedencia de cada operación: con qué motor, cuenta y modelo se
   // consolidó, y de qué charla de voz sale (el origen se conserva). Las almas no
@@ -371,6 +436,7 @@ async function procesarTomado(tomado, {
     cuenta: cuenta || null,
     modelo_real: resultado.modeloReal,
     stream_id: datos.streamId ? String(datos.streamId) : null,
+    ...(esTramo(datos.tramo) ? { tramo: datos.tramo } : {}),
     red: 'no',
     // FEAT-097 — agy no pudo y consolidó `claude@<cuenta>`.
     ...(fallback ? { fallback: true } : {})
@@ -397,8 +463,23 @@ async function procesarTomado(tomado, {
   return { ok: true, clave, aplicadas, rechazadas };
 }
 
-/** Toma un pendiente y lo procesa. `null` si no se pudo tomar (ya es de otro). */
+/**
+ * FEAT-237 D6b — ¿Hay un tramo anterior de la misma charla todavía en `.pendientes/` (pendiente o tomado)? Entonces este
+ * espera: los tramos van en orden, y uno que falló deja los siguientes para el próximo intento.
+ */
+function tieneTramoAnterior(archivo, env) {
+  const datos = leerPendiente(archivo);
+  if (!datos || !esTramo(datos.tramo) || datos.tramo === 1) return false;
+  return listarArchivos(env).some((otro) => {
+    if (otro === archivo) return false;
+    const d = leerPendiente(otro);
+    return Boolean(d) && d.clave === datos.clave && String(d.streamId) === String(datos.streamId) && esTramo(d.tramo) && d.tramo < datos.tramo;
+  });
+}
+
+/** Toma un pendiente y lo procesa. `null` si no se pudo tomar (ya es de otro, o espera a un tramo anterior). */
 async function consolidarPendiente(archivo, opciones = {}) {
+  if (tieneTramoAnterior(archivo, opciones.env || process.env)) return null;
   const tomado = tomar(archivo);
   if (!tomado) return null;
   return procesarTomado(tomado, opciones);
@@ -414,15 +495,25 @@ async function consolidarTodos(opciones = {}) {
   const ahora = opciones.ahora || Date.now();
   ordenarPendientes(env, ahora);
 
-  const pendientes = listarArchivos(env).filter(a => a.endsWith('.json'));
-  const orden = [];
-  if (opciones.archivo && pendientes.includes(opciones.archivo)) orden.push(opciones.archivo);
-  for (const a of pendientes) if (!orden.includes(a)) orden.push(a);
-
+  // FEAT-237 D6b — Se vuelve a listar mientras alguna pasada consolide algo: el tramo siguiente que esperaba (o uno que
+  // llegó de un nodo mientras tanto) entra en la pasada que sigue. Uno que falla vuelve a la cola y no se reintenta acá.
   const resultados = [];
-  for (const archivo of orden) {
-    const r = await consolidarPendiente(archivo, opciones);
-    if (r) resultados.push({ archivo, ...r });
+  const intentados = new Set();
+  for (let pasada = 0; pasada < 1000; pasada++) {
+    const pendientes = listarArchivos(env).filter(a => a.endsWith('.json') && !intentados.has(a));
+    const orden = [];
+    if (pasada === 0 && opciones.archivo && pendientes.includes(opciones.archivo)) orden.push(opciones.archivo);
+    for (const a of pendientes) if (!orden.includes(a)) orden.push(a);
+
+    let alguno = false;
+    for (const archivo of orden) {
+      const r = await consolidarPendiente(archivo, opciones);
+      if (!r) continue;
+      intentados.add(archivo);
+      resultados.push({ archivo, ...r });
+      if (r.ok) alguno = true;
+    }
+    if (!alguno) break;
   }
   return resultados;
 }
@@ -564,6 +655,8 @@ module.exports = {
   agregarTurno,
   cuentaTurnosUsuario,
   volcar,
+  volcadorDeTramos,
+  volcarAlCerrar,
   sanear,
   armarPrompt,
   consolidarPendiente,

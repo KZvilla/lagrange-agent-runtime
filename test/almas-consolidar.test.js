@@ -136,7 +136,8 @@ async function main() {
     check('y cada operación con su texto', d.some(e => e.tipo === 'memoria:agregar' && /laburar de noche/.test(e.resumen || '')));
   });
 
-  await group('reemplazar y olvidar por id, con rastro de lo borrado', async () => {
+  // FEAT-237 D6b — En la voz, `olvidar` se aplica como `archivar`: sale de la memoria y queda en el archivo.
+  await group('reemplazar y olvidar por id (olvidar archiva), con rastro en el diario', async () => {
     limpiarDir();
     const antes = recuerdos.entradas(leerMemoria())[0];
     const archivo = pendiente('vs_tres');
@@ -145,7 +146,7 @@ async function main() {
     check('reemplazó por id', textos(leerMemoria()).some(t => /de madrugada/.test(t)));
     check('olvidó por id', !textos(leerUsuario()).some(t => /bridge de Telegram/.test(t)));
     const d = entradasDiario();
-    check('el texto olvidado queda en el diario', d.some(e => e.tipo === 'memoria:olvidar' && /bridge de Telegram/.test(e.resumen || '')),
+    check('el texto olvidado queda en el diario, archivado', d.some(e => e.tipo === 'memoria:archivar' && /bridge de Telegram/.test(e.resumen || '')) && !d.some(e => e.tipo === 'memoria:olvidar'),
       JSON.stringify(d.filter(e => String(e.tipo).startsWith('memoria:')).map(e => e.resumen)));
   });
 
@@ -286,6 +287,128 @@ async function main() {
     check('no se borró nada de la memoria', recuerdos.entradas(leerMemoria()).length === antesN);
     check('el saneado quedó anotado, con las cuatro etiquetas', entradasDiario().some(e => e.tipo === 'saneado' && /^4 /.test(e.resumen || '')),
       JSON.stringify(entradasDiario().filter(e => e.tipo === 'saneado')));
+  });
+
+  // ---------------------------------------------------------------- FEAT-237 D6b — La voz por tramos.
+  await group('D6b: al llegar al tope, el tramo se vuelca en vez de recortarse', () => {
+    limpiarDir();
+    const estado = {};
+    const volcarTramo = consolidar.volcadorDeTramos({ clave: 'alya', streamId: 'vs_tramos', estado, env });
+    const t = [];
+    for (let i = 0; i < 45; i++) consolidar.agregarTurno(t, { rol: i % 2 ? 'alma' : 'usuario', texto: `turno ${i}` }, { volcarTramo });
+    const archivos = fs.readdirSync(DIR).sort();
+    check('un tramo volcado, con su número en el nombre', archivos.length === 1 && archivos[0] === 'vs_tramos-t001.json', archivos.join(','));
+    const t1 = JSON.parse(fs.readFileSync(path.join(DIR, 'vs_tramos-t001.json'), 'utf8'));
+    check('el tramo tiene los 40 primeros, sin perder ninguno', t1.tramo === 1 && t1.turnos.length === 40 && t1.turnos[0].texto === 'turno 0' && t1.turnos[39].texto === 'turno 39');
+    check('la transcripción sigue con el resto', t.length === 5 && t[0].texto === 'turno 40' && estado.tramos === 1);
+    // Por caracteres: el turno que pasa el tope empieza el tramo siguiente.
+    const largo = [];
+    const est2 = {};
+    const v2 = consolidar.volcadorDeTramos({ clave: 'alya', streamId: 'vs_largo', estado: est2, env });
+    for (let i = 0; i < 5; i++) consolidar.agregarTurno(largo, { rol: 'alma', texto: `${i} ${'x'.repeat(4000)}` }, { volcarTramo: v2 });
+    const t2 = JSON.parse(fs.readFileSync(path.join(DIR, 'vs_largo-t001.json'), 'utf8'));
+    check('por caracteres: el tramo cierra antes de pasar los 12000', t2.turnos.length === 2 && t2.turnos.reduce((n, x) => n + x.texto.length, 0) <= consolidar.MAX_CARACTERES, t2.turnos.length);
+    check('y no se pierde nada', est2.tramos === 2 && largo.length === 1 && largo[0].texto.startsWith('4 '));
+    // Si volcar falla, la charla no se corta: recorta como antes.
+    const roto = [];
+    for (let i = 0; i < 45; i++) consolidar.agregarTurno(roto, { rol: 'usuario', texto: `r ${i}` }, { volcarTramo: () => { throw new Error('disco lleno'); } });
+    check('si volcar falla, recorta como antes', roto.length === consolidar.MAX_TURNOS && roto[roto.length - 1].texto === 'r 44');
+  });
+
+  await group('D6b: al cerrar, el último tramo y el consolidador', () => {
+    limpiarDir();
+    const corto = [{ rol: 'usuario', texto: 'hola' }, { rol: 'alma', texto: 'hola' }];
+    check('sin tramos y con poco, como siempre: nada', consolidar.volcarAlCerrar({ clave: 'alya', streamId: 'vs_c1', transcripcion: corto }, env).lanzar === false);
+    const r = consolidar.volcarAlCerrar({ clave: 'alya', streamId: 'vs_c2', transcripcion: corto, tramos: 2 }, env);
+    check('con tramos, el resto va como tramo 3 aunque sea corto', r.lanzar && path.basename(r.archivo) === 'vs_c2-t003.json');
+    const r2 = consolidar.volcarAlCerrar({ clave: 'alya', streamId: 'vs_c3', transcripcion: [{ rol: 'alma', texto: 'chau' }], tramos: 1 }, env);
+    check('sin nada del usuario no vuelca, pero lanza igual', r2.lanzar && r2.archivo === null && !fs.existsSync(path.join(DIR, 'vs_c3-t002.json')));
+    const r3 = consolidar.volcarAlCerrar({ clave: 'alya', streamId: 'vs_c4', transcripcion: TURNOS }, env);
+    check('sin tramos, el pendiente de siempre', r3.lanzar && path.basename(r3.archivo) === 'vs_c4.json');
+  });
+
+  /** Un pendiente de tramo, a mano. */
+  const tramo = (stream, n, turnos = TURNOS) => {
+    fs.mkdirSync(DIR, { recursive: true });
+    const archivo = path.join(DIR, `${stream}-t${String(n).padStart(3, '0')}.json`);
+    fs.writeFileSync(archivo, JSON.stringify({ clave: 'alya', streamId: stream, tramo: n, ts: new Date().toISOString(), turnos }, null, 2));
+    return archivo;
+  };
+  /** agy de mentira que contesta según el tramo que dice el prompt. */
+  const porTramo = (respuestas) => {
+    const llamadas = [];
+    const fn = async (cliArgs) => {
+      const p = cliArgs[cliArgs.indexOf('-p') + 1] || '';
+      const n = /primer tramo/.test(p) ? 1 : Number((/Es el tramo (\d+)/.exec(p) || [])[1]);
+      llamadas.push({ n, prompt: p });
+      const r = respuestas[n] || { respuesta: 'nada' };
+      return { success: r.success !== false, data: { response: r.respuesta || 'nada' }, error: r.success === false ? 'agy no contestó' : null };
+    };
+    fn.llamadas = llamadas;
+    return fn;
+  };
+
+  await group('D6b: los tramos van en orden, con la memoria al día', async () => {
+    limpiarDir();
+    // Desordenados en disco a propósito: el 3 primero.
+    tramo('vs_orden', 3);
+    tramo('vs_orden', 1);
+    tramo('vs_orden', 2);
+    const agy = porTramo({
+      1: { respuesta: '<alma>\nrecordar: el usuario arma un faro de LEGO #lego\n</alma>' },
+      2: { respuesta: '<alma>\nrecordar: el faro lleva una batería de 9 V\n</alma>' }
+    });
+    const r = await correr(agy);
+    check('los tres, en orden', agy.llamadas.map((l) => l.n).join(',') === '1,2,3', agy.llamadas.map((l) => l.n).join(','));
+    check('el tramo 2 ve lo que guardó el 1', agy.llamadas[1].prompt.includes('faro de LEGO'));
+    check('el 3 ve lo de los dos', agy.llamadas[2].prompt.includes('faro de LEGO') && agy.llamadas[2].prompt.includes('9 V'));
+    check('la consigna es la del cierre: olvidar archiva, con #tema', agy.llamadas[0].prompt.includes('se aplica como `archivar`') && agy.llamadas[0].prompt.includes('#tema'));
+    check('todos consolidados y fuera de la cola', r.filter((x) => x.ok).length === 3 && fs.readdirSync(DIR).filter((f) => f.endsWith('.json')).length === 0);
+    check('el diario anota el tramo', entradasDiario().some((e) => e.tipo === 'consolidacion' && e.tramo === 2 && e.stream_id === 'vs_orden'));
+  });
+
+  await group('D6b: si el tramo k falla, de k en adelante quedan en .pendientes/', async () => {
+    limpiarDir();
+    tramo('vs_falla', 1);
+    tramo('vs_falla', 2);
+    tramo('vs_falla', 3);
+    const agy = porTramo({
+      1: { respuesta: '<alma>\nrecordar: el usuario toma té a la mañana\n</alma>' },
+      2: { success: false }
+    });
+    await correr(agy);
+    const quedan = fs.readdirSync(DIR).filter((f) => f.endsWith('.json')).sort();
+    check('el 1 se aplicó y se fue', textos(leerMemoria()).some((t) => /té a la mañana/.test(t)) && !quedan.includes('vs_falla-t001.json'));
+    check('el 2 y el 3 siguen en la cola', quedan.join(',') === 'vs_falla-t002.json,vs_falla-t003.json', quedan.join(','));
+    check('el 3 no se llamó', agy.llamadas.map((l) => l.n).join(',') === '1,2');
+    const otra = porTramo({});
+    await correr(otra);
+    check('el próximo intento sigue desde el 2', otra.llamadas.map((l) => l.n).join(',') === '2,3' && fs.readdirSync(DIR).filter((f) => f.endsWith('.json')).length === 0);
+  });
+
+  await group('D6b: un tramo no se toma mientras el anterior es de otro proceso', async () => {
+    limpiarDir();
+    const t1 = tramo('vs_otro', 1);
+    fs.renameSync(t1, `${t1}${consolidar.SUFIJO_TOMADO}`);
+    tramo('vs_otro', 2);
+    const agy = porTramo({});
+    await correr(agy);
+    check('el 2 espera', agy.llamadas.length === 0 && fs.existsSync(path.join(DIR, 'vs_otro-t002.json')));
+  });
+
+  await group('D6b: un tramo que llega de un nodo conserva su número', () => {
+    limpiarDir();
+    const operaciones = require('../mcp-server/almas/operaciones.js');
+    const prev = process.env.LAGRANGE_ALMAS_DIR;
+    process.env.LAGRANGE_ALMAS_DIR = base;
+    try {
+      operaciones.recibirPendiente({ clave: 'alya', streamId: 'vs_nodo', tramo: 2, turnos: TURNOS });
+      operaciones.recibirPendiente({ clave: 'alya', streamId: 'vs_nodo', tramo: 3, turnos: TURNOS });
+    } finally {
+      if (prev === undefined) delete process.env.LAGRANGE_ALMAS_DIR; else process.env.LAGRANGE_ALMAS_DIR = prev;
+    }
+    const f = fs.readdirSync(DIR).sort();
+    check('dos archivos, sin pisarse', f.join(',') === 'vs_nodo-t002.json,vs_nodo-t003.json', f.join(','));
   });
 
   // FEAT-178 — Este grupo lanza el agy real. En CI no hay agy: el workflow pone

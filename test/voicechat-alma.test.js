@@ -222,15 +222,19 @@ async function main() {
       fs.rmSync(consolidar.dirPendientes(env), { recursive: true, force: true });
     });
 
-    await group('la transcripción se acota también acá', async () => {
+    // FEAT-237 D6b — Al llegar al tope no se recorta: el tramo se vuelca y lo que sigue va en el tramo siguiente.
+    await group('la transcripción va por tramos: no se pierde nada', async () => {
       const { id } = await abrir({ soul: 'Alya' });
       for (let i = 0; i < 22; i++) await hablar(id, `turno numero ${i}`);
       await llamar('stop', { stream_id: id });
-      const archivos = pendientes();
-      const p = leerPendiente(archivos[0]);
-      check('no más de 40 turnos', p.turnos.length <= consolidar.MAX_TURNOS, String(p.turnos.length));
-      check('se queda con los últimos', p.turnos.some((t) => /turno numero 21/.test(t.texto)));
-      check('y descarta los primeros', !p.turnos.some((t) => /turno numero 0$/.test(t.texto)), JSON.stringify(p.turnos.slice(0, 2)));
+      const archivos = pendientes().sort();
+      check('dos tramos', archivos.length === 2 && /-t001.json$/.test(archivos[0]) && /-t002.json$/.test(archivos[1]), JSON.stringify(archivos));
+      const p1 = leerPendiente(archivos[0]);
+      const p2 = leerPendiente(archivos[1] || archivos[0]);
+      check('el primero lleva 40 turnos, desde el primero', p1.tramo === 1 && p1.turnos.length === consolidar.MAX_TURNOS && /turno numero 0$/.test(p1.turnos[0].texto), String(p1.turnos.length));
+      check('el último trae el final', p2.tramo === 2 && p2.turnos.some((t) => /turno numero 21/.test(t.texto)));
+      const todos = [...p1.turnos, ...p2.turnos].filter((t) => t.rol === 'usuario');
+      check('entre los dos, los 22 del usuario', todos.length === 22, String(todos.length));
       fs.rmSync(consolidar.dirPendientes(env), { recursive: true, force: true });
     });
 

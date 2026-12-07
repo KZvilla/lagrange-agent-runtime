@@ -86,7 +86,7 @@ function parsearImagen(linea) {
  * aplica como `archivar` (borrar de verdad queda para cuando el usuario lo pide en la charla).
  */
 function instruccionDeCierre({ encabezado = ENCABEZADO_CHARLA, conTema = false, pedidos = [], puedePedirImagen = false, puedePedirAnterior = false, pideImagen = false, versiones = null, hiloExterno = false, maxOperaciones = MAX_OPERACIONES, enCierre = false } = {}) {
-  // FEAT-171 — El tema es solo de la charla: la consolidación de voz no lo pide.
+  // FEAT-171 — El tema lo piden la charla y los cierres (el del hilo y, desde FEAT-237 D6b, el de la voz).
   const archivar = conTema ? 'archivar m5 #tema' : 'archivar m5';
   const sobreTema = conTema
     ? ['`#tema` es opcional: una palabra en minúsculas que agrupe lo archivado (`#juegos`).']

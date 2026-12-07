@@ -254,7 +254,8 @@ function recibirPendiente(pendiente, { lanzar = null } = {}) {
   if (!p || typeof p.clave !== 'string' || !Array.isArray(p.turnos)) throw Object.assign(new Error('Pendiente inválido.'), { codigo: 400 });
   try { rutas.validarClave(p.clave); } catch { throw Object.assign(new Error('Clave de alma inválida.'), { codigo: 400 }); }
   if (!existe(p.clave)) throw Object.assign(new Error(`No hay alma para ${p.clave}.`), { codigo: 400 });
-  const archivo = consolidar.volcar({ clave: p.clave, streamId: String(p.streamId || `nodo-${Date.now()}`).slice(0, 80), turnos: p.turnos });
+  // FEAT-237 D6b — El tramo viaja con el pendiente: sin él, dos tramos de la misma charla se pisarían en el servidor.
+  const archivo = consolidar.volcar({ clave: p.clave, streamId: String(p.streamId || `nodo-${Date.now()}`).slice(0, 80), turnos: p.turnos, tramo: Number.isInteger(p.tramo) ? p.tramo : null });
   if (lanzar) lanzar(archivo);
   return { ok: true };
 }
