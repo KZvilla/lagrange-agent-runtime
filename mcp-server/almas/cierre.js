@@ -98,9 +98,9 @@ function sinBorrar(operaciones) {
   return { aplicar, rechazadas };
 }
 
-function anotarOperaciones(clave, { aplicadas, rechazadas, hilo, motor, modeloReal }, env) {
+function anotarOperaciones(clave, { aplicadas, rechazadas, hilo, motor, cuenta = null, modeloReal }, env) {
   try {
-    const quien = { motor, modelo_real: modeloReal || null, hilo, red: 'no' };
+    const quien = { motor, ...(cuenta ? { cuenta } : {}), modelo_real: modeloReal || null, hilo, red: 'no' };
     for (const a of aplicadas) {
       diario.anotar(clave, { superficie: 'cierre', tipo: `memoria:${a.tipo}`, id: a.id, resumen: a.texto, ...(a.superadoSinArchivar ? { superado_sin_archivar: true } : {}), ...quien }, env);
     }
@@ -177,7 +177,8 @@ async function correr({
         ultimos = hiloLocal.ultimosQueEntran(h, PRESUPUESTO_ULTIMOS);
         if (ultimos) {
           const anterior = traspaso.leer(clave, env);
-          recorte = { notaAnterior: anterior && anterior.hilo !== hilo ? anterior.texto : null };
+          // La nota que recibió este hilo (al nacer o en su turno 2), no una más vieja que quedó sin usar.
+          recorte = { notaAnterior: anterior && anterior.hilo !== hilo && anterior.usadaEn === hilo ? anterior.texto : null };
         }
       }
     }
@@ -201,7 +202,7 @@ async function correr({
     const aplicadoEn = aplicar.length ? aplicarOperaciones(clave, aplicar, env) : { aplicadas: [], rechazadas: [] };
     const aplicadas = aplicadoEn.aplicadas;
     const rechazadas = [...deBorrar, ...aplicadoEn.rechazadas];
-    anotarOperaciones(clave, { aplicadas, rechazadas, hilo, motor: motor.id, modeloReal: r.modeloReal }, env);
+    anotarOperaciones(clave, { aplicadas, rechazadas, hilo, motor: motor.id, cuenta, modeloReal: r.modeloReal }, env);
     const resumen = { modelo_real: r.modeloReal || null, operaciones: aplicadas.length, ...(rechazadas.length ? { rechazos: rechazadas.length } : {}), ...(ultimos ? { ultimos } : {}) };
     if (!r.nota) {
       terminar('nada', { sinNota: 'nada', ...resumen });

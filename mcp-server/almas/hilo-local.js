@@ -223,12 +223,15 @@ function paraEnviar(mensajes, { delTurno = 0, ver = null, prioridad = null } = {
 }
 
 /**
- * FEAT-237 D10 — Los últimos `n` mensajes del hilo. `n` se redondea a par, así empieza en un `user` y alternan. Sin un `n`
- * válido, o si no recorta nada, todos.
+ * FEAT-237 D10 — Los últimos `n` mensajes del hilo. `n` se redondea a par; si el hilo quedó impar (termina en un `user`),
+ * el recorte se corre uno para empezar igual en un `user`. Sin un `n` válido, o si no recorta nada, todos.
  */
 function recortar(mensajes, n) {
   const par = Number.isInteger(n) ? n - (n % 2) : 0;
-  return par > 0 && par < mensajes.length ? mensajes.slice(-par) : mensajes;
+  if (!(par > 0 && par < mensajes.length)) return mensajes;
+  let desde = mensajes.length - par;
+  if (mensajes[desde] && mensajes[desde].role !== 'user') desde++;
+  return desde < mensajes.length ? mensajes.slice(desde) : mensajes;
 }
 
 /**

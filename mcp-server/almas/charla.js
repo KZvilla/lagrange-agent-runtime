@@ -867,12 +867,13 @@ async function charlar({
     // turno terminó en el respaldo, el hilo viejo queda como estaba y se cierra cuando su motor vuelva.
     const pendiente = !turno && !hilo && alNacer && alNacer.cierrePendiente && alNacer.cierrePendiente.claveHilo === claveHilo ? alNacer.cierrePendiente : null;
     if (hiloNuevo && !opciones.aislado) {
-      if (pendiente) {
-        const previo = hilos.cierrePendienteDe(clave, { env, motor: claveHilo });
+      const previo = pendiente ? hilos.cierrePendienteDe(clave, { env, motor: claveHilo }) : null;
+      const reg = hilos.registrarTurno(clave, { conversationId: hiloNuevo, motor: claveHilo, desde: inicioCharla, ...(pendiente ? { cierrePendiente: pendiente } : {}) }, env);
+      if (pendiente && reg && reg.cierre_pendiente && reg.cierre_pendiente[claveHilo] && reg.cierre_pendiente[claveHilo].hilo === pendiente.hilo) {
+        cierreRegistrado = { motor: claveHilo, hilo: pendiente.hilo };
+        // Solo si de verdad lo reemplazó: con el guard de `olvidado`, `registrarTurno` no toca nada y el viejo sigue.
         if (previo && previo.hilo !== pendiente.hilo) traspasoLib.anotar(clave, { hilo: previo.hilo, motivo: previo.motivo, sinNota: 'fallo', error: 'otro cierre lo reemplazó antes de correr' }, env);
       }
-      const reg = hilos.registrarTurno(clave, { conversationId: hiloNuevo, motor: claveHilo, desde: inicioCharla, ...(pendiente ? { cierrePendiente: pendiente } : {}) }, env);
-      if (pendiente && reg && reg.cierre_pendiente && reg.cierre_pendiente[claveHilo] && reg.cierre_pendiente[claveHilo].hilo === pendiente.hilo) cierreRegistrado = { motor: claveHilo, hilo: pendiente.hilo };
     }
     // FEAT-228 — La nota que entró queda usada con el hilo que la recibió, aunque el turno haya fallado después de lanzarse
     // (el hilo ya quedó registrado y el próximo turno lo retoma). Sin hilo nuevo, sigue disponible.

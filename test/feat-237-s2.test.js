@@ -33,6 +33,7 @@ const archivo = require('../mcp-server/almas/archivo.js');
 const diario = require('../mcp-server/almas/diario.js');
 const hilos = require('../mcp-server/almas/hilos.js');
 const hiloLocal = require('../mcp-server/almas/hilo-local.js');
+const deepseek = require('../mcp-server/motores/deepseek.js');
 const contaminados = require('../mcp-server/almas/contaminados.js');
 const memoriaDelHilo = require('../mcp-server/almas/memoria-del-hilo.js');
 const { MODELO_OPENCODE_GO } = require('../mcp-server/motores/niveles.js');
@@ -146,6 +147,12 @@ async function main() {
     check('le llegan los cambios del cierre', p2.includes('faro de LEGO') && p2.includes('Córdoba') && p2.includes(`Ya no están (no los archives, olvides ni reemplaces): ${m3.id}`));
     check('y la nota, antes que los cambios', p2.includes('Dónde quedó el hilo anterior (nota tuya') && p2.includes('falta la batería') && p2.indexOf('falta la batería') < p2.indexOf('faro de LEGO'));
     check('la nota queda usada con este hilo', traspaso.leer('alya').usadaEn === 'c-nuevo');
+    // R1 L6 — En un hilo que sigue contaminado, la nota del cierre no entra ni queda usada.
+    traspaso.guardar('alya', { hilo: 'k-viejo', motivo: 'pedido', creado: new Date().toISOString(), texto: 'Nota que no debe entrar.' });
+    contaminados.marcar('alya', 'c-nuevo', { motivo: 'web', tokens: [], fuentes: [] });
+    const t3 = guion(['Bueno.'], 'c-nuevo');
+    await charla.charlar({ clave: 'alya', texto: 'otra', agyBin: 'agy', ejecutar: t3, homeDir: home, opciones: { fresco: false }, contextoMotor: { leerKeyDeepseek: () => null, leerKeyGo: () => null } });
+    check('en un hilo contaminado la nota del cierre no entra', t3.llamadas.length >= 1 && t3.llamadas[0].hilo === 'c-nuevo' && !t3.llamadas[0].prompt.includes('Nota que no debe entrar.') && !traspaso.leer('alya').usadaEn, JSON.stringify(t3.llamadas.map((l) => l.hilo)));
   });
 
   await group('D6a: lo que no se cierra o no se toca', async () => {
@@ -172,10 +179,24 @@ async function main() {
     const r4 = await correrAgy('alya', 'w-viejo', caida);
     check('un cierre fallido no toca la memoria', r4.estado === 'reintento' && JSON.stringify(memoria()) === antes);
     hilos.terminarCierre('alya', { hilo: 'w-viejo' });
+    // R1 L2 — Un turno que termina después de un «hilo nuevo» no reemplaza el pendiente, y entonces no anota el reemplazo.
+    semilla.sembrar('vera', { name: 'Vera', description: 'x', personality: 'y', language: 'es' }, {});
+    pendiente('vera', 'v1', 'v0');
+    for (let k = 0; k < 2; k++) diario.anotar('vera', { superficie: 'charla', hilo: 'v1', resumen: `turno ${k}` });
+    hilos.olvidarHilo('vera');
+    const gv = guion(['Hola.'], 'v2');
+    const conOlvido = async (args) => { hilos.registrarTurno('vera', { conversationId: 'otro', motor: 'deepseek' }); hilos.olvidarHilo('vera'); return gv(args); };
+    await charla.charlar({ clave: 'vera', texto: 'hola', agyBin: 'agy', ejecutar: conOlvido, homeDir: home, opciones: { fresco: false }, contextoMotor: { leerKeyDeepseek: () => null, leerKeyGo: () => null } });
+    check('con el guard de olvidado el pendiente viejo sigue', hilos.cierrePendienteDe('vera')?.hilo === 'v0', JSON.stringify(hilos.cierrePendienteDe('vera')));
+    check('y no queda un reemplazo falso en el diario', !diario.ultimas('vera', 50).some((e) => e.tipo === 'traspaso' && /reemplazó/.test(e.error || '')));
   });
 
   await group('D10: un hilo local enorme cierra con los últimos turnos', async () => {
-    check('recortar: par, desde el final', JSON.stringify(hiloLocal.recortar([1, 2, 3, 4, 5, 6], 3)) === '[5,6]' && hiloLocal.recortar([1, 2], 0).length === 2 && hiloLocal.recortar([1, 2], 8).length === 2);
+    // R1 L3 — Un hilo impar (termina en un user): el recorte igual empieza en un user.
+    const impar = [{ role: 'user' }, { role: 'assistant' }, { role: 'user' }, { role: 'assistant' }, { role: 'user' }];
+    const deImpar = hiloLocal.recortar(impar, 2);
+    check('recortar: con un hilo impar, empieza en un user', deImpar.length >= 1 && deImpar[0].role === 'user', JSON.stringify(deImpar));
+    check('recortar: par, desde el final', hiloLocal.recortar([1, 2, 3, 4, 5, 6].map((n) => ({ role: n % 2 ? 'user' : 'assistant', n })), 3).map((m) => m.n).join() === '5,6' && hiloLocal.recortar([1, 2], 0).length === 2 && hiloLocal.recortar([1, 2], 8).length === 2);
     const chico = { cabecera: { prompt_tokens: 1000 }, mensajes: [{ role: 'user', content: 'a' }, { role: 'assistant', content: 'b' }] };
     check('ultimosQueEntran: si entra, null', hiloLocal.ultimosQueEntran(chico, 5000) === null);
     const viejo = '11111111-2222-4333-8444-555555555555';
@@ -195,6 +216,18 @@ async function main() {
     const ultimo = textoDe(msgs[msgs.length - 1]);
     check('el prompt lo dice y trae la nota anterior', ultimo.includes('solo los últimos mensajes') && ultimo.includes('Veníamos con el jardín.') && ultimo.includes('el hilo se llenó'));
     check('el diario anota el recorte', diario.ultimas('nora', 20).some((e) => e.tipo === 'traspaso' && e.hilo === viejo && e.ultimos === n));
+    // R1 L6 — DeepSeek también recorta con `ultimos`, empezando por un user.
+    const ds = deepseek.armar({ perfil: 'sin-tools', prompt: 'x', modelo: 'deepseek-flash', clave: 'nora', hilo: viejo, ultimos: 4 }, { env: process.env });
+    check('deepseek.armar con ultimos manda solo esos', ds.cuerpo.messages.length === 1 + 4 + 1 && ds.cuerpo.messages[1].role === 'user', ds.cuerpo.messages.length);
+    // R1 L1 — La nota de traspaso.json que este hilo no recibió (sin `usadaEn` con él) no entra como «nota anterior».
+    const viejo2 = '31111111-2222-4333-8444-555555555555';
+    for (let k = 0; k < 10; k++) hiloLocal.agregarTurno({ clave: 'nora', hilo: viejo2, user: `otro ${k} ${largo}`, assistant: `otra ${k} ${largo}`, promptTokens: (k + 1) * 30000 });
+    traspaso.guardar('nora', { hilo: 'uno-mas-viejo', motivo: 'pedido', creado: new Date().toISOString(), texto: 'Nota que este hilo nunca vio.' });
+    pendiente('nora', 'n4-nuevo', viejo2, { motor: 'opencode-go', modelo: MODELO_OPENCODE_GO, motivo: 'tope' });
+    const go4 = crearGo('nada');
+    await cierre.correr({ clave: 'nora', motor: 'opencode-go', hilo: viejo2, agyBin: 'agy', ejecutar: guion(['no']), ejecutarOpencodeGo: go4, homeDir: home, contextoMotor: contextoGo });
+    const ultimo4 = go4.cuerpos[0] ? textoDe(go4.cuerpos[0].messages[go4.cuerpos[0].messages.length - 1]) : '';
+    check('una nota que el hilo no recibió no entra como nota anterior', ultimo4.includes('solo los últimos mensajes') && !ultimo4.includes('Nota que este hilo nunca vio.'));
     // Bajo el umbral, el hilo entero.
     const otro = '21111111-2222-4333-8444-555555555555';
     for (let k = 0; k < 3; k++) hiloLocal.agregarTurno({ clave: 'nora', hilo: otro, user: `m ${k}`, assistant: `r ${k}`, promptTokens: 1000 });

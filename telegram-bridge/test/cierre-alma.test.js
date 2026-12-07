@@ -61,6 +61,13 @@ const diferido = () => { let resolver; const promesa = new Promise((r) => { reso
   assert(queue.hayEnCola('alma', (t) => t.prompt === 'turno 2'), 'hayEnCola encuentra el turno');
   queue.clearQueue();
 }
+// R1 L4 — Un cierre adelante no es «otra charla».
+{
+  assert.match(botMod.avisoDeDespacho({ habiaTareaEnCurso: false, posEnCola: 2, mode: 'alma', cierresDelante: 1 }), /Pensando.*cierra un hilo anterior/, 'solo un cierre adelante');
+  assert.match(botMod.avisoDeDespacho({ habiaTareaEnCurso: true, posEnCola: 2, mode: 'alma', cierresDelante: 1 }), /posición #2/, 'un cierre y una charla adelante: segunda entre las charlas');
+  assert.match(botMod.avisoDeDespacho({ habiaTareaEnCurso: true, posEnCola: 1, mode: 'alma' }), /posición #2/, 'sin cierres, como antes');
+  assert.strictEqual(botMod.avisoDeDespacho({ habiaTareaEnCurso: false, posEnCola: 1, mode: 'alma' }), '💬 Pensando...', 'sin nada adelante, como antes');
+}
 console.log('✔ cierre-alma: carrilDe y encolarAlFrente');
 
 {
@@ -100,14 +107,17 @@ console.log('✔ cierre-alma: carrilDe y encolarAlFrente');
     // 1. Un pendiente en disco (un reinicio, por ejemplo): el próximo turno lo encola antes que él.
     pendiente('alya', 'nuevo-1', 'viejo-1');
     cierreRetenido = diferido();
-    await botMod.dispatchCharla({ chat: { id: Number(USUARIO_OK) }, reply: async () => ({ message_id: 1 }), me: {} }, { clave: 'alya', voz: 'Alya', texto: 'primero' }).catch(() => null);
+    const avisos = [];
+    await botMod.dispatchCharla({ chat: { id: Number(USUARIO_OK) }, reply: async (t) => { avisos.push(t); return { message_id: 1 }; }, me: {} }, { clave: 'alya', voz: 'Alya', texto: 'primero' }).catch(() => null);
+    assert.match(avisos[0] || '', /Pensando.*cierra un hilo anterior/, 'el aviso no dice «otra charla» por el cierre');
     await esperar(() => cierres.length === 1);
     assert.deepStrictEqual(orden, ['cierre:viejo-1'], 'el cierre corre antes que el turno');
     assert.strictEqual(cierres[0].clave, 'alya');
     assert.strictEqual(cierres[0].motor, 'antigravity', 'con el motor del hilo viejo');
     assert(botMod.carrilOcupado('alma'), 'ocupa el carril del alma');
     // Un turno que llega mientras el cierre corre no encola otro cierre.
-    await botMod.dispatchCharla({ chat: { id: Number(USUARIO_OK) }, reply: async () => ({ message_id: 2 }), me: {} }, { clave: 'alya', voz: 'Alya', texto: 'segundo' }).catch(() => null);
+    await botMod.dispatchCharla({ chat: { id: Number(USUARIO_OK) }, reply: async (t) => { avisos.push(t); return { message_id: 2 }; }, me: {} }, { clave: 'alya', voz: 'Alya', texto: 'segundo' }).catch(() => null);
+    assert.match(avisos[1] || '', /otra charla en curso.*posición #2/, 'el segundo espera detrás de una charla: #2');
     const pendientes = queue.getQueueSnapshot('alma');
     assert.strictEqual(pendientes.filter((t) => t.kind === 'cierre-alma').length, 0, 'no hay otro cierre en la cola');
     assert.strictEqual(pendientes.length, 2, 'los dos turnos esperan');

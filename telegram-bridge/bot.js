@@ -2610,7 +2610,10 @@ export function resolverWorkspaceDeCast(ref, wsId) {
  * Función pura y exportada para poder afirmarlo sin lanzar `agy` ni hablar con
  * Telegram.
  */
-export function avisoDeDespacho({ habiaTareaEnCurso, posEnCola, mode }) {
+export function avisoDeDespacho({ habiaTareaEnCurso, posEnCola, mode, cierresDelante = 0 }) {
+  // FEAT-237 D6a — Un cierre de hilo que va adelante no es «otra charla»: no cuenta para la posición.
+  const delante = Math.max(0, posEnCola - 1 + (habiaTareaEnCurso ? 1 : 0) - (mode === 'alma' ? cierresDelante : 0));
+  if (mode === 'alma' && cierresDelante > 0 && delante === 0) return '💬 Pensando... (primero se cierra un hilo anterior)';
   const encolada = habiaTareaEnCurso || posEnCola > 1;
   if (!encolada) {
     if (mode === 'cast') return '🎭 Casteando al agente...';
@@ -2624,7 +2627,7 @@ export function avisoDeDespacho({ habiaTareaEnCurso, posEnCola, mode }) {
   // porque hay otro cast, y decir «Antigravity está ocupado» daría la razón
   // equivocada.
   if (mode === 'cast') return `⏳ Ya hay un cast en curso. El tuyo queda en la posición #${posicion}.`;
-  if (mode === 'alma') return `⏳ Hay otra charla en curso. La tuya queda en la posición #${posicion}.`;
+  if (mode === 'alma') return `⏳ Hay otra charla en curso. La tuya queda en la posición #${delante + 1}.`;
   return `⏳ Antigravity está ocupado con otra tarea. Tu solicitud queda en la posición #${posicion}.`;
 }
 
@@ -3347,6 +3350,8 @@ export async function dispatchCharla(ctx, { clave, voz, texto, fresco = false, d
   // `/cancel` o un fallo que se reintenta): corre antes que este turno.
   if (!programado) encolarCierresPendientes({ clave });
   const habiaTareaEnCurso = carriles[carril].enCurso !== null;
+  const esCierre = (t) => Boolean(t) && t.kind === 'cierre-alma';
+  const cierresDelante = getQueueSnapshot(carril).filter(esCierre).length + (esCierre(carriles[carril].enCurso) ? 1 : 0);
   const posEnCola = encolar(task);
   // FEAT-057 — Una tarjeta que ya no estaba en Por hacer: nada se encoló.
   if (posEnCola === null) return { ok: false };
@@ -3360,7 +3365,7 @@ export async function dispatchCharla(ctx, { clave, voz, texto, fresco = false, d
   // lleve el alma en vez de ir al workspace.
   if (!programado) setModoCharla(ref, clave);
   try {
-    const sent = await ctx.reply(avisoDeDespacho({ habiaTareaEnCurso, posEnCola, mode: 'alma' }));
+    const sent = await ctx.reply(avisoDeDespacho({ habiaTareaEnCurso, posEnCola, mode: 'alma', cierresDelante }));
     task.statusMessageId = sent?.message_id ?? null;
   } catch (err) {
     console.error(`[charla] No se pudo enviar el aviso inicial: ${redactSecrets(err.message)}`);
