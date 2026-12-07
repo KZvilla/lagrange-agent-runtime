@@ -185,7 +185,8 @@ async function main() {
     for (let k = 0; k < 2; k++) diario.anotar('vera', { superficie: 'charla', hilo: 'v1', resumen: `turno ${k}` });
     hilos.olvidarHilo('vera');
     const gv = guion(['Hola.'], 'v2');
-    const conOlvido = async (args) => { hilos.registrarTurno('vera', { conversationId: 'otro', motor: 'deepseek' }); hilos.olvidarHilo('vera'); return gv(args); };
+    // R2 M1 — Un milisegundo después del inicio del turno, para que el guard de olvidado no dependa del reloj.
+    const conOlvido = async (args) => { await new Promise((r) => setTimeout(r, 5)); hilos.registrarTurno('vera', { conversationId: 'otro', motor: 'deepseek' }); hilos.olvidarHilo('vera'); return gv(args); };
     await charla.charlar({ clave: 'vera', texto: 'hola', agyBin: 'agy', ejecutar: conOlvido, homeDir: home, opciones: { fresco: false }, contextoMotor: { leerKeyDeepseek: () => null, leerKeyGo: () => null } });
     check('con el guard de olvidado el pendiente viejo sigue', hilos.cierrePendienteDe('vera')?.hilo === 'v0', JSON.stringify(hilos.cierrePendienteDe('vera')));
     check('y no queda un reemplazo falso en el diario', !diario.ultimas('vera', 50).some((e) => e.tipo === 'traspaso' && /reemplazó/.test(e.error || '')));
