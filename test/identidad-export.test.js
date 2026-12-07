@@ -122,7 +122,7 @@ async function main() {
     check('rechaza un schema más nuevo', motivoSchema === 'schema_no_soportado');
 
     let motivoTope = null;
-    try { portable.construirSobre('alma-identidad', 'x', { alma_md: 'y'.repeat(300000) }); } catch (e) { motivoTope = e.codigo; }
+    try { portable.construirSobre('alma-identidad', 'x', { alma_md: 'y'.repeat(portable.TOPE_CONTENIDO_BYTES + 1000) }); } catch (e) { motivoTope = e.codigo; }
     check('rechaza contenido por sobre el tope', motivoTope === 'tope');
   });
 
