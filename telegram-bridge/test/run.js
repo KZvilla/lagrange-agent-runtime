@@ -27,7 +27,8 @@ const tiempos = [];
 for (const archivo of archivos) {
   console.log(`\n=== ${archivo} ===`);
   // BE-180 — El preflight de cuota no lanza agy real durante la suite del bridge.
-  const env = { ...process.env, LAGRANGE_SIN_REFRESCO_CUOTA: process.env.LAGRANGE_SIN_REFRESCO_CUOTA || '1' };
+  // FEAT-237 D3 — Y el buscador del archivo de las almas no llama a Go: la búsqueda léxica.
+  const env = { ...process.env, LAGRANGE_SIN_REFRESCO_CUOTA: process.env.LAGRANGE_SIN_REFRESCO_CUOTA || '1', LAGRANGE_BUSCADOR: 'lexico' };
   const r = await correrSuite(path.join(dir, archivo), { env, limiteMs });
   tiempos.push([archivo, r.segundos]);
   if (r.codigo !== 0) {

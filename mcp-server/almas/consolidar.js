@@ -385,10 +385,12 @@ async function procesarTomado(tomado, {
   // Con el texto de cada operación: una entrada borrada por error se puede
   // recuperar del diario, que es lo único que queda de ella.
   for (const a of aplicadas) {
-    anotar(clave, { tipo: `memoria:${a.tipo}`, id: a.id, resumen: a.texto, ...prov }, env);
+    anotar(clave, { tipo: `memoria:${a.tipo}`, id: a.id, resumen: a.texto, ...(a.superadoSinArchivar ? { superado_sin_archivar: true } : {}), ...prov }, env);
   }
+  // FEAT-237 D8 — Qué operación y qué id, y de dónde vino; nunca el texto rechazado.
   for (const r of rechazadas) {
-    anotar(clave, { tipo: 'rechazo', motivo: r.motivo }, env);
+    const op = r && r.op ? r.op : {};
+    anotar(clave, { tipo: 'rechazo', motivo: r.motivo, ...(op.tipo ? { op: String(op.tipo) } : {}), ...(op.id ? { id: String(op.id) } : {}), origen: 'voz' }, env);
   }
 
   borrar(tomado);

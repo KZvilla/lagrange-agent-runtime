@@ -13,6 +13,8 @@ const { leerTexto } = require('./archivos.js');
 const { MAX_ALMA } = require('./semilla.js');
 const { sanearParaInyeccion } = require('./escaneo.js');
 const recuerdos = require('./recuerdos.js');
+// FEAT-237 D5 — Lo superado lleva un prefijo: el archivo le hace lugar, y acá también.
+const { MAX_TEXTO_ARCHIVO } = require('./archivo.js');
 const diario = require('./diario.js');
 const { fechaDeHoy, haceCuanto, diaLocal } = require('../lib/fecha-hoy.js');
 
@@ -121,7 +123,7 @@ function lineasProfundas(profundos, memoria, usuario) {
   const idsCalientes = new Set(calientes.map(e => String(e.id || '').toLowerCase()).filter(Boolean));
   const salida = [];
   for (const p of profundos || []) {
-    const texto = sanearParaInyeccion(String((p && p.texto) || '')).replace(/\s+/g, ' ').trim().slice(0, recuerdos.MAX_TEXTO);
+    const texto = sanearParaInyeccion(String((p && p.texto) || '')).replace(/\s+/g, ' ').trim().slice(0, MAX_TEXTO_ARCHIVO);
     if (!texto || enArchivos.has(texto.toLowerCase()) || idsCalientes.has(String((p && p.id) || '').toLowerCase())) continue;
     // El mismo texto en el archivo del alma y en el compartido va una sola vez.
     enArchivos.add(texto.toLowerCase());

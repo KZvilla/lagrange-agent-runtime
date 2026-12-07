@@ -512,6 +512,13 @@ console.log('✔ Test 90 [FEAT-052]: servidor web con sesión, anti-rebinding, l
     const memoria = (await get('/api/almas/alya/memoria')).json();
     assert.deepStrictEqual(memoria.memoria.entradas.map((e) => e.id), ['m1']);
     assert(!JSON.stringify(memoria).includes(raiz), 'la vista de memoria no expone rutas del disco');
+    // FEAT-237 D2 (auditoría S1 R2, K3) — El archivo sin tope: la vista lleva las últimas 200 y el total aparte.
+    const archivoAlmas = (await import('../../mcp-server/almas/archivo.js')).default;
+    archivoAlmas.escribir('alya', Array.from({ length: 205 }, (_, i) => ({ id: `m${100 + i}`, fecha: `2026-${String(1 + Math.floor(i / 28)).padStart(2, '0')}-${String((i % 28) + 1).padStart(2, '0')}`, texto: `archivada ${i}` })));
+    const conArchivo = (await get('/api/almas/alya/memoria')).json();
+    assert(Array.isArray(conArchivo.archivo) && conArchivo.archivo.length === 200, 'archivo sigue siendo una lista, de hasta 200');
+    assert.strictEqual(conArchivo.archivoTotal, 205);
+    assert.strictEqual(conArchivo.archivo[conArchivo.archivo.length - 1].id, 'm304', 'la vista lleva las más nuevas');
     assert.strictEqual((await post('/api/almas/alya/olvidar', { id: 'rm -rf' })).status, 400);
     assert.strictEqual((await post('/api/almas/alya/olvidar', { id: 'm9' })).status, 404);
     const olvidado = await post('/api/almas/alya/olvidar', { id: 'M1' });

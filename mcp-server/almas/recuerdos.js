@@ -19,13 +19,14 @@
 
 const { conLock, escribirAtomico, leerTexto } = require('./archivos.js');
 const { escanear } = require('./escaneo.js');
+// FEAT-237 D9 — Una sola constante (bloque, memoria y archivo), y el corte en una palabra.
+const { MAX_TEXTO, cortarEnPalabra } = require('./bloque.js');
 
 // Los topes de la fase 0 eran 2200 y 1375: con los modelos de 1M de las almas, «Lo que sabés del usuario» vivía lleno y
 // el alma tenía que archivar a cada rato. Desde 3.3.0, cuatro veces más (sigue siendo menos del 1 % de la ventana, y el
 // snapshot va en la caché del hilo).
 const TOPE_MEMORIA = 8800;
 const TOPE_USUARIO = 5500;
-const MAX_TEXTO = 300;
 
 const CABECERA = /^<!--\s*lagrange-almas:\s*proximo-id\s+(\d+)\s*-->\s*$/;
 const CON_ALGUN_ID = /^\s*[-*]\s*\[[a-z]\d+\]/i;
@@ -163,6 +164,16 @@ function leer(ruta, prefijo) {
  * archivo tomado, ANTES de quitar la entrada: si no devuelve `{ok: true}`, el
  * `archivar` se rechaza con su motivo y la entrada se queda. Así lo archivado
  * nunca sale de la memoria caliente sin haber llegado al archivo.
+ *
+ * FEAT-237 D5 — `opciones.alReemplazar(entrada, op)`, igual: el texto viejo de un
+ * `reemplazar` va al archivo antes de pisarse, y si no llega, el `reemplazar` se
+ * rechaza. La excepción es un texto viejo que ya no pasa `escanear()` (editado a
+ * mano o anterior a una regla nueva): se decide mirando el escaneo, no el error
+ * del archivo, y el reemplazo se aplica sin archivarlo (`superadoSinArchivar`),
+ * para que no quede atrapado. Un fallo de lock o de disco sigue rechazando.
+ *
+ * FEAT-237 D9 — Lo aplicado lleva `cortado: true` si la operación llegó cortada
+ * (`bloque.parsearLinea`).
  */
 function aplicar(ruta, prefijo, operaciones, tope, opciones = {}) {
   validarPrefijo(prefijo);
@@ -201,7 +212,8 @@ function aplicar(ruta, prefijo, operaciones, tope, opciones = {}) {
       const escaneo = escanear(op.texto);
       if (!escaneo.ok) { rechazadas.push({ op: ref, motivo: escaneo.motivo }); continue; }
       const copiado = sinPrefijoCopiado(escaneo.texto);
-      const texto = copiado.texto.trim().slice(0, MAX_TEXTO);
+      const texto = cortarEnPalabra(copiado.texto.trim(), MAX_TEXTO);
+      const cortado = op.cortado || copiado.texto.trim().length > MAX_TEXTO ? { cortado: true } : {};
       if (!texto) { rechazadas.push({ op: ref, motivo: 'vacío' }); continue; }
 
       if (tipo === 'agregar') {
@@ -216,7 +228,7 @@ function aplicar(ruta, prefijo, operaciones, tope, opciones = {}) {
         const fecha = FECHA_ISO.test(op.fecha || '') ? op.fecha : (copiado.fecha || hoy);
         const nueva = { tipo: 'entrada', id: `${prefijo}${modelo.proximo++}`, fecha, texto };
         modelo.items.push(nueva);
-        aplicadas.push({ tipo, id: nueva.id, texto, fecha });
+        aplicadas.push({ tipo, id: nueva.id, texto, fecha, ...cortado });
         continue;
       }
 
@@ -227,10 +239,22 @@ function aplicar(ruta, prefijo, operaciones, tope, opciones = {}) {
         rechazadas.push({ op: ref, motivo: 'tope', texto });
         continue;
       }
+      // FEAT-237 D5 — Lo superado no se pierde: va al archivo antes de pisarse.
+      let superado = {};
+      if (typeof opciones.alReemplazar === 'function' && actual.texto !== texto) {
+        if (!escanear(actual.texto).ok) {
+          superado = { superadoSinArchivar: true };
+        } else {
+          let r;
+          try { r = opciones.alReemplazar({ id: actual.id, fecha: actual.fecha || hoy, texto: actual.texto }, op); } catch (err) { r = { ok: false, motivo: err.message }; }
+          if (!r || !r.ok) { rechazadas.push({ op: ref, motivo: (r && r.motivo) || 'no se pudo archivar lo superado' }); continue; }
+          if (r.id) superado = { superado: r.id };
+        }
+      }
       actual.texto = texto;
       // BE-075 — Si el modelo copió una fecha en el texto, esa es la fecha: no se pierde.
       actual.fecha = copiado.fecha || hoy;
-      aplicadas.push({ tipo, id: actual.id, texto });
+      aplicadas.push({ tipo, id: actual.id, texto, ...superado, ...cortado });
     }
 
     if (aplicadas.length) escribirAtomico(ruta, serializar(modelo, prefijo, hoy));

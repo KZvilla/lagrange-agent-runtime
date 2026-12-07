@@ -73,7 +73,7 @@ async function volcar(clave, confirmar) {
 
   for (const compartido of [false, true]) {
     const grupo = pendientes.filter((e) => e.compartido === compartido);
-    const destino = compartido ? 'archivo-usuario.md' : `${clave}/archivo.md`;
+    const destino = compartido ? '_archivo-usuario/' : `${clave}/archivo/`;
     if (!grupo.length) { console.log(`${destino}: nada para traer.`); continue; }
     const res = archivo.fusionar(clave, grupo, { compartido, simular: !confirmar });
     if (!res.ok) { console.log(`${destino}: no se sumó nada (${res.motivo}).`); continue; }
