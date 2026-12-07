@@ -81,7 +81,11 @@ function parsearImagen(linea) {
  * voz (FEAT-044), que pide el bloque solo y no una respuesta con bloque; la
  * plantilla y los topes son los mismos para las dos superficies.
  */
-function instruccionDeCierre({ encabezado = ENCABEZADO_CHARLA, conTema = false, pedidos = [], puedePedirImagen = false, puedePedirAnterior = false, pideImagen = false, versiones = null, hiloExterno = false } = {}) {
+/*
+ * FEAT-237 D6 — En el cierre del hilo: `maxOperaciones` es el tope propio del cierre y `enCierre` dice que `olvidar` se
+ * aplica como `archivar` (borrar de verdad queda para cuando el usuario lo pide en la charla).
+ */
+function instruccionDeCierre({ encabezado = ENCABEZADO_CHARLA, conTema = false, pedidos = [], puedePedirImagen = false, puedePedirAnterior = false, pideImagen = false, versiones = null, hiloExterno = false, maxOperaciones = MAX_OPERACIONES, enCierre = false } = {}) {
   // FEAT-171 — El tema es solo de la charla: la consolidación de voz no lo pide.
   const archivar = conTema ? 'archivar m5 #tema' : 'archivar m5';
   const sobreTema = conTema
@@ -163,10 +167,13 @@ function instruccionDeCierre({ encabezado = ENCABEZADO_CHARLA, conTema = false, 
     'olvidar u2',
     CIERRE,
     '',
-    `Una operación por línea, máximo ${MAX_OPERACIONES}, y cada una hasta ${MAX_TEXTO} caracteres. Los ids salen de tu`,
+    `Una operación por línea, máximo ${maxOperaciones}, y cada una hasta ${MAX_TEXTO} caracteres. Los ids salen de tu`,
     'memoria, tal como aparecen ahí. `archivar` saca una entrada para hacer lugar, pero la podés volver a',
-    'encontrar más adelante; `olvidar` la borra de verdad, también de lo archivado: usalo',
-    'cuando te piden olvidar algo. Si no aprendiste nada nuevo, omití el bloque entero:',
+    ...(enCierre
+      ? ['encontrar más adelante. Acá `olvidar` se aplica como `archivar`: borrar de verdad es solo cuando te lo',
+          'piden en la charla. Si no aprendiste nada nuevo, omití el bloque entero:']
+      : ['encontrar más adelante; `olvidar` la borra de verdad, también de lo archivado: usalo',
+          'cuando te piden olvidar algo. Si no aprendiste nada nuevo, omití el bloque entero:']),
     'una memoria vacía es peor que ninguna. Lo que escribas ahí no se le muestra al usuario.',
     ...sobreTema,
     ...sobrePedidos,

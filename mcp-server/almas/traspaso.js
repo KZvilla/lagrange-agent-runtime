@@ -2,10 +2,10 @@
  * FEAT-228 — La nota de traspaso: cuando un hilo de charla se cierra, el alma tiene un turno más en ese hilo para dejarse
  * una nota, y la nota entra al hilo nuevo.
  *
- * El cierre corre dentro del primer turno del hilo nuevo (`charlar`), antes de su llamada: así va en orden con la cola del
- * alma, sin otra tarea. Es un solo intento, en el mismo motor y con la misma elección del turno, sin respaldo, y con un
- * prompt propio: el mensaje de cierre y nada más (sin herramientas, tablero, vistas, foto ni bloque). La nota es del alma:
- * si dice «nada» no hay nota, y nada se reintenta ni se corrige.
+ * FEAT-237 D6a — El cierre ya no corre dentro del primer turno del hilo nuevo: `alNacer` decide si el hilo viejo califica
+ * y devuelve `cierrePendiente`, que `charlar` guarda en `estado.json`; el cierre lo corre después `cierre.js` (D6: también
+ * consolida la memoria), en el mismo motor, sin respaldo, y sin herramientas, tablero, vistas ni foto. La nota es del alma:
+ * si dice «nada» no hay nota, y no se corrige.
  *
  *   <dir del alma>/traspaso.json   { hilo, motivo, creado, texto, usadaEn? }
  *
@@ -123,12 +123,17 @@ function anotar(clave, entrada, env) {
 /**
  * La llamada de cierre sobre el hilo `viejo`. Devuelve `{ nota }` (texto o `null` si dijo «nada») o `{ fallo }`.
  * `registrar` es `registrarSinRomper` ya atado al `registrarUso` del turno.
+ *
+ * FEAT-237 D6 — `prompt` reemplaza al mensaje de cierre (el de `cierre.js`, con la memoria) y, con `maxOperaciones`, la
+ * respuesta trae también las operaciones del bloque `<alma>` (`conTema`). D10 — `ultimos`: en un hilo local, cuántos
+ * mensajes del final viajan (sin él, el hilo entero).
  */
-async function cerrarHilo({ clave, viejo, motivo, motor, claveHilo, pre, modelo, esfuerzo, cuenta, origen, conFecha, ejecutores, env, homeDir, opciones = {}, registrar = () => {}, ahora = new Date() }) {
+async function cerrarHilo({ clave, viejo, motivo, motor, claveHilo, pre, modelo, esfuerzo, cuenta, origen, conFecha, ejecutores, env, homeDir, opciones = {}, registrar = () => {}, ahora = new Date(), prompt = null, maxOperaciones = null, ultimos = null }) {
   const pedido = {
     perfil: 'sin-tools',
-    prompt: `${conFecha ? `[Hoy es ${fechaDeHoy(ahora)}]\n\n` : ''}${mensajeDeCierre(motivo)}`,
+    prompt: `${conFecha ? `[Hoy es ${fechaDeHoy(ahora)}]\n\n` : ''}${prompt || mensajeDeCierre(motivo)}`,
     hilo: viejo,
+    ...(Number.isInteger(ultimos) && ultimos > 0 ? { ultimos } : {}),
     modelo,
     esfuerzo,
     formato: 'json',
@@ -151,17 +156,24 @@ async function cerrarHilo({ clave, viejo, motivo, motor, claveHilo, pre, modelo,
     error: resultado.ok ? null : (resultado.error || 'el cierre falló sin detalle'), costoUsd: resultado.costoUsd, origen, cuota: resultado.cuota
   });
   if (!resultado.ok) return { fallo: resultado.cancelado ? 'cancelado' : (resultado.error || 'sin detalle'), cancelado: Boolean(resultado.cancelado), modeloReal: resultado.modeloReal };
-  return { nota: notaDeRespuesta(resultado.texto), modeloReal: resultado.modeloReal };
+  const operaciones = maxOperaciones
+    ? bloque.extraerBloque(bloqueTablero.extraerBloque(String(resultado.texto || '')).respuesta, { conTema: true, maxOperaciones }).operaciones
+    : [];
+  return { nota: notaDeRespuesta(resultado.texto), operaciones, modeloReal: resultado.modeloReal };
 }
 
 /**
- * Lo que pasa cuando nace un hilo de usuario: qué hilo se cierra y por qué, el cierre (si corresponde) y la nota que entra.
+ * Lo que pasa cuando nace un hilo de usuario: qué hilo se cierra y por qué, si el cierre corresponde y la nota que entra.
  *
  *   anterior: `{ hilo, causa }` con causa `ventana` o `tope` (lo resolvió `charlar`), o `null`.
  *
- * Devuelve `{ motivo, viejo, sinNota?, inyectar: { hilo, texto, creado } | null, cancelado? }`.
+ * Devuelve `{ motivo, viejo, sinNota?, inyectar: { hilo, texto, creado } | null, cierrePendiente? }`.
+ *
+ * FEAT-237 D6a — No cierra: si el hilo viejo califica (no es el respaldo, no está contaminado, tiene `MIN_TURNOS` y, en un
+ * motor con hilo local, el archivo se lee), devuelve `cierrePendiente: { hilo, motivo, claveHilo, creado }`. El cierre corre
+ * después del turno, fuera del camino crítico.
  */
-async function alNacer({ clave, activo = true, anterior = null, esRespaldo = false, motor, claveHilo, env = process.env, cerrar }) {
+async function alNacer({ clave, activo = true, anterior = null, esRespaldo = false, motor, claveHilo, env = process.env }) {
   let viejo = null;
   let motivo;
   if (anterior && anterior.hilo) {
@@ -180,7 +192,7 @@ async function alNacer({ clave, activo = true, anterior = null, esRespaldo = fal
   if (!activo) return { motivo, viejo, ...(viejo ? { sinNota: 'apagado' } : {}), inyectar: null };
 
   let sinNota = null;
-  let cancelado = false;
+  let cierrePendiente = null;
   const guardada = leer(clave, env);
   if (viejo && !(guardada && guardada.hilo === viejo)) {
     let contaminado = false;
@@ -191,28 +203,14 @@ async function alNacer({ clave, activo = true, anterior = null, esRespaldo = fal
     else if (contaminado) sinNota = 'contaminado';
     else if (turnosDelHilo(clave, viejo, env) < MIN_TURNOS) sinNota = 'corto';
     else if (local && !hiloLocal.leerHilo(clave, viejo, env)) sinNota = 'fallo';
-    else {
-      const r = await cerrar({ viejo, motivo });
-      // Cancelado: el turno termina ahí y el hilo viejo sigue cerrado; el próximo turno lo vuelve a intentar.
-      if (r.cancelado) cancelado = true;
-      else if (r.fallo) {
-        sinNota = 'fallo';
-        anotar(clave, { hilo: viejo, motivo, sinNota, error: String(r.fallo).slice(0, 200) }, env);
-      } else if (!r.nota) {
-        sinNota = 'nada';
-        anotar(clave, { hilo: viejo, motivo, sinNota, modelo_real: r.modeloReal || null }, env);
-      } else {
-        guardar(clave, { hilo: viejo, motivo, creado: new Date().toISOString(), texto: r.nota }, env);
-        anotar(clave, { hilo: viejo, motivo, largo: r.nota.length, modelo_real: r.modeloReal || null }, env);
-      }
-    }
-    if (sinNota && sinNota !== 'fallo' && sinNota !== 'nada') anotar(clave, { hilo: viejo, motivo, sinNota }, env);
+    else cierrePendiente = { hilo: viejo, motivo, claveHilo, creado: new Date().toISOString() };
+    if (sinNota) anotar(clave, { hilo: viejo, motivo, sinNota, ...(sinNota === 'fallo' ? { error: 'el hilo local no se puede leer' } : {}) }, env);
   }
   const nota = vigente(clave, { env });
-  return { motivo, viejo, ...(sinNota && !(nota && nota.hilo === viejo) ? { sinNota } : {}), inyectar: nota ? { hilo: nota.hilo, texto: nota.texto, creado: nota.creado } : null, ...(cancelado ? { cancelado } : {}) };
+  return { motivo, viejo, ...(sinNota && !(nota && nota.hilo === viejo) ? { sinNota } : {}), inyectar: nota ? { hilo: nota.hilo, texto: nota.texto, creado: nota.creado } : null, ...(cierrePendiente ? { cierrePendiente } : {}) };
 }
 
 module.exports = {
-  PEDIDO, MAX_NOTA, VIGENCIA_MS, MIN_TURNOS, MOTIVOS, ruta, leer, vigente, marcarUsada, cortarNota, notaDeRespuesta, mensajeDeCierre,
+  PEDIDO, MAX_NOTA, VIGENCIA_MS, MIN_TURNOS, MOTIVOS, ruta, leer, guardar, anotar, vigente, marcarUsada, cortarNota, notaDeRespuesta, mensajeDeCierre,
   turnosDelHilo, cerrarHilo, alNacer
 };

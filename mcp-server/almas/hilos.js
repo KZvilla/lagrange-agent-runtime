@@ -94,8 +94,12 @@ function hiloGuardado(clave, { env = process.env, motor = MOTOR_POR_DEFECTO } = 
  *
  * FEAT-228 — `desde` es cuándo empezó el turno. Si después se pidió un hilo nuevo (`olvidado`), el turno que seguía
  * corriendo no vuelve a registrar el hilo olvidado. Registrar un hilo de un motor borra su `cerrados`: ya nació el nuevo.
+ *
+ * FEAT-237 D6a — `cierrePendiente` (`{ hilo, motivo, claveHilo, creado, modelo, esfuerzo }`): el hilo viejo que se cierra
+ * después de este turno. Queda en `cierre_pendiente[motor]`, en el mismo `guardar()` que borra `cerrados[motor]`, con
+ * `intentos: 0`. Sin esto, «hilo nuevo», la ventana o el tope perderían el hilo viejo si el daemon se reinicia.
  */
-function registrarTurno(clave, { conversationId, motor = MOTOR_POR_DEFECTO, desde = null } = {}, env = process.env) {
+function registrarTurno(clave, { conversationId, motor = MOTOR_POR_DEFECTO, desde = null, cierrePendiente = null } = {}, env = process.env) {
   validarClave(clave);
   const estado = leerEstado(env);
   const previo = estado.almas[clave] || {};
@@ -105,6 +109,9 @@ function registrarTurno(clave, { conversationId, motor = MOTOR_POR_DEFECTO, desd
   if (previo.cerrados && previo.cerrados[motor]) {
     const { [motor]: _cerrado, ...otros } = previo.cerrados;
     previo.cerrados = otros;
+  }
+  if (cierrePendiente && typeof cierrePendiente.hilo === 'string' && cierrePendiente.hilo) {
+    previo.cierre_pendiente = { ...(previo.cierre_pendiente || {}), [motor]: { ...cierrePendiente, intentos: 0 } };
   }
   if (motor === MOTOR_POR_DEFECTO) {
     estado.almas[clave] = {
@@ -159,6 +166,46 @@ function cerradoDe(clave, { env = process.env, motor = MOTOR_POR_DEFECTO } = {})
   return h && typeof h.hilo === 'string' && h.hilo ? { hilo: h.hilo, ts: h.ts || null } : null;
 }
 
+/** FEAT-237 D6a — El cierre pendiente de ese motor, o `null`. */
+function cierrePendienteDe(clave, { env = process.env, motor = MOTOR_POR_DEFECTO } = {}) {
+  validarClave(clave);
+  const c = (leerEstado(env).almas[clave] || {}).cierre_pendiente;
+  const p = c && c[motor];
+  return p && typeof p.hilo === 'string' && p.hilo ? { ...p, intentos: Number.isInteger(p.intentos) ? p.intentos : 0 } : null;
+}
+
+/** FEAT-237 D6a — Todos los cierres pendientes: `[{ clave, motor, hilo, motivo, intentos, … }]`. Nunca lanza. */
+function cierresPendientes(env = process.env) {
+  const salida = [];
+  try {
+    for (const [clave, entrada] of Object.entries(leerEstado(env).almas)) {
+      for (const [motor, p] of Object.entries((entrada && entrada.cierre_pendiente) || {})) {
+        if (p && typeof p.hilo === 'string' && p.hilo) salida.push({ ...p, clave, motor, intentos: Number.isInteger(p.intentos) ? p.intentos : 0 });
+      }
+    }
+  } catch {}
+  return salida;
+}
+
+/**
+ * FEAT-237 D6a — Termina el cierre pendiente de ese motor, solo si sigue siendo el de `hilo`: `borrar` lo quita (con nota,
+ * con «nada» o con un fallo que no se reintenta); si no, suma un intento. Devuelve los intentos, o `null` si ya no estaba.
+ */
+function terminarCierre(clave, { motor = MOTOR_POR_DEFECTO, hilo, borrar = true } = {}, env = process.env) {
+  validarClave(clave);
+  const estado = leerEstado(env);
+  const previo = estado.almas[clave];
+  const p = previo && previo.cierre_pendiente && previo.cierre_pendiente[motor];
+  if (!p || p.hilo !== hilo) return null;
+  const intentos = (Number.isInteger(p.intentos) ? p.intentos : 0) + 1;
+  const { [motor]: _este, ...otros } = previo.cierre_pendiente;
+  const resto = borrar ? otros : { ...otros, [motor]: { ...p, intentos } };
+  const { cierre_pendiente: _todos, ...sin } = previo;
+  estado.almas[clave] = Object.keys(resto).length ? { ...sin, cierre_pendiente: resto } : sin;
+  guardar(estado, env);
+  return intentos;
+}
+
 /**
  * Lo que el alma vio de su memoria en el hilo de ese motor (`memoria-del-hilo.js`). Va aparte de `hilos_por_motor`, que se
  * reescribe en cada turno.
@@ -202,6 +249,6 @@ function esHiloDeAlma(conversationId, env = process.env) {
 }
 
 module.exports = {
-  VENTANA_MS, rutaEstado, leerEstado, hiloDe, hiloGuardado, registrarTurno, anotarMemoriaVista, olvidarHilo, cerradoDe, esHiloDeAlma,
+  VENTANA_MS, rutaEstado, leerEstado, hiloDe, hiloGuardado, registrarTurno, cierrePendienteDe, cierresPendientes, terminarCierre, anotarMemoriaVista, olvidarHilo, cerradoDe, esHiloDeAlma,
   motorDeHiloDeAlma, hilosDe, ultimoTurno
 };

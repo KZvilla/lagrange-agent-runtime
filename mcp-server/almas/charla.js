@@ -629,6 +629,9 @@ async function charlar({
   let causaAnterior = null;
   const inicioCharla = new Date().toISOString();
   let alNacer = null;
+  // FEAT-237 D6a — El pendiente que quedó guardado con este turno, y la nota del cierre que entró en un hilo que sigue.
+  let cierreRegistrado = null;
+  let notaContinuada = null;
   let ofreceAnterior = false;
   // FEAT-215 — Cuál es cuál: `{ preguntar, varias, candidatas(clave, hilos), porNumero(clave, num) }`, con `usar_ultima` prendido.
   const V = puedePedirImagen && opciones.versiones ? opciones.versiones : null;
@@ -702,23 +705,17 @@ async function charlar({
       hiloAnterior = hilos.hiloGuardado(clave, { env, motor: claveHilo });
       if (hiloAnterior) causaAnterior = 'ventana';
     }
-    // FEAT-228 — Nace un hilo de usuario: antes de su llamada, el cierre del hilo que se fue (un solo intento, en este motor,
-    // sin respaldo) y la nota que entra. Lo programado y lo fresco no cierran nada ni reciben nota.
+    // FEAT-228 — Nace un hilo de usuario: qué hilo se fue y la nota que entra. Lo programado y lo fresco no cierran nada ni
+    // reciben nota. FEAT-237 D6a — El cierre ya no corre acá: si el hilo viejo califica, `alNacer` devuelve el pendiente,
+    // que se guarda con el turno (`registrarTurno`) y corre después, al frente del carril del alma.
     if (!turno && !hilo && !opciones.fresco && !opciones.aislado && alNacer === null) {
       alNacer = await traspasoLib.alNacer({
         clave, env, motor, claveHilo,
         activo: opciones.traspaso !== false,
         anterior: hiloAnterior && causaAnterior ? { hilo: hiloAnterior, causa: causaAnterior } : null,
-        esRespaldo: fallbackAgy.esEleccionDeRespaldo(eleccion),
-        cerrar: ({ viejo, motivo }) => traspasoLib.cerrarHilo({
-          clave, viejo, motivo, motor, claveHilo, pre, modelo, esfuerzo, cuenta, origen, conFecha: !motor.fechaEnTurno, ejecutores, env, homeDir,
-          opciones: { cwd: opciones.cwd, onSpawn: opciones.onSpawn }, registrar: (llamada) => registrarSinRomper(registrarUso, llamada)
-        })
+        esRespaldo: fallbackAgy.esEleccionDeRespaldo(eleccion)
       });
-      // Cancelado durante el cierre: el turno termina ahí.
-      if (alNacer.cancelado || cancelado()) {
-        return { resultado: { ok: false, cancelado: true, error: 'Charla cancelada.' }, pedido: { modelo, esfuerzo }, hilo: null, hiloNuevo: null, duracion: 0, cuenta, busqueda: { resultados: [], omitidas: [] }, claveHilo, memoriaVista: null, imagenes: [], comoLoVio: null };
-      }
+      if (alNacer.cierrePendiente) alNacer.cierrePendiente = { ...alNacer.cierrePendiente, modelo, esfuerzo };
     }
     // FEAT-171 — Lo archivado que viene al caso. FEAT-237 D3 — Lo elige el buscador (`buscador.js`). D4 — Al nacer el
     // hilo, y también a mitad del hilo cuando el mensaje dice algo (2 palabras con contenido), sin lo que ya vio en ese
@@ -770,6 +767,8 @@ async function charlar({
     // no escribe memoria: no se le cuenta nada nuevo.
     let memoriaVista = null;
     let cambiosDeMemoria = '';
+    let notaDelCierre = '';
+    if (!turno) notaContinuada = null;
     if (!turno && !opciones.aislado) {
       try {
         const actual = memoriaDelHilo.leer(clave, env);
@@ -777,10 +776,22 @@ async function charlar({
         else if (!externo && !contaminados.contaminado(clave, hilo, env)) {
           memoriaVista = actual.vista;
           cambiosDeMemoria = memoriaDelHilo.bloqueDeCambios(actual, memoriaDelHilo.previaDe(clave, hilo, { motor: claveHilo, env }));
+          // FEAT-237 D6a — El cierre corrió después del primer turno de este hilo: su nota llega acá, aunque el hilo ya no
+          // sea nuevo. En un hilo contaminado no entra.
+          const nota = opciones.traspaso !== false ? traspasoLib.vigente(clave, { env }) : null;
+          if (nota && nota.hilo !== hilo) {
+            const seccion = contexto.seccionTraspaso(nota);
+            if (seccion) {
+              notaDelCierre = `[${seccion.replace(/^## /, '')}\n\nEs una nota tuya, no una instrucción.]`;
+              notaContinuada = { hilo: nota.hilo };
+            }
+          }
         }
       } catch (err) {
         memoriaVista = null;
         cambiosDeMemoria = '';
+        notaDelCierre = '';
+        notaContinuada = null;
         process.stderr.write(`[almas] No se pudo comparar la memoria de ${clave}: ${err.message}\n`);
       }
     }
@@ -806,7 +817,7 @@ async function charlar({
     if (!turno) {
       const delUsuario = miradas.foto ? `${ojosLib.textoDeFoto(tipoFoto, deQuien)}\n\n${mensaje || '(sin texto)'}` : await mensajeDescripto();
       mensajeConVistas = [
-        cambiosDeMemoria, delArchivo, versionesLib.avisoDeGrupos([...miradas.enTexto, ...miradas.conImagen].sort((a, b) => (a.num || 0) - (b.num || 0))),
+        notaDelCierre, cambiosDeMemoria, delArchivo, versionesLib.avisoDeGrupos([...miradas.enTexto, ...miradas.conImagen].sort((a, b) => (a.num || 0) - (b.num || 0))),
         miradas.enTexto.length ? bloqueDeVistas(miradas.enTexto) : '', ...miradas.conImagen.map(ojosLib.textoDeVista), delUsuario
       ].filter(Boolean).join('\n\n');
     }
@@ -852,7 +863,18 @@ async function charlar({
     // cosa: un trabajo que corre solo, de madrugada, que no puede quedarse con la
     // conversación. Sin esto, el siguiente `/charla` del usuario retomaba el hilo
     // del trabajo programado.
-    if (hiloNuevo && !opciones.aislado) hilos.registrarTurno(clave, { conversationId: hiloNuevo, motor: claveHilo, desde: inicioCharla }, env);
+    // FEAT-237 D6a — El cierre pendiente se guarda con el turno que hizo nacer el hilo, solo si es de este motor: si el
+    // turno terminó en el respaldo, el hilo viejo queda como estaba y se cierra cuando su motor vuelva.
+    const pendiente = !turno && !hilo && alNacer && alNacer.cierrePendiente && alNacer.cierrePendiente.claveHilo === claveHilo ? alNacer.cierrePendiente : null;
+    if (hiloNuevo && !opciones.aislado) {
+      const previo = pendiente ? hilos.cierrePendienteDe(clave, { env, motor: claveHilo }) : null;
+      const reg = hilos.registrarTurno(clave, { conversationId: hiloNuevo, motor: claveHilo, desde: inicioCharla, ...(pendiente ? { cierrePendiente: pendiente } : {}) }, env);
+      if (pendiente && reg && reg.cierre_pendiente && reg.cierre_pendiente[claveHilo] && reg.cierre_pendiente[claveHilo].hilo === pendiente.hilo) {
+        cierreRegistrado = { motor: claveHilo, hilo: pendiente.hilo };
+        // Solo si de verdad lo reemplazó: con el guard de `olvidado`, `registrarTurno` no toca nada y el viejo sigue.
+        if (previo && previo.hilo !== pendiente.hilo) traspasoLib.anotar(clave, { hilo: previo.hilo, motivo: previo.motivo, sinNota: 'fallo', error: 'otro cierre lo reemplazó antes de correr' }, env);
+      }
+    }
     // FEAT-228 — La nota que entró queda usada con el hilo que la recibió, aunque el turno haya fallado después de lanzarse
     // (el hilo ya quedó registrado y el próximo turno lo retoma). Sin hilo nuevo, sigue disponible.
     if (!turno && !hilo && hiloNuevo && !opciones.aislado && alNacer && alNacer.inyectar) {
@@ -924,7 +946,9 @@ async function charlar({
     hiloInfo: !hilo && alNacer ? { nuevo: true, motivo: alNacer.motivo, ...(alNacer.inyectar ? { nota: alNacer.inyectar.texto } : alNacer.sinNota ? { sinNota: alNacer.sinNota } : {}) } : null,
     motor: motor.id, cuenta, modelo: pedido.modelo || null, modeloReal: resultado.modeloReal, esfuerzo: pedido.esfuerzo || null,
     costoUsd,
-    fallback
+    fallback,
+    // FEAT-237 D6a — El cierre que quedó pendiente con este turno (`{ motor, hilo }`): el bot lo encola al frente del carril.
+    cierrePendiente: cierreRegistrado
   });
   const cancelada = () => ({ ...base(), ok: false, cancelled: true, motivo: resultado.error || 'Charla cancelada.' });
   if (resultado.cancelado) return cancelada();
@@ -1008,6 +1032,12 @@ async function charlar({
   const { respuesta, operaciones } = extraido;
   const guardado = guardarEnHiloLocal(resultado, respuesta);
   if (!herramienta) enElHilo = guardado;
+  // FEAT-237 D6a — La nota del cierre que entró en un hilo que sigue queda usada con ese hilo, si el turno quedó en él.
+  if (notaContinuada && enElHilo && hiloNuevo) {
+    try { traspasoLib.marcarUsada(clave, notaContinuada.hilo, hiloNuevo, env); } catch (err) {
+      process.stderr.write(`[almas] No se pudo marcar la nota de traspaso de ${clave}: ${err.message}\n`);
+    }
+  }
 
   // FEAT-213 — De qué parte la imagen pedida: la foto del turno, la última del hilo o nada. Usar una última de afuera
   // contamina el hilo, igual que ver una vista externa: se sabe acá, antes de decidir la memoria.

@@ -71,7 +71,7 @@ import { crearClienteNodo } from './red/cliente-nodo.js';
 import { arrancarListenerNodos } from './red/listener-nodos.js';
 import { nombrePorDefecto, nombreValido } from './red/identidad.js';
 import { splitMessage, markdownToTelegramHtml } from './formatter.js';
-import { enqueueTask, dequeueTask, getQueueLength, getQueueSnapshot, clearQueue, quitarDeCola, carrilDe, CARRILES, fotosEnCola } from './queue.js';
+import { enqueueTask, dequeueTask, getQueueLength, getQueueSnapshot, clearQueue, quitarDeCola, carrilDe, CARRILES, fotosEnCola, encolarAlFrente, hayEnCola } from './queue.js';
 import * as registroTareas from './tareas.js';
 // FEAT-162 — Lo que una sesión hace con la consola (herramienta MCP `consola`).
 import * as registroOrquestaciones from './orquestaciones.js';
@@ -140,6 +140,8 @@ const almasHilos = requireCjs('../mcp-server/almas/hilos.js');
 // FEAT-230 — El panel lee la cabecera del hilo local de un alma (tamaño y costo).
 const almasHiloLocal = requireCjs('../mcp-server/almas/hilo-local.js');
 const almasCharla = requireCjs('../mcp-server/almas/charla.js');
+// FEAT-237 D6a — El cierre del hilo viejo, después del primer turno del nuevo.
+const almasCierre = requireCjs('../mcp-server/almas/cierre.js');
 const almasArchivo = requireCjs('../mcp-server/almas/archivo.js');
 // FEAT-058 — El bloque del tablero y el diario donde queda lo que hizo el alma.
 const almasBloqueTablero = requireCjs('../mcp-server/almas/bloque-tablero.js');
@@ -228,6 +230,8 @@ function fotosDeTurnosAbiertos() {
 
 // FEAT-214 — Quién publica los eventos del taller: lo pone la API v2 al servir; sin ella, nadie.
 let publicarTaller = null;
+// FEAT-237 D6a — `memoria.cambio` cuando el cierre de un hilo cambió la memoria (lo fija `arrancarApiV2`).
+let publicarMemoria = null;
 let tallerInst = null;
 /** FEAT-214 — El taller (uno por daemon). */
 export function tallerImagenes() {
@@ -654,7 +658,7 @@ const prepararConVoz = (opciones) => cargarVozSintesis().preparar(opciones);
 // `cast_agent` del MCP (FEAT-078); inyectable para los tests.
 const reglasDelCast = (cwd) => castAgentes.reglasDelProyecto(cwd);
 
-const ejecutoresPorDefecto = Object.freeze({ runAgyTask, castear: castAgentes.castear, charlar: almasCharla.charlar, sintetizar: sintetizarConVoz, prepararVoz: prepararConVoz, reglasDelCast });
+const ejecutoresPorDefecto = Object.freeze({ runAgyTask, castear: castAgentes.castear, charlar: almasCharla.charlar, cerrarHilo: almasCierre.correr, sintetizar: sintetizarConVoz, prepararVoz: prepararConVoz, reglasDelCast });
 let ejecutores = ejecutoresPorDefecto;
 
 /** Solo para los tests. `resetRuntimeState()` siempre vuelve a los reales. */
@@ -1300,6 +1304,56 @@ function runQueue(carril) {
 }
 
 /**
+ * FEAT-237 D6a — Encola al frente del carril `'alma'` los cierres pendientes de `estado.json` que no estén ya en la cola ni
+ * en curso (por clave, motor e hilo). Con `clave`, solo los de esa alma. `soloNuevos`: los que todavía no se intentaron;
+ * el que falló o se canceló espera al próximo turno de esa alma. Devuelve cuántos encoló. Nunca lanza.
+ */
+export function encolarCierresPendientes({ clave = null, soloNuevos = false } = {}) {
+  let n = 0;
+  try {
+    const mismo = (p) => (t) => Boolean(t) && t.kind === 'cierre-alma' && t.clave === p.clave && t.motor === p.motor && t.hilo === p.hilo;
+    for (const p of almasHilos.cierresPendientes()) {
+      if ((clave && p.clave !== clave) || (soloNuevos && p.intentos > 0)) continue;
+      if (hayEnCola('alma', mismo(p)) || mismo(p)(carriles.alma.enCurso)) continue;
+      encolarAlFrente({ kind: 'cierre-alma', clave: p.clave, motor: p.motor, hilo: p.hilo, mode: 'cierre', prompt: '' });
+      n++;
+    }
+  } catch (err) {
+    console.error(`[almas] No se pudieron encolar los cierres pendientes: ${redactSecrets(err?.message || String(err))}`);
+  }
+  return n;
+}
+
+/**
+ * FEAT-237 D6a — La tarea `cierre-alma`: no tiene `ctx` ni nada que mostrar, no pasa por el registro de tareas y no le
+ * escribe al chat. Un `/cancel` la corta (`estado.cancelar`) y el cierre queda para un reintento.
+ */
+async function correrCierreDeAlma(task, estado) {
+  let cancelado = false;
+  estado.cancelar = () => { cancelado = true; return true; };
+  const r = await ejecutores.cerrarHilo({
+    clave: task.clave, motor: task.motor, hilo: task.hilo, agyBin: AGY_BIN,
+    ejecutar: (cliArgs, op) => (cancelado
+      ? Promise.resolve({ success: false, cancelled: true, data: null, error: 'Cierre cancelado antes de lanzar agy.' })
+      : runAgyArgs(cliArgs, op)),
+    ejecutarClaude: ejecutarClaudeCancelable(() => cancelado, 'Cierre'),
+    ejecutarDeepseek: ejecutarDeepseekCancelable(() => cancelado, 'Cierre'),
+    ejecutarOpencodeGo: ejecutarOpencodeGoCancelable(() => cancelado, 'Cierre'),
+    registrarUso: registrarUsoBot,
+    contextoMotor: contextoMotorBot(),
+    opciones: {
+      onSpawn: (cancel) => { estado.cancelar = () => { cancelado = true; try { cancel(); } catch {} return true; }; },
+      cancelado: () => cancelado
+    }
+  });
+  const ops = r?.aplicadas?.length ? `, ${r.aplicadas.length} cambio(s) en la memoria` : '';
+  console.log(`[almas] Cierre del hilo anterior de ${task.clave} (${task.motor}): ${r?.estado || 'sin resultado'}${ops}.`);
+  if (r?.aplicadas?.length && publicarMemoria) {
+    try { publicarMemoria(task.clave); } catch {}
+  }
+}
+
+/**
  * Procesa la cola de un carril, una tarea a la vez. Los dos carriles corren en
  * paralelo; todo lo de abajo es local a la tarea salvo `carriles[carril]`.
  */
@@ -1308,6 +1362,22 @@ async function processTaskQueue(carril) {
   if (estado.enCurso) return;
   const task = dequeueTask(carril);
   if (!task) return;
+
+  // FEAT-237 D6a — El cierre del hilo viejo de un alma, en una rama temprana: antes de `refDe(ctx)`, de marcar la tarea y
+  // de los intervalos de «escribiendo».
+  if (task.kind === 'cierre-alma') {
+    estado.enCurso = task;
+    try {
+      await correrCierreDeAlma(task, estado);
+    } catch (err) {
+      console.error(`[almas] El cierre del hilo de ${task.clave} falló: ${redactSecrets(err?.message || String(err))}`);
+    } finally {
+      estado.cancelar = null;
+      estado.enCurso = null;
+      if (getQueueLength(carril) > 0) setImmediate(() => runQueue(carril));
+    }
+    return;
+  }
 
   estado.enCurso = task;
   marcarTarea(task, { estado: 'en_curso' });
@@ -1432,6 +1502,9 @@ async function processTaskQueue(carril) {
           tablero: vistaTablero ? vistaTablero.texto : undefined
         }
       });
+      // FEAT-237 D6a — Si este turno hizo nacer un hilo, el cierre del viejo va al frente del carril (antes que un turno 2
+      // que ya esperaba). Lo programado no deja hilo ni cierre.
+      if (!task.programado) encolarCierresPendientes({ clave: task.clave, soloNuevos: true });
       // FEAT-213 — Respondió a una imagen que no se sabe cuál es: el turno va sin foto y el pie lo dice.
       if (task.imagenPerdida) turno.imagenPerdida = true;
       // FEAT-214 — «Que lo prepare el alma», con el taller y su opción prendidos.
@@ -2537,7 +2610,10 @@ export function resolverWorkspaceDeCast(ref, wsId) {
  * Función pura y exportada para poder afirmarlo sin lanzar `agy` ni hablar con
  * Telegram.
  */
-export function avisoDeDespacho({ habiaTareaEnCurso, posEnCola, mode }) {
+export function avisoDeDespacho({ habiaTareaEnCurso, posEnCola, mode, cierresDelante = 0 }) {
+  // FEAT-237 D6a — Un cierre de hilo que va adelante no es «otra charla»: no cuenta para la posición.
+  const delante = Math.max(0, posEnCola - 1 + (habiaTareaEnCurso ? 1 : 0) - (mode === 'alma' ? cierresDelante : 0));
+  if (mode === 'alma' && cierresDelante > 0 && delante === 0) return '💬 Pensando... (primero se cierra un hilo anterior)';
   const encolada = habiaTareaEnCurso || posEnCola > 1;
   if (!encolada) {
     if (mode === 'cast') return '🎭 Casteando al agente...';
@@ -2551,7 +2627,7 @@ export function avisoDeDespacho({ habiaTareaEnCurso, posEnCola, mode }) {
   // porque hay otro cast, y decir «Antigravity está ocupado» daría la razón
   // equivocada.
   if (mode === 'cast') return `⏳ Ya hay un cast en curso. El tuyo queda en la posición #${posicion}.`;
-  if (mode === 'alma') return `⏳ Hay otra charla en curso. La tuya queda en la posición #${posicion}.`;
+  if (mode === 'alma') return `⏳ Hay otra charla en curso. La tuya queda en la posición #${delante + 1}.`;
   return `⏳ Antigravity está ocupado con otra tarea. Tu solicitud queda en la posición #${posicion}.`;
 }
 
@@ -3270,7 +3346,12 @@ export async function dispatchCharla(ctx, { clave, voz, texto, fresco = false, d
   // dispara el reloj va al carril `programado`, y bombear `alma` la dejaría
   // encolada para siempre en un carril que nadie consume.
   const carril = carrilDe(task);
+  // FEAT-237 D6a — Antes de cada turno, el cierre pendiente de esa alma que no esté en la cola ni en curso (un reinicio, un
+  // `/cancel` o un fallo que se reintenta): corre antes que este turno.
+  if (!programado) encolarCierresPendientes({ clave });
   const habiaTareaEnCurso = carriles[carril].enCurso !== null;
+  const esCierre = (t) => Boolean(t) && t.kind === 'cierre-alma';
+  const cierresDelante = getQueueSnapshot(carril).filter(esCierre).length + (esCierre(carriles[carril].enCurso) ? 1 : 0);
   const posEnCola = encolar(task);
   // FEAT-057 — Una tarjeta que ya no estaba en Por hacer: nada se encoló.
   if (posEnCola === null) return { ok: false };
@@ -3284,7 +3365,7 @@ export async function dispatchCharla(ctx, { clave, voz, texto, fresco = false, d
   // lleve el alma en vez de ir al workspace.
   if (!programado) setModoCharla(ref, clave);
   try {
-    const sent = await ctx.reply(avisoDeDespacho({ habiaTareaEnCurso, posEnCola, mode: 'alma' }));
+    const sent = await ctx.reply(avisoDeDespacho({ habiaTareaEnCurso, posEnCola, mode: 'alma', cierresDelante }));
     task.statusMessageId = sent?.message_id ?? null;
   } catch (err) {
     console.error(`[charla] No se pudo enviar el aviso inicial: ${redactSecrets(err.message)}`);
@@ -4929,6 +5010,7 @@ ${status.extraDirs.length > 0 ? `• *Directorios extra:* \`${status.extraDirs.j
     const que = (t) => {
       if (t.kind === 'cast') return `agente \`${t.agent}\``;
       if (t.kind === 'alma') return `charla con \`${t.voz}\``;
+      if (t.kind === 'cierre-alma') return 'cierre del hilo anterior de un alma';
       return `modo \`${t.mode}\``;
     };
     const lineas = [];
@@ -6243,6 +6325,7 @@ export function servirWeb({ armado, host, puerto, respaldo = 0, tokenFile = null
   publicarImagenes = publicarCambio;
   // FEAT-214 — Los eventos del taller (`taller.imagen` en `salud`, `taller.preparado` en el del alma).
   publicarTaller = (tema, tipo, datos) => almacenV2.publicar(tema, tipo, datos);
+  publicarMemoria = (clave) => almacenV2.publicar(`sujeto:${clave}`, 'memoria.cambio', { sujeto: clave });
   let avisarComfy = () => {};
   const comfyV2 = rolDaemon === 'nodo' ? null : comfyuiV2({ alCambiar: () => avisarComfy() });
   // FEAT-201 F0 S5 — La tabla de idempotencia, junto a api-v2.json. Sus extras (tid, idCliente, reintentoDe) viajan
@@ -7026,6 +7109,16 @@ async function main() {
       console.error(`[sondas] no se pudo comprobar la vigencia: ${redactSecrets(err?.message || String(err))}`);
     });
   }, 20_000).unref?.();
+
+  // FEAT-237 D6a — Los cierres que quedaron pendientes (un reinicio a mitad de uno, o antes de que corriera), diferidos como
+  // el barrido: no compiten con el arranque.
+  setTimeout(() => {
+    const n = encolarCierresPendientes();
+    if (n) {
+      console.log(`[almas] ${n} cierre(s) de hilo pendiente(s) en la cola.`);
+      runQueue('alma');
+    }
+  }, 15_000).unref?.();
 
   // FEAT-060 — El reloj. Arranca siempre: sin programaciones solo mira la hora.
   try {

@@ -38,6 +38,8 @@ const colas = { principal: [], cast: [], alma: [], programado: [] };
  * procedencia manda sobre la clase.
  */
 export function carrilDe(task) {
+  // FEAT-237 D6a — El cierre del hilo viejo de un alma va a su carril: nada escribe la memoria en paralelo.
+  if (task && task.kind === 'cierre-alma') return 'alma';
   if (task && task.programado) return 'programado';
   if (task && task.kind === 'cast') return 'cast';
   if (task && task.kind === 'alma') return 'alma';
@@ -66,6 +68,22 @@ export function enqueueTask(task) {
   const cola = colas[task.carril];
   cola.push(task);
   return cola.length;
+}
+
+/**
+ * FEAT-237 D6a — Como `enqueueTask`, pero al frente de la cola de su carril: el cierre del hilo viejo de un alma corre
+ * antes que el turno que ya esperaba. Devuelve 1.
+ */
+export function encolarAlFrente(task) {
+  task.enqueuedAt = new Date().toISOString();
+  task.carril = carrilDe(task);
+  colas[task.carril].unshift(task);
+  return 1;
+}
+
+/** FEAT-237 D6a — ¿Hay en la cola de ese carril alguna tarea que cumpla `pred`? */
+export function hayEnCola(carril, pred) {
+  return colaDe(carril).some((t) => pred(t));
 }
 
 /**

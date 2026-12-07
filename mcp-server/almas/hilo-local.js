@@ -222,4 +222,38 @@ function paraEnviar(mensajes, { delTurno = 0, ver = null, prioridad = null } = {
   });
 }
 
-module.exports = { RE_UUID, TOPE_HILO_TOKENS, A_LA_VISTA, MAX_A_LA_VISTA, rutaHilo, leerHilo, hiloVigente, agregarTurno, anotarTexto, conPartes, conVista, paraEnviar, enOrden, RECORDATORIO };
+/**
+ * FEAT-237 D10 — Los últimos `n` mensajes del hilo. `n` se redondea a par; si el hilo quedó impar (termina en un `user`),
+ * el recorte se corre uno para empezar igual en un `user`. Sin un `n` válido, o si no recorta nada, todos.
+ */
+function recortar(mensajes, n) {
+  const par = Number.isInteger(n) ? n - (n % 2) : 0;
+  if (!(par > 0 && par < mensajes.length)) return mensajes;
+  let desde = mensajes.length - par;
+  if (mensajes[desde] && mensajes[desde].role !== 'user') desde++;
+  return desde < mensajes.length ? mensajes.slice(desde) : mensajes;
+}
+
+/**
+ * FEAT-237 D10 — Cuántos mensajes del final entran en `presupuesto` tokens, estimados con la proporción del hilo
+ * (`prompt_tokens` sobre los caracteres guardados). Siempre par y al menos 2; `null` si entra entero.
+ */
+function ultimosQueEntran(h, presupuesto) {
+  const mensajes = (h && h.mensajes) || [];
+  const largo = (m) => String(m.content || '').length + (m.imagenes || []).reduce((s, i) => s + String(i.texto || '').length, 0);
+  const total = mensajes.reduce((s, m) => s + largo(m), 0);
+  const tokens = Number(h && h.cabecera && h.cabecera.prompt_tokens) || 0;
+  if (!total || tokens <= presupuesto) return null;
+  const porCaracter = tokens / total;
+  let suma = 0;
+  let n = 0;
+  for (let i = mensajes.length - 1; i >= 0; i--) {
+    suma += largo(mensajes[i]) * porCaracter;
+    if (suma > presupuesto && n >= 2) break;
+    n++;
+  }
+  n -= n % 2;
+  return n >= mensajes.length ? null : Math.max(2, n);
+}
+
+module.exports = { RE_UUID, TOPE_HILO_TOKENS, A_LA_VISTA, MAX_A_LA_VISTA, rutaHilo, leerHilo, hiloVigente, recortar, ultimosQueEntran, agregarTurno, anotarTexto, conPartes, conVista, paraEnviar, enOrden, RECORDATORIO };

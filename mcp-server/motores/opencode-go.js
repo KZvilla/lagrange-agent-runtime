@@ -104,7 +104,8 @@ function armar(pedido, { env = process.env, uuid = crypto.randomUUID, ahora = ne
   // FEAT-215 — `imagenes`: las del turno (`{ ruta, tipo, texto, url }`, de `ojos.delTurno`). `ver`: las del hilo que
   // siguen a la vista; sin ella, ninguna.
   // FEAT-236 (D2) — `prioridad`: las referidas del turno que están en el hilo (`[{ ruta, num }]`, de `charla.js`).
-  const { prompt, modelo, esfuerzo, hilo, aislado, clave = null, imagenes = [], ver = null, prioridad = null } = pedido;
+  // FEAT-237 D10 — `ultimos`: el cierre de un hilo enorme manda solo los últimos mensajes (par, para empezar en un `user`).
+  const { prompt, modelo, esfuerzo, hilo, aislado, clave = null, imagenes = [], ver = null, prioridad = null, ultimos = null } = pedido;
   if (!modelo) throw new Error('motor opencode-go: el pedido no trae modelo.');
   const bloqueado = modeloBloqueado(ID, modelo);
   if (bloqueado) throw new Error(`motor opencode-go: ${bloqueado}.`);
@@ -115,7 +116,7 @@ function armar(pedido, { env = process.env, uuid = crypto.randomUUID, ahora = ne
   const user = `[Hoy es ${fechaDeHoy(ahora)}]\n\n${String(prompt || '')}`;
   const messages = [
     { role: 'system', content: sistema },
-    ...hiloLocal.paraEnviar(previo ? previo.mensajes : [], { delTurno: imagenes.length, ver, prioridad }),
+    ...hiloLocal.paraEnviar(previo ? hiloLocal.recortar(previo.mensajes, ultimos) : [], { delTurno: imagenes.length, ver, prioridad }),
     // FEAT-234 (D1) — Con una imagen suya que vuelve (`vista`), el aviso le recuerda mirarla antes de contar cómo salió.
     { role: 'user', content: imagenes.length ? hiloLocal.conPartes(user, hiloLocal.enOrden(imagenes).map(({ ref }) => ref.url), { recordar: hiloLocal.conVista(imagenes) }) : user }
   ];
