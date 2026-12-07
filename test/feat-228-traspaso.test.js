@@ -1,5 +1,5 @@
 /**
- * FEAT-228 S1 — El fin de un hilo: el cierre con la nota de traspaso, dentro del primer turno del hilo nuevo, y lo que
+ * FEAT-228 S1 — El fin de un hilo: el cierre con la nota de traspaso (FEAT-237 D6a: después del primer turno del hilo nuevo), y lo que
  * llega a la tarea, al turno v2 y al pie de Telegram.
  *
  * Sin red, sin agy y sin ComfyUI: todo se inyecta. agy es el motor (sin hilo local): el cierre retoma el hilo viejo con
@@ -28,6 +28,7 @@ const hilos = require('../mcp-server/almas/hilos.js');
 const semilla = require('../mcp-server/almas/semilla.js');
 const charla = require('../mcp-server/almas/charla.js');
 const traspaso = require('../mcp-server/almas/traspaso.js');
+const cierre = require('../mcp-server/almas/cierre.js');
 const contexto = require('../mcp-server/almas/contexto.js');
 const contaminados = require('../mcp-server/almas/contaminados.js');
 const diario = require('../mcp-server/almas/diario.js');
@@ -112,100 +113,121 @@ async function main() {
     check('lo profundo se recorta antes que la nota', r2.includes('n'.repeat(traspaso.MAX_NOTA)) && r2.length <= contexto.TECHO, r2.length);
   });
 
-  await group('charlar: el cierre pedido, con nota', async () => {
+  // FEAT-237 D6a — El cierre ya no corre dentro del turno: queda pendiente y lo corre `cierre.correr` (en el bot, la tarea
+  // `cierre-alma`). La nota llega en el turno que sigue al cierre, aunque el hilo ya no sea nuevo.
+  const cerrar = (ejecutar, hilo, opciones = {}) => cierre.correr({ clave: 'alya', motor: 'antigravity', hilo, agyBin: 'agy', ejecutar, homeDir: home, opciones, contextoMotor: { leerKeyDeepseek: () => null, leerKeyGo: () => null } });
+  const NOTA_SIGUE = 'Dónde quedó el hilo anterior (nota tuya';
+
+  await group('charlar: el cierre pedido, después del turno, con nota', async () => {
     await hiloCon('conv-a', 2);
     hilos.olvidarHilo('alya');
-    const g = guion(['Quedamos en el faro: falta ver la #108.', 'Hola de nuevo.'], 'conv-b');
+    const g = guion(['Hola de nuevo.'], 'conv-b');
     const r = await turno(g, {}, '¿en qué quedamos?');
-    check('dos llamadas: el cierre y el turno', g.llamadas.length === 2, g.llamadas.length);
-    check('el cierre retoma el hilo viejo con el mensaje de cierre', g.llamadas[0].hilo === 'conv-a' && g.llamadas[0].prompt.includes(`${CIERRE} lo pidió el usuario`));
-    check('el cierre no lleva consigna del bloque ni herramientas', !g.llamadas[0].prompt.includes('<alma>') && !/buscar-web|leer-link/.test(g.llamadas[0].prompt));
-    check('el turno nace sin hilo y trae la nota', g.llamadas[1].hilo === null && g.llamadas[1].prompt.includes(SECCION) && g.llamadas[1].prompt.includes('falta ver la #108'));
-    check('hiloInfo: nuevo, pedido, con la nota', r.ok && r.hiloInfo && r.hiloInfo.nuevo && r.hiloInfo.motivo === 'pedido' && r.hiloInfo.nota === 'Quedamos en el faro: falta ver la #108.', JSON.stringify(r.hiloInfo));
-    const t = traspaso.leer('alya');
-    check('la nota queda usada con el hilo nuevo', t && t.hilo === 'conv-a' && t.usadaEn === 'conv-b');
+    check('el turno responde enseguida: una sola llamada, sin hilo', g.llamadas.length === 1 && g.llamadas[0].hilo === null, g.llamadas.length);
+    check('hiloInfo: nuevo, pedido, sin nota todavía', r.ok && r.hiloInfo && r.hiloInfo.nuevo && r.hiloInfo.motivo === 'pedido' && !r.hiloInfo.nota && !r.hiloInfo.sinNota, JSON.stringify(r.hiloInfo));
+    check('el cierre queda pendiente, con el hilo viejo', r.cierrePendiente && r.cierrePendiente.hilo === 'conv-a' && hilos.cierrePendienteDe('alya')?.hilo === 'conv-a' && hilos.cierrePendienteDe('alya').motivo === 'pedido');
+    const gc = guion(['Quedamos en el faro: falta ver la #108.']);
+    const c = await cerrar(gc, 'conv-a');
+    check('el cierre retoma el hilo viejo con el mensaje de cierre', gc.llamadas.length === 1 && gc.llamadas[0].hilo === 'conv-a' && gc.llamadas[0].prompt.includes(`${CIERRE} lo pidió el usuario`));
+    check('el cierre lleva la memoria y el bloque, sin herramientas', gc.llamadas[0].prompt.includes('Tu memoria:') && gc.llamadas[0].prompt.includes('<alma>') && !/buscar-web|leer-link/.test(gc.llamadas[0].prompt));
+    check('deja la nota y borra el pendiente', c.estado === 'nota' && traspaso.leer('alya')?.texto === 'Quedamos en el faro: falta ver la #108.' && hilos.cierrePendienteDe('alya') === null, JSON.stringify(c));
     check('el diario anota el traspaso, que no es conversación', diario.ultimas('alya', 50).some((e) => e.tipo === 'traspaso' && e.hilo === 'conv-a' && e.largo > 0));
+    const otra = guion(['no debería']);
+    check('un cierre cuyo pendiente ya se borró no hace nada', (await cerrar(otra, 'conv-a')).estado === 'sin-pendiente' && otra.llamadas.length === 0);
     const g2 = guion(['sigo'], 'conv-b');
     const r2 = await turno(g2, {}, 'dale');
-    check('el turno siguiente continúa: una llamada, sin hiloInfo', g2.llamadas.length === 1 && g2.llamadas[0].hilo === 'conv-b' && r2.hiloInfo === null);
+    check('el turno siguiente continúa y trae la nota', g2.llamadas.length === 1 && g2.llamadas[0].hilo === 'conv-b' && g2.llamadas[0].prompt.includes(NOTA_SIGUE) && g2.llamadas[0].prompt.includes('falta ver la #108') && r2.hiloInfo === null);
+    check('la nota queda usada con el hilo que sigue', traspaso.leer('alya').usadaEn === 'conv-b');
+    const g3 = guion(['otra'], 'conv-b');
+    await turno(g3, {}, '¿y?');
+    check('no se repite en el turno siguiente', !g3.llamadas[0].prompt.includes(NOTA_SIGUE));
   });
 
   await group('charlar: cuando no hay cierre', async () => {
-    // «nada»
+    // «nada»: conv-b tiene 3 turnos.
     hilos.olvidarHilo('alya');
-    let g = guion(['nada', 'Hola.'], 'conv-c');
+    let g = guion(['Hola.'], 'conv-c');
     let r = await turno(g);
-    check('«nada»: sin sección y sinNota nada', g.llamadas.length === 2 && !g.llamadas[1].prompt.includes(SECCION) && r.hiloInfo.sinNota === 'nada', JSON.stringify(r.hiloInfo));
+    let c = await cerrar(guion(['nada']), 'conv-b');
+    check('«nada»: sin nota, y el pendiente se borra', c.estado === 'nada' && traspaso.leer('alya')?.hilo !== 'conv-b' && hilos.cierrePendienteDe('alya') === null, JSON.stringify(c));
+    check('«nada» queda en el diario', diario.ultimas('alya', 50).some((e) => e.tipo === 'traspaso' && e.hilo === 'conv-b' && e.sinNota === 'nada'));
     // corto: conv-c tiene un solo turno de conversación
     hilos.olvidarHilo('alya');
     g = guion(['Hola.'], 'conv-d');
     r = await turno(g);
-    check('un hilo de 1 turno: sin cierre (corto)', g.llamadas.length === 1 && r.hiloInfo.sinNota === 'corto', JSON.stringify(r.hiloInfo));
+    check('un hilo de 1 turno: sin cierre (corto)', g.llamadas.length === 1 && r.hiloInfo.sinNota === 'corto' && !r.cierrePendiente, JSON.stringify(r.hiloInfo));
     // contaminado
     await hiloCon('conv-d', 2);
     contaminados.marcar('alya', 'conv-d', { motivo: 'web', tokens: [], fuentes: [] });
     hilos.olvidarHilo('alya');
     g = guion(['Hola.'], 'conv-e');
     r = await turno(g);
-    check('un hilo contaminado: sin cierre', g.llamadas.length === 1 && r.hiloInfo.sinNota === 'contaminado', JSON.stringify(r.hiloInfo));
+    check('un hilo contaminado: sin cierre', g.llamadas.length === 1 && r.hiloInfo.sinNota === 'contaminado' && !r.cierrePendiente, JSON.stringify(r.hiloInfo));
     // apagado
     await hiloCon('conv-e', 2);
     hilos.olvidarHilo('alya');
     g = guion(['Hola.'], 'conv-f');
     r = await turno(g, { traspaso: false });
-    check('con la opción apagada: sin cierre', g.llamadas.length === 1 && r.hiloInfo.sinNota === 'apagado' && r.hiloInfo.motivo === 'pedido', JSON.stringify(r.hiloInfo));
+    check('con la opción apagada: sin cierre', g.llamadas.length === 1 && r.hiloInfo.sinNota === 'apagado' && r.hiloInfo.motivo === 'pedido' && !r.cierrePendiente, JSON.stringify(r.hiloInfo));
     // lo programado y lo fresco
     await hiloCon('conv-f', 2);
     hilos.olvidarHilo('alya');
     g = guion(['Hecho.'], 'conv-g');
     r = await turno(g, { aislado: true, fresco: true });
-    check('un turno programado no cierra ni recibe nota', g.llamadas.length === 1 && r.hiloInfo === null && hilos.cerradoDe('alya')?.hilo === 'conv-f');
+    check('un turno programado no cierra ni recibe nota', g.llamadas.length === 1 && r.hiloInfo === null && hilos.cerradoDe('alya')?.hilo === 'conv-f' && hilos.cierrePendienteDe('alya') === null);
   });
 
   await group('charlar: la ventana y el fallo', async () => {
-    // conv-f sigue cerrado por el pedido: lo cierra el próximo turno de usuario, pero el cierre se cae.
-    let g = guion([null, 'Hola.'], 'conv-h');
+    // conv-f sigue cerrado por el pedido: el próximo turno de usuario deja su cierre pendiente, y el cierre se cae dos veces.
+    let g = guion(['Hola.'], 'conv-h');
     let r = await turno(g);
-    check('si el cierre falla, el turno sigue sin nota', g.llamadas.length === 2 && r.ok && r.hiloInfo.sinNota === 'fallo', JSON.stringify(r.hiloInfo));
+    check('el turno sale y el cierre queda pendiente', r.ok && hilos.cierrePendienteDe('alya')?.hilo === 'conv-f');
+    let c = await cerrar(guion([null]), 'conv-f');
+    check('el primer fallo deja un reintento', c.estado === 'reintento' && hilos.cierrePendienteDe('alya')?.intentos === 1, JSON.stringify(c));
+    const antes = diario.ultimas('alya', 200).filter((e) => e.tipo === 'traspaso' && e.sinNota === 'fallo').length;
+    c = await cerrar(guion([null]), 'conv-f');
+    check('el segundo queda en el diario y borra el pendiente', c.estado === 'fallo' && hilos.cierrePendienteDe('alya') === null && diario.ultimas('alya', 200).filter((e) => e.tipo === 'traspaso' && e.sinNota === 'fallo').length === antes + 1, JSON.stringify(c));
     // La ventana: conv-h con 2 turnos y su último turno hace 7 h.
     await hiloCon('conv-h', 1);
     const ruta = hilos.rutaEstado();
     const estado = JSON.parse(fs.readFileSync(ruta, 'utf8'));
     estado.almas.alya.ultimo_turno = new Date(Date.now() - 7 * 3600e3).toISOString();
     fs.writeFileSync(ruta, JSON.stringify(estado));
-    g = guion(['Veníamos con la ventana.', 'Hola.'], 'conv-i');
+    g = guion(['Hola.'], 'conv-i');
     r = await turno(g);
-    check('pasadas 6 h: cierra el hilo viejo por la ventana', g.llamadas.length === 2 && g.llamadas[0].hilo === 'conv-h' && g.llamadas[0].prompt.includes('pasaron 6 horas sin charla') && r.hiloInfo.motivo === 'ventana' && r.hiloInfo.nota === 'Veníamos con la ventana.', JSON.stringify(r.hiloInfo));
+    check('pasadas 6 h: hilo nuevo por la ventana, con el cierre pendiente', g.llamadas.length === 1 && r.hiloInfo.motivo === 'ventana' && hilos.cierrePendienteDe('alya')?.hilo === 'conv-h' && hilos.cierrePendienteDe('alya').motivo === 'ventana', JSON.stringify(r.hiloInfo));
+    const gc = guion(['Veníamos con la ventana.']);
+    c = await cerrar(gc, 'conv-h');
+    check('el cierre dice el motivo de la ventana', c.estado === 'nota' && gc.llamadas[0].hilo === 'conv-h' && gc.llamadas[0].prompt.includes('pasaron 6 horas sin charla'));
   });
 
-  await group('charlar: una nota sin usar entra después, sin otro cierre', async () => {
-    await hiloCon('conv-i', 2);
+  await group('charlar: una nota sin usar entra al nacer, y un turno que no sale no guarda el pendiente', async () => {
+    // La nota de conv-h está sin usar: entra en el próximo hilo que nazca.
     hilos.olvidarHilo('alya');
-    // El cierre sale, y el turno se cae antes de tener hilo: la nota queda sin usar.
-    let g = guion(['Nota pendiente.', null], 'conv-j');
+    let g = guion(['Hola.'], 'conv-j');
     let r = await turno(g);
-    check('el turno falló', !r.ok && traspaso.vigente('alya')?.texto === 'Nota pendiente.');
-    g = guion(['Hola.'], 'conv-j');
-    r = await turno(g);
-    check('el reintento no vuelve a cerrar y trae la nota', g.llamadas.length === 1 && g.llamadas[0].prompt.includes('Nota pendiente.') && r.hiloInfo.nota === 'Nota pendiente.', JSON.stringify(r.hiloInfo));
+    check('la nota vigente entra al nacer', g.llamadas[0].prompt.includes(SECCION) && r.hiloInfo.nota === 'Veníamos con la ventana.', JSON.stringify(r.hiloInfo));
     check('y queda usada', traspaso.leer('alya').usadaEn === 'conv-j');
-  });
-
-  await group('charlar: cancelado durante el cierre', async () => {
+    // conv-j con 2 turnos; «hilo nuevo» y el turno se cae antes de tener hilo: el pendiente no se guarda.
     await hiloCon('conv-j', 1);
     hilos.olvidarHilo('alya');
+    g = guion([null], 'conv-k');
+    r = await turno(g);
+    check('el turno falló sin hilo: no hay pendiente y el viejo sigue cerrado', !r.ok && hilos.cierrePendienteDe('alya') === null && hilos.cerradoDe('alya')?.hilo === 'conv-j');
+    g = guion(['Hola.'], 'conv-k');
+    r = await turno(g);
+    check('el próximo turno lo deja pendiente', r.ok && hilos.cierrePendienteDe('alya')?.hilo === 'conv-j');
+  });
+
+  await group('cierre: cancelado', async () => {
+    const llamadas = [];
+    const cancelada = async () => { llamadas.push(1); return { success: false, cancelled: true, data: null, error: 'cancelado' }; };
     const antes = diario.ultimas('alya', 200).filter((e) => e.tipo === 'traspaso').length;
-    const g = async (args) => {
-      g.n = (g.n || 0) + 1;
-      return { success: false, cancelled: true, data: null, error: 'cancelado' };
-    };
-    const r = await turno(g);
-    check('el turno termina ahí: una sola llamada, cancelado', g.n === 1 && !r.ok && r.cancelled === true, JSON.stringify({ n: g.n, ok: r.ok, cancelled: r.cancelled }));
-    check('no anota un fallo en el diario', diario.ultimas('alya', 200).filter((e) => e.tipo === 'traspaso').length === antes);
-    check('el hilo viejo sigue cerrado para el próximo turno', hilos.cerradoDe('alya')?.hilo === 'conv-j' && traspaso.leer('alya')?.hilo !== 'conv-j');
-    const g2 = guion(['Lo de la cancelación.', 'Hola.'], 'conv-k');
-    const r2 = await turno(g2);
-    check('el próximo turno cierra y trae la nota', g2.llamadas.length === 2 && g2.llamadas[0].hilo === 'conv-j' && r2.hiloInfo.nota === 'Lo de la cancelación.', JSON.stringify(r2.hiloInfo));
+    let c = await cerrar(cancelada, 'conv-j');
+    check('cancelado: queda un reintento, sin anotar un fallo', c.estado === 'reintento' && c.cancelado === true && hilos.cierrePendienteDe('alya')?.intentos === 1 && diario.ultimas('alya', 200).filter((e) => e.tipo === 'traspaso').length === antes, JSON.stringify(c));
+    const nadie = guion(['no']);
+    c = await cerrar(nadie, 'conv-j', { cancelado: () => true });
+    check('un /cancel antes de llamar no llama al motor', nadie.llamadas.length === 0 && c.estado === 'fallo' && hilos.cierrePendienteDe('alya') === null, JSON.stringify(c));
   });
 
   // Otra alma, en OpenCode Go (hilo local), para el tope, el respaldo y el cambio de motor.
@@ -226,10 +248,12 @@ async function main() {
     };
     const textoDe = (m) => (Array.isArray(m.content) ? m.content.filter((p) => p.type === 'text').map((p) => p.text).join('\n') : String(m.content));
     const todo = (c) => c.messages.map(textoDe).join('\n');
+    const contextoDe = ({ config = ROLES, key = true } = {}) => ({ config, leerKeyOpencodeGo: () => (key ? { key: 'k' } : null), modelosServidos: async () => null, cupoSinEsperar: () => null, leerKeyGo: () => null, leerKeyDeepseek: () => null, fallback: { cuotaHasta: () => 0, abrirVentana: () => {} } });
     const turnoNika = ({ ejecutar = guion(['agy']), go = crearGo(['go']), config = ROLES, key = true, texto = 'hola' } = {}) => charla.charlar({
       clave: 'nika', texto, agyBin: 'agy', ejecutar, ejecutarOpencodeGo: go, homeDir: home, opciones: { fresco: false }, registrarUso: (u) => usos.push(u),
-      contextoMotor: { config, leerKeyOpencodeGo: () => (key ? { key: 'k' } : null), modelosServidos: async () => null, cupoSinEsperar: () => null, leerKeyGo: () => null, leerKeyDeepseek: () => null, fallback: { cuotaHasta: () => 0, abrirVentana: () => {} } }
+      contextoMotor: contextoDe({ config, key })
     });
+    const cerrarNika = (go, hilo) => cierre.correr({ clave: 'nika', motor: 'opencode-go', hilo, agyBin: 'agy', ejecutar: guion(['agy']), ejecutarOpencodeGo: go, homeDir: home, registrarUso: (u) => usos.push(u), contextoMotor: contextoDe() });
 
     // Respaldo: un hilo de agy con 2 turnos, «hilo nuevo», y el turno va a Go sin key → cae a agy, que no cierra.
     for (const k of [0, 1]) await turnoNika({ ejecutar: guion([`agy ${k}`], 'nika-agy'), config: null });
@@ -237,12 +261,12 @@ async function main() {
     let g = guion(['Hola desde agy.'], 'nika-agy-2');
     let r = await turnoNika({ ejecutar: g, key: false });
     check('un turno de respaldo (Go → agy) no cierra el hilo viejo de agy', r.ok && r.motor === 'antigravity' && r.fallback && g.llamadas.length === 1 && g.llamadas[0].hilo === null, JSON.stringify({ ok: r.ok, motor: r.motor, n: g.llamadas.length }));
-    check('…y dice por qué no hay nota: respaldo', r.hiloInfo && r.hiloInfo.motivo === 'pedido' && r.hiloInfo.sinNota === 'respaldo', JSON.stringify(r.hiloInfo));
+    check('…ni deja un pendiente, y dice por qué no hay nota: respaldo', !r.cierrePendiente && hilos.cierresPendientes().every((p) => p.clave !== 'nika') && r.hiloInfo && r.hiloInfo.motivo === 'pedido' && r.hiloInfo.sinNota === 'respaldo', JSON.stringify(r.hiloInfo));
 
     // Cambio de motor: Go no tenía hilo; nace uno y no cierra el de agy.
     let go = crearGo(['Hola desde Go.']);
     r = await turnoNika({ go });
-    check('un hilo que nace en otro motor: motivo motor, sin cierre', r.ok && r.motor === 'opencode-go' && go.cuerpos.length === 1 && r.hiloInfo && r.hiloInfo.motivo === 'motor' && !r.hiloInfo.sinNota, JSON.stringify(r.hiloInfo));
+    check('un hilo que nace en otro motor: motivo motor, sin cierre', r.ok && r.motor === 'opencode-go' && go.cuerpos.length === 1 && r.hiloInfo && r.hiloInfo.motivo === 'motor' && !r.hiloInfo.sinNota && !r.cierrePendiente, JSON.stringify(r.hiloInfo));
     const hiloGo = hilos.hiloDe('nika', { motor: 'opencode-go' });
     await turnoNika({ go: crearGo(['Sigo en Go.']) });
     check('el hilo de Go continúa', hilos.hiloDe('nika', { motor: 'opencode-go' }) === hiloGo && hiloLocal.leerHilo('nika', hiloGo).mensajes.length === 4);
@@ -253,14 +277,19 @@ async function main() {
     lineas[0] = JSON.stringify({ ...JSON.parse(lineas[0]), prompt_tokens: hiloLocal.TOPE_HILO_TOKENS + 1 });
     fs.writeFileSync(rutaGo, `${lineas.join('\n')}\n`);
     usos.length = 0;
-    go = crearGo(['Nos llenamos hablando del faro.', 'Hola, hilo nuevo.']);
+    go = crearGo(['Hola, hilo nuevo.']);
     r = await turnoNika({ go });
-    check('pasado el tope: dos llamadas, el cierre sobre el hilo lleno', go.cuerpos.length === 2 && go.cuerpos[0].hilo === hiloGo && todo(go.cuerpos[0]).includes('el hilo se llenó') && todo(go.cuerpos[0]).includes('Sigo en Go.'), JSON.stringify(go.cuerpos.map((c) => c.hilo)));
-    check('el cierre no se guarda en el hilo lleno', hiloLocal.leerHilo('nika', hiloGo).mensajes.length === 4);
     const hiloNuevo = hilos.hiloDe('nika', { motor: 'opencode-go' });
-    check('el turno nace en un hilo local nuevo, con la nota', hiloNuevo && hiloNuevo !== hiloGo && go.cuerpos[1].hilo === hiloNuevo && todo(go.cuerpos[1]).includes(SECCION) && todo(go.cuerpos[1]).includes('Nos llenamos hablando del faro.'));
-    check('hiloInfo: tope, con la nota', r.hiloInfo && r.hiloInfo.motivo === 'tope' && r.hiloInfo.nota === 'Nos llenamos hablando del faro.', JSON.stringify(r.hiloInfo));
+    check('pasado el tope: una llamada, en un hilo local nuevo', go.cuerpos.length === 1 && hiloNuevo && hiloNuevo !== hiloGo && go.cuerpos[0].hilo === hiloNuevo && r.hiloInfo && r.hiloInfo.motivo === 'tope', JSON.stringify(r.hiloInfo));
+    check('el cierre del hilo lleno queda pendiente en Go', hilos.cierrePendienteDe('nika', { motor: 'opencode-go' })?.hilo === hiloGo && hilos.cierrePendienteDe('nika', { motor: 'opencode-go' }).motivo === 'tope');
+    const gc = crearGo(['Nos llenamos hablando del faro.']);
+    const c = await cerrarNika(gc, hiloGo);
+    check('el cierre va sobre el hilo lleno', c.estado === 'nota' && gc.cuerpos.length === 1 && gc.cuerpos[0].hilo === hiloGo && todo(gc.cuerpos[0]).includes('el hilo se llenó') && todo(gc.cuerpos[0]).includes('Sigo en Go.'), JSON.stringify(c));
+    check('el cierre no se guarda en el hilo lleno', hiloLocal.leerHilo('nika', hiloGo).mensajes.length === 4);
     check('el uso del cierre: rol traspaso:nika, en Go, sobre el hilo viejo', usos.some((u) => u.rol === 'traspaso:nika' && u.motor === 'opencode-go' && u.conversationId === hiloGo && !u.error), JSON.stringify(usos.map((u) => [u.rol, u.motor])));
+    go = crearGo(['Seguimos.']);
+    await turnoNika({ go });
+    check('el turno siguiente, en el hilo nuevo, trae la nota', go.cuerpos[0].hilo === hiloNuevo && todo(go.cuerpos[0]).includes(NOTA_SIGUE) && todo(go.cuerpos[0]).includes('Nos llenamos hablando del faro.'));
   });
 
   await group('la tarea, el turno v2, el contrato y el pie', async () => {

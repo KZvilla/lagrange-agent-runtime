@@ -94,7 +94,8 @@ function esfuerzoDe(modelo, pedido) {
  */
 function armar(pedido, { env = process.env, uuid = crypto.randomUUID, ahora = new Date() } = {}) {
   validarPedido(pedido);
-  const { prompt, modelo, esfuerzo, hilo, aislado, clave = null } = pedido;
+  // FEAT-237 D10 — `ultimos`: el cierre de un hilo enorme manda solo los últimos mensajes.
+  const { prompt, modelo, esfuerzo, hilo, aislado, clave = null, ultimos = null } = pedido;
   if (!modelo) throw new Error('motor deepseek: el pedido no trae modelo.');
   const bloqueado = modeloBloqueado(ID, modelo);
   if (bloqueado) throw new Error(`motor deepseek: ${bloqueado}.`);
@@ -103,7 +104,7 @@ function armar(pedido, { env = process.env, uuid = crypto.randomUUID, ahora = ne
   const previo = hilo && !aislado ? hiloLocal.leerHilo(clave, hilo, env) : null;
   const sistema = typeof pedido.sistema === 'string' && pedido.sistema.trim() ? pedido.sistema : agente.vozDelAlma();
   const user = `[Hoy es ${fechaDeHoy(ahora)}]\n\n${String(prompt || '')}`;
-  const messages = [{ role: 'system', content: sistema }, ...hiloLocal.paraEnviar(previo ? previo.mensajes : []), { role: 'user', content: user }];
+  const messages = [{ role: 'system', content: sistema }, ...hiloLocal.paraEnviar(previo ? hiloLocal.recortar(previo.mensajes, ultimos) : []), { role: 'user', content: user }];
 
   const cuerpo = {
     model: modelo,
