@@ -725,6 +725,10 @@ async function charlar({
     // hilo. Una búsqueda por turno: un reintento o el respaldo reusan la misma. La segunda pasada no busca.
     const modoBusqueda = turno ? null : (hilo ? 'medio' : 'nacer');
     const busqueda = await buscarDelTurno(modoBusqueda, hilo, claveHilo);
+    // Auditoría S1 R2 (K1) — Cancelado mientras buscaba: el turno termina ahí, sin armar el prompt.
+    if (cancelado() || (opciones.signal && opciones.signal.aborted)) {
+      return { resultado: { ok: false, cancelado: true, error: 'Charla cancelada.' }, pedido: { modelo, esfuerzo }, hilo: null, hiloNuevo: null, duracion: 0, cuenta, busqueda: { resultados: [], omitidas: [] }, claveHilo, memoriaVista: null, imagenes: [], comoLoVio: null };
+    }
     const profundos = modoBusqueda === 'nacer' ? busqueda.resultados : [];
     const delArchivo = modoBusqueda === 'medio' ? bloqueDelArchivo(contexto.lineasDelArchivo(clave, busqueda.resultados, env)) : '';
     // FEAT-210 §2.1 — Las vistas pendientes de este hilo, una sola vez por turno (se reusan en un reintento o en el

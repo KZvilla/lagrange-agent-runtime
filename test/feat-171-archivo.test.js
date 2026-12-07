@@ -155,7 +155,7 @@ async function main() {
     check('y está en el archivo', archivo.leer('alya', { env }).some((e) => e.id === x.archivado));
     const dos = charla.registrarRechazosPorTope('alya', [{ motivo: 'tope', texto: 'uno' }, { motivo: 'tope', texto: 'dos' }, { motivo: 'orden' }], { compartido: true, env, ahora: () => 1000 });
     check('el alta manual también: compartido, ids distintos, otros motivos intactos', dos[0].archivado === `tu${(1000).toString(36)}` && dos[1].archivado === `tu${(1001).toString(36)}` && !dos[2].archivado, JSON.stringify(dos));
-    check('y van a archivo-usuario.md', archivo.leer(null, { compartido: true, env }).length === 2);
+    check('y van al archivo compartido (_archivo-usuario/)', archivo.leer(null, { compartido: true, env }).length === 2);
   });
 
   await group('olvidar borra también del archivo', async () => {

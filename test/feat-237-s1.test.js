@@ -367,6 +367,12 @@ async function main() {
     const espia = buscadorEspia(() => []);
     await charla.charlar({ clave: 'alya', texto: '¿te acordás del mate amargo?', agyBin: 'agy', ejecutar: guionAgy(['Sí.']), homeDir: home, env, opciones: { fresco: true, signal: vivo.signal }, buscador: espia });
     check('la charla le pasa su señal al buscador', espia.llamadas.length && espia.llamadas.every((a) => a.signal === vivo.signal));
+    // K1 — Cancelado mientras buscaba: no se llama al motor.
+    const corta = new AbortController();
+    const motor = guionAgy(['No debería.']);
+    const espiaCorta = { buscarEnArchivo: async () => { corta.abort(); return { ok: true, resultados: [], omitidas: [], metodo: 'nada', error: 'cancelado' }; } };
+    const cancelada = await charla.charlar({ clave: 'alya', texto: '¿te acordás del mate amargo?', agyBin: 'agy', ejecutar: motor, homeDir: home, env, opciones: { fresco: true, signal: corta.signal }, buscador: espiaCorta });
+    check('un /cancel durante la búsqueda corta el turno sin llamar al motor', !motor.llamadas.length && cancelada && cancelada.ok === false && cancelada.cancelled === true, JSON.stringify(cancelada && { ok: cancelada.ok, cancelled: cancelada.cancelled, motivo: cancelada.motivo }));
   });
 
   await group('J4: lo que mostró un buscar: explícito cuenta como visto', async () => {
