@@ -371,7 +371,7 @@ async function main() {
     const corta = new AbortController();
     const motor = guionAgy(['No debería.']);
     const espiaCorta = { buscarEnArchivo: async () => { corta.abort(); return { ok: true, resultados: [], omitidas: [], metodo: 'nada', error: 'cancelado' }; } };
-    const cancelada = await charla.charlar({ clave: 'alya', texto: '¿te acordás del mate amargo?', agyBin: 'agy', ejecutar: motor, homeDir: home, env, opciones: { fresco: true, signal: corta.signal }, buscador: espiaCorta });
+    const cancelada = await charla.charlar({ clave: 'alya', texto: '¿te acordás del mate amargo?', agyBin: 'agy', ejecutar: motor, homeDir: home, env, opciones: { fresco: true, signal: corta.signal, cancelado: () => corta.signal.aborted }, buscador: espiaCorta });
     check('un /cancel durante la búsqueda corta el turno sin llamar al motor', !motor.llamadas.length && cancelada && cancelada.ok === false && cancelada.cancelled === true, JSON.stringify(cancelada && { ok: cancelada.ok, cancelled: cancelada.cancelled, motivo: cancelada.motivo }));
   });
 

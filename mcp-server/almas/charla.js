@@ -725,8 +725,9 @@ async function charlar({
     // hilo. Una búsqueda por turno: un reintento o el respaldo reusan la misma. La segunda pasada no busca.
     const modoBusqueda = turno ? null : (hilo ? 'medio' : 'nacer');
     const busqueda = await buscarDelTurno(modoBusqueda, hilo, claveHilo);
-    // Auditoría S1 R2 (K1) — Cancelado mientras buscaba: el turno termina ahí, sin armar el prompt.
-    if (cancelado() || (opciones.signal && opciones.signal.aborted)) {
+    // Auditoría S1 R2 (K1) — Cancelado mientras buscaba: el turno termina ahí, sin armar el prompt. Como los otros
+    // cortes, mira `cancelado()`: la señal sola también corta una visión colgada, y ahí el turno sigue con el mediador.
+    if (cancelado()) {
       return { resultado: { ok: false, cancelado: true, error: 'Charla cancelada.' }, pedido: { modelo, esfuerzo }, hilo: null, hiloNuevo: null, duracion: 0, cuenta, busqueda: { resultados: [], omitidas: [] }, claveHilo, memoriaVista: null, imagenes: [], comoLoVio: null };
     }
     const profundos = modoBusqueda === 'nacer' ? busqueda.resultados : [];
