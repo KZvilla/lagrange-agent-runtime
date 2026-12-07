@@ -149,7 +149,7 @@ function volcadorDeTramos({ clave, streamId, estado, env = process.env }) {
 /**
  * Al cerrar la charla: qué se vuelca y si hay que lanzar el consolidador. `{ lanzar, archivo }`.
  * Sin tramos, como siempre: hacen falta `MIN_TURNOS_USUARIO` turnos del usuario. FEAT-237 D6b — Con tramos ya volcados,
- * lo que quedó se vuelca como el último tramo si el usuario dijo algo, y se lanza igual: los anteriores esperan.
+ * lo que quedó se vuelca como el último tramo (cualquier turno), y se lanza igual: los anteriores esperan.
  */
 function volcarAlCerrar({ clave, streamId, transcripcion, tramos = 0 }, env = process.env) {
   const usuario = cuentaTurnosUsuario(transcripcion);
@@ -157,7 +157,8 @@ function volcarAlCerrar({ clave, streamId, transcripcion, tramos = 0 }, env = pr
     if (usuario < MIN_TURNOS_USUARIO) return { lanzar: false, archivo: null };
     return { lanzar: true, archivo: volcar({ clave, streamId, turnos: transcripcion }, env) };
   }
-  return { lanzar: true, archivo: usuario > 0 ? volcar({ clave, streamId, turnos: transcripcion, tramo: tramos + 1 }, env) : null };
+  // R1 N2 — Cualquier turno: si el tope cortó justo después del último del usuario, la respuesta del alma va sola.
+  return { lanzar: true, archivo: (transcripcion || []).length ? volcar({ clave, streamId, turnos: transcripcion, tramo: tramos + 1 }, env) : null };
 }
 
 // ==============================================================================
@@ -470,18 +471,30 @@ async function procesarTomado(tomado, {
 function tieneTramoAnterior(archivo, env) {
   const datos = leerPendiente(archivo);
   if (!datos || !esTramo(datos.tramo) || datos.tramo === 1) return false;
+  // R1 N1 — Por el nombre, no por el contenido: un rename es atómico, así que el listado ve el tramo anterior con uno de
+  // sus dos nombres (`.json` o `.json.tomado`). Leerlo podía fallar en medio de un `tomar`/`devolver` de otro proceso, y
+  // eso lo daba por inexistente. Si no se puede leer, cuenta como anterior (falla cerrado); si se lee, tiene que ser de
+  // la misma alma.
+  const id = String(datos.streamId).replace(/[^a-zA-Z0-9_-]/g, '');
   return listarArchivos(env).some((otro) => {
-    if (otro === archivo) return false;
+    const m = /^(.*)-t(\d{3})\.json(?:\.tomado)?$/.exec(path.basename(otro));
+    if (!m || m[1] !== id || Number(m[2]) >= datos.tramo) return false;
     const d = leerPendiente(otro);
-    return Boolean(d) && d.clave === datos.clave && String(d.streamId) === String(datos.streamId) && esTramo(d.tramo) && d.tramo < datos.tramo;
+    return !d || d.clave === datos.clave;
   });
 }
 
 /** Toma un pendiente y lo procesa. `null` si no se pudo tomar (ya es de otro, o espera a un tramo anterior). */
 async function consolidarPendiente(archivo, opciones = {}) {
-  if (tieneTramoAnterior(archivo, opciones.env || process.env)) return null;
+  const env = opciones.env || process.env;
+  if (tieneTramoAnterior(archivo, env)) return null;
   const tomado = tomar(archivo);
   if (!tomado) return null;
+  // R1 N1 — Otra vez, ya con el tramo tomado: si mientras tanto apareció uno anterior (lo devolvió otro proceso), espera.
+  if (tieneTramoAnterior(tomado, env)) {
+    devolver(tomado);
+    return null;
+  }
   return procesarTomado(tomado, opciones);
 }
 

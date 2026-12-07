@@ -321,8 +321,11 @@ async function main() {
     check('sin tramos y con poco, como siempre: nada', consolidar.volcarAlCerrar({ clave: 'alya', streamId: 'vs_c1', transcripcion: corto }, env).lanzar === false);
     const r = consolidar.volcarAlCerrar({ clave: 'alya', streamId: 'vs_c2', transcripcion: corto, tramos: 2 }, env);
     check('con tramos, el resto va como tramo 3 aunque sea corto', r.lanzar && path.basename(r.archivo) === 'vs_c2-t003.json');
+    // R1 N2 — La respuesta del alma que quedó sola después del tope también va.
     const r2 = consolidar.volcarAlCerrar({ clave: 'alya', streamId: 'vs_c3', transcripcion: [{ rol: 'alma', texto: 'chau' }], tramos: 1 }, env);
-    check('sin nada del usuario no vuelca, pero lanza igual', r2.lanzar && r2.archivo === null && !fs.existsSync(path.join(DIR, 'vs_c3-t002.json')));
+    check('la respuesta del alma sola va como último tramo', r2.lanzar && r2.archivo && path.basename(r2.archivo) === 'vs_c3-t002.json');
+    const r2b = consolidar.volcarAlCerrar({ clave: 'alya', streamId: 'vs_c3b', transcripcion: [], tramos: 1 }, env);
+    check('sin nada, no vuelca pero lanza igual', r2b.lanzar && r2b.archivo === null);
     const r3 = consolidar.volcarAlCerrar({ clave: 'alya', streamId: 'vs_c4', transcripcion: TURNOS }, env);
     check('sin tramos, el pendiente de siempre', r3.lanzar && path.basename(r3.archivo) === 'vs_c4.json');
   });
@@ -394,6 +397,27 @@ async function main() {
     const agy = porTramo({});
     await correr(agy);
     check('el 2 espera', agy.llamadas.length === 0 && fs.existsSync(path.join(DIR, 'vs_otro-t002.json')));
+    // R1 N4 — Un `.tomado` abandonado (más de 10 min) vuelve a la cola y los dos salen en orden.
+    const viejo = new Date(Date.now() - consolidar.TOMADO_MS - 60_000);
+    fs.utimesSync(`${t1}${consolidar.SUFIJO_TOMADO}`, viejo, viejo);
+    const agy2 = porTramo({});
+    await correr(agy2);
+    check('el abandonado se recupera y salen en orden', agy2.llamadas.map((l) => l.n).join(',') === '1,2' && fs.readdirSync(DIR).filter((f) => f.includes('vs_otro')).length === 0, agy2.llamadas.map((l) => l.n).join(','));
+    // R1 N1 — Un tramo anterior que no se puede leer (otro proceso lo está renombrando) cuenta como anterior.
+    limpiarDir();
+    tramo('vs_ilegible', 2);
+    fs.writeFileSync(path.join(DIR, `vs_ilegible-t001.json${consolidar.SUFIJO_TOMADO}`), '{roto');
+    const agy3 = porTramo({});
+    await correr(agy3);
+    check('un anterior ilegible frena al siguiente', agy3.llamadas.length === 0 && fs.existsSync(path.join(DIR, 'vs_ilegible-t002.json')));
+  });
+
+  await group('D6b: en la voz no se borra lo archivado', async () => {
+    limpiarDir();
+    tramo('vs_borra', 1);
+    const agy = porTramo({ 1: { respuesta: '<alma>\nolvidar tmabc123\n</alma>' } });
+    await correr(agy);
+    check('olvidar algo archivado se rechaza, con su origen', entradasDiario().some((e) => e.tipo === 'rechazo' && e.motivo === 'en el cierre no se borra' && e.origen === 'voz' && e.id === 'tmabc123'));
   });
 
   await group('D6b: un tramo que llega de un nodo conserva su número', () => {
