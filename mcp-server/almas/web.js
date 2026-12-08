@@ -5,7 +5,7 @@
  * decide si la consulta sale (§7.3 del plan) y la ejecuta acá.
  *
  * Lo que vuelve es de afuera: no llega al alma crudo, lo resume el mediador
- * aislado (`mediador.sintetizar`) y el hilo queda contaminado.
+ * aislado (`mediador.sintetizar`, por OpenCode Go desde BE-191) y el hilo queda contaminado.
  *
  * Mismos principios que `deepseek-ejecutar.js`: la key se lee del `.env` en
  * cada pedido y nada de lo que sale de acá lleva la key ni el mensaje del

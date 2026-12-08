@@ -93,7 +93,7 @@ also be a KeePassXC reference in that `.env`; see [[Configuration#secrets-in-kee
 - **OpenCode Go** (`deepseek-v4.1-flash` by default; also `glm-5.3`, the models of its table): same construction and thread handling, plus its own quota windows
   (5-hour, weekly, monthly). If Go cannot answer, the role's fallback applies (since 2.15.0); with no fallback of its
   own, the turn is repeated once on agy with the bot's model (see below). The evaluation closed on 2026-11-10 after 10.3 days of continuous use; Go proved
-  useful and remains available. FEAT-174 (photo mediator) is still deferred.
+  useful and remains available. Since 3.11.1 (BE-191, which closes FEAT-174) the Souls' isolated mediator runs on Go too.
 - **Effort:** `low` (default), `high` or `max`; casts never run on either engine.
 
 #### Claude roles
