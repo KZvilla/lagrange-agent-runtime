@@ -3,7 +3,8 @@
  * por defecto es el de Go (su URL, `x-opencode-session`, sin `tools`); `pedidoDeAfuera` separa las keys (la búsqueda
  * con la de DeepSeek, el resumen con la de Go); el uso se anota como `opencode-go`; una foto de afuera con la sonda de
  * visión vigente se describe y contamina el hilo; sin la sonda (vence con cada versión) el turno la corre, la espera y
- * reintenta una vez, y si no pasa no se describe ni contamina. Sin red: todo se inyecta.
+ * reintenta una vez, y si no pasa no se describe ni contamina. Cancelar el turno corta la espera de la sonda (sin
+ * cancelarla); si otro turno ya la dejó vigente, se reintenta igual. Sin red: todo se inyecta.
  */
 require('./lib/home-falso').asegurarHomeFalso();
 const { check, group, report } = require('./lib/assert');
@@ -22,6 +23,7 @@ const base = temporalQueSeBorra('be-191-almas-');
 const home = temporalQueSeBorra('be-191-home-');
 const homeSinSonda = temporalQueSeBorra('be-191-home-sin-sonda-');
 const homeSondaNueva = temporalQueSeBorra('be-191-home-sonda-nueva-');
+const homeCancelado = temporalQueSeBorra('be-191-home-cancelado-');
 process.env.LAGRANGE_ALMAS_DIR = base;
 process.env.LAGRANGE_BUSCADOR = 'lexico';
 delete process.env.LAGRANGE_MEMORY_URL;
@@ -151,6 +153,56 @@ async function main() {
     check('el mediador no llamó', specs.length === 0);
     check('el alma sabe que no se pudo ver', /no se pudo ver/.test(ejecutar.prompt(0)), ejecutar.prompt(0).slice(0, 400));
     check('el hilo no quedó contaminado', t.ok && !contaminados.contaminado('alya', 'conv-191-ciega', env));
+
+    // Una sonda que no pasó no se re-dispara en la hora siguiente: otra foto no vuelve a gastar una llamada.
+    const ejecutar2 = guionAgy(['Tampoco.'], { conversationId: 'conv-191-ciega-2' });
+    const t2 = await charla.charlar({
+      clave: 'alya', texto: 'y esta', agyBin: 'agy', ejecutar: ejecutar2, homeDir: homeSinSonda, env,
+      contextoMotor: { ejecutarMediador, ejecutarVision, leerKeyGo: async () => KEY_GO }, opciones: { fresco: true, imagen: { ruta: rutaFoto } }
+    });
+    check('la segunda foto no re-dispara la sonda', t2.ok && sondas === 1 && specs.length === 0, String(sondas));
+  });
+
+  await group('cancelar el turno mientras corre la sonda corta la espera', async () => {
+    vision.reiniciarParaTests();
+    const specs = [];
+    const ejecutarMediador = async (spec) => { specs.push(spec); return { success: true, respuesta: { choices: [{ message: { content: 'no debería' } }] } }; };
+    let terminar;
+    const sondaLarga = new Promise((r) => { terminar = r; });
+    const ejecutarVision = async () => { await sondaLarga; return { success: true, respuesta: { choices: [{ message: { content: 'rojo' } }] } }; };
+    const control = new AbortController();
+    const ejecutar = guionAgy(['no debería'], { conversationId: 'conv-191-cancelado' });
+    setTimeout(() => control.abort(), 50);
+    const inicio = Date.now();
+    const t = await charla.charlar({
+      clave: 'alya', texto: 'mirá esto', agyBin: 'agy', ejecutar, homeDir: homeCancelado, env,
+      contextoMotor: { ejecutarMediador, ejecutarVision, leerKeyGo: async () => KEY_GO },
+      opciones: { fresco: true, imagen: { ruta: rutaFoto }, signal: control.signal, cancelado: () => control.signal.aborted }
+    });
+    const tardo = Date.now() - inicio;
+    check('el turno vuelve cancelado sin esperar la sonda', !t.ok && tardo < 2000, JSON.stringify({ ok: t.ok, motivo: t.motivo, tardo }));
+    check('ni el mediador ni el alma corrieron', specs.length === 0 && ejecutar.llamadas.length === 0, String(ejecutar.llamadas.length));
+    terminar();
+    await new Promise((r) => setTimeout(r, 50));
+    check('la sonda siguió y quedó vigente para el próximo turno', sondaVision.vigente({ homeDir: homeCancelado }).ok);
+    check('y el hilo no quedó contaminado', !contaminados.contaminado('alya', 'conv-191-cancelado', env));
+  });
+
+  await group('otro turno ya dejó la sonda vigente: se reintenta igual', async () => {
+    // `home` tiene la sonda vigente (grupo 3): `dispararSonda` devuelve null. El primer intento la vio vencida.
+    vision.reiniciarParaTests();
+    let pedidas = 0;
+    const mediadorCarrera = {
+      describirImagen: async () => (++pedidas === 1 ? { ok: false, sinVision: true, motivo: 'vencida' } : { ok: true, texto: 'Un cartel rojo.', orden: false, tokens: [], modelo: MODELO_OPENCODE_GO })
+    };
+    const ejecutar = guionAgy(['Rojo.'], { conversationId: 'conv-191-carrera' });
+    const t = await charla.charlar({
+      clave: 'alya', texto: 'mirá esto', agyBin: 'agy', ejecutar, homeDir: home, env, mediador: mediadorCarrera,
+      contextoMotor: { leerKeyGo: async () => KEY_GO, ejecutarVision: async () => { throw new Error('no debería sondear'); } },
+      opciones: { fresco: true, imagen: { ruta: rutaFoto } }
+    });
+    check('se describió en el segundo intento', pedidas === 2 && /cartel rojo/.test(ejecutar.prompt(0)), String(pedidas));
+    check('y el hilo quedó contaminado', t.ok && contaminados.contaminado('alya', 'conv-191-carrera', env));
   });
 
   report();

@@ -536,18 +536,30 @@ async function charlar({
       esfuerzo: null, conversationId: null, duracion: (Date.now() - inicioFoto) / 1000, usage: usoDeGo(d.uso), error: null, costoUsd: null,
       origen: opciones.origen || 'usuario', cuota: null
     });
+    // BE-191 — Espera `promesa` salvo que `signal` se aborte antes: true si terminó, false si cancelaron. No la cancela.
+    const esperarSalvoCancelado = (promesa, signal) => {
+      if (!signal) return Promise.resolve(promesa).then(() => true, () => true);
+      if (signal.aborted) return Promise.resolve(false);
+      return new Promise((resolver) => {
+        const alAbortar = () => resolver(false);
+        signal.addEventListener('abort', alAbortar, { once: true });
+        Promise.resolve(promesa).then(() => true, () => true).then((v) => { signal.removeEventListener('abort', alAbortar); resolver(v); });
+      });
+    };
     const porMediador = async () => {
       const describir = () => mediador.describirImagen({ ruta: imagen.ruta }, { homeDir, leer: contextoMotor.leerKeyGo, ejecutar: contextoMotor.ejecutarMediador, signal: opciones.signal });
       try {
         let d = await describir();
         // BE-191 — La sonda de visión vence con cada versión de Lagrange y nadie más la dispara en este camino: si no
         // está vigente, se corre acá (una llamada a Go), se espera y se intenta una vez más. Si no pasa, falla cerrado.
+        // La sonda es una por proceso y la comparten los turnos: el turno no la cancela, solo deja de esperarla si lo
+        // cancelan. Sin sonda en curso (otro turno la acaba de dejar vigente, o falló hace menos de una hora) se
+        // reintenta igual: `describirImagen` mira la sonda antes de llamar, así que sin visión no sale nada.
         if (d && d.sinVision && typeof vision.dispararSonda === 'function') {
           const sonda = vision.dispararSonda({ homeDir, leer: contextoMotor.leerKeyGo, ejecutar: contextoMotor.ejecutarVision, fetchImpl: contextoMotor.fetchVision });
-          if (sonda) {
-            await sonda;
-            d = await describir();
-          }
+          if (sonda && !(await esperarSalvoCancelado(sonda, opciones.signal))) return { ok: false, cancelado: true, motivo: 'cancelada' };
+          if (opciones.signal && opciones.signal.aborted) return { ok: false, cancelado: true, motivo: 'cancelada' };
+          d = await describir();
         }
         return d;
       } catch (err) {
