@@ -8,7 +8,7 @@
  * tablero. Se va sola cuando el hilo se renueva, porque el nuevo tiene otro id.
  *
  *   <dir del alma>/contaminados.json
- *   { "<conversationId>": { desde, motivos: ['foto'], tokens: ['potus', …], fuentes: ['https://…'] } }
+ *   { "<conversationId>": { desde, motivos: ['foto'], nivel: 'externa', tokens: ['potus', …], fuentes: ['https://…'] } }
  *
  * Va aparte de `estado.json`, que es un registro liviano de ids y fechas.
  * `tokens` son los significativos de lo que trajeron los mediadores: la regla
@@ -16,6 +16,10 @@
  * URLs que trajo una búsqueda: las únicas, con las del usuario, que se pueden leer.
  *
  * **Falla cerrado:** un archivo ilegible cuenta como contaminado.
+ *
+ * FEAT-237 D7 — Cada hilo guarda también su `nivel` (`interna` o `externa`); la `fuente` son sus `motivos`. Qué
+ * contamina y con qué nivel lo decide una sola función, `esContaminante(origen)`: hoy todo lo que llega a esta marca es
+ * de afuera. Las reglas por herramienta llegan con el harness (plan de FEAT-237, §9).
  */
 
 const path = require('node:path');
@@ -26,6 +30,31 @@ const rutas = require('./rutas.js');
 const VIDA_MS = 7 * 24 * 60 * 60 * 1000;
 const TOPE_TOKENS = 300;
 const TOPE_FUENTES = 30;
+
+/**
+ * D7 — De dónde puede venir lo que contamina y con qué nivel. `foto`: la descripción de una foto no segura; `web` y
+ * `link`: una búsqueda o una página; `imagen`: una imagen vista o tomada como base que vino de afuera.
+ */
+const ORIGENES = Object.freeze({ foto: 'externa', web: 'externa', link: 'externa', imagen: 'externa' });
+
+/**
+ * D7 — ¿Este origen contamina el hilo, y con qué nivel? Un origen desconocido contamina como externo: falla cerrado.
+ * `{ contamina, nivel }`.
+ */
+function esContaminante(origen) {
+  const nivel = Object.prototype.hasOwnProperty.call(ORIGENES, origen) ? ORIGENES[origen] : 'externa';
+  return { contamina: true, nivel };
+}
+
+/** El nivel de un conjunto de orígenes: `externa` si alguno lo es. */
+function nivelDe(origenes) {
+  return (origenes || []).some((o) => esContaminante(o).nivel === 'externa') ? 'externa' : 'interna';
+}
+
+/** D7 — De un `externo` del turno (`{ motivos }`), ¿alguno contamina? */
+function contaminaElTurno(externo) {
+  return Boolean(externo && (externo.motivos || []).some((m) => esContaminante(m).contamina));
+}
 
 function ruta(clave, env = process.env) {
   return path.join(rutas.rutasDe(clave, env).dir, 'contaminados.json');
@@ -58,6 +87,22 @@ function tokensDe(clave, conversationId, env = process.env) {
   }
 }
 
+/**
+ * D7 — De dónde vino lo de afuera de ese hilo: `{ fuente: [motivos], nivel }`, o `null` si no está marcado. Un hilo
+ * marcado antes de D7 no tiene `nivel`: se deduce de sus motivos.
+ */
+function origenDe(clave, conversationId, env = process.env) {
+  if (!conversationId) return null;
+  try {
+    const h = leer(clave, env).hilos[conversationId];
+    if (!h) return null;
+    const fuente = Array.isArray(h.motivos) ? h.motivos : [];
+    return { fuente, nivel: h.nivel === 'interna' || h.nivel === 'externa' ? h.nivel : nivelDe(fuente) };
+  } catch {
+    return null;
+  }
+}
+
 /** Las URLs que trajo una búsqueda en ese hilo (`[]` si no hay). */
 function fuentesDe(clave, conversationId, env = process.env) {
   if (!conversationId) return [];
@@ -86,10 +131,10 @@ function marcar(clave, conversationId, { motivo, tokens = [], fuentes = [] } = {
     const motivos = [...new Set([...(previo.motivos || []), ...(motivo ? [String(motivo)] : [])])];
     const juntos = [...new Set([...(previo.tokens || []), ...tokens.map(t => String(t).toLowerCase())])];
     const urls = [...new Set([...(previo.fuentes || []), ...fuentes.map(String)])];
-    hilos[conversationId] = { desde: previo.desde, motivos, tokens: juntos.slice(-TOPE_TOKENS), fuentes: urls.slice(-TOPE_FUENTES) };
+    hilos[conversationId] = { desde: previo.desde, motivos, nivel: nivelDe(motivos), tokens: juntos.slice(-TOPE_TOKENS), fuentes: urls.slice(-TOPE_FUENTES) };
     guardarJson(destino, hilos, { ilegible });
     return hilos[conversationId];
   });
 }
 
-module.exports = { VIDA_MS, TOPE_TOKENS, TOPE_FUENTES, ruta, contaminado, tokensDe, fuentesDe, marcar };
+module.exports = { VIDA_MS, TOPE_TOKENS, TOPE_FUENTES, ORIGENES, ruta, contaminado, tokensDe, fuentesDe, origenDe, marcar, esContaminante, nivelDe, contaminaElTurno };

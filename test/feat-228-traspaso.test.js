@@ -162,7 +162,9 @@ async function main() {
     hilos.olvidarHilo('alya');
     g = guion(['Hola.'], 'conv-e');
     r = await turno(g);
-    check('un hilo contaminado: sin cierre', g.llamadas.length === 1 && r.hiloInfo.sinNota === 'contaminado' && !r.cierrePendiente, JSON.stringify(r.hiloInfo));
+    // FEAT-237 D7 — Un hilo contaminado también deja su cierre pendiente: lo que deje va a la cuarentena (feat-237-s3).
+    check('un hilo contaminado: el cierre queda pendiente (va a la cuarentena)', g.llamadas.length === 1 && !r.hiloInfo.sinNota && r.cierrePendiente && r.cierrePendiente.hilo === 'conv-d', JSON.stringify(r.hiloInfo));
+    hilos.terminarCierre('alya', { motor: r.cierrePendiente.claveHilo, hilo: 'conv-d' });
     // apagado
     await hiloCon('conv-e', 2);
     hilos.olvidarHilo('alya');

@@ -15,6 +15,8 @@
  * - Si falla o se cancela, queda para un reintento (el bot lo encola antes del siguiente turno de esa alma). Al segundo
  *   fallo queda en el diario y se borra. La memoria no se toca si la llamada no salió.
  * - D10: en un motor con hilo local, un hilo enorme cierra con los últimos turnos y la nota anterior.
+ * - D7: un hilo contaminado cierra igual, pero sus operaciones y su nota no se aplican: van a la cuarentena del alma
+ *   (`cuarentena.js`) hasta que el usuario las revise. Si no se pueden retener, se pierden (falla cerrado).
  */
 
 const os = require('node:os');
@@ -23,6 +25,7 @@ const recuerdos = require('./recuerdos.js');
 const hilos = require('./hilos.js');
 const hiloLocal = require('./hilo-local.js');
 const contaminados = require('./contaminados.js');
+const cuarentena = require('./cuarentena.js');
 const diario = require('./diario.js');
 const bloque = require('./bloque.js');
 const traspaso = require('./traspaso.js');
@@ -124,7 +127,8 @@ function motorDeClave(claveHilo) {
 /**
  * Corre el cierre pendiente de `clave` en `motor` (la clave del hilo), si sigue siendo el de `hilo`.
  *
- * Devuelve `{ estado }`: `sin-pendiente`, `nota`, `nada`, `contaminado`, `reintento` (falló o se canceló y queda uno más) o
+ * Devuelve `{ estado }`: `sin-pendiente`, `nota`, `nada`, `cuarentena` (D7: lo que dejó un hilo contaminado quedó
+ * retenido), `contaminado` (no se pudo retener), `reintento` (falló o se canceló y queda uno más) o
  * `fallo` (no se reintenta). Con `nota` y `nada`, también `aplicadas` y `rechazadas`. Nunca lanza.
  */
 async function correr({
@@ -154,10 +158,9 @@ async function correr({
   };
 
   try {
-    // Un hilo que se contaminó después de crear el pendiente no consolida (D7, S3).
+    // D7 — Un hilo contaminado (desde antes o desde que se creó el pendiente) cierra hacia la cuarentena.
     let contaminado = true;
     try { contaminado = contaminados.contaminado(clave, hilo, env); } catch {}
-    if (contaminado) return terminar('contaminado', { sinNota: 'contaminado' });
 
     const deClave = motorDeClave(claveHilo);
     if (!deClave) return fallar(`motor desconocido: ${claveHilo}`, { final: true });
@@ -199,6 +202,7 @@ async function correr({
     if (r.fallo) return fallar(r.fallo);
 
     const { aplicar, rechazadas: deBorrar } = sinBorrar(r.operaciones || []);
+    if (contaminado) return retenerCierre(clave, { aplicar, deBorrar, nota: r.nota, hilo, motivo, motor, cuenta, modeloReal: r.modeloReal, ultimos, terminar }, env);
     const aplicadoEn = aplicar.length ? aplicarOperaciones(clave, aplicar, env) : { aplicadas: [], rechazadas: [] };
     const aplicadas = aplicadoEn.aplicadas;
     const rechazadas = [...deBorrar, ...aplicadoEn.rechazadas];
@@ -214,6 +218,31 @@ async function correr({
   } catch (err) {
     return fallar(err && err.message ? err.message : String(err));
   }
+}
+
+/**
+ * D7 — El cierre de un hilo contaminado: las operaciones (ya con `olvidar` como `archivar`) y la nota quedan retenidas.
+ * El diario anota el traspaso con `sinNota: 'cuarentena'` y cuántas quedaron. Si no se pueden retener, no se aplica nada.
+ */
+function retenerCierre(clave, { aplicar, deBorrar, nota, hilo, motivo, motor, cuenta, modeloReal, ultimos, terminar }, env) {
+  const origen = contaminados.origenDe(clave, hilo, env) || { fuente: [], nivel: 'externa' };
+  const r = cuarentena.retener(clave, {
+    operaciones: aplicar, nota: nota ? { texto: nota, motivo } : null, origen: 'cierre', hilo, motor: motor.id,
+    fuente: origen.fuente, nivel: origen.nivel, procedencia: { motor: motor.id, ...(cuenta ? { cuenta } : {}), modelo_real: modeloReal || null, hilo, red: 'no' }
+  }, env);
+  if (!r.ok) {
+    process.stderr.write(`[almas] No se pudo retener el cierre de ${clave} en cuarentena: ${r.motivo}
+`);
+    terminar('contaminado', { sinNota: 'contaminado', error: String(r.motivo || '').slice(0, 200) });
+    return { estado: 'contaminado', aplicadas: [], rechazadas: [] };
+  }
+  const rechazadas = [...deBorrar, ...r.rechazadas];
+  anotarOperaciones(clave, { aplicadas: [], rechazadas, hilo, motor: motor.id, cuenta, modeloReal }, env);
+  terminar('cuarentena', {
+    sinNota: 'cuarentena', modelo_real: modeloReal || null, ...(r.id ? { cuarentena: r.id } : {}), retenidas: r.retenidas.length, notaRetenida: r.notaRetenida,
+    ...(rechazadas.length ? { rechazos: rechazadas.length } : {}), ...(ultimos ? { ultimos } : {})
+  });
+  return { estado: 'cuarentena', aplicadas: [], rechazadas, retenido: r.id ? { id: r.id, operaciones: r.retenidas.length, nota: r.notaRetenida } : null };
 }
 
 module.exports = { MAX_OPERACIONES_CIERRE, MAX_INTENTOS, UMBRAL_HILO_ENORME, PRESUPUESTO_ULTIMOS, promptDeCierre, sinBorrar, correr };

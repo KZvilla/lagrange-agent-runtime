@@ -17,7 +17,7 @@ import { leerAjustesV2, perfilesVozV2 } from './ajustes.js';
 
 const RE_ID = /^[a-z0-9][a-z0-9._-]{0,63}$/;
 const SECCIONES = Object.freeze({
-  alma: ['memoria', 'hilo', 'diario'],
+  alma: ['memoria', 'hilo', 'diario', 'cuarentena'],
   agente: ['contexto', 'criterio', 'cuarentena', 'reglas']
 });
 const TOPE_TURNOS = 50;
@@ -168,7 +168,8 @@ export function rutasLecturaV2({ nucleo, estadoDeCarriles, recorte, extras = nul
     diario: (id) => nucleo.diarioAlma(id),
     contexto: (id) => nucleo.contextoAgente(id),
     criterio: (id) => nucleo.criterioAgente(id),
-    cuarentena: (id) => nucleo.cuarentenaAgente(id),
+    // FEAT-237 D7 — La de un alma o la de un agente (SEC-021), según el sujeto.
+    cuarentena: (id, tipo) => (tipo === 'alma' ? nucleo.cuarentenaAlma(id) : nucleo.cuarentenaAgente(id)),
     reglas: (id) => nucleo.reglasAgente(id)
   };
 
@@ -207,7 +208,7 @@ export function rutasLecturaV2({ nucleo, estadoDeCarriles, recorte, extras = nul
       // Un fallo de sección no tumba las demás.
       const secciones = {};
       await Promise.all(pedidas.map(async (x) => {
-        try { secciones[x] = await seccion[x](s.id); } catch (err) { secciones[x] = { ok: false, error: String(err?.message || err).slice(0, 300) }; }
+        try { secciones[x] = await seccion[x](s.id, s.tipo); } catch (err) { secciones[x] = { ok: false, error: String(err?.message || err).slice(0, 300) }; }
       }));
       return { ok: true, sujeto: { tipo: s.tipo, id: s.id }, secciones };
     } },

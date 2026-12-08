@@ -76,7 +76,8 @@ async function main() {
 
   await group('S4 · panel agregado', async () => {
     const a = await llamar('GET', '/api/v2/sujetos/alya/panel');
-    check('alma: memoria, hilo y diario por defecto', Object.keys(a.secciones).sort().join(',') === 'diario,hilo,memoria');
+    // FEAT-237 D7 — Y la cuarentena.
+    check('alma: memoria, hilo, diario y cuarentena por defecto', Object.keys(a.secciones).sort().join(',') === 'cuarentena,diario,hilo,memoria');
     check('cada sección es la respuesta del núcleo', a.secciones.memoria.recuerdos[0] === 'de alya');
     const g = await llamar('GET', '/api/v2/sujetos/lagrange-reviewer/panel?secciones=contexto,reglas');
     check('agente: las secciones pedidas', Object.keys(g.secciones).sort().join(',') === 'contexto,reglas');
