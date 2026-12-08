@@ -630,8 +630,9 @@ export function crearColaImagenes({
     } catch (err) {
       r = { ok: false, motivo: err.message };
     }
-    if (!r.ok && !r.cancelado) {
-      // Sin visión de Go: la del mediador (deepseek-flash), como una foto.
+    if (!r.ok && !r.cancelado && !r.sinVision) {
+      // Una visión de Go que falló (no la que no está verificada: ahí el mediador tampoco llama): el mediador, que
+      // también va por Go (BE-191), con su propio system, como una foto.
       try {
         const mediador = require('../mcp-server/almas/mediador.js');
         const m = await mediador.describirImagen({ ruta }, { signal: job.control.signal });
@@ -646,7 +647,7 @@ export function crearColaImagenes({
     }
     try {
       registrarUso(r.porMediador
-        ? { tool: 'mediador', motor: 'deepseek', rol: `alma:${job.clave}`, modelo: r.modelo || null, modeloReal: r.modelo || null, esfuerzo: null, conversationId: null, duracion: (Date.now() - inicio) / 1000, usage: r.uso || null, error: null, costoUsd: null, origen: job.origen, cuota: null }
+        ? { tool: 'mediador', motor: 'opencode-go', rol: `alma:${job.clave}`, modelo: r.modelo || null, modeloReal: r.modelo || null, esfuerzo: null, conversationId: null, duracion: (Date.now() - inicio) / 1000, usage: r.uso || null, error: null, costoUsd: null, origen: job.origen, cuota: null }
         : { tool: 'mirada_imagen', motor: 'opencode-go', rol: `alma:${job.clave}`, modelo: r.modelo || null, modeloReal: r.modelo || null, esfuerzo: null, conversationId: null, duracion: (Date.now() - inicio) / 1000, usage: r.uso || null, error: null, costoUsd: null, origen: job.origen, cuota: null });
     } catch {}
     try {

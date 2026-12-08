@@ -15,7 +15,6 @@ Priorities and statuses follow [[Contributing]] (P0–P3; `Proposed`, `In Progre
 | BE-012 | Sandbox mount cleanup | P3 | Mitigated | Sandbox can leave mounts behind on Windows; fan-out does not use it and audits force it off. | Reopen if a default workflow needs `sandbox: true` on Windows. |
 | FEAT-129 | Knowledge format: phases 2–3 | P3 | Deferred | Souls and casts still split memory between old and new stores. | Reopen when the knowledge-format specification advances. |
 | FEAT-050 | Watch: controlled editing | P3 | Deferred | Watch remains read-only. | Reopen after the four controlled-edit operations are specified and tested. |
-| FEAT-174 | Souls: photo mediator via OpenCode Go | P3 | Deferred | Photo description still uses the direct DeepSeek route. | The OpenCode Go evaluation closed on 2026-11-10; reopen when the photo mediator is prioritized. |
 | BE-020 / FEAT-046 | Souls: voice for reactions and deep search | P3 | Deferred | Reactions are text-only and deep search is limited. | Reopen when a real operational need appears. |
 | FEAT-006 | Codex packaging as a fallback | P3 | Deferred | Codex is kept as a fallback, without new packaging work. | Reopen if Codex becomes a supported distribution channel again. |
 | FEAT-109 | Mods idea catalog | P3 | Deferred | The catalog has ideas without a single plan. | Reopen when a specific idea gets a concrete use case. |

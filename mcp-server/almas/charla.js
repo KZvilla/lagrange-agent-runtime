@@ -41,7 +41,8 @@ const versionesLib = require('./versiones.js');
 const SIN_IMAGEN = new Set([400, 413, 415, 422]);
 const mediadorReal = require('./mediador.js');
 const webReal = require('./web.js');
-const { usoDe: usoDeDeepseek } = require('../motores/deepseek.js');
+// BE-191 — El mediador va por Go: su uso se cuenta con el formateador de Go.
+const { usoDe: usoDeGo } = require('../motores/opencode-go.js');
 // FEAT-210 — Las imágenes del alma.
 const { pideImagen, pideCambio } = require('./pide-imagen.js');
 const visionReal = require('../imagenes/vision.js');
@@ -354,16 +355,17 @@ async function pedidoDelArchivo(clave, pedido, env, buscador = buscadorReal, sig
  * no trae nada de afuera: la pasada 2 se entera y contesta igual.
  */
 async function pedidoDeAfuera(clave, pedido, { env, hilo, textoUsuario, externoDelTurno, web, mediador, contextoMotor, registrarUso, origen }) {
+  // BE-191 — Dos keys: la búsqueda y la lectura de links son herramientas de DeepSeek; el mediador que las resume va por Go.
   const deKey = { leer: contextoMotor.leerKeyDeepseek, fetchImpl: contextoMotor.fetchWeb };
   const sinNada = (herramienta, motivo) => ({ herramienta: { ...herramienta, rechazo: motivo }, mensaje: `[${herramienta.tipo === 'web' ? `No busqué «${herramienta.consulta}»` : `No leí ${herramienta.dominio || 'el link'}`}: ${motivo}.]\n\n${CIERRE_PEDIDO}` });
   const contaminado = contaminados.contaminaElTurno(externoDelTurno) || contaminados.contaminado(clave, hilo, env);
   const usar = async (fuentes, consulta) => {
     const inicio = Date.now();
-    const s = await mediador.sintetizar({ consulta, fuentes }, { leer: deKey.leer, ejecutar: contextoMotor.ejecutarMediador });
+    const s = await mediador.sintetizar({ consulta, fuentes }, { leer: contextoMotor.leerKeyGo, ejecutar: contextoMotor.ejecutarMediador });
     if (s.ok) {
       registrarSinRomper(registrarUso, {
-        tool: 'mediador', motor: 'deepseek', rol: `alma:${clave}`, modelo: s.modelo || null, modeloReal: s.modelo || null, esfuerzo: null,
-        conversationId: null, duracion: (Date.now() - inicio) / 1000, usage: usoDeDeepseek(s.uso), error: null, costoUsd: null, origen, cuota: null
+        tool: 'mediador', motor: 'opencode-go', rol: `alma:${clave}`, modelo: s.modelo || null, modeloReal: s.modelo || null, esfuerzo: null,
+        conversationId: null, duracion: (Date.now() - inicio) / 1000, usage: usoDeGo(s.uso), error: null, costoUsd: null, origen, cuota: null
       });
     }
     return s;
@@ -530,13 +532,24 @@ async function charlar({
   if (imagen) {
     const inicioFoto = Date.now();
     const registrarMediador = (d) => registrarSinRomper(registrarUso, {
-      tool: 'mediador', motor: 'deepseek', rol: `alma:${clave}`, modelo: d.modelo || null, modeloReal: d.modelo || null,
-      esfuerzo: null, conversationId: null, duracion: (Date.now() - inicioFoto) / 1000, usage: usoDeDeepseek(d.uso), error: null, costoUsd: null,
+      tool: 'mediador', motor: 'opencode-go', rol: `alma:${clave}`, modelo: d.modelo || null, modeloReal: d.modelo || null,
+      esfuerzo: null, conversationId: null, duracion: (Date.now() - inicioFoto) / 1000, usage: usoDeGo(d.uso), error: null, costoUsd: null,
       origen: opciones.origen || 'usuario', cuota: null
     });
     const porMediador = async () => {
+      const describir = () => mediador.describirImagen({ ruta: imagen.ruta }, { homeDir, leer: contextoMotor.leerKeyGo, ejecutar: contextoMotor.ejecutarMediador, signal: opciones.signal });
       try {
-        return await mediador.describirImagen({ ruta: imagen.ruta }, { leer: contextoMotor.leerKeyDeepseek, ejecutar: contextoMotor.ejecutarMediador, signal: opciones.signal });
+        let d = await describir();
+        // BE-191 — La sonda de visión vence con cada versión de Lagrange y nadie más la dispara en este camino: si no
+        // está vigente, se corre acá (una llamada a Go), se espera y se intenta una vez más. Si no pasa, falla cerrado.
+        if (d && d.sinVision && typeof vision.dispararSonda === 'function') {
+          const sonda = vision.dispararSonda({ homeDir, leer: contextoMotor.leerKeyGo, ejecutar: contextoMotor.ejecutarVision, fetchImpl: contextoMotor.fetchVision });
+          if (sonda) {
+            await sonda;
+            d = await describir();
+          }
+        }
+        return d;
       } catch (err) {
         return { ok: false, motivo: err.message };
       }

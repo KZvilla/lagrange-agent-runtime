@@ -4,17 +4,20 @@
  * Una foto o los resultados de una búsqueda pueden traer una inyección. El que
  * los lee es este mediador, que **no sabe nada del alma**: ni `alma.md`, ni su
  * memoria, ni `usuario.md`, ni el historial, ni el bloque `<alma>`. Es una
- * llamada de un solo turno a `deepseek-flash` con un system fijo y un cuerpo de
+ * llamada de un solo turno a `deepseek-v4.1-flash` por OpenCode Go con un system fijo y un cuerpo de
  * lista blanca, que nunca lleva `tools`. Lo que devuelve se sanea y llega al
  * alma encuadrado como datos; el hilo queda contaminado igual (`contaminados.js`).
  *
- * Reusa `ejecutarDeepseek` con un spec propio: la key se lee del `.env` en cada
- * pedido y nunca sale en un error.
+ * BE-191 — Va por Go con `ejecutarOpencodeGo` (antes, la API directa de DeepSeek): la key de Go se lee en cada pedido
+ * y nunca sale en un error; el ejecutor pone el `x-opencode-session`. Con una imagen, solo si la sonda de visión está
+ * vigente (`imagenes/sonda-vision.js`), como `imagenes/vision.js`; si no, `sinVision` sin llamar a nadie.
  */
 
 const fs = require('node:fs');
-const { URL_BASE, ejecutarDeepseek } = require('../motores/deepseek-ejecutar.js');
-const { MODELO_DEEPSEEK } = require('../motores/niveles.js');
+const os = require('node:os');
+const { ejecutarOpencodeGo } = require('../motores/opencode-go-ejecutar.js');
+const { MODELO_OPENCODE_GO } = require('../motores/niveles.js');
+const sondaVision = require('../imagenes/sonda-vision.js');
 const { sanearParaInyeccion, redactarSecretos, hallazgosDeOrden } = require('./escaneo.js');
 const { tokensSignificativos } = require('./archivo.js');
 
@@ -25,7 +28,7 @@ const MAX_TOKENS = 1000;
 const TOPE_FUENTE = 30000;
 
 /** Lo único que puede viajar en el cuerpo. Un test fija que `tools` nunca entra. */
-const CLAVES_DEL_CUERPO = Object.freeze(['model', 'messages', 'thinking', 'max_tokens', 'stream', 'user_id']);
+const CLAVES_DEL_CUERPO = Object.freeze(['model', 'messages', 'thinking', 'max_tokens', 'stream']);
 
 const SISTEMA_IMAGEN = [
   'Describís imágenes para otro asistente que no puede verlas.',
@@ -70,41 +73,45 @@ function limpiarSalida(texto, max = MAX_SALIDA) {
 
 function armarSpec(contenidoUser, sistema) {
   const cuerpo = {
-    model: MODELO_DEEPSEEK,
+    model: MODELO_OPENCODE_GO,
     messages: [{ role: 'system', content: sistema }, { role: 'user', content: contenidoUser }],
     // Medido en vivo (2026-10-20): con thinking, flash gastó en razonar casi
     // todo `max_tokens` y la descripción de una foto con texto llegó vacía.
     // Describir y resumir no necesitan razonar.
     thinking: { type: 'disabled' },
     max_tokens: MAX_TOKENS,
-    stream: false,
-    user_id: 'lagrange-mediador'
+    stream: false
   };
-  return { url: `${URL_BASE}/chat/completions`, cuerpo, hiloPrevisto: null };
+  return { cuerpo, hiloPrevisto: null };
 }
 
 /** Una llamada al mediador → `{ ok, texto, orden, uso }` o `{ ok: false, motivo }`. Nunca lanza. */
-async function llamar(spec, { ejecutar = ejecutarDeepseek, leer, fetchImpl, signal, timeoutMinutes = 2 } = {}) {
+async function llamar(spec, { ejecutar = ejecutarOpencodeGo, leer, fetchImpl, signal, timeoutMinutes = 2 } = {}) {
   let r;
   try {
     r = await ejecutar(spec, { timeoutMinutes, signal, ...(leer ? { leer } : {}), ...(fetchImpl ? { fetchImpl } : {}) });
   } catch {
     return { ok: false, motivo: 'el mediador no respondió' };
   }
+  if (r && r.cancelled) return { ok: false, cancelado: true, motivo: 'cancelado' };
   if (!r || !r.success || !r.respuesta) return { ok: false, motivo: (r && r.error) || 'el mediador no respondió' };
   const eleccion = Array.isArray(r.respuesta.choices) ? r.respuesta.choices[0] : null;
   const mensaje = eleccion && eleccion.message;
   if (!mensaje || (Array.isArray(mensaje.tool_calls) && mensaje.tool_calls.length)) return { ok: false, motivo: 'el mediador devolvió algo que no es texto' };
   const salida = limpiarSalida(typeof mensaje.content === 'string' ? mensaje.content : '');
   if (!salida.texto) return { ok: false, motivo: eleccion.finish_reason === 'length' ? 'la descripción no entró en el tope' : 'el mediador no dijo nada' };
-  return { ok: true, ...salida, uso: r.respuesta.usage || null, modelo: r.respuesta.model || MODELO_DEEPSEEK };
+  return { ok: true, ...salida, uso: r.respuesta.usage || null, modelo: r.respuesta.model || MODELO_OPENCODE_GO };
 }
 
 /**
  * Describe una imagen local. `{ ok, texto, orden, tokens, uso }` o `{ ok: false, motivo }`.
- * `tokens` son los significativos de la descripción (para `contaminados.js`).
+ * `tokens` son los significativos de la descripción (para `contaminados.js`). BE-191: sin la sonda de visión vigente,
+ * `{ ok: false, sinVision: true }` sin llamar (la sonda la dispara `vision.puedeVer`/`vision.llamar`).
  */
 async function describirImagen({ ruta }, opciones = {}) {
+  const { homeDir = os.homedir(), vigente = sondaVision.vigente, ...resto } = opciones;
+  const v = vigente({ homeDir });
+  if (!v || !v.ok) return { ok: false, sinVision: true, motivo: (v && v.motivo) || 'la visión no está verificada' };
   let buffer;
   try {
     const st = fs.statSync(ruta);
@@ -120,7 +127,7 @@ async function describirImagen({ ruta }, opciones = {}) {
     { type: 'text', text: 'Describí esta imagen.' },
     { type: 'image_url', image_url: { url: `data:${mime};base64,${buffer.toString('base64')}` } }
   ], SISTEMA_IMAGEN);
-  const r = await llamar(spec, opciones);
+  const r = await llamar(spec, resto);
   return r.ok ? { ...r, tokens: tokensSignificativos(r.texto) } : r;
 }
 

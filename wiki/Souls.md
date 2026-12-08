@@ -34,8 +34,8 @@ owned by a Voicebox profile: the voice is the sound, the Soul is the identity an
   word search over the archive and brings at most three possibly related entries.
 - **Mediated tools.** A Soul has no tools. In a Telegram or web-console chat turn it may ask the code to
   `buscar` its archive, `buscar-web` or `leer-link`; the code runs it and a second pass answers on the same
-  thread. A photo or web page goes through an isolated mediator that knows nothing about the Soul and returns a
-  description framed as data. A search brings only snippets; when they stop short of what was asked (since 2.22.0),
+  thread. A photo or web page goes through an isolated mediator (on OpenCode Go since 3.11.1) that knows nothing about
+  the Soul and returns a description framed as data. A search brings only snippets; when they stop short of what was asked (since 2.22.0),
   the mediator says which result looks like it has the rest and the code reads that page whole (one more call).
 - **Outside content taints the thread.** Once a thread has seen a photo, search result or page, it writes no memory
   and touches no board until it is renewed. The mark is in `<soul>/contaminados.json` and fails closed.
