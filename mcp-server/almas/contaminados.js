@@ -46,9 +46,14 @@ function esContaminante(origen) {
   return { contamina: true, nivel };
 }
 
-/** El nivel de un conjunto de orígenes: `externa` si alguno lo es. */
+/**
+ * El nivel de un conjunto de orígenes: `externa` si alguno lo es. Sin ninguno (el hilo está contaminado pero no se sabe
+ * por qué, por ejemplo con `contaminados.json` ilegible) también es `externa`: falla cerrado.
+ */
 function nivelDe(origenes) {
-  return (origenes || []).some((o) => esContaminante(o).nivel === 'externa') ? 'externa' : 'interna';
+  const lista = origenes || [];
+  if (!lista.length) return 'externa';
+  return lista.some((o) => esContaminante(o).nivel === 'externa') ? 'externa' : 'interna';
 }
 
 /** D7 — De un `externo` del turno (`{ motivos }`), ¿alguno contamina? */

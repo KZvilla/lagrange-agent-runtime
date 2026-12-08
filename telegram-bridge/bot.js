@@ -3939,7 +3939,7 @@ async function comandoAlma(ctx, match, { almaFija = null } = {}) {
     '_Borrar una entrada:_ `/alma olvidar <id>`'
   ].join('\n'));
   const enCuarentena = textoCuarentenaTelegram(alma);
-  if (enCuarentena) await sendSafeChunk(ctx, enCuarentena);
+  if (enCuarentena) await replyWithSmartChunks(ctx, enCuarentena);
 }
 
 /** FEAT-237 D7 — La respuesta de `/alma aprobar`: cuánto se aplicó, lo que no y qué pasó con la nota. */
@@ -3958,8 +3958,9 @@ export function textoAprobada(id, r) {
 }
 
 /**
- * FEAT-237 D7 — Lo que quedó en cuarentena, para `/alma`: las 5 más nuevas, con cada texto recortado (un mensaje de
- * Telegram no pasa de 4096). `null` si no hay nada.
+ * FEAT-237 D7 — Lo que quedó en cuarentena, para `/alma`: las 5 más nuevas, con cada texto recortado. Con varias
+ * operaciones por entrada puede pasar de un mensaje de Telegram: se manda con `replyWithSmartChunks`, que lo parte por
+ * líneas. `null` si no hay nada.
  */
 const TOPE_TEXTO_CUARENTENA_TG = 160;
 const MAX_CUARENTENA_TG = 5;

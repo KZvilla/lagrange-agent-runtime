@@ -82,6 +82,7 @@ async function main() {
     const o = contaminados.origenDe('alya', 'h-viejo-d7');
     check('origenDe de un hilo sin nivel lo deduce', o && o.nivel === 'externa' && o.fuente[0] === 'foto', JSON.stringify(o));
     check('origenDe de un hilo limpio es null', contaminados.origenDe('alya', 'h-limpio') === null);
+    check('sin ningún origen el nivel es externa (falla cerrado)', contaminados.nivelDe([]) === 'externa' && contaminados.nivelDe(undefined) === 'externa');
   });
 
   await group('retener: escanear, el texto que toca, falla cerrado', () => {
@@ -150,6 +151,13 @@ async function main() {
     check('una segunda promoción no encuentra nada', promover('alya', r.id).ok === false);
     check('un id inválido no se promueve', promover('alya', 'q_abcdef').motivo === 'id inválido');
     check('sin aplicar no se promueve', cuarentena.promover('alya', 'qa_abcdef1').motivo === 'sin aplicar');
+    // Auditoría S3 (Go) F5: dos entradas sobre el mismo id, aprobadas una tras otra: la segunda ve el cambio de la primera.
+    const d = agregar('Corre los domingos.');
+    const e1 = cuarentena.retener('alya', { operaciones: [{ tipo: 'reemplazar', prefijo: 'm', id: d.id, texto: 'Corre los sábados.' }], origen: 'turno', hilo: 'h-p1', fuente: ['web'] });
+    const e2 = cuarentena.retener('alya', { operaciones: [{ tipo: 'reemplazar', prefijo: 'm', id: d.id, texto: 'Ya no corre.' }], origen: 'turno', hilo: 'h-p2', fuente: ['web'] });
+    const p1 = promover('alya', e1.id);
+    const p2 = promover('alya', e2.id);
+    check('dos entradas sobre el mismo id: la segunda se rechaza', p1.aplicadas.length === 1 && p2.aplicadas.length === 0 && p2.rechazadas[0].motivo === cuarentena.MOTIVO_CAMBIO && memoria().find((x) => x.id === d.id).texto === 'Corre los sábados.', JSON.stringify(p2));
   });
 
   await group('escanear() también al promover', () => {
@@ -281,6 +289,11 @@ async function main() {
     check('descartar por el id qa_', d.ok && d.total === 0);
     check('un id qa_ que no está → 409', (await nucleo.promoverCuarentena('alya', 'qa_noexiste1')).codigo === 409);
     check('un id de agente sigue yendo a la de agentes', nucleo.descartarCuarentena('alya', 'q_abcdef12').codigo === 404);
+    // Auditoría S3 (Go) F3: el panel trae todas las del almacén (tope 100), no las primeras 50.
+    const setenta = { ok: true, entradas: Array.from({ length: 70 }, (_, i) => ({ id: `qa_cccccc${i}`, origen: 'turno', fuente: ['web'], operaciones: [] })) };
+    const n2 = crearNucleoWeb({ canal: {}, bot, almas: { cuarentena: { ...cuarentena, listar: () => setenta, promover } }, workspaces: () => [], cuarentena: agentes, nombreAgenteValido: (n) => /^[a-z0-9-]+$/.test(String(n)) });
+    const v70 = n2.cuarentenaAlma('alya');
+    check('con 70 pendientes, el panel trae las 70', v70.total === 70 && v70.entradas.length === 70, `${v70.total}/${v70.entradas.length}`);
   });
 
   await group('Telegram: /alma lista, aprobar responde', async () => {
@@ -295,7 +308,15 @@ async function main() {
     const largo = 'x'.repeat(400);
     const muchas = { ok: true, entradas: Array.from({ length: 9 }, (_, i) => ({ id: `qa_aaaaaa${i}`, origen: 'turno', fuente: ['web'], operaciones: [{ tipo: 'agregar', prefijo: 'm', texto: largo }] })) };
     const t2 = bot.textoCuarentenaTelegram({ clave: 'alya', voz: 'Alya' }, { listar: () => muchas });
-    check('entra en un mensaje de Telegram', t2.length < 4096 && /y 4 más/.test(t2), String(t2.length));
+    check('con muchas entradas, avisa cuántas quedan afuera', /y 4 más/.test(t2), String(t2.length));
+    // Auditoría S3 (Go) F1: cinco cierres con seis reemplazos largos no entran en un mensaje: se parten por líneas.
+    const cargadas = { ok: true, entradas: Array.from({ length: 5 }, (_, i) => ({ id: `qa_bbbbbb${i}`, origen: 'cierre', fuente: ['web'], operaciones: Array.from({ length: 6 }, (_, j) => ({ tipo: 'reemplazar', prefijo: 'm', id: `m${j + 1}`, antes: largo, texto: largo, cambio: true })), nota: { texto: largo, estado: 'vigente' } })) };
+    const t3 = bot.textoCuarentenaTelegram({ clave: 'alya', voz: 'Alya' }, { listar: () => cargadas });
+    const { splitMessage, markdownToTelegramHtml } = await import('../telegram-bridge/formatter.js');
+    const trozos = splitMessage(t3);
+    check('cargada pasa de un mensaje y se parte en trozos que Telegram acepta', t3.length > 4096 && trozos.length > 1 && trozos.every((t) => markdownToTelegramHtml(t).length < 4096) && trozos.join('\n').includes('/alma aprobar'), `${t3.length} en ${trozos.length}`);
+    const fuenteBot = fs.readFileSync(path.join(__dirname, '..', 'telegram-bridge', 'bot.js'), 'utf8');
+    check('/alma la manda en trozos', /if \(enCuarentena\) await replyWithSmartChunks\(ctx, enCuarentena\)/.test(fuenteBot));
     const resp = bot.textoAprobada('qa_123456', { aplicadas: [{}], rechazadas: [{ motivo: cuarentena.MOTIVO_CAMBIO }], nota: 'pisada' });
     check('la respuesta de aprobar cuenta lo aplicado, lo rechazado y la nota', /1 cambio aplicado/.test(resp) && /1 no se aplicó/.test(resp) && /más nueva/.test(resp), resp);
   });

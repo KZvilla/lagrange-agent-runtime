@@ -22,6 +22,8 @@ const { textoDeAprendizaje } = createRequire(import.meta.url)('../../mcp-server/
 // FEAT-079 — Criterio guardado de un agente: cuántas entradas y cuánto texto
 // de cada una llegan a la consola.
 export const TOPE_CRITERIO = 50;
+/** FEAT-237 D7 — El tope del almacén de cuarentena de un alma (`almas/cuarentena.js`). */
+const TOPE_CUARENTENA_ALMA = 100;
 export const TOPE_TEXTO_CRITERIO = 1200;
 const TIPO_CRITERIO = { decision: 'decision', 'user-correction': 'correccion' };
 // FEAT-084 — mcp-memory guarda las correcciones con otro `observation_type`
@@ -493,7 +495,8 @@ export function crearNucleoWeb({
     return {
       ok: true,
       total: r.entradas.length,
-      entradas: r.entradas.slice(0, TOPE_CRITERIO).map((e) => ({
+      // Todas: el almacén de un alma tiene su propio tope (100); recortar en 50 dejaría entradas sin forma de verlas.
+      entradas: r.entradas.slice(0, TOPE_CUARENTENA_ALMA).map((e) => ({
         id: e.id,
         creada: typeof e.creada === 'string' ? e.creada : null,
         origen: e.origen === 'cierre' ? 'cierre' : 'turno',
