@@ -304,8 +304,16 @@ function anotarRespuestasDeAlma(session, eventos) {
   if (!session.alma) return;
   for (const ev of eventos) {
     if (ev.event !== 'result') continue;
-    almas.consolidar.agregarTurno(session.transcripcion, { rol: 'alma', texto: ev.result && ev.result.response });
+    almas.consolidar.agregarTurno(session.transcripcion, { rol: 'alma', texto: ev.result && ev.result.response }, { volcarTramo: volcadorDeTramos(session) });
   }
+}
+
+/**
+ * FEAT-237 D6b — Al llegar al tope, la transcripción no se recorta: el tramo se vuelca a `.pendientes/` y se consolida
+ * al cerrar la charla, en orden con los demás.
+ */
+function volcadorDeTramos(session) {
+  return almas.consolidar.volcadorDeTramos({ clave: session.alma.clave, streamId: session.id, estado: session });
 }
 
 /**
@@ -329,17 +337,14 @@ function cerrarConAlma(session) {
   const { consolidar } = almas;
   try {
     absorberPendientes(session);
-    if (consolidar.cuentaTurnosUsuario(session.transcripcion) < consolidar.MIN_TURNOS_USUARIO) return false;
-    const archivo = consolidar.volcar({
-      clave: session.alma.clave,
-      streamId: session.id,
-      turnos: session.transcripcion
-    });
+    // FEAT-237 D6b — Con tramos ya volcados, el consolidador corre igual: los anteriores están esperando.
+    const { lanzar, archivo } = consolidar.volcarAlCerrar({ clave: session.alma.clave, streamId: session.id, transcripcion: session.transcripcion, tramos: session.tramos || 0 });
+    if (!lanzar) return false;
     // FEAT-090 §3.4 — En un nodo el pendiente queda en su disco y lo sube el
     // daemon del nodo al servidor, que es quien consolida. BE-074: `'nodo'`, y
     // no `true`, para que `stop` no diga que la consolidación ya arrancó.
     if (almasClienteActual.enNodo()) return 'nodo';
-    const hijo = spawn(process.execPath, [path.join(__dirname, '..', 'almas', 'consolidar.js'), archivo], {
+    const hijo = spawn(process.execPath, [path.join(__dirname, '..', 'almas', 'consolidar.js'), ...(archivo ? [archivo] : [])], {
       detached: true,
       // BE-033 — Como voicebox-server y omnivoice. No alcanza solo: consolidar
       // igual corre sin consola, y por eso lanza agy con opcionesDeAgy.
@@ -507,7 +512,7 @@ async function manejarVoiceStream(args, deps = {}) {
     } catch (err) {
       return { isError: true, content: [{ type: 'text', text: err.message }] };
     }
-    if (session.alma) almas.consolidar.agregarTurno(session.transcripcion, { rol: 'usuario', texto: args.text });
+    if (session.alma) almas.consolidar.agregarTurno(session.transcripcion, { rol: 'usuario', texto: args.text }, { volcarTramo: volcadorDeTramos(session) });
     return {
       content: [{ type: 'text', text: `Turn sent to session \`${session.id}\`. Poll \`action: "drain"\` to receive text_delta events as they stream in.` }]
     };

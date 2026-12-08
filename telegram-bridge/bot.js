@@ -4192,7 +4192,8 @@ async function subirPendientesSinCandado({ cliente = clienteRed, dir = null, log
   try {
     archivos = fs.readdirSync(carpeta).filter((f) => f.endsWith('.json'))
       .map((f) => ({ f, t: fs.statSync(path.join(carpeta, f)).mtimeMs }))
-      .sort((a, b) => a.t - b.t);
+      // FEAT-237 R1 N3 — Con el mismo mtime, el nombre: los tramos (`-t001`, `-t002`) suben en orden.
+      .sort((a, b) => a.t - b.t || a.f.localeCompare(b.f));
   } catch { return { subidos: 0 }; }
   const apartar = (f, motivo) => {
     try {
