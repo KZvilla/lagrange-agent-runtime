@@ -154,13 +154,17 @@ async function main() {
     check('el alma sabe que no se pudo ver', /no se pudo ver/.test(ejecutar.prompt(0)), ejecutar.prompt(0).slice(0, 400));
     check('el hilo no quedó contaminado', t.ok && !contaminados.contaminado('alya', 'conv-191-ciega', env));
 
-    // Una sonda que no pasó no se re-dispara en la hora siguiente: otra foto no vuelve a gastar una llamada.
+    // Una sonda que no pasó no se re-dispara en la hora siguiente: otra foto vuelve a intentar (pide la descripción
+    // dos veces) pero no gasta otra llamada a la sonda.
+    let pedidas = 0;
+    const mediadorCiego = { describirImagen: async () => { pedidas++; return { ok: false, sinVision: true, motivo: 'la visión no está verificada' }; } };
     const ejecutar2 = guionAgy(['Tampoco.'], { conversationId: 'conv-191-ciega-2' });
     const t2 = await charla.charlar({
-      clave: 'alya', texto: 'y esta', agyBin: 'agy', ejecutar: ejecutar2, homeDir: homeSinSonda, env,
-      contextoMotor: { ejecutarMediador, ejecutarVision, leerKeyGo: async () => KEY_GO }, opciones: { fresco: true, imagen: { ruta: rutaFoto } }
+      clave: 'alya', texto: 'y esta', agyBin: 'agy', ejecutar: ejecutar2, homeDir: homeSinSonda, env, mediador: mediadorCiego,
+      contextoMotor: { ejecutarVision, leerKeyGo: async () => KEY_GO }, opciones: { fresco: true, imagen: { ruta: rutaFoto } }
     });
-    check('la segunda foto no re-dispara la sonda', t2.ok && sondas === 1 && specs.length === 0, String(sondas));
+    check('la segunda foto reintenta sin re-disparar la sonda', t2.ok && pedidas === 2 && sondas === 1, JSON.stringify({ pedidas, sondas }));
+    check('y tampoco se describe', /no se pudo ver/.test(ejecutar2.prompt(0)) && !contaminados.contaminado('alya', 'conv-191-ciega-2', env));
   });
 
   await group('cancelar el turno mientras corre la sonda corta la espera', async () => {
@@ -180,7 +184,7 @@ async function main() {
       opciones: { fresco: true, imagen: { ruta: rutaFoto }, signal: control.signal, cancelado: () => control.signal.aborted }
     });
     const tardo = Date.now() - inicio;
-    check('el turno vuelve cancelado sin esperar la sonda', !t.ok && tardo < 2000, JSON.stringify({ ok: t.ok, motivo: t.motivo, tardo }));
+    check('el turno vuelve cancelado sin esperar la sonda', !t.ok && t.cancelled === true && tardo < 2000, JSON.stringify({ ok: t.ok, motivo: t.motivo, tardo }));
     check('ni el mediador ni el alma corrieron', specs.length === 0 && ejecutar.llamadas.length === 0, String(ejecutar.llamadas.length));
     terminar();
     await new Promise((r) => setTimeout(r, 50));
