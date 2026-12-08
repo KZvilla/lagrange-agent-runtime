@@ -161,7 +161,8 @@ async function main() {
     contaminados.marcar('alya', 'x-viejo', { motivo: 'web', tokens: [], fuentes: [] });
     const g = guion(['no']);
     const r = await correrAgy('alya', 'x-viejo', g);
-    check('un hilo contaminado no consolida: sin llamada, el pendiente se borra', r.estado === 'contaminado' && g.llamadas.length === 0 && hilos.cierrePendienteDe('alya') === null, JSON.stringify(r));
+    // FEAT-237 D7 (S3) — Cierra igual, pero lo que deja va a la cuarentena: ni la nota ni la memoria se tocan.
+    check('un hilo contaminado cierra hacia la cuarentena: una llamada, el pendiente se borra, la nota no se guarda', r.estado === 'cuarentena' && g.llamadas.length === 1 && hilos.cierrePendienteDe('alya') === null && traspaso.leer('alya')?.hilo !== 'x-viejo' && r.retenido && r.retenido.nota === true, JSON.stringify(r));
     // El motor del hilo viejo, aunque el rol ya sea otro.
     pendiente('alya', 'y-nuevo', 'y-viejo');
     const go = crearGo('no debería');

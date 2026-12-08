@@ -22,6 +22,8 @@ const { textoDeAprendizaje } = createRequire(import.meta.url)('../../mcp-server/
 // FEAT-079 — Criterio guardado de un agente: cuántas entradas y cuánto texto
 // de cada una llegan a la consola.
 export const TOPE_CRITERIO = 50;
+/** FEAT-237 D7 — El tope del almacén de cuarentena de un alma (`almas/cuarentena.js`). */
+const TOPE_CUARENTENA_ALMA = 100;
 export const TOPE_TEXTO_CRITERIO = 1200;
 const TIPO_CRITERIO = { decision: 'decision', 'user-correction': 'correccion' };
 // FEAT-084 — mcp-memory guarda las correcciones con otro `observation_type`
@@ -470,6 +472,48 @@ export function crearNucleoWeb({
           herramientasRed: Array.isArray(p(e).herramientasRed) ? p(e).herramientasRed.slice(0, 8) : [],
           origen: p(e).origen || null
         }
+      }))
+    };
+  };
+
+  // FEAT-237 D7 — La cuarentena de un alma: lo que quiso guardar en un hilo contaminado. El texto viene de un hilo con
+  // contenido de afuera: pasa por el redactor y el cliente lo pinta como texto. `antes`/`ahora` son el texto del id al
+  // retenerse y el de hoy; `cambio`, si ya no coinciden (al aprobar, esa operación se rechaza).
+  const ID_CUARENTENA_ALMA = /^qa_[a-z0-9]{6,40}$/;
+  const textoCuarentena = (t) => {
+    if (typeof t !== 'string') return null;
+    const r = redactarReglas(t);
+    return r.length > TOPE_TEXTO_CRITERIO ? `${r.slice(0, TOPE_TEXTO_CRITERIO)}…` : r;
+  };
+  const vistaCuarentenaAlma = (clave) => {
+    const a = alma(clave);
+    if (!a) return error(404, 'No existe esa alma.');
+    if (!almas || !almas.cuarentena) return error(503, 'Sin cuarentena.');
+    let r;
+    try { r = almas.cuarentena.listar(a.clave); } catch { r = null; }
+    if (!r || !r.ok) return error(503, 'No se pudo leer la cuarentena.');
+    return {
+      ok: true,
+      total: r.entradas.length,
+      // Todas: el almacén de un alma tiene su propio tope (100); recortar en 50 dejaría entradas sin forma de verlas.
+      entradas: r.entradas.slice(0, TOPE_CUARENTENA_ALMA).map((e) => ({
+        id: e.id,
+        creada: typeof e.creada === 'string' ? e.creada : null,
+        origen: e.origen === 'cierre' ? 'cierre' : 'turno',
+        fuente: Array.isArray(e.fuente) ? e.fuente.slice(0, 8).map(String) : [],
+        nivel: e.nivel === 'interna' ? 'interna' : 'externa',
+        promoviendo: Boolean(e.promoviendo),
+        operaciones: (e.operaciones || []).slice(0, 20).map((op) => ({
+          tipo: String(op.tipo || ''),
+          id: op.id ? String(op.id) : null,
+          sobre: op.prefijo === 'u' || /^tu/.test(String(op.id || '')) ? 'usuario' : 'alma',
+          texto: textoCuarentena(op.texto),
+          tema: op.tema ? String(op.tema) : null,
+          antes: textoCuarentena(op.antes),
+          ...(op.id ? { ahora: textoCuarentena(op.ahora), cambio: Boolean(op.cambio) } : {})
+        })),
+        nota: e.nota ? { texto: textoCuarentena(e.nota.texto), estado: String(e.nota.estado || 'vigente') } : null,
+        procedencia: { motor: e.procedencia?.motor || null, modeloReal: e.procedencia?.modelo_real || null }
       }))
     };
   };
@@ -1328,7 +1372,22 @@ export function crearNucleoWeb({
       return vistaCuarentena(nombre);
     },
 
+    // FEAT-237 D7 — La de un alma. Aprobar y descartar comparten las rutas de los agentes: decide el id (`qa_…`).
+    cuarentenaAlma(clave) {
+      return vistaCuarentenaAlma(clave);
+    },
+
     async promoverCuarentena(nombre, id) {
+      if (ID_CUARENTENA_ALMA.test(String(id || ''))) {
+        const a = alma(nombre);
+        if (!a) return error(404, 'No existe esa alma.');
+        if (!almas || !almas.cuarentena) return error(503, 'Sin cuarentena.');
+        let r;
+        try { r = almas.cuarentena.promover(a.clave, String(id), { superficie: 'panel' }); } catch (err) { r = { ok: false, motivo: err.message }; }
+        if (!r || !r.ok) return error(409, `No se aprobó: ${String(r?.motivo || 'sin detalle').slice(0, 160)}`);
+        const v = vistaCuarentenaAlma(a.clave);
+        return v.ok ? { ...v, aplicadas: r.aplicadas.length, rechazadas: r.rechazadas.map((x) => ({ op: x.op?.tipo || null, id: x.op?.id || null, motivo: String(x.motivo || '').slice(0, 160) })), nota: r.nota } : v;
+      }
       if (!nombreAgenteValido(nombre)) return error(400, 'Nombre de agente inválido.');
       if (!bot.agentesCasteables().some((a) => a.nombre === nombre)) return error(404, 'No es un agente castable.');
       if (!cuarentena) return error(503, 'Sin cuarentena.');
@@ -1340,6 +1399,15 @@ export function crearNucleoWeb({
     },
 
     descartarCuarentena(nombre, id) {
+      if (ID_CUARENTENA_ALMA.test(String(id || ''))) {
+        const a = alma(nombre);
+        if (!a) return error(404, 'No existe esa alma.');
+        if (!almas || !almas.cuarentena) return error(503, 'Sin cuarentena.');
+        let r;
+        try { r = almas.cuarentena.descartar(a.clave, String(id), { superficie: 'panel' }); } catch (err) { r = { ok: false, motivo: err.message }; }
+        if (!r || !r.ok) return error(409, `No se descartó: ${String(r?.motivo || 'sin detalle').slice(0, 160)}`);
+        return vistaCuarentenaAlma(a.clave);
+      }
       if (!nombreAgenteValido(nombre)) return error(400, 'Nombre de agente inválido.');
       if (!bot.agentesCasteables().some((a) => a.nombre === nombre)) return error(404, 'No es un agente castable.');
       if (!cuarentena) return error(503, 'Sin cuarentena.');

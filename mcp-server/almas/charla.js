@@ -33,6 +33,7 @@ const hiloLocal = require('./hilo-local.js');
 const { ErrorLock } = require('./archivos.js');
 const memoriaDelHilo = require('./memoria-del-hilo.js');
 const traspasoLib = require('./traspaso.js');
+const cuarentena = require('./cuarentena.js');
 // FEAT-215 — El alma ve con su propia visión.
 const ojosLib = require('./ojos.js');
 const versionesLib = require('./versiones.js');
@@ -283,6 +284,25 @@ function anotarEnDiario(clave, { respuesta, dicho = null, externo = false, aplic
   }
 }
 
+/**
+ * FEAT-237 D7 — Las operaciones de un turno en un hilo contaminado van a la cuarentena del alma. Devuelve
+ * `{ aplicadas: [], rechazadas, retenido }`: `rechazadas` es lo que no pasó el escaneo o apunta a un id que no existe, y
+ * `retenido` (`{ id, operaciones }`) lo que quedó esperando, o `null`. Falla cerrado: si no se puede retener, todo se
+ * rechaza como antes de D7.
+ */
+function retenerDelTurno(clave, operaciones, { hilo, externo, procedencia }, env) {
+  if (!operaciones.length) return { aplicadas: [], rechazadas: [], retenido: null };
+  const previo = contaminados.origenDe(clave, hilo, env);
+  const fuente = [...new Set([...(previo ? previo.fuente : []), ...((externo && externo.motivos) || [])])];
+  const r = cuarentena.retener(clave, { operaciones, origen: 'turno', hilo, motor: procedencia.motor, fuente, nivel: contaminados.nivelDe(fuente), procedencia }, env);
+  if (!r.ok) {
+    process.stderr.write(`[almas] No se pudo retener lo de ${clave} en cuarentena: ${r.motivo}
+`);
+    return { aplicadas: [], rechazadas: operaciones.map(op => ({ op: { tipo: op.tipo, prefijo: op.prefijo, ...(op.id ? { id: op.id } : {}) }, motivo: `${MOTIVO_EXTERNO} (no se pudo retener)` })), retenido: null };
+  }
+  return { aplicadas: [], rechazadas: r.rechazadas, retenido: r.id ? { id: r.id, operaciones: r.retenidas.length } : null };
+}
+
 /** FEAT-237 D8 — `{ op, id }` de un rechazo, para el diario, sin el texto. */
 function rechazoSinTexto(r) {
   const op = r && r.op ? r.op : {};
@@ -336,7 +356,7 @@ async function pedidoDelArchivo(clave, pedido, env, buscador = buscadorReal, sig
 async function pedidoDeAfuera(clave, pedido, { env, hilo, textoUsuario, externoDelTurno, web, mediador, contextoMotor, registrarUso, origen }) {
   const deKey = { leer: contextoMotor.leerKeyDeepseek, fetchImpl: contextoMotor.fetchWeb };
   const sinNada = (herramienta, motivo) => ({ herramienta: { ...herramienta, rechazo: motivo }, mensaje: `[${herramienta.tipo === 'web' ? `No busqué «${herramienta.consulta}»` : `No leí ${herramienta.dominio || 'el link'}`}: ${motivo}.]\n\n${CIERRE_PEDIDO}` });
-  const contaminado = Boolean(externoDelTurno) || contaminados.contaminado(clave, hilo, env);
+  const contaminado = contaminados.contaminaElTurno(externoDelTurno) || contaminados.contaminado(clave, hilo, env);
   const usar = async (fuentes, consulta) => {
     const inicio = Date.now();
     const s = await mediador.sintetizar({ consulta, fuentes }, { leer: deKey.leer, ejecutar: contextoMotor.ejecutarMediador });
@@ -417,6 +437,9 @@ function loQueSabeDelUsuario(clave, env) {
   // El `#tema` de lo archivado también es algo que sabe.
   sumar(() => archivo.leer(clave, { env }).map(e => `${e.texto} ${e.tema || ''}`));
   sumar(() => archivo.leer(clave, { compartido: true, env }).map(e => `${e.texto} ${e.tema || ''}`));
+  // FEAT-237 D7 — También la nota de traspaso y lo que el alma ve del diario («Últimas interacciones»).
+  sumar(() => { const t = traspasoLib.leer(clave, env); return t ? [t.texto] : []; });
+  sumar(() => contexto.textosDelDiario(clave, env));
   return archivo.tokensSignificativos(textos.join(' '));
 }
 
@@ -1081,16 +1104,17 @@ async function charlar({
   // no escribe memoria ni toca el tablero: una inyección puede actuar en
   // cualquier turno siguiente. La marca se pone antes de decidir; si no se
   // puede escribir, este turno igual queda bloqueado.
-  if (externo && hiloNuevo && !opciones.aislado) {
+  if (contaminados.contaminaElTurno(externo) && hiloNuevo && !opciones.aislado) {
     try {
-      for (const motivo of externo.motivos) contaminados.marcar(clave, hiloNuevo, { motivo, tokens: externo.tokens, fuentes: externo.fuentes || [] }, env);
+      for (const motivo of externo.motivos.filter((m) => contaminados.esContaminante(m).contamina)) contaminados.marcar(clave, hiloNuevo, { motivo, tokens: externo.tokens, fuentes: externo.fuentes || [] }, env);
     } catch (err) {
       process.stderr.write(`[almas] No se pudo marcar el hilo de ${clave} como contaminado: ${err.message}\n`);
     }
   }
-  const contaminado = Boolean(externo) || contaminados.contaminado(clave, hiloNuevo, env);
-  const { aplicadas, rechazadas } = contaminado
-    ? { aplicadas: [], rechazadas: operaciones.map(op => ({ op: { tipo: op.tipo, prefijo: op.prefijo, ...(op.id ? { id: op.id } : {}) }, motivo: MOTIVO_EXTERNO })) }
+  const contaminado = contaminados.contaminaElTurno(externo) || contaminados.contaminado(clave, hiloNuevo, env);
+  // FEAT-237 D7 — Lo que quiso guardar no se tira: queda en su cuarentena hasta que el usuario lo revise.
+  const { aplicadas, rechazadas, retenido } = contaminado
+    ? retenerDelTurno(clave, operaciones, { hilo: hiloNuevo, externo, procedencia: { motor: motor.id, cuenta, modelo_real: resultado.modeloReal || null, hilo: hiloNuevo, red: 'no' } }, env)
     : aplicarOperaciones(clave, operaciones, env);
   // Lo que vio y lo que no se le guardó, para contarle la diferencia en el turno que viene.
   if (memoriaVista && enElHilo && hiloNuevo) {
@@ -1152,6 +1176,7 @@ async function charlar({
     herramienta,
     ...(externo ? { externo: externo.motivos } : {}),
     ...(contaminado ? { bloqueado: ['memoria', 'tablero'] } : {}),
+    ...(retenido ? { retenido } : {}),
     // FEAT-210 — La imagen pedida (la cola la hace después del turno), el primer rechazo (el pie) y la lista (el diario);
     // las vistas que llevó el prompt (el bot las marca entregadas si el turno termina bien) y si la foto era segura.
     imagenPedida,
@@ -1168,4 +1193,4 @@ async function charlar({
   };
 }
 
-module.exports = { charlar, referidasDelTurno, armarPrompt, aplicarOperaciones, registrarRechazosPorTope, registrarSinRomper, mensajeConFoto };
+module.exports = { charlar, referidasDelTurno, armarPrompt, aplicarOperaciones, registrarRechazosPorTope, registrarSinRomper, mensajeConFoto, loQueSabeDelUsuario };

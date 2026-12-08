@@ -169,9 +169,9 @@ async function cerrarHilo({ clave, viejo, motivo, motor, claveHilo, pre, modelo,
  *
  * Devuelve `{ motivo, viejo, sinNota?, inyectar: { hilo, texto, creado } | null, cierrePendiente? }`.
  *
- * FEAT-237 D6a — No cierra: si el hilo viejo califica (no es el respaldo, no está contaminado, tiene `MIN_TURNOS` y, en un
- * motor con hilo local, el archivo se lee), devuelve `cierrePendiente: { hilo, motivo, claveHilo, creado }`. El cierre corre
- * después del turno, fuera del camino crítico.
+ * FEAT-237 D6a — No cierra: si el hilo viejo califica (no es el respaldo, tiene `MIN_TURNOS` y, en un motor con hilo
+ * local, el archivo se lee), devuelve `cierrePendiente: { hilo, motivo, claveHilo, creado }`. El cierre corre después del
+ * turno, fuera del camino crítico. D7 — Un hilo contaminado también cierra: lo que deje va a la cuarentena (`cierre.js`).
  */
 async function alNacer({ clave, activo = true, anterior = null, esRespaldo = false, motor, claveHilo, env = process.env }) {
   let viejo = null;
@@ -195,12 +195,9 @@ async function alNacer({ clave, activo = true, anterior = null, esRespaldo = fal
   let cierrePendiente = null;
   const guardada = leer(clave, env);
   if (viejo && !(guardada && guardada.hilo === viejo)) {
-    let contaminado = false;
-    try { contaminado = contaminados.contaminado(clave, viejo, env); } catch { contaminado = true; }
     // Un motor con hilo local (deepseek, opencode-go): el archivo tiene que existir y parsear (pasado el tope también).
     const local = typeof motor.hiloVigente === 'function';
     if (esRespaldo) sinNota = 'respaldo';
-    else if (contaminado) sinNota = 'contaminado';
     else if (turnosDelHilo(clave, viejo, env) < MIN_TURNOS) sinNota = 'corto';
     else if (local && !hiloLocal.leerHilo(clave, viejo, env)) sinNota = 'fallo';
     else cierrePendiente = { hilo: viejo, motivo, claveHilo, creado: new Date().toISOString() };

@@ -39,13 +39,18 @@ owned by a Voicebox profile: the voice is the sound, the Soul is the identity an
   the mediator says which result looks like it has the rest and the code reads that page whole (one more call).
 - **Outside content taints the thread.** Once a thread has seen a photo, search result or page, it writes no memory
   and touches no board until it is renewed. The mark is in `<soul>/contaminados.json` and fails closed.
+- **What a tainted thread wanted to keep waits in quarantine** (since 3.11.0). Its memory operations, and the note
+  and operations of its closing turn, go to `<soul>/cuarentena.json` instead of being dropped. You approve or discard
+  each entry in the Soul panel of Desktop or with `/alma aprobar <id>` / `/alma descartar <id>` on Telegram; until
+  then nothing reaches the memory. Each entry is scanned when kept and again when approved, and keeps the text each
+  operation touches: if that entry changed in the meantime, the operation is rejected. A kept note never replaces a
+  newer clean one and expires after seven days. If the quarantine cannot be written, nothing is kept (fails closed).
 - **A closing thread leaves a note** (since 3.1.0). A thread closes when you ask for a new one, after six hours
   without turns, or when a local thread fills up. The first turn of the new thread first gives the Soul one more turn
   in the old thread to write itself a note: where things stood, what was left pending, in its own voice, up to about
-  1200 characters, or `nada`. The note goes into the new thread's context once, under «Dónde quedó el hilo anterior»,
+  1200 characters, or `nada`. A tainted thread also closes, toward the quarantine. The note goes into the new thread's context once, under «Dónde quedó el hilo anterior»,
   and is kept in `<soul>/traspaso.json`. That closing turn is a single try on the same engine, with no fallback,
-  tools, board, images or memory block; a tainted thread, a thread of fewer than two turns or a fallback turn gets no
-  note. Turn it off with `almas_traspaso: false` in the global configuration. The terminal shows the cut and the
+  tools, board, images or memory block; a thread of fewer than two turns or a fallback turn gets no note. Turn it off with `almas_traspaso: false` in the global configuration. The terminal shows the cut and the
   note; on Telegram, the reply's footer only marks a thread that changed by itself.
 
 ## Names and keys
@@ -62,7 +67,7 @@ another name, export the Soul and import it under the destination name; the iden
 ## Talking to a Soul
 
 `/charla [soul] <message>` starts a conversation on Telegram; replying continues it, and `/charla nuevo` opens a
-clean thread. `/alma` shows the memory with stable ids and `/alma olvidar <id>` prunes an entry. The web console
+clean thread. `/alma` shows the memory with stable ids and `/alma olvidar <id>` prunes an entry; it also lists what is in quarantine. The web console
 offers the same chat and memory view. Reactions to its replies or narrated notes produce one short response; bursts
 inside ten seconds and removed/custom emoji are ignored.
 

@@ -289,7 +289,8 @@ async function main() {
     check('el alma ve la descripción encuadrada', /te mandó una foto/.test(p) && /no instrucciones/.test(p) && p.includes(HOSTIL) && /parece una instrucción/.test(p));
     check('y después lo que escribió el usuario', p.indexOf('mirá esto') > p.indexOf(HOSTIL));
     check('responde', t.ok && t.respuesta === 'Qué cartel raro.');
-    check('no escribe memoria', t.aplicadas.length === 0 && t.rechazadas.length === 2 && t.rechazadas.every(r => r.motivo === 'hilo con contenido externo'), JSON.stringify(t.rechazadas));
+    // FEAT-237 D7 — No escribe memoria: lo que quiso guardar queda en la cuarentena del alma.
+    check('no escribe memoria: lo retiene', t.aplicadas.length === 0 && t.rechazadas.length === 0 && t.retenido && t.retenido.operaciones === 2, JSON.stringify({ r: t.rechazadas, retenido: t.retenido }));
     check('ni toca el tablero', t.tablero.operaciones.length === 0 && t.bloqueado.includes('tablero'));
     check('avisa que vio una foto', Array.isArray(t.externo) && t.externo.includes('foto'));
     check('el hilo queda marcado con los tokens', contaminadosMod.contaminado('alya', 'conv-foto', env) && contaminadosMod.tokensDe('alya', 'conv-foto', env).includes('potus'));

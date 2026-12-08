@@ -143,6 +143,10 @@ const almasCharla = requireCjs('../mcp-server/almas/charla.js');
 // FEAT-237 D6a — El cierre del hilo viejo, después del primer turno del nuevo.
 const almasCierre = requireCjs('../mcp-server/almas/cierre.js');
 const almasArchivo = requireCjs('../mcp-server/almas/archivo.js');
+// FEAT-237 D7 — Lo que un alma quiso guardar en un hilo contaminado, hasta que el usuario lo revise.
+const almasCuarentenaMod = requireCjs('../mcp-server/almas/cuarentena.js');
+// `promover` aplica con las mismas reglas que un turno (`aplicarOperaciones`), que se le pasa: el módulo no carga `charla.js`.
+const almasCuarentena = { ...almasCuarentenaMod, promover: (clave, id, opciones = {}) => almasCuarentenaMod.promover(clave, id, { ...opciones, aplicar: almasCharla.aplicarOperaciones }) };
 // FEAT-058 — El bloque del tablero y el diario donde queda lo que hizo el alma.
 const almasBloqueTablero = requireCjs('../mcp-server/almas/bloque-tablero.js');
 const almasDiario = requireCjs('../mcp-server/almas/diario.js');
@@ -3419,7 +3423,10 @@ export function pieDeMemoria(turno) {
   else if (turno.imagenPedida) lineas.push(`🖼️ va a hacer ${cuantas > 1 ? `${cuantas} imágenes` : 'una imagen'}${desde.length ? ` · desde ${desde.length > 1 ? 'las' : 'la'} ${listaDeNumeros(desde)}` : ''}`);
   else if (turno.taller && !turno.imagenRechazo) lineas.push('🛠 no preparó ninguna imagen');
   else if (turno.imagenRechazo) lineas.push(`🖼️ no hizo la imagen: ${turno.imagenRechazo === 'cual-version' && turno.imagenCandidatas?.length ? `hay varias versiones (${listaDeNumeros(turno.imagenCandidatas)}): decile sobre cuál` : imgCodigos().motivoDe(turno.imagenRechazo)}`);
-  if (turno.bloqueado?.length) lineas.push('🔒 este hilo trajo contenido de afuera: no guarda memoria ni toca el tablero hasta /charla nuevo');
+  // FEAT-237 D7 — Lo que quiso guardar no se tira: queda en su cuarentena hasta que lo revises.
+  if (turno.retenido?.id) lineas.push('🔒 este hilo trajo contenido de afuera: lo que quiso recordar quedó en cuarentena (revisalo con /alma)');
+  else if ((turno.rechazadas || []).some((r) => /no se pudo retener/.test(String(r?.motivo || '')))) lineas.push('🔒 este hilo trajo contenido de afuera y la cuarentena no se pudo escribir: lo que quiso recordar se descartó');
+  else if (turno.bloqueado?.length) lineas.push('🔒 este hilo trajo contenido de afuera: lo que quiera recordar queda en cuarentena y no toca el tablero hasta /charla nuevo');
   // FEAT-228 — El hilo que cambió solo (el pedido ya lo contesta `/charla nuevo`). La nota de traspaso no sale por acá.
   if (turno.hiloInfo?.nuevo && turno.hiloInfo.motivo === 'ventana') lineas.push('🧵 hilo nuevo (6 h sin charla)');
   else if (turno.hiloInfo?.nuevo && turno.hiloInfo.motivo === 'tope') lineas.push('🧵 hilo nuevo (el anterior se llenó)');
@@ -3875,6 +3882,22 @@ async function comandoAlma(ctx, match, { almaFija = null } = {}) {
       : almaFija;
   };
 
+  // FEAT-237 D7 — Aprobar o descartar lo que quedó en cuarentena.
+  const accionCuarentena = partes[0] && partes[0].toLowerCase();
+  if (accionCuarentena === 'aprobar' || accionCuarentena === 'descartar') {
+    const id = (partes[1] || '').toLowerCase();
+    const alma = elegir(partes.slice(2).join(' '));
+    if (alma.error) return sendSafeChunk(ctx, alma.error);
+    if (!almasCuarentena.ID_VALIDO.test(id)) return sendSafeChunk(ctx, `⚠️ Uso: \`/alma ${accionCuarentena} qa_… [voz]\`. Los ids salen de \`/alma\`.`);
+    if (accionCuarentena === 'descartar') {
+      const r = almasCuarentena.descartar(alma.clave, id, { superficie: 'telegram' });
+      return sendSafeChunk(ctx, r.ok ? `🗑 Descartado \`${id}\`: no se guardó nada.` : `⚠️ No se descartó: ${r.motivo}.`);
+    }
+    const r = almasCuarentena.promover(alma.clave, id, { superficie: 'telegram' });
+    if (!r.ok) return sendSafeChunk(ctx, `⚠️ No se aprobó: ${r.motivo}.`);
+    return sendSafeChunk(ctx, textoAprobada(id, r));
+  }
+
   if (partes[0] && partes[0].toLowerCase() === 'olvidar') {
     const id = (partes[1] || '').toLowerCase();
     const alma = elegir(partes.slice(2).join(' '));
@@ -3916,6 +3939,61 @@ async function comandoAlma(ctx, match, { almaFija = null } = {}) {
     `_Archivos:_ \`${almasRutas.rutasDe(alma.clave).dir}\``,
     '_Borrar una entrada:_ `/alma olvidar <id>`'
   ].join('\n'));
+  const enCuarentena = textoCuarentenaTelegram(alma);
+  if (enCuarentena) await replyWithSmartChunks(ctx, enCuarentena);
+}
+
+/** FEAT-237 D7 — La respuesta de `/alma aprobar`: cuánto se aplicó, lo que no y qué pasó con la nota. */
+export function textoAprobada(id, r) {
+  const NOTA = {
+    guardada: ' La nota de traspaso entra en el próximo turno.',
+    vencida: ' La nota ya había vencido.',
+    pisada: ' La nota no se guardó: hay una más nueva.',
+    rechazada: ' La nota no pasó el escaneo.'
+  };
+  const n = r.aplicadas.length;
+  const rech = r.rechazadas.length
+    ? ` ${r.rechazadas.length} no se ${r.rechazadas.length === 1 ? 'aplicó' : 'aplicaron'} (${[...new Set(r.rechazadas.map((x) => x.motivo))].join(', ')}).`
+    : '';
+  return `✅ Aprobado \`${id}\`: ${n} ${n === 1 ? 'cambio aplicado' : 'cambios aplicados'}.${rech}${NOTA[r.nota] || ''}`;
+}
+
+/**
+ * FEAT-237 D7 — Lo que quedó en cuarentena, para `/alma`: las 5 más nuevas, con cada texto recortado. Con varias
+ * operaciones por entrada puede pasar de un mensaje de Telegram: se manda con `replyWithSmartChunks`, que lo parte por
+ * líneas. `null` si no hay nada.
+ */
+const TOPE_TEXTO_CUARENTENA_TG = 160;
+const MAX_CUARENTENA_TG = 5;
+export function textoCuarentenaTelegram(alma, { listar = (clave) => almasCuarentena.listar(clave) } = {}) {
+  const r = listar(alma.clave);
+  if (!r || !r.ok || !r.entradas.length) return null;
+  const corto = (t) => {
+    const s = String(t ?? '').replace(/\s+/g, ' ').trim();
+    return s.length > TOPE_TEXTO_CUARENTENA_TG ? `${s.slice(0, TOPE_TEXTO_CUARENTENA_TG)}…` : s;
+  };
+  const deOp = (op) => {
+    const sobre = op.prefijo === 'u' || /^tu/.test(op.id || '') ? 'sobre vos' : 'su memoria';
+    const cambio = op.cambio ? ' ⚠️ cambió mientras esperaba: se va a rechazar' : '';
+    if (op.tipo === 'agregar') return `  ➕ recordar (${sobre}): ${corto(op.texto)}`;
+    if (op.tipo === 'reemplazar') return `  ✏️ \`${op.id}\`: «${corto(op.antes)}» → «${corto(op.texto)}»${cambio}`;
+    if (op.tipo === 'archivar') return `  📦 archivar \`${op.id}\`: ${corto(op.antes)}${cambio}`;
+    return `  🧹 olvidar \`${op.id}\` (se borra): ${corto(op.antes)}${cambio}`;
+  };
+  const NOTA = { vencida: ' (vencida: no se va a guardar)', pisada: ' (hay una más nueva: no se va a guardar)' };
+  const bloques = r.entradas.slice(0, MAX_CUARENTENA_TG).map((e) => [
+    `• \`${e.id}\` · ${e.origen === 'cierre' ? 'cierre del hilo' : 'turno'} · de afuera: ${(e.fuente || []).join(', ') || '¿?'}`,
+    ...(e.operaciones || []).map(deOp),
+    ...(e.nota ? [`  📝 nota${NOTA[e.nota.estado] || ''}: ${corto(e.nota.texto)}`] : [])
+  ].join('\n'));
+  return [
+    `🔒 *En cuarentena* (${r.entradas.length}): lo que ${alma.voz} quiso guardar en hilos con contenido de afuera.`,
+    '',
+    ...bloques,
+    ...(r.entradas.length > MAX_CUARENTENA_TG ? ['', `_…y ${r.entradas.length - MAX_CUARENTENA_TG} más (en el Panel del Alma de Desktop)._`] : []),
+    '',
+    '_Aprobar:_ `/alma aprobar <id>` · _Descartar:_ `/alma descartar <id>`'
+  ].join('\n');
 }
 
 // ==============================================================================
@@ -4584,7 +4662,7 @@ Puente móvil autónomo conectado a tu entorno local.
 • \`/variar\` — Respondiendo a una imagen de un alma: una parecida que parte de esa.
 • \`/reset\` — Reinicia la conversación y olvida el contexto actual.
 • \`/charla [voz] <mensaje>\` — Habla con un alma: responde en personaje y recuerda lo tuyo. Mientras la charla esté fresca (30 min) el texto suelto sigue con ella, y cualquier comando de trabajo vuelve al workspace. Responder a un mensaje suyo también sigue la charla. \`/charla nuevo\` arranca un hilo limpio.
-• \`/alma [voz]\` — Su memoria con ids y lo que sabe de vos. \`/alma olvidar <id>\` borra una entrada.
+• \`/alma [voz]\` — Su memoria con ids y lo que sabe de vos. \`/alma olvidar <id>\` borra una entrada. \`/alma aprobar <id>\` o \`/alma descartar <id>\` revisan lo que quedó en cuarentena.
 • \`/cron\` — Programa un trabajo que corre solo: \`/cron nueva cada 2h | alya | ¿algo raro?\`. Sin argumentos lista lo programado. El modelo queda fijo al crearla, y \`/cron pausar <id>\` la frena.
 • \`/web\` — Link a la consola web (tablero, charla, cola y memoria). Con Tailscale configurado, un link de un solo uso para abrirla desde el teléfono.
 
@@ -6086,6 +6164,7 @@ export function armarNucleo({ logFile = path.join(__dirname, 'daemon.log') } = {
     // un descarte) va al servidor; si falla, se registra y el descarte sigue.
     almas: {
       recuerdos: almasRecuerdos, rutas: almasRutas, hilos: almasHilos, hiloLocal: almasHiloLocal, profunda: almasProfunda, archivo: almasArchivo,
+      cuarentena: almasCuarentena,
       diario: rolDaemon === 'nodo'
         ? { ...almasDiario, anotar: (clave, entrada) => { clienteRed?.almas('anotarDiario', [clave, entrada]).catch((err) => console.error(`[red] Diario de ${clave} en el servidor: ${redactSecrets(err.message)}`)); } }
         : almasDiario
@@ -6272,7 +6351,9 @@ export function capacidadesV2({ eventLoop = false, secretos = false, leerConfig 
       // FEAT-223 — «Abrir la ubicación»: el daemon abre el explorador de Windows (POST /imagenes/<alma>/<tarea>/<n>:mostrar).
       mostrarImagen: rol !== 'nodo' && plataforma === 'win32',
       // FEAT-214 — El taller. FEAT-219 — Su biblioteca: plantillas y workflows de ComfyUI, exportar e importar.
-      taller: rol !== 'nodo', tallerBiblioteca: rol !== 'nodo' },
+      taller: rol !== 'nodo', tallerBiblioteca: rol !== 'nodo',
+      // FEAT-237 D7 — La cuarentena de un alma en su panel (sección y aprobar o descartar).
+      cuarentenaAlma: rol !== 'nodo' },
     limites: { borrador: 8192, texto: registroTareas.TOPE_TEXTO, fotoBytes: TOPE_ARCHIVO_BYTES }
   };
 }

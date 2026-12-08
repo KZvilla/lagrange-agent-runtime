@@ -94,6 +94,15 @@ function lineaDeDiario(e) {
   return `- ${cuando}: ${[usuario, vos ? `vos: ${vos}` : null].filter(Boolean).join(' → ')}`;
 }
 
+/**
+ * FEAT-237 D7 — Los textos del diario que el alma ve en su contexto: lo que dijo el usuario y, fuera de un turno con
+ * contenido de afuera, lo que contestó. Para `loQueSabeDelUsuario`.
+ */
+function textosDelDiario(clave, env) {
+  return diario.ultimas(clave, VENTANA_DIARIO, env).filter(esConversacion).slice(-DIARIO_ENTRADAS)
+    .flatMap((e) => [e.dicho, e.externo ? null : e.resumen].filter((t) => typeof t === 'string' && t));
+}
+
 function seccionDiario(clave, env, ahora = Date.now()) {
   const ultimas = diario.ultimas(clave, VENTANA_DIARIO, env).filter(esConversacion).slice(-DIARIO_ENTRADAS);
   if (!ultimas.length) return null;
@@ -208,4 +217,4 @@ function seccionTraspaso(traspaso, ahora = Date.now()) {
 ${texto}`;
 }
 
-module.exports = { TECHO, ENCUADRE, DIARIO_ENTRADAS, identidad, componerContexto, seccionTraspaso, lineasProfundas, lineasDelArchivo };
+module.exports = { TECHO, ENCUADRE, DIARIO_ENTRADAS, identidad, componerContexto, seccionTraspaso, lineasProfundas, lineasDelArchivo, textosDelDiario };

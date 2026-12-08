@@ -144,6 +144,10 @@
             "mostrarImagen": {
               "type": "boolean",
               "description": "FEAT-223 — true si este daemon abre el explorador con una imagen seleccionada (POST /imagenes/<alma>/<tareaId>/<n>:mostrar). Solo en Windows; un nodo, false."
+            },
+            "cuarentenaAlma": {
+              "type": "boolean",
+              "description": "FEAT-237 D7 — true si el panel de un alma tiene la sección cuarentena (GET …/panel?secciones=cuarentena) y …/cuarentena/qa_…:promover y :descartar la aprueban o la descartan. Un nodo, false."
             }
           }
         },
