@@ -247,6 +247,22 @@ async function main() {
     check('el archivar sobre el texto viejo se rechaza', p.rechazadas.some((x) => x.op.tipo === 'archivar' && x.motivo === cuarentena.MOTIVO_CAMBIO));
   });
 
+  await group('el tope: cae la más vieja que no se está aprobando', () => {
+    vaciar();
+    const ids = [];
+    for (let i = 0; i < cuarentena.TOPE; i++) ids.push(cuarentena.retener('alya', { operaciones: [{ tipo: 'agregar', prefijo: 'm', texto: `Dato número ${i}.` }], origen: 'turno', fuente: ['web'] }).id);
+    // La más vieja se está aprobando: no se puede expulsar.
+    const t = tabla();
+    const vieja = t.entradas.find((e) => e.id === ids[0]);
+    vieja.promoviendo = new Date().toISOString();
+    fs.writeFileSync(cuarentena.ruta('alya'), JSON.stringify(t));
+    const r = cuarentena.retener('alya', { operaciones: [{ tipo: 'agregar', prefijo: 'm', texto: 'Uno más.' }], origen: 'turno', fuente: ['web'] });
+    const quedan = tabla().entradas.map((e) => e.id);
+    check('pasado el tope cae la más vieja que no se está aprobando', r.ok && quedan.length === cuarentena.TOPE && quedan.includes(ids[0]) && !quedan.includes(ids[1]) && quedan.includes(r.id), JSON.stringify(r.expulsada));
+    check('la expulsión queda en el diario', delDiario('cuarentena:expulsada').some((d) => d.cuarentena === ids[1]), JSON.stringify(delDiario('cuarentena:expulsada')));
+    vaciar();
+  });
+
   await group('alNacer: un hilo contaminado también deja su cierre pendiente', async () => {
     const r = await traspaso.alNacer({ clave: 'alya', anterior: { hilo: 'conv-t', causa: 'ventana' }, motor: { id: 'antigravity' }, claveHilo: 'antigravity' });
     check('sin sinNota contaminado, con pendiente', !r.sinNota && r.cierrePendiente && r.cierrePendiente.hilo === 'conv-t', JSON.stringify(r));
@@ -318,6 +334,8 @@ async function main() {
     const fuenteBot = fs.readFileSync(path.join(__dirname, '..', 'telegram-bridge', 'bot.js'), 'utf8');
     check('/alma la manda en trozos', /if \(enCuarentena\) await replyWithSmartChunks\(ctx, enCuarentena\)/.test(fuenteBot));
     const resp = bot.textoAprobada('qa_123456', { aplicadas: [{}], rechazadas: [{ motivo: cuarentena.MOTIVO_CAMBIO }], nota: 'pisada' });
+    const pieFallo = bot.pieDeMemoria({ aplicadas: [], bloqueado: [{}], retenido: null, rechazadas: [{ op: { tipo: 'agregar' }, motivo: 'hilo con contenido externo (no se pudo retener)' }] });
+    check('si no se pudo retener, el pie no promete la cuarentena', /se descartó/.test(pieFallo) && !/quedó en cuarentena|queda en cuarentena/.test(pieFallo), pieFallo);
     check('la respuesta de aprobar cuenta lo aplicado, lo rechazado y la nota', /1 cambio aplicado/.test(resp) && /1 no se aplicó/.test(resp) && /más nueva/.test(resp), resp);
   });
 

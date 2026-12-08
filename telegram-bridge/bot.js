@@ -3425,6 +3425,7 @@ export function pieDeMemoria(turno) {
   else if (turno.imagenRechazo) lineas.push(`🖼️ no hizo la imagen: ${turno.imagenRechazo === 'cual-version' && turno.imagenCandidatas?.length ? `hay varias versiones (${listaDeNumeros(turno.imagenCandidatas)}): decile sobre cuál` : imgCodigos().motivoDe(turno.imagenRechazo)}`);
   // FEAT-237 D7 — Lo que quiso guardar no se tira: queda en su cuarentena hasta que lo revises.
   if (turno.retenido?.id) lineas.push('🔒 este hilo trajo contenido de afuera: lo que quiso recordar quedó en cuarentena (revisalo con /alma)');
+  else if ((turno.rechazadas || []).some((r) => /no se pudo retener/.test(String(r?.motivo || '')))) lineas.push('🔒 este hilo trajo contenido de afuera y la cuarentena no se pudo escribir: lo que quiso recordar se descartó');
   else if (turno.bloqueado?.length) lineas.push('🔒 este hilo trajo contenido de afuera: lo que quiera recordar queda en cuarentena y no toca el tablero hasta /charla nuevo');
   // FEAT-228 — El hilo que cambió solo (el pedido ya lo contesta `/charla nuevo`). La nota de traspaso no sale por acá.
   if (turno.hiloInfo?.nuevo && turno.hiloInfo.motivo === 'ventana') lineas.push('🧵 hilo nuevo (6 h sin charla)');

@@ -198,11 +198,6 @@ function listar(clave, env = process.env, ahora = Date.now()) {
   }
 }
 
-/** Cuántas hay, sin leer los textos de hoy (para un aviso). `0` ante un error. */
-function cuantas(clave, env = process.env) {
-  try { return leerTabla(ruta(clave, env)).entradas.length; } catch { return 0; }
-}
-
 function anotar(clave, entrada, env) {
   try {
     diario.anotar(clave, { superficie: 'cuarentena', ...entrada }, env);
@@ -338,4 +333,4 @@ function descartar(clave, id, { env = process.env, ahora = () => Date.now(), sup
   return { ok: true, entrada: quitada };
 }
 
-module.exports = { TOPE, ID_VALIDO, PROMOCION_VENCE_MS, MOTIVO_CAMBIO, ruta, retener, listar, cuantas, promover, descartar, textoActual };
+module.exports = { TOPE, ID_VALIDO, PROMOCION_VENCE_MS, MOTIVO_CAMBIO, ruta, retener, listar, promover, descartar, textoActual };

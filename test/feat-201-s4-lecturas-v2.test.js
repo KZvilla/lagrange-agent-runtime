@@ -30,6 +30,7 @@ function nucleoFalso({ falla = null } = {}) {
     contextoAgente: (n) => anotar('contexto', { ok: true, contexto: n }),
     criterioAgente: (n) => anotar('criterio', { ok: true, criterio: n }),
     cuarentenaAgente: (n) => anotar('cuarentena', { ok: true, items: [n] }),
+    cuarentenaAlma: (id) => anotar('cuarentena', { ok: true, entradas: [`alma ${id}`] }),
     reglasAgente: (n) => anotar('reglas', { ok: true, reglas: [n] }),
     reglaAgente: (n, id) => anotar('regla', { ok: true, regla: `${n}/${id}` }),
     buscarProfunda: (id, q) => anotar('profunda', { ok: true, q, de: id }),
@@ -79,6 +80,9 @@ async function main() {
     // FEAT-237 D7 — Y la cuarentena.
     check('alma: memoria, hilo, diario y cuarentena por defecto', Object.keys(a.secciones).sort().join(',') === 'cuarentena,diario,hilo,memoria');
     check('cada sección es la respuesta del núcleo', a.secciones.memoria.recuerdos[0] === 'de alya');
+    check('la cuarentena de un alma es la del alma', a.secciones.cuarentena.entradas && a.secciones.cuarentena.entradas[0] === 'alma alya', JSON.stringify(a.secciones.cuarentena));
+    const gq = await llamar('GET', '/api/v2/sujetos/lagrange-reviewer/panel?secciones=cuarentena');
+    check('la de un agente sigue siendo la del agente', gq.secciones.cuarentena.items && gq.secciones.cuarentena.items[0] === 'lagrange-reviewer', JSON.stringify(gq.secciones.cuarentena));
     const g = await llamar('GET', '/api/v2/sujetos/lagrange-reviewer/panel?secciones=contexto,reglas');
     check('agente: las secciones pedidas', Object.keys(g.secciones).sort().join(',') === 'contexto,reglas');
     check('una sección que no es del tipo → 400', (await llamar('GET', '/api/v2/sujetos/alya/panel?secciones=contexto')).codigo === 400);

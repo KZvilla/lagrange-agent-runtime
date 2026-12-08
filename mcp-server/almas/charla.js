@@ -356,7 +356,7 @@ async function pedidoDelArchivo(clave, pedido, env, buscador = buscadorReal, sig
 async function pedidoDeAfuera(clave, pedido, { env, hilo, textoUsuario, externoDelTurno, web, mediador, contextoMotor, registrarUso, origen }) {
   const deKey = { leer: contextoMotor.leerKeyDeepseek, fetchImpl: contextoMotor.fetchWeb };
   const sinNada = (herramienta, motivo) => ({ herramienta: { ...herramienta, rechazo: motivo }, mensaje: `[${herramienta.tipo === 'web' ? `No busqué «${herramienta.consulta}»` : `No leí ${herramienta.dominio || 'el link'}`}: ${motivo}.]\n\n${CIERRE_PEDIDO}` });
-  const contaminado = Boolean(externoDelTurno) || contaminados.contaminado(clave, hilo, env);
+  const contaminado = contaminados.contaminaElTurno(externoDelTurno) || contaminados.contaminado(clave, hilo, env);
   const usar = async (fuentes, consulta) => {
     const inicio = Date.now();
     const s = await mediador.sintetizar({ consulta, fuentes }, { leer: deKey.leer, ejecutar: contextoMotor.ejecutarMediador });
