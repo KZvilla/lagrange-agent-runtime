@@ -541,6 +541,51 @@ async function main() {
     check('el motivo se guarda sin secretos (impl R1 F2)', !guardado.includes(secreto) && /agy: 403/.test(guardado));
   });
 
+  await group('impl R2: motivo tras converger, el status de agy, el banner, IPv4 primero, bytes partidos y las dos marcas', async () => {
+    webAgy._reiniciarCola();
+    const reloj = relojFalso();
+    const apagarReal = (motivo) => { const d = leerConfig(); if (d.almas_web !== 'agy') return { ok: true, cambio: false }; escribirConfig({ ...d, almas_web: 'apagada', almas_web_apagada_por: { fecha: new Date(reloj.t).toISOString(), motivo } }); return { ok: true, cambio: true }; };
+    escribirConfig({ agy_modo: 'manual', almas_web: 'agy' });
+    const rutaC = rutaNueva();
+    fs.mkdirSync(path.dirname(rutaC), { recursive: true });
+    fs.writeFileSync(rutaC, JSON.stringify({ dia: null, usadas: 0, enCurso: null, fin: null, frenada: { fecha: '2026-12-09T15:00:00Z', motivo: 'agy: 403' }, registro: [] }));
+    const rc = await webAgy.buscarWeb('consulta', base({ spawnFn: spawnFalso().fn, ruta: rutaC, ahora: reloj.ahora, dormir: reloj.dormir, apagar: apagarReal }));
+    check('al converger, el motivo es el apagado, no la variable (impl R2 F1)', rc.ok === false && rc.motivo === webAgy.MOTIVO_APAGADA && leerConfig().almas_web === 'apagada');
+
+    escribirConfig({ agy_modo: 'manual', almas_web: 'agy' });
+    const s5 = spawnFalso(() => ({ stdout: JSON.stringify({ status: 'ERROR', error: '403 PERMISSION_DENIED' }), codigo: 0 }));
+    const r5 = await webAgy.buscarWeb('consulta', base({ spawnFn: s5.fn, ruta: rutaNueva(), ahora: reloj.ahora, dormir: reloj.dormir, apagar: apagarReal }));
+    check('status de error con código 0 y 403: apaga (impl R2 F5)', r5.ok === false && leerConfig().almas_web === 'apagada');
+
+    escribirConfig({ agy_modo: 'manual', almas_web: 'agy' });
+    const banner = `Actualización disponible\n${salidaS0(RESULTADOS_S0.map((x) => ({ ...x, fragmento: 'error 403 terms of service' })))}`;
+    const s6 = spawnFalso(() => ({ stdout: banner, codigo: 1 }));
+    await webAgy.buscarWeb('error 403', base({ spawnFn: s6.fn, ruta: rutaNueva(), ahora: reloj.ahora, dormir: reloj.dormir, apagar: apagarReal }));
+    check('un banner antes del JSON no deja mirar los resultados (impl R2 F6)', leerConfig().almas_web === 'agy');
+
+    const acentos = RESULTADOS_S0.slice(2, 3).map((x) => ({ ...x, fragmento: 'canción ñandú' }));
+    const bytes = Buffer.from(salidaS0(acentos));
+    const corte = bytes.indexOf(Buffer.from('ñ')) + 1;
+    const s7 = { fn: (b, args, op) => { const h = new EventEmitter(); h.stdout = new EventEmitter(); h.stderr = new EventEmitter(); h.exitCode = null; h.unref = () => {};
+      if (args[0] === 'conversations') { setImmediate(() => h.emit('close', 0)); return h; }
+      setTimeout(() => { h.stdout.emit('data', bytes.subarray(0, corte)); h.stdout.emit('data', bytes.subarray(corte)); h.exitCode = 0; h.emit('close', 0); }, 1); return h; } };
+    const r7 = await webAgy.buscarWeb('consulta', base({ spawnFn: s7.fn, ruta: rutaNueva(), ahora: reloj.ahora, dormir: reloj.dormir }));
+    check('un carácter partido entre dos trozos no se rompe (impl R2 F3)', r7.ok && r7.resultados[0].texto === 'canción ñandú', JSON.stringify(r7));
+
+    let pedido = null;
+    const solicitar = (u, op, cb) => { pedido = u.hostname; const req = new EventEmitter(); req.end = () => { const res = new EventEmitter(); res.statusCode = 200; res.headers = { 'content-type': 'text/plain' }; res.resume = () => {}; res.destroy = () => {}; cb(res); setImmediate(() => { res.emit('data', Buffer.from('hola')); res.emit('end'); }); }; return req; };
+    let usado = null;
+    const solicitarIp = (u, op, cb) => { op.lookup('x', {}, (e, ip) => { usado = ip; }); return solicitar(u, op, cb); };
+    const r8 = await leerPagina.leerLink('http://dual.test/', { resolver: async () => [{ address: '2606:4700::1111', family: 6 }, { address: '93.184.216.34', family: 4 }], solicitar: solicitarIp });
+    check('con AAAA y A públicas, conecta a la IPv4 (impl R2 F2)', r8.ok && usado === '93.184.216.34' && pedido === 'dual.test');
+
+    escribirConfig({ agy_modo: 'manual', almas_web: 'apagada' });
+    let bloqueo = null;
+    try { opcionesDeAgy({ webAlmas: true, local: true }); } catch (e) { bloqueo = e.code; }
+    check('webAlmas con local no se saltea la puerta (impl R2 F10)', bloqueo === 'AGY_MODO_MANUAL');
+    escribirConfig({ agy_modo: 'manual', almas_web: 'agy' });
+  });
+
   await group('status y uso', () => {
     escribirConfig({ agy_modo: 'manual', almas_web: 'agy' });
     const env = { ...process.env, LAGRANGE_ALMAS_DIR: path.join(raiz, 'almas-status') };

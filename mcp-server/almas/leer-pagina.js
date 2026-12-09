@@ -96,7 +96,9 @@ async function direccionPublica(host, resolver) {
   if (!direcciones.length) return { motivo: 'no encontré esa página' };
   // Si el nombre resuelve a alguna privada, no se usa: no se elige "la pública" de un nombre que apunta adentro.
   if (direcciones.some((d) => !esPublica(d.address))) return { motivo: MOTIVO_PRIVADA };
-  return { ip: direcciones[0].address, familia: direcciones[0].family };
+  // impl R2 F2 — Con lookup fijo no hay fallback de familia: se prefiere una IPv4 (todas ya validadas).
+  const elegida = direcciones.find((d) => d.family === 4 || net.isIPv4(d.address)) || direcciones[0];
+  return { ip: elegida.address, familia: elegida.family || net.isIP(elegida.address) };
 }
 
 const ENTIDADES = { amp: '&', lt: '<', gt: '>', quot: '"', apos: "'", nbsp: ' ', laquo: '«', raquo: '»', ndash: '–', mdash: '—',

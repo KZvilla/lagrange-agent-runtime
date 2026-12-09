@@ -223,20 +223,28 @@ function resultadosDe(salida) {
  */
 function textoDeError(r) {
   const partes = [r.stderr || '', r.error ? String(r.error.message || r.error) : ''];
-  if (r.codigo !== 0 && r.stdout) {
-    const crudo = String(r.stdout);
-    let datos = null;
-    try { datos = JSON.parse(crudo); } catch {}
+  const crudo = String(r.stdout || '');
+  let datos = null;
+  try { datos = JSON.parse(crudo); } catch {}
+  // impl R2 F5 — Un `status` que no es SUCCESS cuenta aunque el código sea 0 (no se sabe cómo informa agy un 403 real).
+  const fallo = r.codigo !== 0 || Boolean(datos && typeof datos === 'object' && typeof datos.status === 'string' && datos.status !== 'SUCCESS');
+  if (fallo && crudo) {
     if (datos && typeof datos === 'object') {
       for (const k of ['status', 'error', 'message', 'code']) if (datos[k] !== undefined && datos[k] !== null) partes.push(typeof datos[k] === 'string' ? datos[k] : JSON.stringify(datos[k]).slice(0, 2000));
-    } else if (!crudo.trimStart().startsWith('{')) {
+    } else if (!crudo.includes('{')) {
+      // impl R2 F6 — Solo un error en texto plano: si trae algo con forma de JSON (un banner antes del JSON), no se mira.
       partes.push(crudo.slice(0, 2000));
     }
   }
   return partes.join('\n');
 }
 
-const esAviso = (r) => (r.codigo !== 0 || Boolean(r.error)) && RE_AVISO.test(textoDeError(r));
+function esAviso(r) {
+  let datos = null;
+  try { datos = JSON.parse(String(r.stdout || '')); } catch {}
+  const estadoMalo = Boolean(datos && typeof datos === 'object' && typeof datos.status === 'string' && datos.status !== 'SUCCESS');
+  return (r.codigo !== 0 || Boolean(r.error) || estadoMalo) && RE_AVISO.test(textoDeError(r));
+}
 
 /** Corre agy y junta la salida. Corta el árbol si el turno se cancela o si agy no termina a tiempo. */
 function correr(crear, { signal, corteMs = CORTE_MS, matar = terminateTree } = {}) {
@@ -248,14 +256,17 @@ function correr(crear, { signal, corteMs = CORTE_MS, matar = terminateTree } = {
       resolve({ codigo: null, stdout: '', stderr: '', error, cancelado: false, vencido: false });
       return;
     }
-    let stdout = '';
-    let stderr = '';
+    // impl R2 F3 — Bytes, decodificados una vez al final: un carácter partido entre dos trozos no se rompe.
+    const out = [];
+    const err = [];
+    let nOut = 0;
+    let nErr = 0;
     let cancelado = false;
     let vencido = false;
     let listo = false;
-    const sumar = (actual, trozo) => (actual.length >= MAX_SALIDA ? actual : actual + String(trozo));
-    if (hijo.stdout) hijo.stdout.on('data', (t) => { stdout = sumar(stdout, t); });
-    if (hijo.stderr) hijo.stderr.on('data', (t) => { stderr = sumar(stderr, t); });
+    const buf = (t) => (Buffer.isBuffer(t) ? t : Buffer.from(String(t)));
+    if (hijo.stdout) hijo.stdout.on('data', (t) => { if (nOut < MAX_SALIDA) { const b = buf(t); out.push(b); nOut += b.length; } });
+    if (hijo.stderr) hijo.stderr.on('data', (t) => { if (nErr < MAX_SALIDA) { const b = buf(t); err.push(b); nErr += b.length; } });
     const corte = setTimeout(() => { vencido = true; matar(hijo); }, corteMs);
     const alCancelar = () => { cancelado = true; matar(hijo); };
     if (signal) signal.addEventListener('abort', alCancelar, { once: true });
@@ -264,7 +275,7 @@ function correr(crear, { signal, corteMs = CORTE_MS, matar = terminateTree } = {
       listo = true;
       clearTimeout(corte);
       if (signal) signal.removeEventListener('abort', alCancelar);
-      resolve({ codigo, stdout, stderr, error, cancelado, vencido });
+      resolve({ codigo, stdout: Buffer.concat(out).toString('utf8'), stderr: Buffer.concat(err).toString('utf8'), error, cancelado, vencido });
     };
     hijo.on('error', (error) => terminar(null, error));
     hijo.on('close', (codigo) => terminar(codigo));
@@ -325,6 +336,8 @@ async function buscarEnTurno(consulta, opciones) {
   if (revision.frenada) return { ok: false, motivo: MOTIVO_APAGADA };
   const { webAlmasPermitida } = require('../motores/antigravity/modo.js');
   if (!global.ok || global.almasWeb !== 'agy') return { ok: false, motivo: 'la búsqueda por agy no está habilitada' };
+  // impl R2 F1 — Si la revisión del freno recién apagó la web, el motivo es el apagado, no la variable.
+  if (leerGlobal(env).almasWeb !== 'agy') return { ok: false, motivo: MOTIVO_APAGADA };
   // impl R1 F20 — Con el freno total de la variable, el motivo lo dice.
   if (!webAlmasPermitida(env)) return { ok: false, motivo: 'agy está frenado del todo (LAGRANGE_AGY_MODO=manual)' };
 
