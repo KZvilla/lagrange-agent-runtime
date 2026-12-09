@@ -236,6 +236,14 @@ function fotosDeTurnosAbiertos() {
 let publicarTaller = null;
 // FEAT-237 D6a — `memoria.cambio` cuando el cierre de un hilo cambió la memoria (lo fija `arrancarApiV2`).
 let publicarMemoria = null;
+/**
+ * `memoria.cambio` para el panel del alma en Desktop. Aprobar, descartar u olvidar desde Telegram cambian la memoria o
+ * la cuarentena igual que por la API v2, que ya lo publica (`web/v2/mutaciones.js`). Sin la API v2 no hace nada; nunca lanza.
+ */
+export function avisarMemoriaCambio(clave, publicar = publicarMemoria) {
+  if (!publicar) return false;
+  try { publicar(clave); return true; } catch { return false; }
+}
 let tallerInst = null;
 /** FEAT-214 — El taller (uno por daemon). */
 export function tallerImagenes() {
@@ -1371,9 +1379,7 @@ async function correrCierreDeAlma(task, estado) {
   });
   const ops = r?.aplicadas?.length ? `, ${r.aplicadas.length} cambio(s) en la memoria` : '';
   console.log(`[almas] Cierre del hilo anterior de ${task.clave} (${task.motor}): ${r?.estado || 'sin resultado'}${ops}.`);
-  if (r?.aplicadas?.length && publicarMemoria) {
-    try { publicarMemoria(task.clave); } catch {}
-  }
+  if (r?.aplicadas?.length) avisarMemoriaCambio(task.clave);
 }
 
 /**
@@ -3913,10 +3919,12 @@ async function comandoAlma(ctx, match, { almaFija = null } = {}) {
     if (!almasCuarentena.ID_VALIDO.test(id)) return sendSafeChunk(ctx, `⚠️ Uso: \`/alma ${accionCuarentena} qa_… [voz]\`. Los ids salen de \`/alma\`.`);
     if (accionCuarentena === 'descartar') {
       const r = almasCuarentena.descartar(alma.clave, id, { superficie: 'telegram' });
+      if (r.ok) avisarMemoriaCambio(alma.clave);
       return sendSafeChunk(ctx, r.ok ? `🗑 Descartado \`${id}\`: no se guardó nada.` : `⚠️ No se descartó: ${r.motivo}.`);
     }
     const r = almasCuarentena.promover(alma.clave, id, { superficie: 'telegram' });
     if (!r.ok) return sendSafeChunk(ctx, `⚠️ No se aprobó: ${r.motivo}.`);
+    avisarMemoriaCambio(alma.clave);
     return sendSafeChunk(ctx, textoAprobada(id, r));
   }
 
@@ -3928,6 +3936,7 @@ async function comandoAlma(ctx, match, { almaFija = null } = {}) {
     if (r.motivo === 'id') return sendSafeChunk(ctx, '⚠️ Uso: `/alma olvidar m3 [voz]`. Los ids salen de `/alma`.');
     if (r.motivo === 'inexistente') return sendSafeChunk(ctx, `No hay una entrada \`${id}\` en ${r.esMemoria ? `la memoria de ${alma.voz}` : 'lo que saben de vos'}.`);
     if (!r.ok) return sendSafeChunk(ctx, `⚠️ ${r.mensaje}`);
+    avisarMemoriaCambio(alma.clave);
     if (!r.enArchivo) return sendSafeChunk(ctx, `🧹 Olvidado \`${r.id}\` de las copias viejas de la memoria profunda.`);
     return sendSafeChunk(ctx, `🧹 Olvidado \`${r.id}\`: "${r.olvidado}".${r.aviso}`);
   }
