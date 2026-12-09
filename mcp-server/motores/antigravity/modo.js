@@ -79,7 +79,10 @@ const esErrorModoManual = (err) => Boolean(err && err.code === CODIGO);
  * archivo ilegible no habilita nada.
  */
 function webAlmasPermitida(env = process.env) {
-  if (String(env.LAGRANGE_AGY_MODO || '').trim().toLowerCase() === 'manual') return false;
+  // El freno total vale si lo dice el entorno del proceso o el que llega con el pedido (impl R1 F11): un `env` inyectado
+  // no puede saltearlo.
+  const manualEn = (e) => String((e && e.LAGRANGE_AGY_MODO) || '').trim().toLowerCase() === 'manual';
+  if (manualEn(env) || manualEn(process.env)) return false;
   try {
     const datos = JSON.parse(fs.readFileSync(rutaConfig(env), 'utf8'));
     return require('../../almas/web-config.js').normalizarAlmasWeb(datos && datos.almas_web) === 'agy';

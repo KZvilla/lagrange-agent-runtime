@@ -15,6 +15,7 @@ const configMotores = require('../motores/config-motores.js');
 const { guardarJson } = require('../agents/almacen.js');
 const { conLock } = require('./archivos.js');
 const { normalizarApagadaPor } = require('./web-config.js');
+const { redactSecrets } = require('../spoken-text.js');
 
 function apagarWebAlmas(motivo, { homeDir = configMotores.homeDeConfig(), ahora = () => new Date() } = {}) {
   const ruta = configMotores.rutaConfigGlobal(homeDir);
@@ -23,7 +24,7 @@ function apagarWebAlmas(motivo, { homeDir = configMotores.homeDeConfig(), ahora 
       const leido = configMotores.leerParaModificar(ruta);
       if (!leido.ok) return { ok: false, error: 'no se pudo leer la configuración' };
       if (leido.datos.almas_web !== 'agy') return { ok: true, cambio: false };
-      const nota = normalizarApagadaPor({ fecha: ahora().toISOString(), motivo: String(motivo || '') });
+      const nota = normalizarApagadaPor({ fecha: ahora().toISOString(), motivo: redactSecrets(String(motivo || '')) }); // impl R1 F2: sin secretos
       // El mismo respaldo que deja Ajustes al guardar.
       try { fs.copyFileSync(ruta, `${ruta}.bak-ajustes`); } catch (err) { if (err.code !== 'ENOENT') throw err; }
       guardarJson(ruta, { ...leido.datos, almas_web: 'apagada', almas_web_apagada_por: nota });

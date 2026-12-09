@@ -219,4 +219,4 @@ async function leerLink(url, opciones = {}) {
   }
 }
 
-module.exports = { MAX_CUERPO, MAX_SALTOS, TOPE_CONTENIDO, MOTIVO_PRIVADA, esPublica, validarUrl, htmlATexto, decodificar, leerLink };
+module.exports = { _pedirUna: pedirUna, MAX_CUERPO, MAX_SALTOS, TOPE_CONTENIDO, MOTIVO_PRIVADA, esPublica, validarUrl, htmlATexto, decodificar, leerLink };

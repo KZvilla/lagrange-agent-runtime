@@ -43,7 +43,8 @@ const { exigirAgyAutomatico, exigirWebAlmas } = require('./modo.js');
 function opcionesDeAgy({ local = false, webAlmas = false, ...opciones } = {}) {
   // BE-185: sin excepción para el lanzador de contenedores (se retiró en 3.0.0); solo `local` pasa.
   if (!local) {
-    if (webAlmas) exigirWebAlmas();
+    // impl R1 F11 — Con el mismo env que va a ver el lanzamiento.
+    if (webAlmas) exigirWebAlmas(opciones.env || process.env);
     else exigirAgyAutomatico();
   }
   return {

@@ -167,6 +167,9 @@ async function main() {
       const s2 = spawnFalso(plan);
       const r2 = await webAgy.buscarWeb('x consulta', base({ spawnFn: s2.fn, ruta: rutaNueva(), ahora: reloj.ahora, dormir: reloj.dormir }));
       check(`${nombre}: { ok: false } con un solo spawn`, r2.ok === false && s2.reg.llamadas.length === 1, JSON.stringify(r2));
+      const cwd2 = s2.reg.llamadas[0].opciones.cwd;
+      const a2 = s2.reg.llamadas[0].args;
+      check(`${nombre}: la carpeta y el schema se borran también al fallar (impl R1 F8)`, !fs.existsSync(cwd2) && !fs.existsSync(a2[a2.indexOf('--json-schema') + 1]));
     }
     const s3 = spawnFalso(() => ({ colgado: true }));
     let matados = 0;
@@ -203,7 +206,7 @@ async function main() {
     clearInterval(tic);
     check('las dos terminan bien', a.ok && b.ok);
     check('nunca hubo dos agy vivos a la vez', s.reg.maxVivos === 1 && s.reg.llamadas.length === 2);
-    check('la segunda esperó la separación de 15 s', reloj.esperas.some((ms) => ms > 0 && ms <= webAgy.SEPARACION_MS));
+    check('la segunda esperó exactamente la separación de 15 s', reloj.esperas.includes(webAgy.SEPARACION_MS));
     check('el hilo no se bloqueó mientras esperaba', giro > 0);
     const e = webAgy.leerEstado(ruta);
     check('el contador del día quedó en 2 y sin enCurso', e.usadas === 2 && e.enCurso === null && e.registro.length === 2);
@@ -282,6 +285,13 @@ async function main() {
     const s2 = spawnFalso(() => ({ stdout: salidaS0(conTextoPeligroso), codigo: 0 }));
     const r3 = await webAgy.buscarWeb('error 403 nginx', base({ spawnFn: s2.fn, ruta: rutaNueva(), ahora: reloj.ahora, dormir: reloj.dormir, apagar: apagarReal }));
     check('código 0 con "403" y "terms of service" en los resultados: no apaga nada (R1 F3)', r3.ok && leerConfig().almas_web === 'agy');
+    const s2b = spawnFalso(() => ({ stdout: salidaS0(conTextoPeligroso, { status: 'ERROR' }), codigo: 1 }));
+    const r3b = await webAgy.buscarWeb('error 403 nginx', base({ spawnFn: s2b.fn, ruta: rutaNueva(), ahora: reloj.ahora, dormir: reloj.dormir, apagar: apagarReal }));
+    check('código 1 con "403" solo en los resultados: no apaga (impl R1 F1/F7)', r3b.ok === false && leerConfig().almas_web === 'agy');
+    const s2c = spawnFalso(() => ({ stdout: JSON.stringify({ status: 'ERROR', error: { code: 403, message: 'PERMISSION_DENIED: terms of service' } }), codigo: 1 }));
+    const r3c = await webAgy.buscarWeb('consulta', base({ spawnFn: s2c.fn, ruta: rutaNueva(), ahora: reloj.ahora, dormir: reloj.dormir, apagar: apagarReal }));
+    check('código 1 con el 403 en el campo error del JSON: apaga', r3c.ok === false && leerConfig().almas_web === 'apagada');
+    escribirConfig({ agy_modo: 'manual', almas_web: 'agy' });
 
     // La config ocupada: queda `frenada`, y converge.
     const ruta3 = rutaNueva();
@@ -437,6 +447,8 @@ async function main() {
       check('rechaza un PDF', (await leerPagina.leerLink('http://publico.test/pdf', o)).motivo === 'no es una página de texto');
       const grande = await leerPagina.leerLink('http://publico.test/grande', o);
       check('una página de más de 2 MB se corta y se lee', grande.ok && grande.texto.length <= leerPagina.TOPE_CONTENIDO);
+      const crudo = await leerPagina._pedirUna(new URL('http://publico.test/grande'), { ip: '93.184.216.34', familia: 4 }, { solicitar });
+      check('el cuerpo leído no pasa de 2 MB (impl R1 F6)', crudo.cuerpo.length === leerPagina.MAX_CUERPO);
       const priv = await leerPagina.leerLink('http://publico.test/a-privada', o);
       check('no sigue una redirección a una privada', priv.ok === false && priv.motivo === leerPagina.MOTIVO_PRIVADA && !pedidos.includes('privado.test'));
       const bucle = await leerPagina.leerLink('http://publico.test/bucle', o);
@@ -479,6 +491,54 @@ async function main() {
     const src = fuente('telegram-bridge/bot.js');
     check('el turno arma avisarWeb y pasa la config a herramientasDeCharla', /avisarWeb: avisoWebDelTurno\(chatId, ref\)/.test(src) && /herramientasDeCharla\(task, contextoDelTurno\.config\)/.test(src));
     check('el arranque revisa el freno', /web-agy\.js'\)\.revisarFrenada\(\)/.test(src));
+  });
+
+  await group('impl R1: pedidoDeAfuera, el motivo de la variable, fin futuro, la reserva ajena y el motivo sin secretos', async () => {
+    escribirConfig({ agy_modo: 'manual', almas_web: 'agy' });
+    const llamadas = [];
+    const webAgyDoble = { buscarWeb: async (c, op) => { llamadas.push(['agy', c, op]); return { ok: true, resultados: [{ titulo: 'nodejs.org', url: 'https://vertexaisearch.cloud.google.com/x', dominio: 'nodejs.org', texto: 'Node 26', fecha: null }] }; } };
+    const leerDoble = { leerLink: async (u) => { llamadas.push(['local', u]); return { ok: true, titulo: 't', texto: 'x', dominio: 'd' }; } };
+    const webProhibida = { ...require(path.join(MCP, 'almas', 'web.js')), buscarWeb: async () => { llamadas.push(['deepseek']); return { ok: false, motivo: 'no' }; }, leerLink: async () => { llamadas.push(['deepseek-link']); return { ok: false }; } };
+    const mediador = { sintetizar: async () => ({ ok: true, texto: 'Node 26 es la LTS.', tokens: [], falta: null }) };
+    const env = { ...process.env, LAGRANGE_ALMAS_DIR: path.join(raiz, 'almas-enchufe') };
+    const r = await charla.pedidoDeAfuera('alya', { tipo: 'web', consulta: 'ultima version lts de node' }, {
+      env, hilo: 'h1', textoUsuario: 'buscá la última versión lts de node', externoDelTurno: null, web: webProhibida, mediador,
+      contextoMotor: { config: { almasWeb: 'agy' }, webAgy: webAgyDoble, leerPagina: leerDoble }, registrarUso: () => {}, origen: 'usuario', signal: null, avisarWeb: null
+    });
+    check('pedidoDeAfuera con agy: busca por web-agy y no toca DeepSeek (impl R1 F9)', llamadas.length === 1 && llamadas[0][0] === 'agy' && /Node 26/.test(r.mensaje), JSON.stringify(llamadas.map((x) => x[0])));
+
+    process.env.LAGRANGE_AGY_MODO = 'manual';
+    const rv = await webAgy.buscarWeb('consulta', base({ spawnFn: spawnFalso().fn, ruta: rutaNueva(), ahora: relojFalso().ahora, dormir: relojFalso().dormir }));
+    delete process.env.LAGRANGE_AGY_MODO;
+    check('con LAGRANGE_AGY_MODO=manual el motivo lo dice (impl R1 F20)', rv.ok === false && /LAGRANGE_AGY_MODO/.test(rv.motivo));
+    check('la variable en el entorno del proceso frena aunque el env del pedido no la traiga (impl R1 F11)', (() => { process.env.LAGRANGE_AGY_MODO = 'manual'; const x = modo.webAlmasPermitida({ LAGRANGE_AGY_MODO_CONFIG: CONFIG }); delete process.env.LAGRANGE_AGY_MODO; return x === false; })());
+
+    const rutaF = rutaNueva();
+    const relojF = relojFalso();
+    fs.mkdirSync(path.dirname(rutaF), { recursive: true });
+    fs.writeFileSync(rutaF, JSON.stringify({ dia: null, usadas: 0, enCurso: null, fin: relojF.t + 3600000, frenada: null, registro: [] }));
+    const sF = spawnFalso();
+    const rF = await webAgy.buscarWeb('consulta', base({ spawnFn: sF.fn, ruta: rutaF, ahora: relojF.ahora, dormir: relojF.dormir }));
+    check('un fin en el futuro espera a lo sumo una separación (impl R1 F12)', rF.ok && relojF.esperas.every((ms) => ms <= webAgy.SEPARACION_MS));
+
+    const rutaA = rutaNueva();
+    const relojA = relojFalso();
+    const sA = spawnFalso(() => ({ stdout: salidaS0(), codigo: 0, ms: 5 }));
+    const pA = webAgy.buscarWeb('consulta', base({ spawnFn: sA.fn, ruta: rutaA, ahora: relojA.ahora, dormir: relojA.dormir }));
+    await new Promise((res) => setTimeout(res, 1));
+    const eA = JSON.parse(fs.readFileSync(rutaA, 'utf8'));
+    eA.enCurso = { pid: 424242, inicio: relojA.t, hasta: relojA.t + 1 };
+    fs.writeFileSync(rutaA, JSON.stringify(eA));
+    await pA;
+    check('al terminar, no libera una reserva ajena (impl R1 F13)', webAgy.leerEstado(rutaA).enCurso && webAgy.leerEstado(rutaA).enCurso.pid === 424242);
+
+    const casa = path.join(raiz, 'casa-secreto');
+    fs.mkdirSync(path.join(casa, '.claude'), { recursive: true });
+    fs.writeFileSync(path.join(casa, '.claude', 'antigravity.json'), JSON.stringify({ almas_web: 'agy' }));
+    const secreto = 'sk-' + 'a'.repeat(40);
+    require(path.join(MCP, 'almas', 'web-apagar.js')).apagarWebAlmas(`agy: 403 con ${secreto}`, { homeDir: casa });
+    const guardado = fs.readFileSync(path.join(casa, '.claude', 'antigravity.json'), 'utf8');
+    check('el motivo se guarda sin secretos (impl R1 F2)', !guardado.includes(secreto) && /agy: 403/.test(guardado));
   });
 
   await group('status y uso', () => {

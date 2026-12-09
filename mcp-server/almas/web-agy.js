@@ -215,10 +215,24 @@ function resultadosDe(salida) {
   return resultados;
 }
 
-/** El texto en el que se busca un aviso: stderr, el error del ejecutor y, solo si agy terminó mal, su salida. */
+/**
+ * El texto en el que se busca un aviso: stderr y el error del ejecutor. De la salida, solo si agy terminó mal y solo sus
+ * campos de error (`status`, `error`, `message`, `code`): agy puede escribir ahí un 403 como JSON, y no detectarlo haría
+ * que la búsqueda siguiente vuelva a golpear a Google. Nunca `structured_output` ni `response`, que son resultados
+ * (R1 F3, impl R1 F1). Una salida que no es JSON y no empieza con `{` (un error en texto plano) también cuenta.
+ */
 function textoDeError(r) {
   const partes = [r.stderr || '', r.error ? String(r.error.message || r.error) : ''];
-  if (r.codigo !== 0) partes.push(String(r.stdout || '').slice(0, 4000));
+  if (r.codigo !== 0 && r.stdout) {
+    const crudo = String(r.stdout);
+    let datos = null;
+    try { datos = JSON.parse(crudo); } catch {}
+    if (datos && typeof datos === 'object') {
+      for (const k of ['status', 'error', 'message', 'code']) if (datos[k] !== undefined && datos[k] !== null) partes.push(typeof datos[k] === 'string' ? datos[k] : JSON.stringify(datos[k]).slice(0, 2000));
+    } else if (!crudo.trimStart().startsWith('{')) {
+      partes.push(crudo.slice(0, 2000));
+    }
+  }
   return partes.join('\n');
 }
 
@@ -263,6 +277,10 @@ function limpiarConversacion(spawnFn, binario, id, opcionesDeAgy) {
   try {
     const hijo = spawnFn(binario, ['conversations', 'clean', '--yes', id], opcionesDeAgy({ local: true, stdio: 'ignore' }));
     if (hijo && typeof hijo.on === 'function') hijo.on('error', () => {});
+    // impl R1 F14 — Si el borrado se cuelga, se corta a los 30 s: no queda un agy vivo mientras lanza el siguiente.
+    const corte = setTimeout(() => { if (hijo && hijo.exitCode === null) terminateTree(hijo); }, 30000);
+    if (typeof corte.unref === 'function') corte.unref();
+    if (hijo && typeof hijo.on === 'function') hijo.on('close', () => clearTimeout(corte));
     if (hijo && typeof hijo.unref === 'function') hijo.unref();
   } catch {}
 }
@@ -301,11 +319,14 @@ async function buscarEnTurno(consulta, opciones) {
   // La misma regla que la puerta (`modo.js#webAlmasPermitida`, con `LAGRANGE_AGY_MODO=manual`), antes de reservar: una
   // búsqueda que la puerta va a frenar no cuenta para el tope.
   const global = leerGlobal(env);
-  const { webAlmasPermitida } = require('../motores/antigravity/modo.js');
-  if (!global.ok || global.almasWeb !== 'agy' || !webAlmasPermitida(env)) return { ok: false, motivo: 'la búsqueda por agy no está habilitada' };
+  // impl R1 F3 — El freno se revisa primero: si el usuario ya eligió otra cosa, se borra acá también, no solo al arrancar.
   const revision = revisarFrenada({ env, ruta, global, apagar });
   if (revision.danado) return { ok: false, motivo: 'el registro de búsquedas está dañado' };
   if (revision.frenada) return { ok: false, motivo: MOTIVO_APAGADA };
+  const { webAlmasPermitida } = require('../motores/antigravity/modo.js');
+  if (!global.ok || global.almasWeb !== 'agy') return { ok: false, motivo: 'la búsqueda por agy no está habilitada' };
+  // impl R1 F20 — Con el freno total de la variable, el motivo lo dice.
+  if (!webAlmasPermitida(env)) return { ok: false, motivo: 'agy está frenado del todo (LAGRANGE_AGY_MODO=manual)' };
 
   // La reserva: bajo un lock corto, nunca durante el lanzamiento.
   let inicio;
@@ -321,8 +342,11 @@ async function buscarEnTurno(consulta, opciones) {
         if (e.dia !== hoy) { e.dia = hoy; e.usadas = 0; }
         if (e.enCurso && e.enCurso.pid !== pid && e.enCurso.hasta > t) return { esperar: Math.min(SONDEO_MS * 5, e.enCurso.hasta - t) };
         if (e.usadas >= global.tope) return { rechazo: 'llegó al tope de búsquedas de hoy' };
-        if (e.fin !== null && t - e.fin < SEPARACION_MS) return { esperar: SEPARACION_MS - (t - e.fin) };
+        // impl R1 F12 — Un `fin` en el futuro (reloj atrasado, archivo editado) no hace esperar más de una separación.
+        const fin = e.fin === null ? null : Math.min(e.fin, t);
+        if (fin !== null && t - fin < SEPARACION_MS) { e.fin = fin; guardarEstado(ruta, e); return { esperar: SEPARACION_MS - (t - fin) }; }
         e.usadas += 1;
+        // La reserva vence con el corte del árbol (75 s, el máximo real que vive agy) más 30 s, no con el --print-timeout.
         e.enCurso = { pid, inicio: t, hasta: t + CORTE_MS + MARGEN_RESERVA_MS };
         guardarEstado(ruta, e);
         return { lanzar: true, inicio: t };
@@ -355,7 +379,8 @@ async function buscarEnTurno(consulta, opciones) {
 
   try {
     conEstado(ruta, (e) => {
-      e.enCurso = null;
+      // impl R1 F13 — Solo se libera la reserva propia.
+      if (!e.enCurso || e.enCurso.pid === pid) e.enCurso = null;
       e.fin = ahora();
       e.registro = [...e.registro, { inicio, ms, ok: interpretado.ok, motivo: interpretado.ok ? null : interpretado.motivo }].slice(-MAX_REGISTRO);
     });
