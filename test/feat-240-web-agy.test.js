@@ -538,7 +538,7 @@ async function main() {
     const secreto = 'sk-' + 'a'.repeat(40);
     require(path.join(MCP, 'almas', 'web-apagar.js')).apagarWebAlmas(`agy: 403 con ${secreto}`, { homeDir: casa });
     const guardado = fs.readFileSync(path.join(casa, '.claude', 'antigravity.json'), 'utf8');
-    check('el motivo se guarda sin secretos (impl R1 F2)', !guardado.includes(secreto) && /agy: 403/.test(guardado));
+    check('el motivo se guarda sin secretos (impl R1 F2)', !guardado.includes(secreto) && guardado.includes('agy: 403'));
   });
 
   await group('impl R2: motivo tras converger, el status de agy, el banner, IPv4 primero, bytes partidos y las dos marcas', async () => {
