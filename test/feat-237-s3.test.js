@@ -339,6 +339,21 @@ async function main() {
     check('la respuesta de aprobar cuenta lo aplicado, lo rechazado y la nota', /1 cambio aplicado/.test(resp) && /1 no se aplicó/.test(resp) && /más nueva/.test(resp), resp);
   });
 
+  // FEAT-238 (anotado): `/alma aprobar|descartar|olvidar` cambiaban la memoria sin avisarle al panel de Desktop.
+  await group('Telegram: aprobar, descartar y olvidar publican memoria.cambio', async () => {
+    const bot = await import('../telegram-bridge/bot.js');
+    const vistos = [];
+    check('publica con el alma', bot.avisarMemoriaCambio('alya', (c) => vistos.push(c)) === true && vistos.join() === 'alya');
+    check('sin la API v2, no hace nada', bot.avisarMemoriaCambio('alya', null) === false);
+    check('si publicar falla, no lanza', bot.avisarMemoriaCambio('alya', () => { throw new Error('x'); }) === false);
+    const fuente = fs.readFileSync(path.join(__dirname, '..', 'telegram-bridge', 'bot.js'), 'utf8');
+    const comando = fuente.slice(fuente.indexOf('async function comandoAlma('), fuente.indexOf('export function textoAprobada('));
+    check('descartar publica si salió bien', /almasCuarentena\.descartar\([^)]*\);\s*if \(r\.ok\) avisarMemoriaCambio\(alma\.clave\);/.test(comando));
+    check('aprobar publica después de promover', /No se aprobó[^\n]*\n\s*avisarMemoriaCambio\(alma\.clave\);/.test(comando));
+    check('olvidar publica si salió bien', /olvidarRecuerdo\(alma\.clave, id\)[\s\S]*?if \(!r\.ok\) return[^\n]*\n\s*avisarMemoriaCambio\(alma\.clave\);/.test(comando));
+    check('los tres, y solo esos, en el comando', (comando.match(/avisarMemoriaCambio\(/g) || []).length === 3);
+  });
+
   report();
 }
 
