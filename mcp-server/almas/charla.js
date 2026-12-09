@@ -419,6 +419,25 @@ async function pedidoDeAfuera(clave, pedido, { env, hilo, textoUsuario, externoD
 }
 
 /**
+ * Un pedido que este turno no ofrecía (la web apagada, una reacción, algo programado) y que es TODA la respuesta: sin
+ * esto el turno quedaba vacío. No se ejecuta; el alma recibe por qué y contesta en la pasada 2, como con un pedido que
+ * no pasa las validaciones. Con prosa alrededor, el pedido se ignora como siempre y vale la prosa.
+ */
+function pedidoNoOfrecido(pedido, config, web = webReal) {
+  const afuera = pedido.tipo === 'web' || pedido.tipo === 'link';
+  const motivo = afuera && config && config.almasWeb === 'apagada'
+    ? 'la búsqueda web de las almas está apagada'
+    : 'en este turno no podés pedir eso';
+  if (pedido.tipo === 'link') {
+    const dominio = web.dominio(String(pedido.url || ''));
+    return { herramienta: { tipo: 'link', dominio, n: 0, rechazo: motivo }, mensaje: `[No leí ${dominio || 'el link'}: ${motivo}.]\n\n${CIERRE_PEDIDO}` };
+  }
+  const consulta = sanearParaInyeccion(String(pedido.consulta || '')).replace(/\s+/g, ' ').slice(0, 100);
+  const que = pedido.tipo === 'web' ? `No busqué «${consulta}»` : `No busqué «${consulta}» en tu archivo`;
+  return { herramienta: { tipo: pedido.tipo, consulta, n: 0, rechazo: motivo }, mensaje: `[${que}: ${motivo}.]\n\n${CIERRE_PEDIDO}` };
+}
+
+/**
  * FEAT-240 D6 — Quién busca y quién lee los links, según `almas_web` de la config del turno (`contextoMotor.config`):
  * `"agy"`, `agy -p` (`web-agy.js`) y la lectura local (`leer-pagina.js`); si no, DeepSeek con su key, como antes. Con
  * `"apagada"`, el bot no ofrece estos pedidos (`herramientasDeCharla`). `contextoMotor.webAgy` y
@@ -1069,16 +1088,22 @@ async function charlar({
   // FEAT-210 — Los rechazos de la imagen de este turno (el primero va al pie; la lista, al diario).
   const rechazosImagen = [];
   const pedida = extraido.pedido;
-  if (pedida && herramientas.includes(pedida.tipo) && hiloNuevo) {
+  const ofrecido = Boolean(pedida && herramientas.includes(pedida.tipo));
+  // Un pedido no ofrecido que es toda la respuesta (sin prosa ni imagen) dejaba el turno vacío: va a la pasada 2 con el
+  // motivo. Nunca en un turno aislado, que no tiene hilo que retomar.
+  const noOfrecido = Boolean(pedida && !ofrecido && !opciones.aislado && !String(extraido.respuesta || '').trim() && !extraido.imagenPedida);
+  if ((ofrecido || noOfrecido) && hiloNuevo) {
     // FEAT-210 — Una imagen pedida junto con una búsqueda se descarta: vale la de la pasada 2.
     if (extraido.imagenPedida) rechazosImagen.push('pasada-descartada');
     enElHilo = guardarEnHiloLocal(resultado, lineaDelPedido(pedida));
     porGuardar = [];
     if (typeof opciones.onReinicio === 'function') {
-      try { opciones.onReinicio(pedida); } catch {}
+      try { opciones.onReinicio(noOfrecido ? { ...pedida, noOfrecido: true } : pedida); } catch {}
     }
     if (cancelado()) return cancelada();
-    const ejecucion = pedida.tipo === 'archivo'
+    const ejecucion = noOfrecido
+      ? pedidoNoOfrecido(pedida, contextoMotor.config, web)
+      : pedida.tipo === 'archivo'
       ? await pedidoDelArchivo(clave, pedida, env, buscador, opciones.signal)
       : await pedidoDeAfuera(clave, pedida, { env, hilo: hiloNuevo, textoUsuario: mensaje, externoDelTurno: externo, web, mediador, contextoMotor, registrarUso, origen, signal: opciones.signal || null, avisarWeb: opciones.avisarWeb || null });
     herramienta = ejecucion.herramienta;
