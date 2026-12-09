@@ -534,6 +534,9 @@ function migrarImagenes({ homeDir = configMotores.homeDeConfig() } = {}) {
   }
 }
 
+// FEAT-240 D4.4 — El apagado de la web de las almas vive en `almas/web-apagar.js` (sin ciclo de require); se reexporta.
+const { apagarWebAlmas } = require('../almas/web-apagar.js');
+
 // ── Perfiles de Voicebox (solo lectura) ─────────────────────────────────────
 
 /**
@@ -597,5 +600,5 @@ const textoDe = (v, tope) => (typeof v === 'string' ? v.slice(0, tope) : null);
 module.exports = {
   SECCIONES, ROLES_BASE, COLORES_CSS, canonico, versionesDe, leerAjustes, guardarAjustes,
   validarVozPorPerfil, validarVozPorAlma, leerVozPorAlma, aplicarIdentidad, perfilesAjustes, limitesDeAjustes,
-  TIEMPOS_VOICEBOX, CLAVES_VOZ, migrarImagenes
+  TIEMPOS_VOICEBOX, CLAVES_VOZ, migrarImagenes, apagarWebAlmas
 };

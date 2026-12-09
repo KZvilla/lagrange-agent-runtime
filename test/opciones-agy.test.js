@@ -27,7 +27,8 @@ const ESPERADAS = {
   'mcp-server/lib/cuota-agy.js': 3, // FEAT-074: agy interactivo en la pseudo-terminal; BE-095: --version y -p /usage --output-format json
   'telegram-bridge/executor.js': 3, // el bot y getAgyVersion (--version y help)
   'scripts/pty-install.mjs': 1, // FEAT-191: abrir agy para confiar la carpeta de captura
-  'telegram-bridge/imagenes/antigravity.js': 1 // FEAT-210: la sonda de --disable-slash-commands del proveedor de imágenes
+  'telegram-bridge/imagenes/antigravity.js': 1, // FEAT-210: la sonda de --disable-slash-commands del proveedor de imágenes
+  'mcp-server/almas/web-agy.js': 2 // FEAT-240: la búsqueda web de las almas (webAlmas) y el borrado de su conversación (local)
 };
 
 // FEAT-191 — Las únicas llamadas que pasan en modo manual: no invocan al modelo.
@@ -36,7 +37,8 @@ const LOCALES = {
   'mcp-server/lib/cuota-agy.js': 1, // --version
   'mcp-server/motores/sondas-antigravity.js': 1, // ejecutarTexto: local solo si el argv es ['--version']
   'telegram-bridge/executor.js': 2, // --version y help
-  'telegram-bridge/imagenes/antigravity.js': 1 // FEAT-210: --help
+  'telegram-bridge/imagenes/antigravity.js': 1, // FEAT-210: --help
+  'mcp-server/almas/web-agy.js': 1 // FEAT-240: conversations clean --yes <id> (borra en disco, sin modelo)
 };
 
 function archivosFuente(dir, acc = []) {
@@ -93,6 +95,7 @@ async function main() {
   await group('cada lanzamiento de agy pasa por el helper', () => {
     const encontradas = {};
     const locales = {};
+    const conWebAlmas = {};
     const raices = ['mcp-server', 'telegram-bridge', 'scripts'];
     for (const archivo of raices.flatMap((r) => archivosFuente(path.join(RAIZ, r)))) {
       const texto = fs.readFileSync(archivo, 'utf8');
@@ -108,11 +111,14 @@ async function main() {
           if (i >= 0) s = sentencia(texto, i);
         }
         check(`${rel}:${linea} usa opcionesDeAgy`, s.includes('opcionesDeAgy('), s.slice(0, 160));
+        if (/webAlmas:\s*true/.test(s)) conWebAlmas[rel] = (conWebAlmas[rel] || 0) + 1;
         if (/local:\s*(true|args)/.test(s)) {
           locales[rel] = (locales[rel] || 0) + 1;
           // Atado al argv: `local` solo con --version / help / --help literales, o el de las
           // sondas, que lo condiciona a que el argv sea exactamente ['--version'].
           const argvLocal = /,\s*\[\s*'(--version|help|--help)'\s*\]\s*,/.test(s)
+            // FEAT-240 — Borrar la conversación que dejó la búsqueda: un comando de disco, sin modelo.
+            || /,\s*\[\s*'conversations',\s*'clean',\s*'--yes',\s*id\s*\]\s*,/.test(s)
             || /local:\s*args\.length === 1 && args\[0\] === '--version'/.test(s);
           check(`${rel}:${linea} — local solo con --version/help`, argvLocal, s.slice(0, 160));
         }
@@ -121,6 +127,8 @@ async function main() {
     check('FEAT-191: las llamadas con local coinciden con la lista blanca',
       JSON.stringify(locales, Object.keys(locales).sort()) === JSON.stringify(LOCALES, Object.keys(LOCALES).sort()),
       `locales: ${JSON.stringify(locales)}`);
+    // FEAT-240 D2 — La única excepción al modo manual: un solo lanzamiento, en web-agy.js.
+    check('FEAT-240: solo web-agy.js lanza con webAlmas', JSON.stringify(conWebAlmas) === JSON.stringify({ 'mcp-server/almas/web-agy.js': 1 }), JSON.stringify(conWebAlmas));
     check('las llamadas coinciden con la tabla', JSON.stringify(encontradas, Object.keys(encontradas).sort()) === JSON.stringify(ESPERADAS, Object.keys(ESPERADAS).sort()),
       `encontradas: ${JSON.stringify(encontradas)}`);
   });

@@ -980,10 +980,29 @@ function registrarActividad(task, texto) {
 /** FEAT-172 — Lo que se ve en la consola mientras el código atiende el pedido del alma. */
 const ESTADO_DE_PEDIDO = Object.freeze({ archivo: '🔎 buscando en su archivo…', web: '🔎 buscando en internet…', link: '🔗 leyendo el link…' });
 
-/** FEAT-172 — Qué puede pedir un alma en este turno: nada en una reacción ni en lo programado. */
-export function herramientasDeCharla(task) {
+/**
+ * FEAT-172 — Qué puede pedir un alma en este turno: nada en una reacción ni en lo programado.
+ * FEAT-240 D1 — Con `almas_web: "apagada"`, ni la web ni los links: el prompt no ofrece pedidos que van a fallar. La
+ * config es la que el turno ya leyó (`contextoMotorBot().config`), sin otra lectura de disco (R3 F8); sin ella, como antes.
+ */
+export function herramientasDeCharla(task, config = null) {
   if (!task || task.programado || task.diario?.tipo === 'reaccion') return [];
+  if (config && config.almasWeb === 'apagada') return ['archivo'];
   return ['archivo', 'web', 'link'];
+}
+
+/**
+ * FEAT-240 D4.4 — El aviso de que Google frenó la búsqueda web por agy: al chat del turno si vino de Telegram; si vino de
+ * la consola web, al dueño por el bot principal (R2 F6, R3 F7). Nunca lanza ni espera.
+ */
+export function avisoWebDelTurno(chatId, ref, { notificar = notifyChat, esWeb = esChatWeb, dueno = chatDelDueno, principal = botPrincipal } = {}) {
+  return (texto) => {
+    let destino = null;
+    if (!esWeb(chatId)) destino = ref;
+    else if (dueno() && principal()) destino = { bot: principal(), chat: dueno() };
+    if (!destino) return;
+    Promise.resolve().then(() => notificar(destino, texto)).catch(() => {});
+  };
 }
 
 /** FEAT-201 F0 S5 — Le da el tareaId a quien lo pidió, sin dejar que un error suyo corte el despacho. */
@@ -1447,6 +1466,7 @@ async function processTaskQueue(carril) {
       const abortarTurno = () => { try { controlTurno.abort(); } catch {} };
       estado.cancelar = () => { canceladoAntesDelSpawn = true; abortarTurno(); return true; };
       const configImagenes = leerConfigImagenes();
+      const contextoDelTurno = contextoMotorBot();
       const turno = await ejecutores.charlar({
         clave: task.clave,
         texto: prompt,
@@ -1458,7 +1478,7 @@ async function processTaskQueue(carril) {
         ejecutarDeepseek: ejecutarDeepseekCancelable(() => canceladoAntesDelSpawn, 'Charla'),
         ejecutarOpencodeGo: ejecutarOpencodeGoCancelable(() => canceladoAntesDelSpawn, 'Charla'),
         registrarUso: registrarUsoBot,
-        contextoMotor: contextoMotorBot(),
+        contextoMotor: contextoDelTurno,
         opciones: {
           // BE-039 — Lo programado no lo inició el usuario: el freno de cuota
           // puede frenarlo; al usuario nunca.
@@ -1480,7 +1500,9 @@ async function processTaskQueue(carril) {
           cancelado: () => canceladoAntesDelSpawn,
           // FEAT-172 — Lo que el alma puede pedir antes de contestar. Una
           // reacción o un trabajo programado no piden nada.
-          herramientas: herramientasDeCharla(task),
+          herramientas: herramientasDeCharla(task, contextoDelTurno.config),
+          // FEAT-240 — Si Google frena la búsqueda web por agy, el aviso.
+          avisarWeb: avisoWebDelTurno(chatId, ref),
           // FEAT-228 — Al nacer un hilo, el cierre del anterior con la nota de traspaso (`almas_traspaso`, prendido por defecto).
           traspaso: configDelFreno()?.almasTraspaso !== false,
           ...(task.imagen ? { imagen: fotoDelTurno(task.imagen, configImagenes, { clave: task.clave }) } : {}),
@@ -7152,6 +7174,15 @@ async function main() {
       else if (m.error) console.warn(`[imagenes] La configuración de 2.18 no se pudo pasar al archivo (${m.error}); se usa traducida en memoria.`);
     } catch (err) {
       console.error(`[imagenes] No se pudo migrar la configuración: ${sinRutas(redactSecrets(err.message))}`);
+    }
+  }
+  // FEAT-240 — Un freno de la web por agy que no se pudo escribir en la config converge al arrancar (R2 F2, R3 F3).
+  if (rolDaemon !== 'nodo') {
+    try {
+      const r = requireCjs('../mcp-server/almas/web-agy.js').revisarFrenada();
+      if (r.frenada) console.warn('[almas] La búsqueda web por agy sigue frenada por un aviso de Google; todavía no se pudo escribir en la configuración.');
+    } catch (err) {
+      console.error(`[almas] No se pudo revisar el freno de la web por agy: ${sinRutas(redactSecrets(err.message))}`);
     }
   }
   // FEAT-210 §4 — Las imágenes que quedaron haciéndose (también de tareas cerradas) no van a terminar; los `.tmp/` de

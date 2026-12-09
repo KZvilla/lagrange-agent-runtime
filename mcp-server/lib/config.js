@@ -344,6 +344,10 @@ function loadConfig(cwd = process.cwd()) {
     agyAutoRecoger: false,
     // FEAT-228 — Al cerrar un hilo, el alma deja una nota para el siguiente. Prendido por defecto; solo global.
     almasTraspaso: true,
+    // FEAT-240 — A dónde sale la web de las almas: null (DeepSeek), 'agy' o 'apagada'; el tope diario de agy. Solo global.
+    almasWeb: null,
+    almasWebTope: 20,
+    almasWebApagadaPor: null,
     // FEAT-169 — Las sesiones remotas de `/claude`. Solo global.
     sesionesClaude: sesionesClaudePorDefecto(),
     // FEAT-210 — Las imágenes de las almas, normalizadas. Solo global.
@@ -383,6 +387,7 @@ function loadConfig(cwd = process.cwd()) {
       aplicarSesionesClaude(config, parsed, { homeDir });
       aplicarAutoRecoger(config, parsed);
       aplicarTraspaso(config, parsed);
+      aplicarAlmasWeb(config, parsed);
       aplicarImagenes(config, parsed);
       if (MODOS_ORQUESTACION.includes(parsed.orquestacion_modo)) config.orquestacionModo = parsed.orquestacion_modo;
       config.configFile = globalPath;
@@ -415,6 +420,7 @@ function loadConfig(cwd = process.cwd()) {
       aplicarSesionesClaude(config, parsed, { global: false });
       aplicarAutoRecoger(config, parsed, { global: false });
       aplicarTraspaso(config, parsed, { global: false });
+      aplicarAlmasWeb(config, parsed, { global: false });
       aplicarImagenes(config, parsed, { global: false });
       config.configFile = projectPath;
     } catch {}
@@ -472,6 +478,21 @@ function aplicarTraspaso(config, parsed, { global = true } = {}) {
   }
   if (typeof parsed.almas_traspaso === 'boolean') config.almasTraspaso = parsed.almas_traspaso;
   else config.avisos.push(`almas_traspaso = ${JSON.stringify(parsed.almas_traspaso)} se ignora: tiene que ser booleano`);
+}
+
+/** FEAT-240 D1 — `almas_web`, `almas_web_tope` y `almas_web_apagada_por`: solo globales, normalizadas por `web-config.js`. */
+function aplicarAlmasWeb(config, parsed, { global = true } = {}) {
+  const claves = ['almas_web', 'almas_web_tope', 'almas_web_apagada_por'].filter((k) => Object.prototype.hasOwnProperty.call(parsed, k));
+  if (!claves.length) return;
+  if (!global) {
+    config.avisos.push(`${claves.join(', ')} solo se lee de la configuración global (~/.claude/antigravity.json); la del proyecto se ignora`);
+    return;
+  }
+  const r = require('../almas/web-config.js').desdeDatos(parsed);
+  config.almasWeb = r.almasWeb;
+  config.almasWebTope = r.tope;
+  config.almasWebApagadaPor = r.apagadaPor;
+  config.avisos.push(...r.avisos);
 }
 
 module.exports = {

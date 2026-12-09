@@ -111,6 +111,7 @@ with a warning:
 | `orquestacion_modo` | How much a session may do in the web console without asking you |
 | `agy_modo` | Whether Lagrange may launch agy at all; a cloned repository must not turn it back on |
 | `guardas` / `guardas_efecto` | Which commands ask or deny for every account; a cloned repository must not choose that |
+| `almas_web` / `almas_web_tope` | Whether a Soul's web search launches agy on its own (the only exception to `agy_modo: "manual"`), and how often |
 | `imagenes` | Whether Souls make images, through which providers (a remote one sends prompts and photos to a third party) and which workflow files ComfyUI reads. Model profiles, LoRAs and editing: [[Image Models]] |
 
 ## The keys you will touch first
@@ -127,6 +128,7 @@ with a warning:
 | `fallback_agy` | off | Who answers when a role's engine cannot (any engine since 2.15.0; `"antigravity"` is also a destination) |
 | `orquestacion_modo` | `"pedir"` | What a session orchestrating the web console may do: `operar`, `pedir` (ask before launching), `yolo` |
 | `agy_modo` | `"auto"` | `"manual"`: Lagrange never launches agy (no `agy_*` model calls, fan-outs, the bot, isolation probes or `/usage` refresh); tools with `fallback_agy` use it, and `audit` / `review` / `plan` write a request for you to run in your agy (`npm run agy:plugin` installs its `/lagrange-audit`, `/lagrange-review` and `/lagrange-plan` skills; add `-- --statusline` or `-- --statusline-stack` for a status bar with context, quota and pending requests, or `-- --statusline-off` to remove it) and collect the report with `request_id: "<id>"`, or take `engine: "opencode-go"` / `"deepseek"`. You run agy yourself, in your own terminal. Meant for an account that already got a Google warning for automated use. `LAGRANGE_AGY_MODO=manual` also forces it |
+| `almas_web` | none (DeepSeek) | Global only (since 3.12.0). Where a Soul's `buscar-web:` goes: none keeps DeepSeek's search and link reader; `"agy"` runs `agy -p` with its `search_web` (one search at a time, 15 s apart, at most `almas_web_tope` a day, default 20, from 1 to 50) and reads links locally (public addresses only); `"apagada"` turns web search and links off. It is the only launch of agy allowed in `agy_modo: "manual"`, and `LAGRANGE_AGY_MODO=manual` still blocks it. If Google answers with a 403 or a terms warning, Lagrange sets it to `"apagada"` by itself, records `almas_web_apagada_por` (read-only) and never retries; choose `"agy"` again in Desktop → Settings → Souls to turn it back on. `set_config` does not change it |
 | `almas_traspaso` | on | Global only (since 3.1.0). When a Soul's chat thread closes, the Soul leaves itself a note for the next one — see [[Souls]]. `false` turns it off |
 
 The Reference has the full list in the

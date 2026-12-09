@@ -31,7 +31,7 @@ const retoquesImagen = () => ajustesImagen().RETOQUES;
 const PRINCIPAL = 'principal';
 const RE_CUENTA = /^[a-z0-9][a-z0-9-]{0,31}$/;
 // BE-185 — Sin `readonly_isolation` (el contenedor se retiró en 3.0.0): el PUT la rechaza con un motivo claro.
-const CLAVES_GENERAL = Object.freeze(['model', 'effort', 'timeout_minutes', 'background_toasts', 'orquestacion_modo', 'agy_modo', 'agy_auto_recoger', 'almas_traspaso', 'frenos']);
+const CLAVES_GENERAL = Object.freeze(['model', 'effort', 'timeout_minutes', 'background_toasts', 'orquestacion_modo', 'agy_modo', 'agy_auto_recoger', 'almas_traspaso', 'almas_web', 'almas_web_tope', 'almas_web_apagada_por', 'frenos']);
 const CLAVES_MOTORES = Object.freeze(['fallback_agy']);
 // FEAT-204
 const CLAVES_VOZ = Object.freeze(['voice_setup', 'voz_por_perfil', 'voz_por_alma', 'voicebox_idle_unload_minutes', 'voicebox_idle_shutdown_minutes']);
@@ -87,6 +87,13 @@ function generalV2(g, motoresConFreno) {
     agy_auto_recoger: typeof o.agy_auto_recoger === 'boolean' ? o.agy_auto_recoger : null,
     // FEAT-228 — `null` es prendido; la terminal oculta la casilla si el campo no viene (un daemon anterior).
     almas_traspaso: typeof o.almas_traspaso === 'boolean' ? o.almas_traspaso : null,
+    // FEAT-240 — La web de las almas: null es DeepSeek; el tope null es 20; la nota, tipada y con tope (R2 N5). La
+    // terminal oculta la fila si el campo no viene (un daemon anterior).
+    almas_web: o.almas_web === 'agy' || o.almas_web === 'apagada' ? o.almas_web : null,
+    almas_web_tope: Number.isInteger(o.almas_web_tope) && o.almas_web_tope >= 1 && o.almas_web_tope <= 50 ? o.almas_web_tope : null,
+    almas_web_apagada_por: esObjeto(o.almas_web_apagada_por) && typeof o.almas_web_apagada_por.fecha === 'string'
+      ? { fecha: String(o.almas_web_apagada_por.fecha).slice(0, 40), motivo: String(o.almas_web_apagada_por.motivo || '').slice(0, 200) }
+      : null,
     // El valor ya normalizado por `leerGeneral` (fuera de 0..1 → null), nunca el crudo del archivo.
     frenos: Object.fromEntries(motoresConFreno.map((m) => [m, enRango(frenos[m])]))
   };
