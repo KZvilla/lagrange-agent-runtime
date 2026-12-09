@@ -410,7 +410,7 @@ function crearAlmacenUso({ ruta = rutaUso(), ahora = () => new Date(), stderr = 
   function registrarLlamada({
     tool, motor = 'antigravity', modelo = null, modeloReal = null, esfuerzo = null, conversationId = null,
     duracion = 0, usage = null, error = null, costoUsd = null, origen = null, cuota = null, esError = Boolean(error),
-    rol = null, duracionAcumulada = false, herramienta = null
+    rol = null, duracionAcumulada = false, herramienta = null, sinEstadoDeCuota = false
   } = {}) {
     let fd = null;
     try {
@@ -454,7 +454,9 @@ function crearAlmacenUso({ ruta = rutaUso(), ahora = () => new Date(), stderr = 
           por_tool: { ...porTool, [clave]: (porTool[clave] || 0) + 1 }
         };
       }
-      if (motor === 'antigravity') {
+      // FEAT-240 D4.6 — La búsqueda web de las almas no toca el estado de cuota: un éxito lo pondría en HEALTHY y taparía
+      // un 429 real de otro uso de agy (R2 N4).
+      if (motor === 'antigravity' && !sinEstadoDeCuota) {
         datos.quota_status = /429|quota|AI credits balance is too low/i.test(error || '') ? 'RATE_LIMITED / QUOTA EXCEEDED' : 'HEALTHY';
       }
       if (cuota && typeof cuota === 'object') {

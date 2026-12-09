@@ -72,4 +72,27 @@ function exigirAgyAutomatico(que = null, env = process.env) {
 
 const esErrorModoManual = (err) => Boolean(err && err.code === CODIGO);
 
-module.exports = { MODOS, MENSAJE, CODIGO, ErrorModoManual, modoAgy, enModoManual, exigirAgyAutomatico, esErrorModoManual, rutaConfig, normalizarModo };
+/**
+ * FEAT-240 D2 — La única excepción al modo manual: la búsqueda web de las almas (`almas/web-agy.js`). Pasa solo si la
+ * config GLOBAL se lee bien y dice `almas_web: "agy"`, **y** `LAGRANGE_AGY_MODO` no dice `manual` (el freno total
+ * documentado, R2 F3). Solo saltea el `agy_modo: "manual"` de la config. Se lee en cada lanzamiento, sin caché; un
+ * archivo ilegible no habilita nada.
+ */
+function webAlmasPermitida(env = process.env) {
+  // El freno total vale si lo dice el entorno del proceso o el que llega con el pedido (impl R1 F11): un `env` inyectado
+  // no puede saltearlo.
+  const manualEn = (e) => String((e && e.LAGRANGE_AGY_MODO) || '').trim().toLowerCase() === 'manual';
+  if (manualEn(env) || manualEn(process.env)) return false;
+  try {
+    const datos = JSON.parse(fs.readFileSync(rutaConfig(env), 'utf8'));
+    return require('../../almas/web-config.js').normalizarAlmasWeb(datos && datos.almas_web) === 'agy';
+  } catch {
+    return false;
+  }
+}
+
+function exigirWebAlmas(env = process.env) {
+  if (!webAlmasPermitida(env)) throw new ErrorModoManual('la búsqueda web de las almas (almas_web no es "agy" en la config global, o LAGRANGE_AGY_MODO=manual)');
+}
+
+module.exports = { MODOS, MENSAJE, CODIGO, ErrorModoManual, modoAgy, enModoManual, exigirAgyAutomatico, esErrorModoManual, rutaConfig, normalizarModo, webAlmasPermitida, exigirWebAlmas };

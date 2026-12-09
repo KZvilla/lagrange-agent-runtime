@@ -30,13 +30,24 @@
  * `ErrorModoManual` y agy no arranca. Solo `{ local: true }` pasa, reservado a
  * `--version` y `help`, que no invocan al modelo (`test/opciones-agy.test.js` fija
  * cuáles llamadas lo llevan). Fail-closed: una llamada nueva sin la marca queda frenada.
+ *
+ * FEAT-240 D2 — La marca `{ webAlmas: true }` es la única excepción al modo manual: la búsqueda web de las almas
+ * (`almas/web-agy.js`, el único que la usa; lo fija `test/opciones-agy.test.js`). Pasa solo con `almas_web: "agy"` en
+ * la config global y sin `LAGRANGE_AGY_MODO=manual` (`modo.js#exigirWebAlmas`), y se exige siempre, también en modo
+ * auto. Ni `local` ni `webAlmas` llegan a `spawn`. No es una tool: no pasa por `despacharAgy` ni está en
+ * `EXCEPCIONES_AGY`.
  */
 const { sinMarcasDeHost, sinSecretosDeLagrange } = require('../../lib/secretos-lagrange.js');
-const { exigirAgyAutomatico } = require('./modo.js');
+const { exigirAgyAutomatico, exigirWebAlmas } = require('./modo.js');
 
-function opcionesDeAgy({ local = false, ...opciones } = {}) {
+function opcionesDeAgy({ local = false, webAlmas = false, ...opciones } = {}) {
   // BE-185: sin excepción para el lanzador de contenedores (se retiró en 3.0.0); solo `local` pasa.
-  if (!local) exigirAgyAutomatico();
+  // impl R2 F10 — La marca webAlmas se exige siempre: combinada con local no se descarta.
+  if (webAlmas || !local) {
+    // impl R1 F11 — Con el mismo env que va a ver el lanzamiento.
+    if (webAlmas) exigirWebAlmas(opciones.env || process.env);
+    else exigirAgyAutomatico();
+  }
   return {
     ...opciones,
     shell: false,
