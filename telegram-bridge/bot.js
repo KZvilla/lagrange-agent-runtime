@@ -978,7 +978,7 @@ function registrarActividad(task, texto) {
  * evento efímero: no se guarda en ningún lado.
  */
 /** FEAT-172 — Lo que se ve en la consola mientras el código atiende el pedido del alma. */
-const ESTADO_DE_PEDIDO = Object.freeze({ archivo: '🔎 buscando en su archivo…', web: '🔎 buscando en internet…', link: '🔗 leyendo el link…' });
+const ESTADO_DE_PEDIDO = Object.freeze({ archivo: '🔎 buscando en su archivo…', web: '🔎 buscando en internet…', link: '🔗 leyendo el link…', noOfrecido: '💬 contestando…' });
 
 /**
  * FEAT-172 — Qué puede pedir un alma en este turno: nada en una reacción ni en lo programado.
@@ -1521,7 +1521,7 @@ async function processTaskQueue(carril) {
           versiones: versionesDelTurno(task.clave, configImagenes),
           vision: visionDelTurno(task, configImagenes),
           ...(configImagenes.alma_la_ve ? { vistasPendientes: (clave, hilo) => imgIndice().vistasPendientes(clave, hilo) } : {}),
-          onReinicio: (pedido) => parcial?.reiniciar(ESTADO_DE_PEDIDO[pedido?.tipo] || ESTADO_DE_PEDIDO.archivo),
+          onReinicio: (pedido) => parcial?.reiniciar(pedido?.noOfrecido ? ESTADO_DE_PEDIDO.noOfrecido : (ESTADO_DE_PEDIDO[pedido?.tipo] || ESTADO_DE_PEDIDO.archivo)),
           // FEAT-055 — Stream para mostrar la respuesta mientras se escribe.
           stream: true,
           onTexto: (texto) => parcial?.agregar(texto),

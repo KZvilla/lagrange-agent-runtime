@@ -125,17 +125,46 @@ async function main() {
   });
 
   await group('charlar: sin herramientas, el turno de siempre', async () => {
-    const ejecutar = guionAgy(['<alma>\nbuscar: mate\n</alma>', 'no debería llegar']);
+    const ejecutar = guionAgy(['Te cuento del mate.\n<alma>\nbuscar: mate\n</alma>', 'no debería llegar']);
     const t = await turnoAgy(ejecutar);
     check('una sola llamada', ejecutar.llamadas.length === 1);
     check('la consigna no ofrece pedidos', !/buscar: <palabras>/.test(ejecutar.prompt(0)));
-    check('sin herramienta', t.ok && !t.herramienta);
+    check('sin herramienta', t.ok && !t.herramienta && t.respuesta === 'Te cuento del mate.', JSON.stringify(t.respuesta));
     const ais = guionAgy(['<alma>\nbuscar: mate\n</alma>', 'no debería llegar']);
     await turnoAgy(ais, { herramientas: ['archivo'], aislado: true });
     check('un turno aislado nunca pide', ais.llamadas.length === 1 && !/buscar: <palabras>/.test(ais.prompt(0)));
-    const ajeno = guionAgy(['<alma>\nbuscar-web: algo\n</alma>', 'no debería llegar']);
-    await turnoAgy(ajeno, { herramientas: ['archivo'] });
-    check('un pedido no habilitado se ignora', ajeno.llamadas.length === 1);
+    const ajeno = guionAgy(['Mirá, te digo lo que sé.\n<alma>\nbuscar-web: algo\n</alma>', 'no debería llegar']);
+    const tAjeno = await turnoAgy(ajeno, { herramientas: ['archivo'] });
+    check('un pedido no habilitado con prosa se ignora', ajeno.llamadas.length === 1 && tAjeno.respuesta === 'Mirá, te digo lo que sé.', JSON.stringify(tAjeno.respuesta));
+  });
+
+  // 2026-12-09 — Con la web apagada, Alya contestó solo `leer-link: …` y el turno quedó vacío.
+  await group('charlar: un pedido no ofrecido que es toda la respuesta', async () => {
+    const reinicios = [];
+    const apagada = guionAgy(['leer-link: https://ejemplo.com/a', 'No la puedo abrir: la web está apagada.']);
+    const t = await turnoAgy(apagada, { herramientas: ['archivo'], onReinicio: (p) => reinicios.push(p) });
+    // charlar lee la config del contexto: sin contextoMotor, el motivo es el genérico.
+    check('va a la pasada 2', apagada.llamadas.length === 2, String(apagada.llamadas.length));
+    check('responde la pasada 2', t.ok && t.respuesta === 'No la puedo abrir: la web está apagada.', JSON.stringify(t.respuesta));
+    check('la pasada 2 dice que no leyó y por qué', /\[No leí ejemplo\.com: en este turno no podés pedir eso\.\]/.test(apagada.prompt(1)), apagada.prompt(1).slice(0, 300));
+    check('la herramienta queda con el rechazo y sin resultados', t.herramienta && t.herramienta.tipo === 'link' && t.herramienta.n === 0 && /no podés/.test(t.herramienta.rechazo), JSON.stringify(t.herramienta));
+    check('la consola recibe el reinicio marcado', reinicios.length === 1 && reinicios[0].noOfrecido === true, JSON.stringify(reinicios));
+
+    const conConfig = guionAgy(['buscar-web: clima en Rosario', 'Hoy no te lo puedo buscar.']);
+    const t2 = await charla.charlar({
+      clave: 'alya', texto: '¿qué clima hace?', agyBin: 'agy', ejecutar: conConfig, homeDir: home, env,
+      contextoMotor: { config: { almasWeb: 'apagada' } }, opciones: { fresco: true, herramientas: ['archivo'] }
+    });
+    check('con la web apagada, el motivo lo dice', /\[No busqué «clima en Rosario»: la búsqueda web de las almas está apagada\.\]/.test(conConfig.prompt(1)), conConfig.prompt(1).slice(0, 300));
+    check('y contesta', t2.ok && t2.respuesta === 'Hoy no te lo puedo buscar.', JSON.stringify(t2.respuesta));
+
+    const archivoNo = guionAgy(['<alma>\nbuscar: mate\n</alma>', 'De memoria: amargo.']);
+    const t3 = await turnoAgy(archivoNo);
+    check('sin herramientas (reacción, programado), también', archivoNo.llamadas.length === 2 && t3.respuesta === 'De memoria: amargo.' && /No busqué «mate» en tu archivo: en este turno no podés pedir eso/.test(archivoNo.prompt(1)), JSON.stringify(t3.respuesta));
+
+    const conImagen = guionAgy(['<alma>\nbuscar-web: algo\nimagen: un gato en una ventana\n</alma>', 'no debería llegar']);
+    await turnoAgy(conImagen, { herramientas: ['archivo'] });
+    check('con una imagen pedida, no hay pasada 2', conImagen.llamadas.length === 1, String(conImagen.llamadas.length));
   });
 
   await group('charlar: cancelación y fallos entre pasadas', async () => {
