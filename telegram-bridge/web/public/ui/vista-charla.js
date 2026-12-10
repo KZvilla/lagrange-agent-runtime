@@ -82,7 +82,10 @@ function textoDeHerramienta(h) {
   return !h ? null
     : h.tipo === 'archivo' ? (h.rechazo ? `🔎 no buscó en su archivo: ${h.rechazo}` : `🔎 buscó en su archivo: «${h.consulta}» (${h.n})`)
       : h.tipo === 'web' ? (h.rechazo ? `🔎 no buscó «${h.consulta}»: ${h.rechazo}` : `🔎 buscó en internet: «${h.consulta}» (${h.n}${fuentes})`)
-        : h.rechazo ? `🔗 no leyó ${h.dominio || 'el link'}: ${h.rechazo}` : `🔗 leyó: ${h.dominio}`;
+        // FEAT-242 S2 — La imagen que pidió no tiene línea acá: se ve su estado.
+        : h.tipo === 'imagen' ? null
+          : h.tipo === 'ver-imagen' ? (h.rechazo ? `👁 no miró la ${h.consulta || 'imagen'}: ${h.rechazo}` : `👁 miró la ${h.consulta}`)
+            : h.rechazo ? `🔗 no leyó ${h.dominio || 'el link'}: ${h.rechazo}` : `🔗 leyó: ${h.dominio || 'el link'}`;
 }
 
 function herramientaDe(m) {

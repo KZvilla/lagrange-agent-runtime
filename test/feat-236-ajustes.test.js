@@ -251,11 +251,13 @@ async function main() {
     const reset = () => registros.set('t_ddd3', { id: 't_ddd3', sujeto: { tipo: 'alma', clave: 'alya' }, imagenes: [1, 2, 3].map((n) => tareas.normalizarImagen({ n, estado: 'lista', pedido: 'x', desdeFoto: n > 1 })) });
     const variar = async (n) => { reset(); const antes = pedidos.length; const r = cola.variar('t_ddd3', n); await hasta(() => pedidos.length > antes); return { r, p: pedidos[pedidos.length - 1] }; };
     const a = await variar(1);
-    check('variar una nueva: su prompt como referencia', a.r.ok && a.p.referencia === P141, String(a.p.referencia));
+    check('variar una nueva: su prompt como referencia, sin ediciones', a.r.ok && a.p.referencia === P141 && !a.p.cambiosDeReferencia.length, String(a.p.referencia));
     const b = await variar(2);
     check('variar una edición: el prompt del ancestro (la #146 toma el de la #141)', b.p.referencia === P141, String(b.p.referencia));
+    check('FEAT-242 H3: … y lo que se le cambió', JSON.stringify(b.p.cambiosDeReferencia) === '["Fix the back hand."]', JSON.stringify(b.p.cambiosDeReferencia));
     const c = await variar(3);
     check('variar un retoque de una edición: dos saltos', c.p.referencia === P141, String(c.p.referencia));
+    check('FEAT-242 H3: … con los dos cambios, del más viejo al más nuevo', JSON.stringify(c.p.cambiosDeReferencia) === '["Fix the back hand.","red loafers"]', JSON.stringify(c.p.cambiosDeReferencia));
     indice.actualizar('alya', 't_ddd3', 1, (p) => ({ ...p, externo: true }));
     check('un ancestro externo: sin referencia', !(await variar(2)).p.referencia);
     check('la base directa externa: sin referencia (R2-F4)', !(await variar(1)).p.referencia);

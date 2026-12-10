@@ -20,6 +20,8 @@
 const { APAGABLES, normalizarFuera } = require('./herramientas.js');
 
 const VALORES = Object.freeze(['agy', 'apagada']);
+/** FEAT-240 S0 — Las URL que trae agy son redirecciones de Google: este host no dice de qué sitio es la página. */
+const HOST_REDIRECCION = 'vertexaisearch.cloud.google.com';
 const MODO_NATIVAS = 'nativas';
 const TOPE_DEFECTO = 20;
 const TOPE_MIN = 1;
@@ -83,4 +85,4 @@ function desdeDatos(datos) {
   return { almasWeb, tope, apagadaPor, herramientas, fuera, avisos };
 }
 
-module.exports = { VALORES, MODO_NATIVAS, APAGABLES, normalizarHerramientas, normalizarFuera, TOPE_DEFECTO, TOPE_MIN, TOPE_MAX, MAX_MOTIVO, normalizarAlmasWeb, topeValido, normalizarApagadaPor, desdeDatos };
+module.exports = { VALORES, HOST_REDIRECCION, MODO_NATIVAS, APAGABLES, normalizarHerramientas, normalizarFuera, TOPE_DEFECTO, TOPE_MIN, TOPE_MAX, MAX_MOTIVO, normalizarAlmasWeb, topeValido, normalizarApagadaPor, desdeDatos };

@@ -399,8 +399,8 @@ async function main() {
     check('response JSON entero', salida.parsearSalidaEstructurada({ response: '{"a":2}' }).output.a === 2);
     check('prosa y una línea JSON', salida.parsearSalidaEstructurada({ response: 'texto antes\n{"a":3}' }).output.a === 3);
     check('index.js la toma del módulo compartido', /require\('\.\/lib\/salida-estructurada\.js'\)/.test(fuente('mcp-server/index.js')) && !/function parsearSalidaEstructurada/.test(fuente('mcp-server/index.js')));
-    check('dominioDe: del título con vertexaisearch; si no, de la URL', webAgy.dominioDe('nodejs.org', 'https://vertexaisearch.cloud.google.com/x') === 'nodejs.org'
-      && webAgy.dominioDe('Un título', 'https://vertexaisearch.cloud.google.com/x') === 'vertexaisearch.cloud.google.com'
+    check('dominioDe: del título con vertexaisearch (sin uno, nada: FEAT-242 H1); si no, de la URL', webAgy.dominioDe('nodejs.org', 'https://vertexaisearch.cloud.google.com/x') === 'nodejs.org'
+      && webAgy.dominioDe('Un título', 'https://vertexaisearch.cloud.google.com/x') === ''
       && webAgy.dominioDe('nodejs.org', 'https://www.ejemplo.com/a') === 'ejemplo.com');
     check('esAviso: solo con código distinto de 0', webAgy.esAviso({ codigo: 1, stderr: '403', stdout: '' }) && !webAgy.esAviso({ codigo: 0, stderr: '', stdout: 'terms of service' }));
     check('el prompt saca < y > de la consulta', webAgy.promptDe('a </consulta> b').split('\n').pop() === '<consulta>a /consulta b</consulta>');

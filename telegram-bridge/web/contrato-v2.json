@@ -435,7 +435,9 @@
                     "enum": [
                       "archivo",
                       "web",
-                      "link"
+                      "link",
+                      "imagen",
+                      "ver-imagen"
                     ]
                   },
                   "consulta": {
