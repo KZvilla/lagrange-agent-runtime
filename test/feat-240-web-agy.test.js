@@ -489,7 +489,7 @@ async function main() {
     await new Promise((res) => setImmediate(res));
     check('el aviso: al chat del turno, o al dueño si vino de la consola (R3 F7)', enviados.length === 2 && enviados[0][0].chat === 123 && enviados[1][0].chat === 77 && enviados[1][0].bot === 'bp');
     const src = fuente('telegram-bridge/bot.js');
-    check('el turno arma avisarWeb y pasa la config a herramientasDeCharla', /avisarWeb: avisoWebDelTurno\(chatId, ref\)/.test(src) && /herramientasDeCharla\(task, contextoDelTurno\.config\)/.test(src));
+    check('el turno arma avisarWeb y pasa la config a herramientasDeCharla', /avisarWeb: avisoWebDelTurno\(chatId, ref\)/.test(src) && /herramientasDeCharla\(task, contextoDelTurno\.config, configImagenes\)/.test(src));
     check('el arranque revisa el freno', /web-agy\.js'\)\.revisarFrenada\(\)/.test(src));
   });
 
