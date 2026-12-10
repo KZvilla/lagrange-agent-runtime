@@ -229,6 +229,7 @@ async function main() {
     check('una de afuera: descripción saneada, y contamina', e.externo && e.externo.includes('imagen') && contaminados.contaminado('alya', e.hilo, env) && /imagen externa/.test(pe) && !pe.includes('<alma>'), pe);
     const n = await turno(goCon([[ll('ver_imagen', { numero: 70 })], 'No.']), 'mirala', fresco);
     check('un número que no existe', n.ok && /no hay ninguna/.test(n.herramientas[0].rechazo));
+    check('… y no queda en el hilo: en texto parecería que lo dijo el usuario (impl R2 F1)', !hiloLocal.leerHilo('alya', n.hilo, env).mensajes[1].pasos);
     const gs = goCon([[ll('ver_imagen', { numero: 7 })], 'Ok.']);
     await turno(gs, 'mirala', { ...fresco, ve: false });
     check('sin visión, la descripción', typeof tools(gs.reg[1].ms)[0].content === 'string' && tools(gs.reg[1].ms)[0].content.includes('un faro, la 7'));
@@ -239,6 +240,25 @@ async function main() {
     const gz = goCon([[ll('ver_imagen', { numero: 7 })], 'Ya la veo.']);
     await turno(gz, 'mirá la #7');
     check('si ya va en el mensaje (la nombró), no viaja dos veces', urls(gz.reg[1].ms).length === 1 && /ya va en el mensaje/.test(tools(gz.reg[1].ms).at(-1).content), J(urls(gz.reg[1].ms).length));
+  });
+
+  await group('D6: un hilo con pasos de todo tipo, en los dos perfiles (impl R2 F3)', () => {
+    const paso = (vuelta, nombre, args, resultado) => ({ vuelta, nombre, args, resultado });
+    const turnoDe = (k) => [{ role: 'user', content: `pregunta ${k}` }, { role: 'assistant', content: `respuesta ${k}`, pasos: [
+      paso(1, 'buscar_web', { consulta: 'faros' }, '[web]'), paso(1, 'ver_imagen', { numero: 7 }, '[miró la 7]'),
+      paso(2, 'pedir_imagen', { cambio: 'x', desde: [99] }, '[No la hago: x.]'), paso(3, 'pedir_imagen', { cambio: 'de noche', desde: [7] }, `${H.ANOTADA} Contestale.]`)
+    ] }];
+    const hilo = [...turnoDe(1), ...turnoDe(2), { role: 'user', content: 'ultima' }, { role: 'assistant', content: 'fin' }];
+    const nativo = hiloLocal.paraEnviar(hilo, { nativo: true });
+    const llamadas = nativo.flatMap((m, i) => (m.tool_calls || []).map((c, k) => [c.id, nativo[i + 1 + k]]));
+    check('nativo: cada llamada con su resultado al lado, y sin ids repetidos', llamadas.length === 8 && llamadas.every(([id, m]) => m.role === 'tool' && m.tool_call_id === id) && new Set(llamadas.map(([id]) => id)).size === 8);
+    const alterna = (ms) => ms.every((m, i) => m.role === (i % 2 ? 'assistant' : 'user') && typeof m.content === 'string');
+    const t = hiloLocal.paraEnviar(hilo);
+    check('en texto: alterna, la web como pedido, lo que miró en el usuario y la imagen hecha en el bloque', alterna(t) && t[0].content === 'pregunta 1\n\n[miró la 7]' && t[1].content === 'buscar-web: faros' && t[2].content === '[web]' && t[3].content === 'respuesta 1\n\n<alma>\nimagen-desde #7: de noche\n</alma>' && !J(t).includes('No la hago'), J(t.slice(0, 4)));
+    const corto = hiloLocal.recortar(hilo, 4);
+    check('recortado para el cierre, también', corto.length === 4 && alterna(hiloLocal.paraEnviar(corto)) && hiloLocal.paraEnviar(corto)[0].content.includes('[miró la 7]'));
+    hiloLocal.agregarTurno({ clave: 'alya', hilo: '11111111-1111-4111-8111-111111111111', user: 'u', assistant: 'a', pasos: hilo[1].pasos }, env);
+    check('guardados y releídos, iguales', J(hiloLocal.leerHilo('alya', '11111111-1111-4111-8111-111111111111', env).mensajes[1].pasos) === J(hilo[1].pasos));
   });
 
   await group('D9: el tope y el presupuesto', () => {

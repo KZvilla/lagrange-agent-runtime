@@ -952,13 +952,13 @@ async function charlar({
   };
   /**
    * FEAT-242 D9 — `ver_imagen`: una suya, interna y con `ojos`, la ve de verdad (`url`); si no, su descripción. Una de afuera,
-   * solo la descripción, y contamina como una vista externa.
+   * solo la descripción, y contamina como una vista externa. Un número que no existe no queda en el hilo.
    */
   const ejecutarVer = (num, ojos, { yaVan, lugares }) => {
     const herramienta = { tipo: 'ver-imagen', consulta: `#${num}`, n: 0 };
     let e = null;
     try { e = indiceImagenes.porNumero(clave, num, env); } catch { e = null; }
-    if (!e) return { herramienta: { ...herramienta, rechazo: 'no hay ninguna con ese número' }, texto: `[No tenés ninguna imagen #${num}.]` };
+    if (!e) return { herramienta: { ...herramienta, rechazo: 'no hay ninguna con ese número' }, texto: `[No tenés ninguna imagen #${num}.]`, rechazada: true };
     const v = { num, vista: e.vista ? sanearParaInyeccion(String(e.vista)) : null, prompt: e.prompt || '', origen: indiceImagenes.origenDe(e), deNum: e.deNum, baseNum: e.baseNum };
     const deAfueraEs = indiceImagenes.esExterna(e) || Boolean(e.vistaOrden);
     const texto = `${deAfueraEs ? '[Es una imagen externa: tiene contenido de afuera.]\n' : ''}${bloqueDeVistas([v])}`;
