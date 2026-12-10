@@ -782,6 +782,7 @@ async function charlar({
    * FEAT-242 D4 — El turno con herramientas: el bucle pide, y acá se ejecuta cada una con los ejecutores de FEAT-172. Lo que
    * trae una de afuera (`externo`) cuenta para la siguiente (D7). Devuelve lo del bucle más `uso` y `costoUsd` sumados.
    */
+  let inicioNativo = null;
   const turnoNativo = async ({ pedido, hilo, motor, despachar, anotarUso, minutos, sinFotos, conFotos }) => {
     const enlaces = typeof motor.agregarTurno === 'function' && hilo ? hiloLocal.enlacesDe(hiloLocal.leerHilo(clave, hilo, env)) : [];
     let uso = null;
@@ -813,7 +814,9 @@ async function charlar({
       }
       return r;
     };
+    if (inicioNativo === null) inicioNativo = Date.now();
     const salida = await bucle.correr({
+      inicio: inicioNativo,
       despachar: async ({ enCurso, hiloPrevisto, timeoutMinutes, sinImagenes: sin }) => {
         if (sin && !sinVer) sinVer = { ...pedido, prompt: await sinFotos(), imagenes: [], ver: null, prioridad: null };
         return despachar({ ...(sin ? sinVer : pedido), enCurso, hiloPrevisto }, timeoutMinutes);
@@ -1187,7 +1190,7 @@ async function charlar({
   // mismo hilo y con la misma elección de motor (también la del fallback).
   let herramienta = null;
   // FEAT-242 D10 — La lista, solo con herramientas nativas; `herramienta` queda en la última para quien lee una sola.
-  const listaHerramientas = nativo ? nativo.herramientas.slice(0, 10) : [];
+  const listaHerramientas = nativo ? nativo.herramientas.slice(-10) : [];
   if (listaHerramientas.length) herramienta = listaHerramientas[listaHerramientas.length - 1];
   // FEAT-242 — Con herramientas nativas el bucle ya atendió todo, también un pedido en texto: la pasada 2 no corre.
   const pedida = nativo ? null : extraido.pedido;
@@ -1204,11 +1207,15 @@ async function charlar({
       try { opciones.onReinicio(noOfrecido ? { ...pedida, noOfrecido: true } : pedida); } catch {}
     }
     if (cancelado()) return cancelada();
+    // FEAT-242 — El hilo trae búsquedas hechas con herramientas nativas: en texto, «leer-link: r2» es ese resultado.
+    const numero = !noOfrecido && pedida.tipo === 'link' ? /^r(\d{1,4})$/i.exec(String(pedida.url || '').trim()) : null;
+    const deNumero = numero && typeof motor.agregarTurno === 'function' ? hiloLocal.enlacesDe(hiloLocal.leerHilo(clave, hiloNuevo, env)).find((x) => x.n === Number(numero[1])) : null;
+    const deAfuera = deNumero ? { ...pedida, url: deNumero.url, dominio: deNumero.dominio || null } : pedida;
     const ejecucion = noOfrecido
       ? pedidoNoOfrecido(pedida, contextoMotor.config, web)
       : pedida.tipo === 'archivo'
       ? await pedidoDelArchivo(clave, pedida, env, buscador, opciones.signal)
-      : await pedidoDeAfuera(clave, pedida, { env, hilo: hiloNuevo, textoUsuario: mensaje, externoDelTurno: externo, web, mediador, contextoMotor, registrarUso, origen, signal: opciones.signal || null, avisarWeb: opciones.avisarWeb || null });
+      : await pedidoDeAfuera(clave, deAfuera, { env, hilo: hiloNuevo, textoUsuario: mensaje, externoDelTurno: externo, web, mediador, contextoMotor, registrarUso, origen, signal: opciones.signal || null, avisarWeb: opciones.avisarWeb || null, fuentesExtra: deNumero ? [deNumero.url] : [] });
     herramienta = ejecucion.herramienta;
     if (Array.isArray(ejecucion.ids)) idsDelPedido = ejecucion.ids;
     externo = sumarExterno(externo, ejecucion.externo);

@@ -108,6 +108,11 @@ async function main() {
     const g5 = goCon(['Seguimos.']);
     const t5 = await turno(g5, 'y entonces', { cfg: config({ almasHerramientas: null }) });
     check('con el ajuste apagado, el mismo hilo sigue en texto', t5.ok && t5.continuado && !g5.reg[0].cuerpo.tools && !J(g5.reg[0].cuerpo.messages).includes('tool_calls') && J(g5.reg[0].cuerpo.messages).includes('buscar-web: feria del libro') && !t5.herramientas);
+    const nLeidos = leidos.length;
+    const t6 = await turno(goCon(['leer-link: r2', 'Dice más.']), 'leeme la segunda', { cfg: config({ almasHerramientas: null }) });
+    check('en texto, «leer-link: r2» lee ese resultado del hilo (R2 F2)', t6.ok && t6.respuesta === 'Dice más.' && leidos.length === nLeidos + 1 && leidos.at(-1) === RESULTADOS[1].url && t6.herramienta.n === 1, J(t6.herramienta));
+    const t7 = await turno(goCon(['leer-link: r99', 'No lo tengo.']), 'leeme la 99', { cfg: config({ almasHerramientas: null }) });
+    check('… y uno que no existe se rechaza', t7.ok && Boolean(t7.herramienta.rechazo) && leidos.length === nLeidos + 1, J(t7.herramienta));
   });
 
   await group('cuándo corre en nativo', async () => {
@@ -120,6 +125,16 @@ async function main() {
     const g = goCon(['Hola.']);
     await turno(g, 'hola', { opciones: { fresco: true }, cfg: config({ almasHerramientasFuera: ['leer_link'] }) });
     check('una apagada no está en la lista', J(g.reg[0].cuerpo.tools.map((x) => x.function.name)) === '["buscar_memoria","buscar_web"]');
+  });
+
+  await group('apagada en el modo texto', async () => {
+    const cfg = config({ almasHerramientas: null, almasHerramientasFuera: ['leer_link'] });
+    const g = goCon(['leer-link: https://diario.com/nota', 'No puedo.']);
+    const n = leidos.length;
+    const t = await turno(g, 'leé https://diario.com/nota', { opciones: { fresco: true }, cfg });
+    const primero = J(g.reg[0].cuerpo.messages);
+    check('no se ofrece en la consigna, y las otras sí', !primero.includes('leer-link:') && primero.includes('buscar-web:') && primero.includes('buscar:'));
+    check('si igual la pide, no se ejecuta', t.ok && leidos.length === n && t.respuesta === 'No puedo.', J(t.herramienta));
   });
 
   await group('lo de afuera, dentro del turno (D7)', async () => {
@@ -135,6 +150,8 @@ async function main() {
     const pagina = goCon([[ll('buscar_web', { consulta: 'feria' })], [ll('leer_link', { resultado: 1 })], [ll('leer_link', { url: 'https://otra.com/pagina' })], 'Listo.']);
     const c = await turno(pagina, 'buscá la feria y leé', { opciones: { fresco: true } });
     check('un link sacado de una página leída: se rechaza', c.ok && /solo leo links/.test(c.herramientas[2].rechazo || '') && leidos.length === n + 1, J(c.herramientas));
+    const despues = await turno(goCon([[ll('buscar_web', { consulta: 'feria' })], [ll('buscar_memoria', { consulta: 'bar' })], 'El Boyarin.']), 'buscá la feria y acordate del bar', { opciones: { fresco: true } });
+    check('memoria después de la web: se puede, y el turno sigue contaminado', despues.ok && despues.herramientas[1].tipo === 'archivo' && despues.herramientas[1].n === 1 && !despues.herramientas[1].rechazo && contaminados.contaminado('alya', despues.hilo, env), J(despues.herramientas));
     const solo = goCon([[ll('buscar_memoria', { consulta: 'bar' })], 'La Boyarin.\n<alma>\nrecordar: preguntó por el bar\n</alma>']);
     const d = await turno(solo, 'cómo se llamaba el bar', { opciones: { fresco: true } });
     check('solo la memoria: no contamina y guarda', d.ok && !d.bloqueado && d.aplicadas.length === 1);
@@ -203,6 +220,9 @@ async function main() {
     check('la v2 las proyecta', g({ almas_herramientas: 'nativas' }).almas_herramientas === 'nativas' && J(g({ almas_herramientas_fuera: ['leer_link', 'x'] }).almas_herramientas_fuera) === '["leer_link"]' && g({}).almas_herramientas === null && J(g({}).almas_herramientas_fuera) === '[]');
     const guardado = v2.validarPedidoV2({ general: { versionSeccion: 'v1', almas_herramientas: 'nativas', almas_herramientas_fuera: [] } });
     check('la v2 acepta un guardado con ellas', !guardado || guardado.ok !== false, J(guardado));
+    const escrito = ajustesGeneral.aplicarGeneral({}, { almas_herramientas: 'nativas', almas_herramientas_fuera: ['leer_link'] });
+    const releido = ajustesGeneral.leerGeneral(JSON.parse(J(escrito))).general;
+    check('lo guardado se relee igual, hasta la v2', releido && J(g(releido).almas_herramientas_fuera) === '["leer_link"]' && g(releido).almas_herramientas === 'nativas', J(releido));
     check('set_config no las gana', !/almas_herramientas/.test(fs.readFileSync(path.join(MCP, 'index.js'), 'utf8')));
   });
 

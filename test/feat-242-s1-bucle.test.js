@@ -110,10 +110,18 @@ async function main() {
   await group('el bucle: tiempo, cancelación y fallos', async () => {
     let t = 0;
     const reloj = await conGuion([[ll('buscar_memoria', { consulta: 'a' })], 'Listo.'], { alDespachar: () => { t += 7.5 * 60000; }, deps: { ahora: () => t } });
-    check('pasados los 7 minutos se cierran', reloj.reg.pedidos[1].enCurso[1].content.includes(bucle.YA_NO));
+    check('una respuesta que llega pasados los 7 minutos: no ejecuta lo que pide (R2 F1)', reloj.reg.ejecutadas.length === 0 && reloj.reg.pedidos[1].enCurso[1].content === bucle.CERRADAS && reloj.r.resultado.texto === 'Listo.' && !reloj.r.pasos.length);
+    let t3 = 0;
+    const lenta = await conGuion([[ll('buscar_memoria', { consulta: 'a' })], 'Listo.'], { deps: { ahora: () => t3, ejecutar: async () => { t3 = bucle.CIERRE_MS; return { texto: 'x' }; } } });
+    check('si se cumplen durante la herramienta, va cerrada con su resultado', lenta.reg.pedidos[1].enCurso[1].content.includes(bucle.YA_NO) && lenta.r.pasos.length === 1);
+    const rearmado = await conGuion(['Listo.'], { deps: { ahora: () => 10 * 60000, inicio: 0 } });
+    check('un turno rearmado sigue con el plazo del primero (R2 F4)', rearmado.reg.pedidos[0].timeoutMinutes === 2);
+    let t4 = 0;
+    const terco = await conGuion([[ll('buscar_web', { consulta: 'a' })], [ll('buscar_web', { consulta: 'b' })], [ll('buscar_web', { consulta: 'c' })], 'no llega'], { alDespachar: () => { t4 = bucle.CIERRE_MS; }, deps: { ahora: () => t4 } });
+    check('cerrado por tiempo, si igual insiste: dos avisos y termina', !terco.r.resultado.ok && terco.reg.pedidos.length === 3 && terco.reg.ejecutadas.length === 0);
     check('el plazo: 5 minutos, o lo que quede de 12', reloj.reg.pedidos[0].timeoutMinutes === 5 && Math.abs(reloj.reg.pedidos[1].timeoutMinutes - 4.5) < 1e-9, J(reloj.reg.pedidos.map((p) => p.timeoutMinutes)));
     let t2 = 0;
-    const tarde = await conGuion([[ll('buscar_memoria', { consulta: 'a' })], 'Listo.'], { alDespachar: (r) => { if (r.pedidos.length === 1) t2 = bucle.CORTE_MS; }, deps: { ahora: () => t2, ejecutar: () => new Promise(() => {}) } });
+    const tarde = await conGuion([[ll('buscar_memoria', { consulta: 'a' })], 'Listo.'], { deps: { ahora: () => t2, alPedir: () => { t2 = bucle.CORTE_MS; }, ejecutar: () => new Promise(() => {}) } });
     check('una herramienta colgada se corta a los 9 minutos y el alma contesta', tarde.r.resultado.texto === 'Listo.' && /no llegó a tiempo/.test(tarde.r.herramientas[0].rechazo));
     check('y a la última petición le quedan 3 minutos', tarde.reg.pedidos[1].timeoutMinutes === 3);
 

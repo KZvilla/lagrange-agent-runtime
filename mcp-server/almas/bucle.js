@@ -12,7 +12,8 @@
  *   llamada sin su resultado;
  * - las herramientas se cierran con el último resultado, no con `tool_choice`: la lista no cambia y la caché del hilo vale
  *   (S0);
- * - el turno termina antes de `TOTAL_MS`: cada herramienta se corta a los `CORTE_MS` y cada petición recibe lo que queda;
+ * - el turno termina antes de `TOTAL_MS`: pasado `CIERRE_MS` no se ejecuta ninguna más, cada herramienta se corta a los
+ *   `CORTE_MS` y cada petición recibe lo que queda;
  * - una herramienta nunca lanza: lo que sale mal es su resultado, y el alma contesta igual;
  * - si algo falla después de ejecutar una, `sinRespaldo`: otro motor repetiría las búsquedas.
  */
@@ -41,12 +42,12 @@ const rechazo = (tipo, args, motivo) => ({ herramienta: { tipo, ...(args && args
  * @param {(texto: string) => string} d.visible            la prosa, sin los bloques
  * @param {(texto: string) => ({nombre: string, args: object}|null)} d.pedidoEnTexto   D4.6: «buscar: …» en texto
  * @param {(r: object) => boolean} [d.rechazoImagenes]     ¿ese fallo es porque el proveedor no aceptó las imágenes?
+ * @param {number} [d.inicio]   cuándo empezó el turno: si se rearma (sin imágenes, o en el respaldo), el plazo es el mismo
  */
 async function correr({
   despachar, ejecutar, tipos, visible, pedidoEnTexto, rechazoImagenes = () => false, cancelado = () => false, signal = null,
-  alPedir = () => {}, alResponder = () => {}, alDescartar = () => {}, ahora = Date.now, maxPeticionMs = MAX_POR_PETICION_MS
+  alPedir = () => {}, alResponder = () => {}, alDescartar = () => {}, ahora = Date.now, maxPeticionMs = MAX_POR_PETICION_MS, inicio = ahora()
 }) {
-  const inicio = ahora();
   const enCurso = [];
   const pasos = [];
   const hechas = [];
@@ -131,6 +132,15 @@ async function correr({
       mensaje = { content: '', reasoning_content: (r.mensaje && r.mensaje.reasoning_content) || '', tool_calls: llamadas };
     }
 
+    // Se cumplió el plazo mientras pensaba: lo que pide ya no se ejecuta. No lo sabía, así que su prosa no es la respuesta y
+    // le queda el mismo aviso de más que a una cerrada por vueltas.
+    const recien = !cerrada && ahora() - inicio >= CIERRE_MS;
+    if (recien) {
+      cerrada = true;
+      if (r.texto) { try { alDescartar(r.texto); } catch {} }
+      enCurso.push(protocolo.mensajeAsistente(mensaje, { rellenarRazon: true }), ...llamadas.map((c) => protocolo.mensajeTool(c, CERRADAS)));
+      continue;
+    }
     if (cerrada) {
       if (visible(r.texto)) return fin({ ...r, llamadas: [] });
       if (avisada) return fin({ ...r, ok: false, error: 'OpenCode Go devolvió una respuesta vacía.' });
