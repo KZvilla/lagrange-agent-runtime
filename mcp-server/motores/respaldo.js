@@ -856,7 +856,8 @@ async function conFallbackDeRol({
   }
   const primero = await intentar(eleccion);
   const res1 = primero && primero.resultado;
-  if (!res1 || res1.ok || res1.cancelado) return { ...primero, eleccion, fallback: null };
+  // FEAT-242 D4 — `sinRespaldo`: el turno ya ejecutó herramientas; otro motor las repetiría (la web gasta el cupo de agy).
+  if (!res1 || res1.ok || res1.cancelado || res1.sinRespaldo) return { ...primero, eleccion, fallback: null };
   if (!alternativa) {
     // FEAT-173/191 — El reintento en agy de un alma en Go no corre en modo manual: se dice.
     if (r.no === 'agy-manual' && r.amplio) res1.error = `OpenCode Go no pudo (${res1.error || 'sin detalle'}) y agy está en modo manual: no hay respaldo.`;

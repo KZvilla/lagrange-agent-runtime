@@ -421,6 +421,49 @@
                 }
               }
             },
+            "herramientas": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "required": [
+                  "tipo"
+                ],
+                "additionalProperties": false,
+                "properties": {
+                  "tipo": {
+                    "type": "string",
+                    "enum": [
+                      "archivo",
+                      "web",
+                      "link"
+                    ]
+                  },
+                  "consulta": {
+                    "type": "string",
+                    "maxLength": 300
+                  },
+                  "dominio": {
+                    "type": "string",
+                    "maxLength": 253
+                  },
+                  "n": {
+                    "type": "integer",
+                    "minimum": 0
+                  },
+                  "rechazo": {
+                    "type": "string",
+                    "maxLength": 300
+                  },
+                  "fuentes": {
+                    "type": "array",
+                    "items": {
+                      "type": "string",
+                      "maxLength": 200
+                    }
+                  }
+                }
+              }
+            },
             "externo": {
               "type": "array",
               "items": {

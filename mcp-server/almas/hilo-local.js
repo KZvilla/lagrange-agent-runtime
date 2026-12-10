@@ -11,6 +11,9 @@
  *   después: { role: 'user'|'assistant', content } por línea; FEAT-215: un `user` puede traer
  *   `imagenes: [{ ruta, tipo, texto }]`, las que vio el alma en ese turno. Nunca viajan a la API como están
  *   (`paraEnviar`).
+ *   FEAT-242: un `assistant` puede traer `pasos: [{ vuelta, nombre, args, resultado, enlaces? }]`, las herramientas que usó
+ *   antes de contestar. `paraEnviar` los expande según el perfil: como llamadas o como el texto de FEAT-172. Un lector que no
+ *   los conoce los ignora: la alternancia `user`/`assistant` y el `content` no cambian.
  *
  * **El archivo es la fuente de verdad.** Si no existe, no parsea o pasó el tope,
  * el hilo no está vigente y el próximo turno nace con la foto de memoria: el
@@ -28,6 +31,7 @@ const path = require('node:path');
 const rutas = require('./rutas.js');
 const { conLock, escribirAtomico } = require('./archivos.js');
 const { sanearParaInyeccion } = require('./escaneo.js');
+const herramientas = require('./herramientas.js');
 
 const RE_UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 /**
@@ -54,6 +58,22 @@ function conImagenesValidas(m) {
   return vale ? { ...resto, imagenes: imagenes.map(({ ruta, tipo, texto }) => ({ ruta, tipo, texto })) } : resto;
 }
 
+const MAX_PASOS = 24;
+const MAX_TEXTO_PASO = 4000;
+const enlaceValido = (x) => Boolean(x) && Number.isInteger(x.n) && x.n > 0 && typeof x.url === 'string' && x.url !== '';
+const pasoValido = (p) => Boolean(p) && typeof p === 'object' && Number.isInteger(p.vuelta) && p.vuelta > 0 && Boolean(herramientas.limpiarArgs(p.nombre, p.args))
+  && typeof p.resultado === 'string' && p.resultado.length <= MAX_TEXTO_PASO && (p.enlaces === undefined || (Array.isArray(p.enlaces) && p.enlaces.every(enlaceValido)));
+
+/** FEAT-242 D6 — El campo `pasos` mal formado se quita de ese mensaje, como `imagenes`; el hilo sigue valiendo. */
+function conPasosValidos(m) {
+  if (!m || typeof m !== 'object' || m.pasos === undefined) return m;
+  const { pasos, ...resto } = m;
+  const vale = m.role === 'assistant' && Array.isArray(pasos) && pasos.length >= 1 && pasos.length <= MAX_PASOS && pasos.every(pasoValido);
+  return vale
+    ? { ...resto, pasos: pasos.map((p) => ({ vuelta: p.vuelta, nombre: p.nombre, args: herramientas.limpiarArgs(p.nombre, p.args), resultado: p.resultado, ...(p.enlaces ? { enlaces: p.enlaces.map(({ n, url, dominio }) => ({ n, url, ...(typeof dominio === 'string' && dominio ? { dominio } : {}) })) } : {}) })) }
+    : resto;
+}
+
 /** La ruta del hilo, o `null` si el id no es un UUID (nunca toca el disco con un id raro). */
 function rutaHilo(clave, id, env = process.env) {
   if (typeof id !== 'string' || !RE_UUID.test(id)) return null;
@@ -72,7 +92,7 @@ function leerHilo(clave, id, env = process.env) {
   try {
     const cabecera = JSON.parse(lineas[0]);
     if (!cabecera || cabecera.v !== 1) return null;
-    const mensajes = lineas.slice(1).map((l) => conImagenesValidas(JSON.parse(l)));
+    const mensajes = lineas.slice(1).map((l) => conPasosValidos(conImagenesValidas(JSON.parse(l))));
     const forma = mensajes.every((m, i) => m && m.role === (i % 2 === 0 ? 'user' : 'assistant') && typeof m.content === 'string');
     return forma ? { cabecera, mensajes } : null;
   } catch {
@@ -113,7 +133,7 @@ function cabeceraCon(previa, { promptTokens, costoUsd, cacheTokens }) {
  * era válido. Bajo el lock del archivo: dos turnos del mismo alma no se pisan.
  * Lanza si el id es inválido o el lock no se consigue; quien llama decide.
  */
-function agregarTurno({ clave, hilo, user, assistant, promptTokens = null, imagenes = [], costoUsd = null, cacheTokens = null }, env = process.env) {
+function agregarTurno({ clave, hilo, user, assistant, promptTokens = null, imagenes = [], pasos = [], costoUsd = null, cacheTokens = null }, env = process.env) {
   const ruta = rutaHilo(clave, hilo, env);
   if (!ruta) throw new Error(`hilo local inválido: "${hilo}"`);
   conLock(ruta, () => {
@@ -122,7 +142,7 @@ function agregarTurno({ clave, hilo, user, assistant, promptTokens = null, image
     const mensajes = [
       ...(previo ? previo.mensajes : []),
       conImagenesValidas({ role: 'user', content: String(user || ''), ...(imagenes && imagenes.length ? { imagenes } : {}) }),
-      { role: 'assistant', content: sanearParaInyeccion(String(assistant || '')) }
+      conPasosValidos({ role: 'assistant', content: sanearParaInyeccion(String(assistant || '')), ...(pasos && pasos.length ? { pasos: pasos.slice(0, MAX_PASOS) } : {}) })
     ];
     escribirAtomico(ruta, `${[cabecera, ...mensajes].map((x) => JSON.stringify(x)).join('\n')}\n`);
   });
@@ -186,7 +206,31 @@ const enOrden = (imagenes) => imagenes.map((ref, k) => ({ ref, k }))
  * que está de verdad en el hilo, hasta `MAX_A_LA_VISTA` contando las del turno. Una ruta repetida en el hilo cuenta una
  * vez (la más reciente). Sin `prioridad`, las últimas, como antes.
  */
-function paraEnviar(mensajes, { delTurno = 0, ver = null, prioridad = null } = {}) {
+/**
+ * FEAT-242 D6 — Un `assistant` con `pasos`, como va a la API. `nativo`: por cada vuelta, las llamadas y sus resultados, y al
+ * final la respuesta en su propio mensaje; los ids salen de la posición (`p<mensaje>_<n>`) y el razonamiento va vacío, así el
+ * prefijo es siempre el mismo. Sin `nativo` (otro perfil, deepseek, el cierre), el texto de FEAT-172.
+ */
+function conPasos(m, j, nativo) {
+  const respuesta = { role: 'assistant', content: m.content };
+  if (!nativo) return [...m.pasos.flatMap((p) => [{ role: 'assistant', content: herramientas.lineaDe(p.nombre, p.args) }, { role: 'user', content: p.resultado }]), respuesta];
+  const salida = [];
+  const vueltas = [...new Set(m.pasos.map((p) => p.vuelta))];
+  let n = 0;
+  for (const v of vueltas) {
+    const deEsta = m.pasos.filter((p) => p.vuelta === v).map((p) => ({ p, id: `p${j}_${++n}` }));
+    salida.push(
+      { role: 'assistant', content: '', reasoning_content: '', tool_calls: deEsta.map(({ p, id }) => ({ id, type: 'function', function: { name: p.nombre, arguments: JSON.stringify(p.args) } })) },
+      ...deEsta.map(({ p, id }) => ({ role: 'tool', tool_call_id: id, content: p.resultado }))
+    );
+  }
+  return [...salida, respuesta];
+}
+
+/** FEAT-242 D2 — Los resultados de búsquedas numerados en este hilo: `[{ n, url, dominio }]`, en el orden en que llegaron. */
+const enlacesDe = (h) => ((h && h.mensajes) || []).flatMap((m) => (m.pasos || []).flatMap((p) => p.enlaces || []));
+
+function paraEnviar(mensajes, { delTurno = 0, ver = null, prioridad = null, nativo = false } = {}) {
   const todas = [];
   mensajes.forEach((m, j) => enOrden(m.imagenes || []).forEach(({ ref, k }) => todas.push({ ref, j, k })));
   const unicas = [];
@@ -207,7 +251,9 @@ function paraEnviar(mensajes, { delTurno = 0, ver = null, prioridad = null } = {
   const url = new Map(elegidas.map((e, n) => [`${e.j}.${e.k}`, urls[n]]).filter(([, u]) => u));
   // Una ruta que viaja en otro mensaje no se avisa acá como «ya no está a la vista».
   const rutasQueViajan = new Set(elegidas.filter((e) => url.has(`${e.j}.${e.k}`)).map((e) => e.ref.ruta));
-  return mensajes.map((m, j) => {
+  // Los índices de las imágenes son los de los mensajes guardados: los pasos se expanden al final.
+  return mensajes.flatMap((m, j) => {
+    if (m.pasos) return conPasos(m, j, nativo);
     if (!m.imagenes) return { role: m.role, content: m.content };
     const visibles = m.imagenes.map((_, k) => url.get(`${j}.${k}`)).filter(Boolean);
     const avisos = m.imagenes.filter((i, k) => !url.has(`${j}.${k}`) && !(i.ruta && rutasQueViajan.has(i.ruta)))
@@ -240,7 +286,8 @@ function recortar(mensajes, n) {
  */
 function ultimosQueEntran(h, presupuesto) {
   const mensajes = (h && h.mensajes) || [];
-  const largo = (m) => String(m.content || '').length + (m.imagenes || []).reduce((s, i) => s + String(i.texto || '').length, 0);
+  const largo = (m) => String(m.content || '').length + (m.imagenes || []).reduce((s, i) => s + String(i.texto || '').length, 0)
+    + (m.pasos || []).reduce((s, p) => s + p.resultado.length + JSON.stringify(p.args).length, 0);
   const total = mensajes.reduce((s, m) => s + largo(m), 0);
   const tokens = Number(h && h.cabecera && h.cabecera.prompt_tokens) || 0;
   if (!total || tokens <= presupuesto) return null;
@@ -256,4 +303,4 @@ function ultimosQueEntran(h, presupuesto) {
   return n >= mensajes.length ? null : Math.max(2, n);
 }
 
-module.exports = { RE_UUID, TOPE_HILO_TOKENS, A_LA_VISTA, MAX_A_LA_VISTA, rutaHilo, leerHilo, hiloVigente, recortar, ultimosQueEntran, agregarTurno, anotarTexto, conPartes, conVista, paraEnviar, enOrden, RECORDATORIO };
+module.exports = { RE_UUID, TOPE_HILO_TOKENS, A_LA_VISTA, MAX_A_LA_VISTA, rutaHilo, leerHilo, hiloVigente, recortar, ultimosQueEntran, agregarTurno, anotarTexto, conPartes, conVista, paraEnviar, enOrden, enlacesDe, RECORDATORIO };

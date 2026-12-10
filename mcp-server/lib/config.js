@@ -348,6 +348,9 @@ function loadConfig(cwd = process.cwd()) {
     almasWeb: null,
     almasWebTope: 20,
     almasWebApagadaPor: null,
+    // FEAT-242 — Las herramientas de las almas: null (en texto) o 'nativas', y las que no se ofrecen. Solo global.
+    almasHerramientas: null,
+    almasHerramientasFuera: [],
     // FEAT-169 — Las sesiones remotas de `/claude`. Solo global.
     sesionesClaude: sesionesClaudePorDefecto(),
     // FEAT-210 — Las imágenes de las almas, normalizadas. Solo global.
@@ -480,9 +483,9 @@ function aplicarTraspaso(config, parsed, { global = true } = {}) {
   else config.avisos.push(`almas_traspaso = ${JSON.stringify(parsed.almas_traspaso)} se ignora: tiene que ser booleano`);
 }
 
-/** FEAT-240 D1 — `almas_web`, `almas_web_tope` y `almas_web_apagada_por`: solo globales, normalizadas por `web-config.js`. */
+/** FEAT-240 D1, FEAT-242 D1 — `almas_web`, su tope y su nota, y `almas_herramientas` con las apagadas: solo globales, normalizadas por `web-config.js`. */
 function aplicarAlmasWeb(config, parsed, { global = true } = {}) {
-  const claves = ['almas_web', 'almas_web_tope', 'almas_web_apagada_por'].filter((k) => Object.prototype.hasOwnProperty.call(parsed, k));
+  const claves = ['almas_web', 'almas_web_tope', 'almas_web_apagada_por', 'almas_herramientas', 'almas_herramientas_fuera'].filter((k) => Object.prototype.hasOwnProperty.call(parsed, k));
   if (!claves.length) return;
   if (!global) {
     config.avisos.push(`${claves.join(', ')} solo se lee de la configuración global (~/.claude/antigravity.json); la del proyecto se ignora`);
@@ -492,6 +495,8 @@ function aplicarAlmasWeb(config, parsed, { global = true } = {}) {
   config.almasWeb = r.almasWeb;
   config.almasWebTope = r.tope;
   config.almasWebApagadaPor = r.apagadaPor;
+  config.almasHerramientas = r.herramientas;
+  config.almasHerramientasFuera = r.fuera;
   config.avisos.push(...r.avisos);
 }
 

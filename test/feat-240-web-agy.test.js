@@ -476,7 +476,7 @@ async function main() {
     await pDs.leer('http://x.test/');
     check('con null: DeepSeek, como antes, sin el signal del turno (R3 F4)', llamadas[2][0] === 'deepseek' && llamadas[3][0] === 'deepseek-link'
       && llamadas[2][2].leer === 'k' && !('signal' in llamadas[2][2]));
-    check('la llamada en charlar pasa signal y avisarWeb', /pedidoDeAfuera\(clave, pedida, \{[^}]*signal: opciones\.signal \|\| null, avisarWeb: opciones\.avisarWeb \|\| null \}\)/.test(fuente('mcp-server/almas/charla.js')));
+    check('la llamada en charlar pasa signal y avisarWeb', /pedidoDeAfuera\(clave, \w+, \{[^}]*signal: opciones\.signal \|\| null, avisarWeb: opciones\.avisarWeb \|\| null[, ]/.test(fuente('mcp-server/almas/charla.js')));
 
     const bot = await import(pathToFileURL(path.join(RAIZ, 'telegram-bridge', 'bot.js')).href);
     check('herramientasDeCharla: con apagada, solo el archivo', JSON.stringify(bot.herramientasDeCharla({}, { almasWeb: 'apagada' })) === '["archivo"]');

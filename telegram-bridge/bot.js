@@ -133,6 +133,7 @@ const almasRutas = requireCjs('../mcp-server/almas/rutas.js');
 let libFragmentos = null;
 const fragmentosLib = () => (libFragmentos ||= requireCjs('../mcp-server/voz-fragmentos.js'));
 const almasRecuerdos = requireCjs('../mcp-server/almas/recuerdos.js');
+const { tiposDeLaConfig } = requireCjs('../mcp-server/almas/herramientas.js');
 const almasContexto = requireCjs('../mcp-server/almas/contexto.js');
 const almasProfunda = requireCjs('../mcp-server/almas/profunda.js');
 const almasSemilla = requireCjs('../mcp-server/almas/semilla.js');
@@ -370,9 +371,15 @@ export function entregarVistas(clave, turno) {
   try { imgIndice().marcarEntregadas(clave, turno.vistasIncluidas); } catch (err) { console.error(`[imagenes] No pude marcar las vistas: ${redactSecrets(err.message)}`); }
 }
 
-/** FEAT-210 §1 — ¿Puede pedir una imagen este turno? Como las herramientas: nunca una reacción ni lo programado. */
-export function puedePedirImagen(task, config) {
-  if (!herramientasDeCharla(task).length) return false;
+/** FEAT-172 — Un turno de charla: ni una reacción ni algo programado. */
+const esTurnoDeCharla = (task) => Boolean(task) && !task.programado && task.diario?.tipo !== 'reaccion';
+
+/**
+ * FEAT-210 §1 — ¿Puede pedir una imagen este turno? Como las herramientas: nunca una reacción ni lo programado. FEAT-242 D1 —
+ * `general` es la config del turno: con `pedir_imagen` apagada, tampoco. Apagar las de texto no la apaga.
+ */
+export function puedePedirImagen(task, config, general = null) {
+  if (!esTurnoDeCharla(task) || general?.almasHerramientasFuera?.includes('pedir_imagen')) return false;
   // La consola web v1 no muestra imágenes: ahí el alma no las ofrece (sí en Telegram y en la terminal).
   if (esChatWeb(task.chatId) && task.chatId !== CHAT_WEB_TERMINAL) return false;
   try { return imgDisponible().habilitadaPara(config, task.clave); } catch { return false; }
@@ -382,7 +389,7 @@ export function puedePedirImagen(task, config) {
  * `puedePedirImagen`: nunca en una reacción ni en un trabajo programado.
  */
 export function visionDelTurno(task, config) {
-  if (!config.vision_propia || !herramientasDeCharla(task).length) return null;
+  if (!config.vision_propia || !esTurnoDeCharla(task)) return null;
   return {
     marcadas: Boolean(config.fotos_seguras), propias: Boolean(config.fotos_seguras && config.reconocer_propias), vistas: Boolean(config.alma_la_ve),
     dirAdjuntos: dirAdjuntos()
@@ -992,11 +999,10 @@ const ESTADO_DE_PEDIDO = Object.freeze({ archivo: '🔎 buscando en su archivo�
  * FEAT-172 — Qué puede pedir un alma en este turno: nada en una reacción ni en lo programado.
  * FEAT-240 D1 — Con `almas_web: "apagada"`, ni la web ni los links: el prompt no ofrece pedidos que van a fallar. La
  * config es la que el turno ya leyó (`contextoMotorBot().config`), sin otra lectura de disco (R3 F8); sin ella, como antes.
+ * FEAT-242 D1 — Tampoco las de `almas_herramientas_fuera`, en texto o nativas.
  */
 export function herramientasDeCharla(task, config = null) {
-  if (!task || task.programado || task.diario?.tipo === 'reaccion') return [];
-  if (config && config.almasWeb === 'apagada') return ['archivo'];
-  return ['archivo', 'web', 'link'];
+  return esTurnoDeCharla(task) ? tiposDeLaConfig(config) : [];
 }
 
 /**
@@ -1058,6 +1064,8 @@ export function motorDelTurno(r) {
   return { motor: r.motor, modelo: r.modeloReal || r.modelo || r.model || null, esfuerzo: r.esfuerzo || r.effort || null };
 }
 
+const CAMPOS_HERRAMIENTA = ['tipo', 'consulta', 'dominio', 'n', 'rechazo', 'fuentes'];
+
 function cierreDeCharla(turno) {
   const motor = motorDelTurno(turno);
   if (turno.cancelled) return { estado: 'cancelada', ...motor };
@@ -1083,7 +1091,9 @@ function cierreDeCharla(turno) {
         : {}),
       // FEAT-172 — Lo que pidió, si vio una foto y si el hilo quedó bloqueado:
       // la consola lo muestra igual que el pie de Telegram.
-      ...(turno.herramienta ? { herramienta: pick(turno.herramienta, ['tipo', 'consulta', 'dominio', 'n', 'rechazo', 'fuentes']) } : {}),
+      ...(turno.herramienta ? { herramienta: pick(turno.herramienta, CAMPOS_HERRAMIENTA) } : {}),
+      // FEAT-242 D10 — Con herramientas nativas, todas las del turno.
+      ...(turno.herramientas?.length ? { herramientas: turno.herramientas.map((h) => pick(h, CAMPOS_HERRAMIENTA)) } : {}),
       ...(turno.externo?.length ? { externo: turno.externo } : {}),
       ...(turno.bloqueado?.length ? { bloqueado: true } : {}),
       // FEAT-210 — Lo que pidió de imagen (o por qué no) y si la foto era segura. El estado de la imagen vive en `imagenes`.
@@ -1513,7 +1523,7 @@ async function processTaskQueue(carril) {
           traspaso: configDelFreno()?.almasTraspaso !== false,
           ...(task.imagen ? { imagen: fotoDelTurno(task.imagen, configImagenes, { clave: task.clave }) } : {}),
           // FEAT-210 — La consigna de la imagen y, si el alma la ve, lo que vio de las suyas en este hilo.
-          puedePedirImagen: puedePedirImagen(task, configImagenes),
+          puedePedirImagen: puedePedirImagen(task, configImagenes, contextoDelTurno.config),
           // Con `hilo_externo`, también en un hilo con contenido de afuera sin pedirla en el mensaje.
           imagenHiloExterno: Boolean(configImagenes.hilo_externo),
           // FEAT-213 — La foto del turno cuenta aunque el alma escriba `imagen:`, y la última del hilo puede ser la base.
@@ -3433,11 +3443,13 @@ export function pieDeMemoria(turno) {
 
   const lineas = [];
   // FEAT-172 — Lo que pidió antes de contestar, a la vista.
-  const h = turno.herramienta;
-  if (h?.tipo === 'archivo') lineas.push(`🔎 buscó en su archivo: «${h.consulta}» (${h.n})`);
-  // La consulta web siempre a la vista, también la rechazada: es lo que salió (o no) a internet.
-  if (h?.tipo === 'web') lineas.push(h.rechazo ? `🔎 no buscó «${h.consulta}»: ${h.rechazo}` : `🔎 buscó en internet: «${h.consulta}» (${h.n} ${h.n === 1 ? 'fuente' : 'fuentes'}${h.fuentes?.length ? `: ${[...new Set(h.fuentes)].join(', ')}` : ''})${h.dominio ? ` · leyó ${h.dominio}` : ''}`);
-  if (h?.tipo === 'link') lineas.push(h.rechazo ? `🔗 no leyó ${h.dominio || 'el link'}: ${h.rechazo}` : `🔗 leyó: ${h.dominio}`);
+  // FEAT-242 D10 — Con herramientas nativas, una línea por cada una.
+  for (const h of turno.herramientas?.length ? turno.herramientas : [turno.herramienta]) {
+    if (h?.tipo === 'archivo') lineas.push(h.rechazo ? `🔎 no buscó en su archivo${h.consulta ? ` «${h.consulta}»` : ''}: ${h.rechazo}` : `🔎 buscó en su archivo: «${h.consulta}» (${h.n})`);
+    // La consulta web siempre a la vista, también la rechazada: es lo que salió (o no) a internet.
+    if (h?.tipo === 'web') lineas.push(h.rechazo ? `🔎 no buscó${h.consulta ? ` «${h.consulta}»` : ''}: ${h.rechazo}` : `🔎 buscó en internet: «${h.consulta}» (${h.n} ${h.n === 1 ? 'fuente' : 'fuentes'}${h.fuentes?.length ? `: ${[...new Set(h.fuentes)].join(', ')}` : ''})${h.dominio ? ` · leyó ${h.dominio}` : ''}`);
+    if (h?.tipo === 'link') lineas.push(h.rechazo ? `🔗 no leyó ${h.dominio || 'el link'}: ${h.rechazo}` : `🔗 leyó: ${h.dominio}`);
+  }
   if (turno.externo?.includes('foto')) lineas.push('🖼️ vio la foto (descrita por DeepSeek)');
   // FEAT-210 §2.2 — La foto segura no es de afuera: la vio la visión, entera.
   const comoLaVio = turno.vision === 'propia' ? '👁 la vio' : turno.vision === 'hilo' ? '👁 la sigue viendo' : turno.vision === 'descripcion' ? '👁 la recibió descripta' : '';

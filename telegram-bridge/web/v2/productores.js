@@ -69,6 +69,15 @@ export function actividadDe(lista) {
 }
 
 const TIPOS_HERRAMIENTA = new Set(['archivo', 'web', 'link']);
+const MAX_HERRAMIENTAS = 10;
+
+/** Lo que pidió un alma antes de contestar, con los campos y topes del esquema, o `undefined`. */
+function herramientaDe(h) {
+  if (!h || typeof h !== 'object' || !TIPOS_HERRAMIENTA.has(h.tipo)) return undefined;
+  return sinIndefinidos({
+    tipo: h.tipo, consulta: texto(h.consulta, 300), dominio: texto(h.dominio, 253), n: entero(h.n), rechazo: texto(h.rechazo, 300), fuentes: textos(h.fuentes, 200, 8)
+  });
+}
 
 /**
  * El pie de memoria de `cierreDeCharla` y `cierreDeCast` (bot.js), solo con los
@@ -76,16 +85,9 @@ const TIPOS_HERRAMIENTA = new Set(['archivo', 'web', 'link']);
  */
 export function memoriaDe(m) {
   if (!m || typeof m !== 'object' || Array.isArray(m)) return null;
-  const h = m.herramienta && typeof m.herramienta === 'object' && TIPOS_HERRAMIENTA.has(m.herramienta.tipo)
-    ? sinIndefinidos({
-      tipo: m.herramienta.tipo,
-      consulta: texto(m.herramienta.consulta, 300),
-      dominio: texto(m.herramienta.dominio, 253),
-      n: entero(m.herramienta.n),
-      rechazo: texto(m.herramienta.rechazo, 300),
-      fuentes: textos(m.herramienta.fuentes, 200, 8)
-    })
-    : undefined;
+  const h = herramientaDe(m.herramienta);
+  // FEAT-242 D10 — Todas las del turno, con herramientas nativas; `herramienta` es la última.
+  const lista = Array.isArray(m.herramientas) ? m.herramientas.map(herramientaDe).filter(Boolean).slice(0, MAX_HERRAMIENTAS) : [];
   const tb = m.tablero && typeof m.tablero === 'object'
     ? sinIndefinidos({ propuestas: entero(m.tablero.propuestas), notas: entero(m.tablero.notas), rechazos: entero(m.tablero.rechazos) })
     : undefined;
@@ -96,6 +98,7 @@ export function memoriaDe(m) {
     recuperada: typeof m.recuperada === 'boolean' ? m.recuperada : undefined,
     bloqueado: typeof m.bloqueado === 'boolean' ? m.bloqueado : undefined,
     herramienta: h,
+    herramientas: lista.length ? lista : undefined,
     externo: textos(m.externo, 200, 8),
     red: texto(m.red, 32),
     herramientasRed: textos(m.herramientasRed, 200, 8),

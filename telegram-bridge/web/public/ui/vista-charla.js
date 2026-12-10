@@ -77,14 +77,18 @@ export function LineaDeTiempo({ t }) {
 }
 
 /** FEAT-172 — Lo mismo que el pie de Telegram: qué pidió el alma, si vio una foto y si el hilo quedó bloqueado. */
-function herramientaDe(m) {
-  const h = m.herramienta;
+function textoDeHerramienta(h) {
   const fuentes = h?.fuentes?.length ? `: ${[...new Set(h.fuentes)].join(', ')}` : '';
-  const texto = !h ? null
-    : h.tipo === 'archivo' ? `🔎 buscó en su archivo: «${h.consulta}» (${h.n})`
+  return !h ? null
+    : h.tipo === 'archivo' ? (h.rechazo ? `🔎 no buscó en su archivo: ${h.rechazo}` : `🔎 buscó en su archivo: «${h.consulta}» (${h.n})`)
       : h.tipo === 'web' ? (h.rechazo ? `🔎 no buscó «${h.consulta}»: ${h.rechazo}` : `🔎 buscó en internet: «${h.consulta}» (${h.n}${fuentes})`)
         : h.rechazo ? `🔗 no leyó ${h.dominio || 'el link'}: ${h.rechazo}` : `🔗 leyó: ${h.dominio}`;
-  return html`${texto ? html`<span class="memoria">${texto}</span>` : null}
+}
+
+function herramientaDe(m) {
+  // FEAT-242 — Con herramientas nativas, una línea por cada una.
+  const textos = (m.herramientas?.length ? m.herramientas : [m.herramienta]).map(textoDeHerramienta).filter(Boolean);
+  return html`${textos.map((texto, i) => html`<span class="memoria" key=${`h${i}`}>${texto}</span>`)}
     ${m.externo?.includes('foto') ? html`<span class="memoria">🖼️ vio la foto</span>` : null}
     ${m.bloqueado ? html`<span class="memoria" title="Este hilo trajo contenido de afuera: no guarda memoria ni toca el tablero hasta empezar un hilo nuevo.">🔒 hilo con contenido de afuera</span>` : null}`;
 }

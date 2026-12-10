@@ -77,7 +77,8 @@ const MODELO_OPENCODE_GO = 'deepseek-v4.1-flash';
 const MODELOS_GO = Object.freeze({
   'deepseek-v4.1-flash': Object.freeze({
     // `edicion` sondeada: corre con la sonda de edición vigente (`sondas-opencode-go.js`).
-    perfiles: Object.freeze({ 'sin-tools': 'verificado', lectura: 'verificado', edicion: 'sondeado' }),
+    // FEAT-242 — `charla`: las almas con herramientas (S0 del 2026-12-09: 193 pedidos, 0 errores).
+    perfiles: Object.freeze({ 'sin-tools': 'verificado', lectura: 'verificado', edicion: 'sondeado', charla: 'verificado' }),
     niveles: Object.freeze(['low', 'high', 'max']), implicito: 'low', thinking: true, razon: 'reasoning_content',
     // FEAT-215 — Ve imágenes en la charla, con la sonda de visión vigente (`imagenes/sonda-vision.js`, que prueba este modelo).
     vision: true,
