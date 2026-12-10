@@ -33,6 +33,7 @@ const PEDIDOS = Object.freeze({
   web: { prefijo: 'buscar-web', campo: 'consulta', ayuda: 'buscar-web: <consulta>    (en internet; la consulta se le muestra al usuario)' },
   link: { prefijo: 'leer-link', campo: 'url', ayuda: 'leer-link: <url>          (una página que te pasó el usuario)' }
 });
+const { SIN_LEER } = require('./herramientas.js');
 const MAX_PEDIDO = 300;
 // FEAT-210 — El pedido de una imagen: qué y para qué, en palabras del alma (el prompt técnico lo escribe el refinador).
 // FEAT-226 — 900, cortado en el último espacio: el refinador no lee la charla y el pedido tiene que traer la escena entera.
@@ -85,7 +86,7 @@ function parsearImagen(linea) {
  * FEAT-237 D6 — En el cierre del hilo: `maxOperaciones` es el tope propio del cierre y `enCierre` dice que `olvidar` se
  * aplica como `archivar` (borrar de verdad queda para cuando el usuario lo pide en la charla).
  */
-function instruccionDeCierre({ encabezado = ENCABEZADO_CHARLA, conTema = false, pedidos = [], puedePedirImagen = false, puedePedirAnterior = false, pideImagen = false, versiones = null, hiloExterno = false, maxOperaciones = MAX_OPERACIONES, enCierre = false } = {}) {
+function instruccionDeCierre({ encabezado = ENCABEZADO_CHARLA, conTema = false, pedidos = [], puedePedirImagen = false, puedePedirAnterior = false, pideImagen = false, versiones = null, hiloExterno = false, maxOperaciones = MAX_OPERACIONES, enCierre = false, imagenNativa = false } = {}) {
   // FEAT-171 — El tema lo piden la charla y los cierres (el del hilo y, desde FEAT-237 D6b, el de la voz).
   const archivar = conTema ? 'archivar m5 #tema' : 'archivar m5';
   const sobreTema = conTema
@@ -100,6 +101,8 @@ function instruccionDeCierre({ encabezado = ENCABEZADO_CHARLA, conTema = false, 
         'bloque y esa línea, sin nada más: te llega el resultado y ahí contestás.',
         '',
         ...habilitados.map(t => PEDIDOS[t].ayuda),
+        // FEAT-242 S2 (H2) — Con «Leer una página» apagada, buscar no la reemplaza.
+        ...(habilitados.includes('web') && !habilitados.includes('link') ? [SIN_LEER] : []),
         '',
         'Por ejemplo, toda tu respuesta sería:',
         APERTURA,
@@ -115,6 +118,21 @@ function instruccionDeCierre({ encabezado = ENCABEZADO_CHARLA, conTema = false, 
         'En este hilo no podés hacer imágenes: trajo contenido de afuera (internet, un link o una foto que no es segura), y',
         'ahí solo se hace una si el usuario la pide en el mismo mensaje. No anuncies ni prometas una imagen: si te la',
         'pide, decile que te la pida de nuevo con «haceme una imagen de…» o que abra un hilo nuevo.'
+      ]
+    // FEAT-242 D8 — Con `pedir_imagen`, lo que ya explica la herramienta no se repite.
+    : puedePedirImagen && imagenNativa
+    ? [
+        '',
+        'Podés hacer UNA imagen por respuesta con `pedir_imagen`. Contar la imagen o el cambio en tu respuesta no la hace: la',
+        'hace la herramienta. Respetá lo que el usuario pidió que no aparezca.',
+        ...(versiones && versiones.sinElegir.length > 1
+          ? [
+              `La última imagen tiene varias versiones sin elegir: ${listaDeVersiones(versiones.sinElegir)}. Si el usuario pide un cambio y no dice sobre cuál,`,
+              `preguntale y no pidas la imagen. Si dice cuál, usá su número en \`desde\`${versiones.varias ? '; si dice todas, todos' : ''}.`
+            ]
+          : versiones && versiones.elegida ? [`El usuario eligió partir de la #${versiones.elegida}: \`desde: "anterior"\` usa esa.`] : []),
+        // S0 (M3b, deepseek-v4.1-flash): con esta frase y la llamada en el hilo, 0 de 12 omitidas.
+        ...(pideImagen ? ['', 'El usuario te pide una imagen en este mensaje. Si la vas a hacer, llamá a `pedir_imagen`: contarla en la respuesta no la hace.'] : [])
       ]
     : puedePedirImagen
     ? [

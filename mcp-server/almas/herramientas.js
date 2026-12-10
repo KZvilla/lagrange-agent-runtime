@@ -21,6 +21,24 @@ const numero = (v) => {
   const n = typeof v === 'string' && /^\s*r?\d{1,4}\s*$/i.test(v) ? Number(v.replace(/\D/g, '')) : v;
   return Number.isInteger(n) && n > 0 && n < 10000 ? n : null;
 };
+/** FEAT-242 D8 — Hasta 900 caracteres, cortados en una palabra: el tope de la línea `imagen:` (`bloque.MAX_IMAGEN`). */
+const MAX_IMAGEN = 900;
+const deImagen = (v) => {
+  const t = texto(v, MAX_IMAGEN + 1);
+  if (t.length <= MAX_IMAGEN) return t;
+  const corte = t.lastIndexOf(' ');
+  return (corte > MAX_IMAGEN / 2 ? t.slice(0, corte) : t.slice(0, MAX_IMAGEN)).trimEnd();
+};
+/** De qué parte un cambio: `'foto'`, `'anterior'` o los números; `null` si no se entiende. */
+const desdeDe = (v) => {
+  if (typeof v === 'string' && /^\s*(foto|anterior)\s*$/i.test(v)) return v.trim().toLowerCase();
+  const crudos = Array.isArray(v) ? v : typeof v === 'string' ? v.match(/\d{1,6}/g) || [] : [v];
+  const nums = [...new Set(crudos.map((x) => Number(typeof x === 'string' ? x.replace(/^\s*#?\s*/, '') : x)))].filter((n) => Number.isInteger(n) && n > 0 && n < 1000000);
+  return nums.length ? nums.slice(0, 8) : null;
+};
+/** Lo primero que dice el resultado de un `pedir_imagen` aceptado: por esto se sabe, al releer el hilo, cuál se hizo. */
+const ANOTADA = '[Anotada: la imagen se hace después de tu respuesta.';
+
 const conConsulta = (a) => { const consulta = texto(a.consulta, MAX_CONSULTA); return consulta ? { consulta } : null; };
 
 const HERRAMIENTAS = Object.freeze({
@@ -53,12 +71,47 @@ const HERRAMIENTAS = Object.freeze({
       resultado: { type: 'integer', description: 'El número del resultado (3 para r3).' },
       url: { type: 'string', description: 'Un link que escribió el usuario, tal cual.' }
     }, [])
+  }),
+  // D8 — Una por respuesta: lo cuenta quien ejecuta, porque un rechazo se puede corregir. Los topes de acá son el techo.
+  pedir_imagen: Object.freeze({
+    tipo: 'imagen', porTurno: 4, porVuelta: 4, falta: 'falta `escena`, o `cambio` con `desde`',
+    limpiar: (a) => {
+      const escena = deImagen(a.escena);
+      const cambio = deImagen(a.cambio);
+      const conDesde = a.desde !== undefined && a.desde !== null && a.desde !== '' && !(Array.isArray(a.desde) && !a.desde.length);
+      const desde = conDesde ? desdeDe(a.desde) : null;
+      if (conDesde && !desde) return null;
+      // Con `desde`, es un cambio aunque lo haya escrito en `escena`; un `cambio` sin `desde` sale de la última.
+      if (desde || (cambio && !escena)) return cambio || escena ? { cambio: cambio || escena, desde: desde || 'anterior' } : null;
+      return escena ? { escena } : null;
+    },
+    linea: (a) => (a.escena ? `imagen: ${a.escena}` : Array.isArray(a.desde) ? `imagen-desde ${a.desde.map((n) => `#${n}`).join(' ')}: ${a.cambio}` : `imagen-desde-${a.desde}: ${a.cambio}`),
+    definicion: fn('pedir_imagen', 'Hace UNA imagen, que llega después de tu respuesta. Cuando el usuario te la pide, o cuando suma de verdad; nunca por costumbre. Para una nueva, `escena`: quién o qué, dónde, cómo se ve, el estilo y lo que no tiene que aparecer (quien la dibuja no lee esta charla ni ve tus otras imágenes). Para cambiar una que ya existe, `cambio` (solo lo que cambia, sin repetir lo que se conserva) y `desde`.', {
+      escena: { type: 'string', description: 'La escena entera de una imagen nueva, en tus palabras.' },
+      cambio: { type: 'string', description: 'Qué cambiar de una que ya existe.' },
+      desde: { description: '"anterior" (la última de esta charla), "foto" (la que mandó el usuario en este mensaje) o los números de las tuyas, p. ej. [7].', anyOf: [{ type: 'string', enum: ['anterior', 'foto'] }, { type: 'array', items: { type: 'integer' } }] }
+    }, [])
+  }),
+  ver_imagen: Object.freeze({
+    tipo: 'ver-imagen', porTurno: 2, porVuelta: 2, falta: 'falta el número de la imagen',
+    limpiar: (a) => {
+      const n = typeof a.numero === 'string' && /^\s*#?\d{1,6}\s*$/.test(a.numero) ? Number(a.numero.replace(/\D/g, '')) : a.numero;
+      return Number.isInteger(n) && n > 0 && n < 1000000 ? { numero: n } : null;
+    },
+    linea: (a) => `ver-imagen: #${a.numero}`,
+    definicion: fn('ver_imagen', 'Mirás de nuevo una imagen tuya, por su número. Para contar cómo salió o compararla, si ya no la tenés a la vista.',
+      { numero: { type: 'integer', description: 'El número de la imagen (7 para la #7).' } }, ['numero'])
   })
 });
 
+/** FEAT-242 S2 (H2) — Con `leer_link` apagada y la web prendida, buscar no reemplaza a leer: el alma lo tiene que saber. */
+const SIN_LEER = 'No podés abrir páginas: leer links está apagado en Ajustes. Si el usuario te pasa un link, decíselo; una búsqueda trae fragmentos, no la página.';
+
 const NOMBRES = Object.freeze(Object.keys(HERRAMIENTAS));
-/** Lo que se puede apagar en Ajustes: también las de S2, para que una config guardada valga en las dos versiones (R2, D1). */
-const APAGABLES = Object.freeze([...NOMBRES, 'pedir_imagen', 'ver_imagen']);
+/** Lo que se puede apagar en Ajustes. */
+const APAGABLES = NOMBRES;
+/** Las de imágenes: solo existen como herramienta nativa, y solo si las imágenes están prendidas para esa alma. */
+const DE_IMAGEN = Object.freeze(['imagen', 'ver-imagen']);
 
 const definida = (nombre) => (typeof nombre === 'string' && Object.hasOwn(HERRAMIENTAS, nombre) ? HERRAMIENTAS[nombre] : null);
 const nombreDeTipo = (tipo) => NOMBRES.find((n) => HERRAMIENTAS[n].tipo === tipo) || null;
@@ -84,15 +137,25 @@ function normalizarFuera(v) {
 
 /**
  * D5 — Los tipos que ofrece la config, siempre en el mismo orden: depende solo de los ajustes, nunca del turno, para que la
- * lista no cambie en medio de un hilo y tire la caché.
+ * lista no cambie en medio de un hilo y tire la caché. `imagenes`: si están prendidas para esa alma en la config.
  */
-function tiposDeLaConfig(config) {
+function tiposDeLaConfig(config, { imagenes = false } = {}) {
   const fuera = (config && config.almasHerramientasFuera) || [];
   const sinWeb = Boolean(config && config.almasWeb === 'apagada');
-  return NOMBRES.filter((n) => !fuera.includes(n)).map((n) => HERRAMIENTAS[n].tipo).filter((t) => !(sinWeb && (t === 'web' || t === 'link')));
+  return NOMBRES.filter((n) => !fuera.includes(n)).map((n) => HERRAMIENTAS[n].tipo).filter((t) => !(sinWeb && (t === 'web' || t === 'link')) && (imagenes || !DE_IMAGEN.includes(t)));
 }
 
 /** Las definiciones de esos tipos, como van en `tools`. */
-const definicionesDe = (tipos) => NOMBRES.filter((n) => tipos.includes(HERRAMIENTAS[n].tipo)).map((n) => HERRAMIENTAS[n].definicion);
+const definicionesDe = (tipos) => NOMBRES.filter((n) => tipos.includes(HERRAMIENTAS[n].tipo)).map((n) => {
+  const d = HERRAMIENTAS[n].definicion;
+  return n === 'buscar_web' && !tipos.includes('link') ? { ...d, function: { ...d.function, description: `${d.function.description} ${SIN_LEER}` } } : d;
+});
 
-module.exports = { HERRAMIENTAS, NOMBRES, APAGABLES, MAX_CONSULTA, definida, nombreDeTipo, limpiarArgs, lineaDe, normalizarFuera, tiposDeLaConfig, definicionesDe };
+/** D8 — Los argumentos de `pedir_imagen` en la forma de `bloque.parsearImagen`: de ahí en más corre el código de siempre. */
+const imagenDeArgs = ({ escena, cambio, desde }) => ({
+  texto: escena || cambio, desdeFoto: desde === 'foto', desdeAnterior: desde === 'anterior', ...(Array.isArray(desde) ? { nums: desde } : {})
+});
+/** La inversa, para un pedido que el alma escribió en texto (D4.6). */
+const argsDeImagen = (l) => (l.nums || l.desdeFoto || l.desdeAnterior ? { cambio: l.texto, desde: l.nums || (l.desdeFoto ? 'foto' : 'anterior') } : { escena: l.texto });
+
+module.exports = { HERRAMIENTAS, NOMBRES, APAGABLES, DE_IMAGEN, MAX_CONSULTA, MAX_IMAGEN, ANOTADA, SIN_LEER, imagenDeArgs, argsDeImagen, definida, nombreDeTipo, limpiarArgs, lineaDe, normalizarFuera, tiposDeLaConfig, definicionesDe };

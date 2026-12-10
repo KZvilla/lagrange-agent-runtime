@@ -210,10 +210,20 @@ const enOrden = (imagenes) => imagenes.map((ref, k) => ({ ref, k }))
  * FEAT-242 D6 — Un `assistant` con `pasos`, como va a la API. `nativo`: por cada vuelta, las llamadas y sus resultados, y al
  * final la respuesta en su propio mensaje; los ids salen de la posición (`p<mensaje>_<n>`) y el razonamiento va vacío, así el
  * prefijo es siempre el mismo. Sin `nativo` (otro perfil, deepseek, el cierre), el texto de FEAT-172.
+ *
+ * S2 — En texto no hay segunda pasada para las imágenes, así que no se escriben como un pedido con su resultado: el alma lo
+ * imitaría y respondería solo con esa línea. La imagen que se hizo va en el bloque de su respuesta, que es como se pide en
+ * ese modo; la que miró, en el mensaje del usuario (`loQueMiro`).
  */
+const esDeImagen = (p) => p.nombre === 'pedir_imagen' || p.nombre === 'ver_imagen';
+const loQueMiro = (m) => ((m && m.pasos) || []).filter((p) => p.nombre === 'ver_imagen').map((p) => p.resultado);
 function conPasos(m, j, nativo) {
   const respuesta = { role: 'assistant', content: m.content };
-  if (!nativo) return [...m.pasos.flatMap((p) => [{ role: 'assistant', content: herramientas.lineaDe(p.nombre, p.args) }, { role: 'user', content: p.resultado }]), respuesta];
+  if (!nativo) {
+    const hecha = m.pasos.find((p) => p.nombre === 'pedir_imagen' && p.resultado.startsWith(herramientas.ANOTADA));
+    if (hecha) respuesta.content = `${m.content}\n\n<alma>\n${herramientas.lineaDe(hecha.nombre, hecha.args)}\n</alma>`.trim();
+  }
+  if (!nativo) return [...m.pasos.filter((p) => !esDeImagen(p)).flatMap((p) => [{ role: 'assistant', content: herramientas.lineaDe(p.nombre, p.args) }, { role: 'user', content: p.resultado }]), respuesta];
   const salida = [];
   const vueltas = [...new Set(m.pasos.map((p) => p.vuelta))];
   let n = 0;
@@ -230,7 +240,7 @@ function conPasos(m, j, nativo) {
 /** FEAT-242 D2 — Los resultados de búsquedas numerados en este hilo: `[{ n, url, dominio }]`, en el orden en que llegaron. */
 const enlacesDe = (h) => ((h && h.mensajes) || []).flatMap((m) => (m.pasos || []).flatMap((p) => p.enlaces || []));
 
-function paraEnviar(mensajes, { delTurno = 0, ver = null, prioridad = null, nativo = false } = {}) {
+function paraEnviar(mensajes, { delTurno = 0, miradas = 0, ver = null, prioridad = null, nativo = false } = {}) {
   const todas = [];
   mensajes.forEach((m, j) => enOrden(m.imagenes || []).forEach(({ ref, k }) => todas.push({ ref, j, k })));
   const unicas = [];
@@ -244,7 +254,8 @@ function paraEnviar(mensajes, { delTurno = 0, ver = null, prioridad = null, nati
   const numDe = new Map((Array.isArray(prioridad) ? prioridad : [])
     .filter((p) => p && typeof p.ruta === 'string' && p.ruta && Number.isInteger(p.num) && p.num > 0).map((p) => [p.ruta, p.num]));
   const referidas = unicas.filter((e) => numDe.has(e.ref.ruta));
-  const lugar = ver ? Math.max(0, Math.min(A_LA_VISTA + referidas.length, MAX_A_LA_VISTA) - delTurno) : 0;
+  // FEAT-242 D9 — Las que miró con `ver_imagen` (`miradas`) solo le sacan lugar a las del hilo si entre todas pasan el tope.
+  const lugar = ver ? Math.max(0, Math.min(A_LA_VISTA + referidas.length, MAX_A_LA_VISTA, MAX_A_LA_VISTA - miradas) - delTurno) : 0;
   const recientes = unicas.filter((e) => !numDe.has(e.ref.ruta));
   const elegidas = lugar ? [...referidas.slice().reverse(), ...recientes.slice().reverse()].slice(0, lugar) : [];
   const urls = elegidas.length ? ver(elegidas.map((e) => e.ref)) : [];
@@ -254,11 +265,12 @@ function paraEnviar(mensajes, { delTurno = 0, ver = null, prioridad = null, nati
   // Los índices de las imágenes son los de los mensajes guardados: los pasos se expanden al final.
   return mensajes.flatMap((m, j) => {
     if (m.pasos) return conPasos(m, j, nativo);
-    if (!m.imagenes) return { role: m.role, content: m.content };
+    const miro = nativo ? [] : loQueMiro(mensajes[j + 1]);
+    if (!m.imagenes) return { role: m.role, content: miro.length ? [m.content, ...miro].join('\n\n') : m.content };
     const visibles = m.imagenes.map((_, k) => url.get(`${j}.${k}`)).filter(Boolean);
     const avisos = m.imagenes.filter((i, k) => !url.has(`${j}.${k}`) && !(i.ruta && rutasQueViajan.has(i.ruta)))
       .map((i) => avisoSinImagen(i, numDe.get(i.ruta) || null));
-    const texto = [m.content, ...avisos].join('\n\n');
+    const texto = [m.content, ...avisos, ...miro].join('\n\n');
     // FEAT-234 (D1) — La segunda pasada y el turno siguiente ven la vista desde acá: también llevan el recordatorio.
     const recordar = conVista(m.imagenes.filter((_, k) => url.has(`${j}.${k}`)));
     return {
@@ -303,4 +315,4 @@ function ultimosQueEntran(h, presupuesto) {
   return n >= mensajes.length ? null : Math.max(2, n);
 }
 
-module.exports = { RE_UUID, TOPE_HILO_TOKENS, A_LA_VISTA, MAX_A_LA_VISTA, rutaHilo, leerHilo, hiloVigente, recortar, ultimosQueEntran, agregarTurno, anotarTexto, conPartes, conVista, paraEnviar, enOrden, enlacesDe, RECORDATORIO };
+module.exports = { RE_UUID, TOPE_HILO_TOKENS, A_LA_VISTA, MAX_A_LA_VISTA, rutaHilo, leerHilo, hiloVigente, recortar, ultimosQueEntran, agregarTurno, anotarTexto, avisoConImagen, conPartes, conVista, paraEnviar, enOrden, enlacesDe, RECORDATORIO };

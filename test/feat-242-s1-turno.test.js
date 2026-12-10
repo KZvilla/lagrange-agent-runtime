@@ -251,7 +251,10 @@ async function main() {
       return null;
     };
     const props = buscar(contrato);
-    check('el contrato: la lista, con el mismo esquema que una', props && props.herramientas.type === 'array' && J(props.herramientas.items) === J(props.herramienta));
+    // S2 — La lista suma los tipos de imágenes; lo demás es igual.
+    const items = structuredClone(props && props.herramientas.items);
+    if (items) items.properties.tipo.enum = items.properties.tipo.enum.filter((t) => !['imagen', 'ver-imagen'].includes(t));
+    check('el contrato: la lista, con el mismo esquema que una', items && props.herramientas.type === 'array' && J(items) === J(props.herramienta));
   });
 
   fs.rmSync(raiz, { recursive: true, force: true });

@@ -126,6 +126,8 @@ function armar(pedido, { env = process.env, uuid = crypto.randomUUID, ahora = ne
   // resultados) e `hiloPrevisto` (el id que nació en la primera petición: la misma sesión en todo el turno).
   const { prompt, modelo, esfuerzo, hilo, aislado, clave = null, imagenes = [], ver = null, prioridad = null, ultimos = null } = pedido;
   const charla = pedido.perfil === PERFIL_CHARLA;
+  // FEAT-242 D9 — Las que miró con `ver_imagen` en este turno cuentan para `MAX_A_LA_VISTA`.
+  const miradas = charla ? (pedido.enCurso || []).filter((m) => Array.isArray(m.content)).length : 0;
   if (!modelo) throw new Error('motor opencode-go: el pedido no trae modelo.');
   const bloqueado = modeloBloqueado(ID, modelo);
   if (bloqueado) throw new Error(`motor opencode-go: ${bloqueado}.`);
@@ -136,7 +138,7 @@ function armar(pedido, { env = process.env, uuid = crypto.randomUUID, ahora = ne
   const user = `[Hoy es ${fechaDeHoy(ahora)}]\n\n${String(prompt || '')}`;
   const messages = [
     { role: 'system', content: sistema },
-    ...hiloLocal.paraEnviar(previo ? hiloLocal.recortar(previo.mensajes, ultimos) : [], { delTurno: imagenes.length, ver, prioridad, nativo: charla }),
+    ...hiloLocal.paraEnviar(previo ? hiloLocal.recortar(previo.mensajes, ultimos) : [], { delTurno: imagenes.length, miradas, ver, prioridad, nativo: charla }),
     // FEAT-234 (D1) — Con una imagen suya que vuelve (`vista`), el aviso le recuerda mirarla antes de contar cómo salió.
     { role: 'user', content: imagenes.length ? hiloLocal.conPartes(user, hiloLocal.enOrden(imagenes).map(({ ref }) => ref.url), { recordar: hiloLocal.conVista(imagenes) }) : user },
     ...(charla ? pedido.enCurso || [] : [])

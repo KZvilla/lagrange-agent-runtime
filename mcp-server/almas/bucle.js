@@ -15,6 +15,8 @@
  * - el turno termina antes de `TOTAL_MS`: pasado `CIERRE_MS` no se ejecuta ninguna más, cada herramienta se corta a los
  *   `CORTE_MS` y cada petición recibe lo que queda;
  * - una herramienta nunca lanza: lo que sale mal es su resultado, y el alma contesta igual;
+ * - `cierra` (una imagen anotada, D8): si fue la única llamada y vino con prosa, esa prosa es la respuesta;
+ * - `url` (una imagen para mirar, D9) viaja en el mensaje `tool`; en el hilo y sin visión queda `texto`;
  * - si algo falla después de ejecutar una, `sinRespaldo`: otro motor repetiría las búsquedas.
  */
 
@@ -37,7 +39,7 @@ const rechazo = (tipo, args, motivo) => ({ herramienta: { tipo, ...(args && args
 /**
  * @param {object} d
  * @param {(p: {enCurso: object[], hiloPrevisto: string|null, timeoutMinutes: number, sinImagenes: boolean}) => Promise<object>} d.despachar
- * @param {(nombre: string, args: object, o: {signal: AbortSignal}) => Promise<{herramienta: object, texto: string, enlaces?: object[]}>} d.ejecutar
+ * @param {(nombre: string, args: object, o: {signal: AbortSignal}) => Promise<{herramienta: object, texto: string, enlaces?: object[], cierra?: boolean, url?: string, textoConImagen?: string}>} d.ejecutar
  * @param {string[]} d.tipos            los tipos que ofrece este turno
  * @param {(texto: string) => string} d.visible            la prosa, sin los bloques
  * @param {(texto: string) => ({nombre: string, args: object}|null)} d.pedidoEnTexto   D4.6: «buscar: …» en texto
@@ -59,6 +61,8 @@ async function correr({
   let avisada = false;
   let sinImagenes = false;
   let ejecutadas = 0;
+  // D9 — Los mensajes `tool` que llevan una imagen: si el proveedor no la acepta, vuelven a su texto.
+  const conImagen = [];
 
   const fin = (resultado) => ({ resultado: ejecutadas && !resultado.ok && !resultado.cancelado ? { ...resultado, sinRespaldo: true } : resultado, pasos, herramientas: hechas, sinImagenes });
   const cortado = () => fin({ ok: false, cancelado: true, texto: '', hilo: null, uso: null, error: 'Charla cancelada.' });
@@ -116,6 +120,7 @@ async function correr({
     // el turno con la descripción).
     if (!r.ok && ejecutadas && !sinImagenes && rechazoImagenes(r)) {
       sinImagenes = true;
+      for (const x of conImagen) x.mensaje.content = x.texto;
       r = await pedir();
       if (cancelado() || (r && r.cancelado)) return cortado();
     }
@@ -150,7 +155,6 @@ async function correr({
     }
 
     vuelta += 1;
-    if (r.texto) { try { alDescartar(r.texto); } catch {} }
     enCurso.push(protocolo.mensajeAsistente(mensaje, { rellenarRazon: true }));
     const enEsta = {};
     const resultados = [];
@@ -163,14 +167,25 @@ async function correr({
       // El `aviso` de quien ejecuta entra siempre: lo que se corta es el resultado.
       const aviso = u.aviso ? `\n\n${u.aviso}` : '';
       const texto = `${String(u.texto || '').slice(0, MAX_RESULTADO - aviso.length)}${aviso}`;
-      resultados.push([c, texto]);
+      resultados.push([c, texto, u]);
       // D6 — Solo se guarda lo que corrió: ni una desconocida o apagada (el turno siguiente mandaría una llamada a algo que
       // no está en la lista), ni una repetida o pasada de tope.
       if (!u.rechazada && u.args) pasos.push({ vuelta, nombre, args: u.args, resultado: texto, ...(u.enlaces && u.enlaces.length ? { enlaces: u.enlaces } : {}) });
       if (u.herramienta && !u.muda) hechas.push(u.herramienta);
     }
+    // D8 — La anotó y ya dijo lo suyo: otra petición perdería ese texto.
+    if (resultados.length === 1 && resultados[0][2].cierra && visible(r.texto)) return fin({ ...r, llamadas: [] });
+    if (r.texto) { try { alDescartar(r.texto); } catch {} }
     cerrada = vuelta >= MAX_VUELTAS || ahora() - inicio >= CIERRE_MS;
-    resultados.forEach(([c, texto], i) => enCurso.push(protocolo.mensajeTool(c, cerrada && i === resultados.length - 1 ? `${texto}\n\n${YA_NO}` : texto)));
+    resultados.forEach(([c, texto, u], i) => {
+      const alFinal = cerrada && i === resultados.length - 1 ? `\n\n${YA_NO}` : '';
+      const conTool = protocolo.mensajeTool(c, `${texto}${alFinal}`);
+      if (u.url && !sinImagenes) {
+        conImagen.push({ mensaje: conTool, texto: conTool.content });
+        conTool.content = [{ type: 'text', text: `${u.textoConImagen}${alFinal}` }, { type: 'image_url', image_url: { url: u.url } }];
+      }
+      enCurso.push(conTool);
+    });
   }
 }
 

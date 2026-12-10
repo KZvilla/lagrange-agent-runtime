@@ -45,7 +45,7 @@ const SONDEO_MS = 1000;
 const MAX_REGISTRO = 50;
 const MAX_RESULTADOS = 5;
 const MAX_SALIDA = 2 * 1024 * 1024;
-const HOST_REDIRECCION = 'vertexaisearch.cloud.google.com';
+const { HOST_REDIRECCION } = webConfig;
 const RE_DOMINIO = /^(?=.{3,253}$)(?:[a-z0-9](?:[a-z0-9-]*[a-z0-9])?\.)+[a-z]{2,}$/i;
 const RE_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 // D4.4 — Solo sobre el stderr y el error de agy, y solo si terminó mal (R1 F3). Un 403 sin las palabras de términos
@@ -186,8 +186,9 @@ function dominioDeUrl(url) {
 function dominioDe(titulo, url) {
   const host = dominioDeUrl(url);
   const t = String(titulo || '').trim().replace(/^www\./i, '').toLowerCase();
-  if (host === HOST_REDIRECCION && RE_DOMINIO.test(t)) return t;
-  return host;
+  if (host !== HOST_REDIRECCION) return host;
+  // FEAT-242 S2 (H1) — Sin un dominio en el título no se sabe cuál es hasta leerla: se dice nada, y no el de Google.
+  return RE_DOMINIO.test(t) ? t : '';
 }
 
 /** De `structured_output` a la forma de `web.buscarWeb`: solo http(s), sin repetidos, hasta 5, con los topes de siempre. */
@@ -200,11 +201,11 @@ function resultadosDe(salida) {
     if (!x || typeof x.url !== 'string' || !/^https?:\/\//i.test(x.url)) continue;
     const dominio = dominioDe(x.titulo, x.url);
     const texto = String(x.fragmento || '').slice(0, 1200);
-    const clave = `${dominio}|${texto}`;
+    const clave = `${dominio || dominioDeUrl(x.url)}|${texto}`;
     if (vistos.has(clave)) continue;
     vistos.add(clave);
     resultados.push({
-      titulo: String(x.titulo || dominio).slice(0, 200),
+      titulo: String(x.titulo || dominio || 'Sin título').slice(0, 200),
       url: x.url,
       dominio,
       texto,

@@ -993,16 +993,20 @@ function registrarActividad(task, texto) {
  * evento efímero: no se guarda en ningún lado.
  */
 /** FEAT-172 — Lo que se ve en la consola mientras el código atiende el pedido del alma. */
-const ESTADO_DE_PEDIDO = Object.freeze({ archivo: '🔎 buscando en su archivo…', web: '🔎 buscando en internet…', link: '🔗 leyendo el link…', noOfrecido: '💬 contestando…' });
+const ESTADO_DE_PEDIDO = Object.freeze({ archivo: '🔎 buscando en su archivo…', web: '🔎 buscando en internet…', link: '🔗 leyendo el link…', imagen: '🖼️ pidiendo la imagen…', 'ver-imagen': '👁 mirando la imagen…', noOfrecido: '💬 contestando…' });
 
 /**
  * FEAT-172 — Qué puede pedir un alma en este turno: nada en una reacción ni en lo programado.
  * FEAT-240 D1 — Con `almas_web: "apagada"`, ni la web ni los links: el prompt no ofrece pedidos que van a fallar. La
  * config es la que el turno ya leyó (`contextoMotorBot().config`), sin otra lectura de disco (R3 F8); sin ella, como antes.
- * FEAT-242 D1 — Tampoco las de `almas_herramientas_fuera`, en texto o nativas.
+ * FEAT-242 D1 — Tampoco las de `almas_herramientas_fuera`, en texto o nativas. D5 — Las de imágenes dependen de la config de
+ * imágenes y no del chat de donde viene: la lista es la misma en todo el hilo. Si en este chat no se puede, lo dice la herramienta.
  */
-export function herramientasDeCharla(task, config = null) {
-  return esTurnoDeCharla(task) ? tiposDeLaConfig(config) : [];
+export function herramientasDeCharla(task, config = null, configImagenes = null) {
+  if (!esTurnoDeCharla(task)) return [];
+  let imagenes = false;
+  try { imagenes = Boolean(configImagenes) && imgDisponible().habilitadaPara(configImagenes, task.clave); } catch {}
+  return tiposDeLaConfig(config, { imagenes });
 }
 
 /**
@@ -1516,7 +1520,7 @@ async function processTaskQueue(carril) {
           cancelado: () => canceladoAntesDelSpawn,
           // FEAT-172 — Lo que el alma puede pedir antes de contestar. Una
           // reacción o un trabajo programado no piden nada.
-          herramientas: herramientasDeCharla(task, contextoDelTurno.config),
+          herramientas: herramientasDeCharla(task, contextoDelTurno.config, configImagenes),
           // FEAT-240 — Si Google frena la búsqueda web por agy, el aviso.
           avisarWeb: avisoWebDelTurno(chatId, ref),
           // FEAT-228 — Al nacer un hilo, el cierre del anterior con la nota de traspaso (`almas_traspaso`, prendido por defecto).
@@ -3448,7 +3452,9 @@ export function pieDeMemoria(turno) {
     if (h?.tipo === 'archivo') lineas.push(h.rechazo ? `🔎 no buscó en su archivo${h.consulta ? ` «${h.consulta}»` : ''}: ${h.rechazo}` : `🔎 buscó en su archivo: «${h.consulta}» (${h.n})`);
     // La consulta web siempre a la vista, también la rechazada: es lo que salió (o no) a internet.
     if (h?.tipo === 'web') lineas.push(h.rechazo ? `🔎 no buscó${h.consulta ? ` «${h.consulta}»` : ''}: ${h.rechazo}` : `🔎 buscó en internet: «${h.consulta}» (${h.n} ${h.n === 1 ? 'fuente' : 'fuentes'}${h.fuentes?.length ? `: ${[...new Set(h.fuentes)].join(', ')}` : ''})${h.dominio ? ` · leyó ${h.dominio}` : ''}`);
-    if (h?.tipo === 'link') lineas.push(h.rechazo ? `🔗 no leyó ${h.dominio || 'el link'}: ${h.rechazo}` : `🔗 leyó: ${h.dominio}`);
+    if (h?.tipo === 'link') lineas.push(h.rechazo ? `🔗 no leyó ${h.dominio || 'el link'}: ${h.rechazo}` : `🔗 leyó: ${h.dominio || 'el link'}`);
+    // S2 — La que pidió ya tiene su línea abajo.
+    if (h?.tipo === 'ver-imagen') lineas.push(h.rechazo ? `👁 no miró la ${h.consulta || 'imagen'}: ${h.rechazo}` : `👁 miró la ${h.consulta}`);
   }
   if (turno.externo?.includes('foto')) lineas.push('🖼️ vio la foto (descrita por DeepSeek)');
   // FEAT-210 §2.2 — La foto segura no es de afuera: la vio la visión, entera.

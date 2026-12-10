@@ -69,11 +69,13 @@ export function actividadDe(lista) {
 }
 
 const TIPOS_HERRAMIENTA = new Set(['archivo', 'web', 'link']);
+// FEAT-242 S2 — Solo en `herramientas`: `herramienta` es la de siempre, para quien lee una sola.
+const TIPOS_NATIVOS = new Set([...TIPOS_HERRAMIENTA, 'imagen', 'ver-imagen']);
 const MAX_HERRAMIENTAS = 10;
 
 /** Lo que pidió un alma antes de contestar, con los campos y topes del esquema, o `undefined`. */
-function herramientaDe(h) {
-  if (!h || typeof h !== 'object' || !TIPOS_HERRAMIENTA.has(h.tipo)) return undefined;
+function herramientaDe(h, tipos = TIPOS_HERRAMIENTA) {
+  if (!h || typeof h !== 'object' || !tipos.has(h.tipo)) return undefined;
   return sinIndefinidos({
     tipo: h.tipo, consulta: texto(h.consulta, 300), dominio: texto(h.dominio, 253), n: entero(h.n), rechazo: texto(h.rechazo, 300), fuentes: textos(h.fuentes, 200, 8)
   });
@@ -87,7 +89,7 @@ export function memoriaDe(m) {
   if (!m || typeof m !== 'object' || Array.isArray(m)) return null;
   const h = herramientaDe(m.herramienta);
   // FEAT-242 D10 — Todas las del turno, con herramientas nativas; `herramienta` es la última.
-  const lista = Array.isArray(m.herramientas) ? m.herramientas.map(herramientaDe).filter(Boolean).slice(0, MAX_HERRAMIENTAS) : [];
+  const lista = Array.isArray(m.herramientas) ? m.herramientas.map((x) => herramientaDe(x, TIPOS_NATIVOS)).filter(Boolean).slice(0, MAX_HERRAMIENTAS) : [];
   const tb = m.tablero && typeof m.tablero === 'object'
     ? sinIndefinidos({ propuestas: entero(m.tablero.propuestas), notas: entero(m.tablero.notas), rechazos: entero(m.tablero.rechazos) })
     : undefined;

@@ -375,7 +375,7 @@ export function crearColaImagenes({
         ? await refinador.refinar({
           pedido: job.pedido, mensaje: job.mensaje, foto: job.foto, disponibles, candidatos, flujos: flujos.length ? flujos : null, desdeFoto: conFoto, base, fuerzaAutomatica: config.fuerza_automatica !== false, signal, vision, registrarUso, clave: job.clave, origen: job.origen, ...(elegido || {}),
           // FEAT-236 (D3, D4) — El prompt de la base de «Variar esta» y la etiqueta de imagen del alma, si los hay.
-          referencia: job.referencia || null, alma: etiquetaDelAlma(job)
+          referencia: job.referencia || null, cambiosDeReferencia: job.cambiosDeReferencia || [], alma: etiquetaDelAlma(job)
         })
         : refinador.sinRefinar(job.pedido, { disponibles, desdeFoto: conFoto, base, mensaje: job.mensaje });
       if (r.cancelado || signal.aborted) return error(job, job.codigoCorte || 'cancelada');
@@ -905,14 +905,22 @@ export function crearColaImagenes({
    * FEAT-236 (D3) — El prompt que describe la escena entera de la base: el suyo si es `nueva` o `variacion`; si es una
    * edición o un retoque (su prompt describe el cambio), el de la primera de sus bases que lo sea (R1-F2: la #146 sale de
    * la #144, una edición de la #141). Hasta 4 saltos, en la misma alma, sin ciclos y nunca de afuera (R2-F4). `null` si no hay.
+   * FEAT-242 S2 (H3) — `{ prompt, cambios }`: con los cambios que se le hicieron después, del más viejo al más nuevo. Sin
+   * ellos, variar una guerrera a la que se le sacaron las alas volvía a pedirlas.
    */
   function referenciaDe(clave, priv) {
     const vistos = new Set();
+    const cambios = [];
     let e = priv;
     for (let saltos = 0; e && saltos <= 4; saltos++) {
       if (indice.esExterna(e)) return null;
-      if (e.caso === 'nueva' || e.caso === 'variacion') return String(e.prompt || '').trim() || null;
+      if (e.caso === 'nueva' || e.caso === 'variacion') {
+        const prompt = String(e.prompt || '').trim();
+        return prompt ? { prompt, cambios } : null;
+      }
       if (e.caso !== 'edicion' && e.caso !== 'retoque') return null;
+      const que = String((e.caso === 'edicion' && e.instruccion) || e.prompt || e.instruccion || '').trim();
+      if (que) cambios.unshift(e.caso === 'retoque' && e.zona ? `${e.zona}: ${que}` : que);
       const b = Number.isInteger(e.baseNum) && e.baseNum > 0 ? e.baseNum : null;
       if (!b || vistos.has(b)) return null;
       vistos.add(b);
@@ -940,7 +948,7 @@ export function crearColaImagenes({
     const externo = indice.esExterna(priv);
     const referencia = externo ? null : referenciaDe(clave, priv);
     return encolar({
-      ...(referencia ? { referencia } : {}),
+      ...(referencia ? { referencia: referencia.prompt, ...(referencia.cambios.length ? { cambiosDeReferencia: referencia.cambios } : {}) } : {}),
       tareaId, clave, hilo: priv.hilo || null, pedido: PEDIDO_VARIAR, mensaje: '', desdeFoto: true, baseFija: true, foto: { ruta, segura: !externo }, externo,
       origenImagen: 'variante', deNum: priv.num || null, envio, crearEnvio, origen: 'usuario',
       // FEAT-218 — La base la eligió el refinador: la variación sale con el mismo modelo.
