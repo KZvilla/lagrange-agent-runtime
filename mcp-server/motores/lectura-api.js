@@ -60,6 +60,7 @@ const opencodeGo = require('./opencode-go.js');
 const go = require('./opencode-go-ejecutar.js');
 const { MODELO_DEEPSEEK, MODELO_OPENCODE_GO, modeloGo } = require('./niveles.js');
 const sondasGo = require('./sondas-opencode-go.js');
+const protocolo = require('./protocolo-tools.js');
 
 /** FEAT-176 — Lo que cambia entre los motores que corren el bucle; las tools y la instantánea son las mismas. */
 const MOTORES = Object.freeze({
@@ -408,14 +409,8 @@ async function revisarConLectura({
     const m = eleccion && eleccion.message;
     if (!m) return fin({ error: `${nombre} devolvió una respuesta sin mensaje (paso ${paso}).` });
     if (m0.finFallido[eleccion.finish_reason]) return fin({ error: `${m0.finFallido[eleccion.finish_reason]} (paso ${paso})` });
-    const llamadas = Array.isArray(m.tool_calls) ? m.tool_calls : [];
-    messages.push({
-      role: 'assistant',
-      content: typeof m.content === 'string' ? m.content : '',
-      // FEAT-176 — Con Go, siempre (el que vino o ''): otro proveedor de atrás puede no haberlo dado.
-      ...(m.reasoning_content ? { reasoning_content: m.reasoning_content } : m0.rellenarRazon ? { reasoning_content: '' } : {}),
-      ...(llamadas.length ? { tool_calls: llamadas } : {})
-    });
+    const llamadas = protocolo.llamadasDe(m);
+    messages.push(protocolo.mensajeAsistente(m, { rellenarRazon: m0.rellenarRazon }));
     if (!llamadas.length) {
       const texto = typeof m.content === 'string' ? m.content.trim() : '';
       if (!texto) return fin({ error: `${nombre} devolvió un informe vacío (paso ${paso}).` });
@@ -423,18 +418,17 @@ async function revisarConLectura({
     }
     if (paso === maxPasos) break;
     for (const tc of llamadas) {
-      let args = {};
-      let salida;
-      try { args = JSON.parse((tc.function && tc.function.arguments) || '{}') || {}; } catch { salida = 'ERROR: argumentos ilegibles (tienen que ser JSON).'; }
+      const { args, error } = protocolo.leerArgumentos(tc);
+      let salida = error;
       // Pasado el aviso, nada corre: solo cuentan las tools que se ejecutaron.
       if (avisado) salida = toolCerrada;
       else herramientas += 1;
       if (salida === undefined) {
         salida = correrUna
-          ? await correrUna(tc.function && tc.function.name, args)
-          : await correrTool(raiz, permitidos, tc.function && tc.function.name, args, grep ? { grep } : {});
+          ? await correrUna(protocolo.nombreDe(tc), args)
+          : await correrTool(raiz, permitidos, protocolo.nombreDe(tc), args, grep ? { grep } : {});
       }
-      messages.push({ role: 'tool', tool_call_id: tc.id, content: salida.slice(0, MAX_SALIDA) });
+      messages.push(protocolo.mensajeTool(tc, salida.slice(0, MAX_SALIDA)));
     }
   }
   return fin({ error: `${nombre} no escribió el informe tras ${maxPasos} pasos.` });

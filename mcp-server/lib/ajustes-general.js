@@ -26,7 +26,7 @@ const ESFUERZOS = ['low', 'medium', 'high'];
 const MOTORES_CON_FRENO = Object.freeze(Object.keys(CAPACIDADES).filter((m) => CAPACIDADES[m].cupo === 'ventanas'));
 // FEAT-191 — `agy_modo`: auto (Lagrange lanza agy) o manual (nunca lo lanza; lo maneja el usuario).
 const MODOS_AGY = ['auto', 'manual'];
-const CLAVES = ['model', 'effort', 'timeout_minutes', 'background_toasts', 'frenos', 'orquestacion_modo', 'agy_modo', 'agy_auto_recoger', 'almas_traspaso', 'almas_web', 'almas_web_tope', 'almas_web_apagada_por'];
+const CLAVES = ['model', 'effort', 'timeout_minutes', 'background_toasts', 'frenos', 'orquestacion_modo', 'agy_modo', 'agy_auto_recoger', 'almas_traspaso', 'almas_web', 'almas_web_tope', 'almas_web_apagada_por', 'almas_herramientas', 'almas_herramientas_fuera'];
 const MAX_MODELO = 128;
 const CONTROLES = /[\u0000-\u001f\u007f-\u009f]/;
 
@@ -64,6 +64,8 @@ function crudoGeneral(datos) {
     almas_web: datos.almas_web ?? null,
     almas_web_tope: datos.almas_web_tope ?? null,
     almas_web_apagada_por: datos.almas_web_apagada_por ?? null,
+    almas_herramientas: datos.almas_herramientas ?? null,
+    almas_herramientas_fuera: datos.almas_herramientas_fuera ?? null,
     frenos: Object.fromEntries(MOTORES_CON_FRENO.map((m) => [m, frenoDe(datos, m) ?? null]))
   };
 }
@@ -75,7 +77,7 @@ function crudoGeneral(datos) {
 function leerGeneral(datos) {
   const avisos = [];
   const c = crudoGeneral(datos);
-  const general = { model: null, effort: null, timeout_minutes: null, background_toasts: null, orquestacion_modo: null, agy_modo: null, agy_auto_recoger: null, almas_traspaso: null, almas_web: null, almas_web_tope: null, almas_web_apagada_por: null, frenos: {} };
+  const general = { model: null, effort: null, timeout_minutes: null, background_toasts: null, orquestacion_modo: null, agy_modo: null, agy_auto_recoger: null, almas_traspaso: null, almas_web: null, almas_web_tope: null, almas_web_apagada_por: null, almas_herramientas: null, almas_herramientas_fuera: [], frenos: {} };
   // FEAT-191 — Con la misma regla que el runtime (motores/antigravity/modo.js): "Manual " es manual.
   if (c.agy_modo === null) general.agy_modo = null;
   else if (normalizarModo(c.agy_modo)) general.agy_modo = normalizarModo(c.agy_modo);
@@ -90,6 +92,8 @@ function leerGeneral(datos) {
   general.almas_web = web.almasWeb;
   general.almas_web_tope = webConfig.topeValido(c.almas_web_tope) ? c.almas_web_tope : null;
   general.almas_web_apagada_por = web.apagadaPor;
+  general.almas_herramientas = web.herramientas;
+  general.almas_herramientas_fuera = web.fuera;
   avisos.push(...web.avisos);
   if (c.orquestacion_modo === null || MODOS_ORQUESTACION.includes(c.orquestacion_modo)) general.orquestacion_modo = c.orquestacion_modo;
   else avisos.push(`orquestacion_modo = ${JSON.stringify(c.orquestacion_modo)} se ignora (rige pedir)`);
@@ -188,6 +192,17 @@ function aplicarGeneral(datos, pedido) {
   if (pedido.almas_web_tope !== undefined) {
     if (pedido.almas_web_tope !== null && !webConfig.topeValido(pedido.almas_web_tope)) throw new ErrorAjuste(`Las búsquedas por día son un entero de ${webConfig.TOPE_MIN} a ${webConfig.TOPE_MAX}`, 'general.almas_web_tope');
     poner('almas_web_tope', pedido.almas_web_tope === webConfig.TOPE_DEFECTO ? null : pedido.almas_web_tope);
+  }
+  // FEAT-242 D1 — Las herramientas de las almas.
+  if (pedido.almas_herramientas !== undefined) {
+    const v = webConfig.normalizarHerramientas(pedido.almas_herramientas);
+    if (v === undefined) throw new ErrorAjuste(`Las herramientas de las almas son ${webConfig.MODO_NATIVAS}, o ninguno (en texto)`, 'general.almas_herramientas');
+    poner('almas_herramientas', v);
+  }
+  if (pedido.almas_herramientas_fuera !== undefined) {
+    const v = webConfig.normalizarFuera(pedido.almas_herramientas_fuera);
+    if (v === undefined) throw new ErrorAjuste(`Las herramientas apagadas son una lista de ${webConfig.APAGABLES.join(', ')}`, 'general.almas_herramientas_fuera');
+    poner('almas_herramientas_fuera', v.length ? v : null);
   }
   if (pedido.background_toasts !== undefined) poner('background_toasts', pedido.background_toasts === null ? undefined : toastsCanonicos(pedido.background_toasts));
   if (pedido.frenos !== undefined) {

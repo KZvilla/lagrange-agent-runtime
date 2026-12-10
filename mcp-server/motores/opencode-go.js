@@ -9,7 +9,8 @@
  *
  * Mismo contrato que `deepseek.js`, del que copia el armado sin depender de él
  * (el motor deepseek queda intacto): `sin-tools` por construcción (el cuerpo
- * sale de una lista blanca y nunca lleva `tools`), hilo local, fecha en el
+ * sale de una lista blanca y nunca lleva `tools`; FEAT-242: el perfil `charla`
+ * tiene la suya, con ellas), hilo local, fecha en el
  * último `user`. Lo propio de Go: la URL, la key (`OPENCODE_GO_API_KEY`), el
  * header `x-opencode-session` (el id del hilo: estable en toda la
  * conversación) y la caché informada como `prompt_tokens_details.cached_tokens`.
@@ -29,16 +30,33 @@ const { nivelesPara, modeloBloqueado, modeloGo, MODELO_OPENCODE_GO } = require('
 const { URL_CHAT, VARIABLE_KEY, leerKeyConMotivo, usoOpencodeGo, usoSinEsperar, usoVistoEn, modelosSinEsperar } = require('./opencode-go-ejecutar.js');
 const cupo = require('./cupo.js');
 const { normalizarKey, textoFalta } = require('./deepseek-ejecutar.js');
+const { llamadasDe } = require('./protocolo-tools.js');
 const { fechaDeHoy } = require('../lib/fecha-hoy.js');
 
 const ID = 'opencode-go';
 
 /** Lo único que puede viajar en el cuerpo. Un test fija que `tools` nunca entra. */
 const CLAVES_DEL_CUERPO = Object.freeze(['model', 'messages', 'thinking', 'reasoning_effort', 'max_tokens', 'stream', 'user_id']);
+/**
+ * FEAT-242 D3 — El perfil `charla`: un turno de un alma con herramientas. La misma lista más `tools`, y sin `tool_choice`:
+ * `"none"` saca la lista del pedido y relee el hilo entero (S0).
+ */
+const PERFIL_CHARLA = 'charla';
+const CLAVES_DEL_CUERPO_CHARLA = Object.freeze([...CLAVES_DEL_CUERPO, 'tools']);
+
+/** ¿Este modelo corre el perfil `charla`? Por modelo (`MODELOS_GO`), nunca por el agregado del motor. */
+function admiteHerramientas(modelo) {
+  const fila = modeloGo(modelo || MODELO_OPENCODE_GO);
+  return Boolean(fila && fila.perfiles[PERFIL_CHARLA] === 'verificado');
+}
 
 function validarPedido(pedido) {
   if (!pedido || typeof pedido !== 'object') throw new Error('motor opencode-go: falta el pedido.');
-  if (pedido.perfil !== 'sin-tools') throw new Error(`motor opencode-go: solo ofrece sin-tools (pidió "${pedido.perfil}").`);
+  if (pedido.perfil === PERFIL_CHARLA) {
+    if (!Array.isArray(pedido.tools) || !pedido.tools.length) throw new Error('motor opencode-go: el perfil charla necesita sus herramientas.');
+    if (!admiteHerramientas(pedido.modelo)) throw new Error(`motor opencode-go: ${pedido.modelo} no corre el perfil charla.`);
+    if (pedido.aislado) throw new Error('motor opencode-go: un turno aislado no usa herramientas.');
+  } else if (pedido.perfil !== 'sin-tools') throw new Error(`motor opencode-go: solo ofrece sin-tools (pidió "${pedido.perfil}").`);
   if (pedido.cast) throw new Error('motor opencode-go: no corre casts.');
 }
 
@@ -105,7 +123,10 @@ function armar(pedido, { env = process.env, uuid = crypto.randomUUID, ahora = ne
   // siguen a la vista; sin ella, ninguna.
   // FEAT-236 (D2) — `prioridad`: las referidas del turno que están en el hilo (`[{ ruta, num }]`, de `charla.js`).
   // FEAT-237 D10 — `ultimos`: el cierre de un hilo enorme manda solo los últimos mensajes (par, para empezar en un `user`).
+  // FEAT-242 — Perfil `charla`: `tools`, `enCurso` (los mensajes del turno que van después del `user`: las llamadas y sus
+  // resultados) e `hiloPrevisto` (el id que nació en la primera petición: la misma sesión en todo el turno).
   const { prompt, modelo, esfuerzo, hilo, aislado, clave = null, imagenes = [], ver = null, prioridad = null, ultimos = null } = pedido;
+  const charla = pedido.perfil === PERFIL_CHARLA;
   if (!modelo) throw new Error('motor opencode-go: el pedido no trae modelo.');
   const bloqueado = modeloBloqueado(ID, modelo);
   if (bloqueado) throw new Error(`motor opencode-go: ${bloqueado}.`);
@@ -116,9 +137,10 @@ function armar(pedido, { env = process.env, uuid = crypto.randomUUID, ahora = ne
   const user = `[Hoy es ${fechaDeHoy(ahora)}]\n\n${String(prompt || '')}`;
   const messages = [
     { role: 'system', content: sistema },
-    ...hiloLocal.paraEnviar(previo ? hiloLocal.recortar(previo.mensajes, ultimos) : [], { delTurno: imagenes.length, ver, prioridad }),
+    ...hiloLocal.paraEnviar(previo ? hiloLocal.recortar(previo.mensajes, ultimos) : [], { delTurno: imagenes.length, ver, prioridad, nativo: charla }),
     // FEAT-234 (D1) — Con una imagen suya que vuelve (`vista`), el aviso le recuerda mirarla antes de contar cómo salió.
-    { role: 'user', content: imagenes.length ? hiloLocal.conPartes(user, hiloLocal.enOrden(imagenes).map(({ ref }) => ref.url), { recordar: hiloLocal.conVista(imagenes) }) : user }
+    { role: 'user', content: imagenes.length ? hiloLocal.conPartes(user, hiloLocal.enOrden(imagenes).map(({ ref }) => ref.url), { recordar: hiloLocal.conVista(imagenes) }) : user },
+    ...(charla ? pedido.enCurso || [] : [])
   ];
 
   // S2 — El modelo del pedido (ya validado contra la tabla); `thinking` y `reasoning_effort` viajan si el modelo los usa.
@@ -127,12 +149,13 @@ function armar(pedido, { env = process.env, uuid = crypto.randomUUID, ahora = ne
   const cuerpo = {
     model: modelo,
     messages,
+    ...(charla ? { tools: pedido.tools } : {}),
     ...(fila.thinking ? { thinking: { type: 'enabled' } } : {}),
     ...(nivel ? { reasoning_effort: nivel } : {}),
     stream: false,
     user_id: clave ? `alma-${clave}` : 'lagrange'
   };
-  const hiloPrevisto = aislado ? null : (previo ? hilo : uuid());
+  const hiloPrevisto = aislado ? null : (previo ? hilo : (charla && pedido.hiloPrevisto) || uuid());
   const headers = { 'x-opencode-session': hiloPrevisto || uuid() };
   return { url: URL_CHAT, cuerpo, headers, hiloPrevisto, user, limpiar: () => {} };
 }
@@ -191,13 +214,16 @@ function interpretar(crudo, pedido = null) {
     ...base, uso: usoDe(j.usage), modeloReal: j.model || base.modeloReal, promptTokens: (j.usage && j.usage.prompt_tokens) || null, costoUsd: costoDe(j.usage)
   };
   if (!mensaje) return { ...conDatos, error: 'OpenCode Go devolvió una respuesta sin mensaje.' };
-  if (Array.isArray(mensaje.tool_calls) && mensaje.tool_calls.length) {
+  const llamadas = llamadasDe(mensaje);
+  const conTools = Boolean(pedido && pedido.perfil === PERFIL_CHARLA);
+  if (llamadas.length && !conTools) {
     return { ...conDatos, error: 'OpenCode Go pidió usar herramientas en un turno sin herramientas.', anomalias: ['tool_calls en sin-tools'] };
   }
   if (FIN_FALLIDO[eleccion.finish_reason]) return { ...conDatos, error: FIN_FALLIDO[eleccion.finish_reason] };
   const texto = typeof mensaje.content === 'string' ? mensaje.content : '';
-  if (!texto.trim()) return { ...conDatos, error: 'OpenCode Go devolvió una respuesta vacía.' };
-  return { ...conDatos, ok: true, error: null, texto, hilo: r.hilo || null, userEnviado: r.user || null };
+  if (!texto.trim() && !llamadas.length) return { ...conDatos, error: 'OpenCode Go devolvió una respuesta vacía.' };
+  // FEAT-242 — `mensaje`: el crudo, que tiene que volver con su razonamiento en la petición siguiente del turno.
+  return { ...conDatos, ok: true, error: null, texto, hilo: r.hilo || null, userEnviado: r.user || null, ...(conTools ? { llamadas, mensaje } : {}) };
 }
 
 function hiloVigente(clave, hilo, env = process.env) {
@@ -205,8 +231,8 @@ function hiloVigente(clave, hilo, env = process.env) {
 }
 
 /** FEAT-230 — También `costoUsd` y `cacheTokens`: la cabecera del hilo suma lo descontado y guarda el último turno. */
-function agregarTurno({ clave, hilo, user, assistant, promptTokens, imagenes, costoUsd, cacheTokens }, env = process.env) {
-  hiloLocal.agregarTurno({ clave, hilo, user, assistant, promptTokens, imagenes, costoUsd, cacheTokens }, env);
+function agregarTurno({ clave, hilo, user, assistant, promptTokens, imagenes, pasos, costoUsd, cacheTokens }, env = process.env) {
+  hiloLocal.agregarTurno({ clave, hilo, user, assistant, promptTokens, imagenes, pasos, costoUsd, cacheTokens }, env);
 }
 
 /** FEAT-215 — ¿Este modelo ve imágenes en un turno de charla? La sonda vigente la mira quien llama. */
@@ -229,6 +255,9 @@ module.exports = {
   modeloObligatorio: true,
   MODELO: MODELO_OPENCODE_GO,
   CLAVES_DEL_CUERPO,
+  CLAVES_DEL_CUERPO_CHARLA,
+  PERFIL_CHARLA,
+  admiteHerramientas,
   preflight,
   disponible,
   armar,
