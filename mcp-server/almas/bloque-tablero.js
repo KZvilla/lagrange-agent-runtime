@@ -31,6 +31,7 @@ const NOMBRE_SUELTO = 'nota(?=\\s+tarjeta\\s*=)|propuesta(?=\\s+(?:para|proyecto
 const APERTURA_SUELTA = `<(?:${NOMBRE_SUELTO})`;
 const SUELTO_CERRADO = new RegExp(`<(${NOMBRE_SUELTO})[^>]*>(?:(?!${APERTURA_SUELTA})[\\s\\S])*?</\\1\\s*>`, 'gi');
 const SUELTO_ABIERTO = new RegExp(`${APERTURA_SUELTA}[^>]*>`, 'gi');
+const CIERRE_SUELTO = /<\/(?:nota|propuesta)\s*>/gi;
 const HAY_SUELTO = new RegExp(APERTURA_SUELTA, 'i');
 
 /**
@@ -51,12 +52,17 @@ function quitarTablero(textoCrudo) {
 function limpiarSueltos(textoCrudo, { enVivo = false } = {}) {
   const texto = String(textoCrudo || '');
   if (!HAY_SUELTO.test(texto)) return texto;
-  const sinCerrados = texto.replace(SUELTO_CERRADO, '\n');
+  // Uno adentro de otro: sale primero el de adentro. Con tope: más vueltas que eso no es una consigna repetida.
+  let sinCerrados = texto;
+  for (let i = 0, antes = null; i < 4 && sinCerrados !== antes; i++) {
+    antes = sinCerrados;
+    sinCerrados = antes.replace(SUELTO_CERRADO, '\n');
+  }
   if (enVivo) {
     const i = sinCerrados.search(HAY_SUELTO);
     return (i === -1 ? sinCerrados : sinCerrados.slice(0, i)).replace(/\n{3,}/g, '\n\n');
   }
-  return sinCerrados.replace(SUELTO_ABIERTO, '').replace(/\n{3,}/g, '\n\n').trim();
+  return sinCerrados.replace(SUELTO_ABIERTO, '').replace(CIERRE_SUELTO, '').replace(/\n{3,}/g, '\n\n').trim();
 }
 
 function atributos(crudo) {

@@ -131,6 +131,8 @@ async function main() {
     check('una propuesta suelta', l('Uno.\n<propuesta para="yo">\nt\np\n</propuesta>') === 'Uno.' && l('Uno.\n<Propuesta proyecto=x>\nt\n</propuesta>') === 'Uno.');
     check('sin cerrar: se va la etiqueta y el texto queda', l('Uno. <nota tarjeta="t_a">dos tres') === 'Uno. dos tres', l('Uno. <nota tarjeta="t_a">dos tres'));
     check('una sin cerrar no arrastra a la siguiente', l('<nota tarjeta="t_a">esto es prosa\n<nota tarjeta="t_b">x</nota>\nfin') === 'esto es prosa\n\nfin', JSON.stringify(l('<nota tarjeta="t_a">esto es prosa\n<nota tarjeta="t_b">x</nota>\nfin')));
+    check('una propuesta adentro de una nota: se van las dos', l('<nota tarjeta="t_a">ver <propuesta para="yo">x</propuesta> fin</nota>\nListo.') === 'Listo.', JSON.stringify(l('<nota tarjeta="t_a">ver <propuesta para="yo">x</propuesta> fin</nota>\nListo.')));
+    check('un cierre que queda sin su apertura tampoco se ve', l('<nota tarjeta="t_a">a <nota tarjeta="t_b">b</nota> c') === 'a \n c' && !/<\/nota>/.test(l('<nota tarjeta="t_a">a</propuesta> b')), JSON.stringify(l('<nota tarjeta="t_a">a <nota tarjeta="t_b">b</nota> c')));
     for (const prosa of ['Tomá nota de esto: la nota de ayer.', 'Uso <nota> y </nota> para marcar.', '<nota al="pie">algo</nota>', 'Mi propuesta para vos = descansar.', '<propuesta>sin atributo</propuesta>', '<notas tarjeta="x">y</notas>']) {
       check(`la prosa no se toca: ${prosa.slice(0, 30)}`, l(prosa) === prosa, l(prosa));
     }

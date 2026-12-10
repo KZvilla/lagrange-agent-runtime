@@ -253,6 +253,8 @@ console.log('✔ Test 107 [FEAT-058]: propuestas de un alma en el registro');
     const turno = tareas.listar({ sujeto: 'alma:alya' }).filter((t) => t.carril === 'alma').at(-1);
     assert(turno.memoria.recordo === 1 && !('tablero' in turno.memoria), JSON.stringify(turno.memoria));
     assert.strictEqual((tareas.obtener(tarjeta.id).notas || []).length, 0, 'ninguna nota se aplica');
+    const rutaDiario = path.join(process.env.LAGRANGE_ALMAS_DIR, 'alya', 'diario.jsonl');
+    assert(!fs.existsSync(rutaDiario) || !/"tablero:/.test(fs.readFileSync(rutaDiario, 'utf8')), 'ni se anota en el diario');
     const pie = enviados.join('\n');
     assert(/🧠 recordó 1/.test(pie) && !/tablero|📋/.test(pie), pie);
     assert(!/tablero/.test(botMod.pieDeMemoria({ aplicadas: [], bloqueado: ['memoria'], rechazadas: [] })), 'el aviso del hilo con contenido de afuera tampoco lo nombra');
@@ -271,6 +273,7 @@ console.log('✔ Test 107 [FEAT-058]: propuestas de un alma en el registro');
     // Un sub-bloque suelto: partido se retiene, y al cerrarse lo que sigue se ve.
     assert.strictEqual(vis('Uno. <nota tarj'), 'Uno. ');
     assert.strictEqual(vis('Uno. <nota tarjeta="t_a">sec'), 'Uno. ');
+    for (const parte of ['<nota', '<nota ', '<propuesta par', '<propuesta para ', '<propuesta para = "yo">x']) assert.strictEqual(vis(`Uno. ${parte}`), 'Uno. ', `retiene «${parte}»`);
     assert(/^Uno\.\s+Dos$/.test(vis('Uno. <nota tarjeta="t_a">sec</nota>\nDos')), vis('Uno. <nota tarjeta="t_a">sec</nota>\nDos'));
     assert.strictEqual(vis('tomá nota de <notas>'), 'tomá nota de <notas>', 'la prosa no se toca');
     const correr = async (pedazos) => {

@@ -26,7 +26,8 @@ export const MARCADORES_ALMA = Object.freeze(['<tablero>', MARCADOR_ALMA]);
 export const MARCADORES_CAST = Object.freeze(['<tablero>', MARCADOR_CAST]);
 
 // BE-192 — Un sub-bloque del tablero suelto, fuera de su bloque: mientras llega su apertura, la cola se retiene.
-const APERTURAS_SUELTAS = Object.freeze(['<nota tarjeta=', '<propuesta para=', '<propuesta proyecto=']);
+const APERTURAS_SUELTAS = Object.freeze(['<nota ', '<propuesta ']);
+const APERTURA_A_MEDIAS = /<(?:nota|propuesta)\s+[a-z]*\s*$/i;
 
 export const INTERVALO_CORTO_MS = 300;
 export const INTERVALO_LARGO_MS = 1000;
@@ -65,6 +66,8 @@ export function textoVisibleEnVivo(acumulado, marcador) {
       if (fin.endsWith(m.slice(0, n))) { cola = n; break; }
     }
   }
+  const aMedias = texto.search(APERTURA_A_MEDIAS);
+  if (aMedias >= 0) cola = Math.max(cola, texto.length - aMedias);
   return limpiarSueltos(texto.slice(0, texto.length - cola), { enVivo: true });
 }
 

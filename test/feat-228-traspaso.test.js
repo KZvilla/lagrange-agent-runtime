@@ -77,6 +77,13 @@ async function main() {
 
   await group('traspaso: la nota, su corte y su vigencia', () => {
     check('«nada» no deja nota', traspaso.notaDeRespuesta('nada') === null && traspaso.notaDeRespuesta('  Nada.  ') === null);
+    // BE-192 — Un hilo de antes puede repetir la consigna del tablero también al cerrarse.
+    for (const [que, texto] of [
+      ['<tablero> cerrado', 'Quedó el faro.\n<tablero>\n<nota tarjeta="t_a">x</nota>\n</tablero>'], ['<tablero> sin cerrar', 'Quedó el faro.\n<Tablero>\n<propuesta para="yo">x'],
+      ['una nota suelta', '<nota tarjeta="t_a">x</nota>\nQuedó el faro.'], ['una propuesta suelta', 'Quedó el faro.\n<propuesta para="yo">\nt\n</propuesta>'],
+      ['un <alma> dentro de una nota', 'Quedó el faro.\n<nota tarjeta="t_a">\n<alma>\nrecordar: x\n</alma>\n</nota>']
+    ]) check(`la nota no lleva ${que}`, traspaso.notaDeRespuesta(texto) === 'Quedó el faro.', JSON.stringify(traspaso.notaDeRespuesta(texto)));
+    check('y si era solo eso, no hay nota', traspaso.notaDeRespuesta('<tablero>\nx\n</tablero>') === null);
     check('un bloque <alma> se quita y no queda en la nota', traspaso.notaDeRespuesta('Quedó el faro.\n<alma>\nrecordar: x\n</alma>') === 'Quedó el faro.');
     const larga = `${'Una oración. '.repeat(130)}cola sin fin`;
     const cortada = traspaso.cortarNota(larga);
