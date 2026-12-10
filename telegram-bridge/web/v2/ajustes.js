@@ -32,8 +32,8 @@ const PRINCIPAL = 'principal';
 const RE_CUENTA = /^[a-z0-9][a-z0-9-]{0,31}$/;
 // BE-185 — Sin `readonly_isolation` (el contenedor se retiró en 3.0.0): el PUT la rechaza con un motivo claro.
 const CLAVES_GENERAL = Object.freeze(['model', 'effort', 'timeout_minutes', 'background_toasts', 'orquestacion_modo', 'agy_modo', 'agy_auto_recoger', 'almas_traspaso', 'almas_web', 'almas_web_tope', 'almas_web_apagada_por', 'almas_herramientas', 'almas_herramientas_fuera', 'frenos']);
-// FEAT-242 — Los nombres de `almas/herramientas.js` (un test fija que coinciden).
-export const HERRAMIENTAS_APAGABLES = Object.freeze(['buscar_memoria', 'buscar_web', 'leer_link', 'pedir_imagen', 'ver_imagen']);
+// FEAT-242 — Las herramientas de las almas que se pueden apagar: la lista es la del módulo.
+const apagables = () => requireCjs('../../../mcp-server/almas/herramientas.js').APAGABLES;
 const CLAVES_MOTORES = Object.freeze(['fallback_agy']);
 // FEAT-204
 const CLAVES_VOZ = Object.freeze(['voice_setup', 'voz_por_perfil', 'voz_por_alma', 'voicebox_idle_unload_minutes', 'voicebox_idle_shutdown_minutes']);
@@ -98,7 +98,7 @@ function generalV2(g, motoresConFreno) {
       : null,
     // FEAT-242 — null es el pedido en texto. La terminal oculta la fila si el campo no viene (un daemon anterior).
     almas_herramientas: o.almas_herramientas === 'nativas' ? 'nativas' : null,
-    almas_herramientas_fuera: HERRAMIENTAS_APAGABLES.filter((n) => Array.isArray(o.almas_herramientas_fuera) && o.almas_herramientas_fuera.includes(n)),
+    almas_herramientas_fuera: apagables().filter((n) => Array.isArray(o.almas_herramientas_fuera) && o.almas_herramientas_fuera.includes(n)),
     // El valor ya normalizado por `leerGeneral` (fuera de 0..1 → null), nunca el crudo del archivo.
     frenos: Object.fromEntries(motoresConFreno.map((m) => [m, enRango(frenos[m])]))
   };

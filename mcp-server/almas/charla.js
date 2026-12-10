@@ -809,7 +809,7 @@ async function charlar({
       // La consigna del turno se escribió antes de esto: si ahora no puede hacer imágenes, se lo dice el resultado.
       if (!antes && sinImagenPorAfuera(externo, hilo)) {
         lineasOfrecidas = false;
-        r = { ...r, texto: `${r.texto}\n\n[Con esto el hilo tiene contenido de afuera: no podés hacer una imagen en esta respuesta. No la anuncies; si te la piden, que te la pidan de nuevo.]` };
+        r = { ...r, aviso: '[Con esto el hilo tiene contenido de afuera: no podés hacer una imagen en esta respuesta. No la anuncies; si te la piden, que te la pidan de nuevo.]' };
       }
       return r;
     };

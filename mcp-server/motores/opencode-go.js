@@ -22,7 +22,7 @@
  */
 
 const crypto = require('node:crypto');
-const { CAPACIDADES } = require('./capacidades.js');
+const { CAPACIDADES, perfilesDe } = require('./capacidades.js');
 const agente = require('../almas/agente.js');
 const hiloLocal = require('../almas/hilo-local.js');
 const { verificarPoliticas } = require('./politicas.js');
@@ -46,8 +46,7 @@ const CLAVES_DEL_CUERPO_CHARLA = Object.freeze([...CLAVES_DEL_CUERPO, 'tools']);
 
 /** ¿Este modelo corre el perfil `charla`? Por modelo (`MODELOS_GO`), nunca por el agregado del motor. */
 function admiteHerramientas(modelo) {
-  const fila = modeloGo(modelo || MODELO_OPENCODE_GO);
-  return Boolean(fila && fila.perfiles[PERFIL_CHARLA] === 'verificado');
+  return perfilesDe(ID, modelo || MODELO_OPENCODE_GO)[PERFIL_CHARLA] === 'verificado';
 }
 
 function validarPedido(pedido) {

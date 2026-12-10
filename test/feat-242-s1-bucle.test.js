@@ -74,7 +74,8 @@ async function main() {
     const t = await conGuion([[ll('buscar_web', { consulta: 'a' })], [ll('buscar_web', { consulta: 'b' })], [ll('buscar_web', { consulta: 'c' })], 'Listo.']);
     check('dos por turno; la tercera se rechaza y se ve', t.reg.ejecutadas.length === 2 && /ya la usaste 2 veces/.test(t.r.herramientas[2].rechazo));
     const rep = await conGuion([[ll('buscar_memoria', { consulta: 'Bar' })], [ll('buscar_memoria', { consulta: 'bar ' })], 'Listo.']);
-    check('repetida: no se vuelve a ejecutar ni ensucia el pie', rep.reg.ejecutadas.length === 1 && rep.r.herramientas.length === 1 && rep.r.pasos.length === 2);
+    check('repetida: no se vuelve a ejecutar ni ensucia el pie', rep.reg.ejecutadas.length === 1 && rep.r.herramientas.length === 1);
+    check('solo queda en el hilo lo que corrió (R1 F5, F9)', rep.r.pasos.length === 1 && w.r.pasos.length === 1 && t.r.pasos.length === 2);
     const g4 = [1, 2, 3].map((k) => [ll('buscar_memoria', { consulta: `c${k}` }, `c${k}`)]);
     g4.push([ll('buscar_web', { consulta: 'última' }, 'c4')]);
     const v = await conGuion([...g4, 'Listo.']);
@@ -93,13 +94,15 @@ async function main() {
     const x = await conGuion([[ll('abrir_ventana', { a: 1 }, 'a'), ll('buscar_memoria', '{roto', 'b'), ll('buscar_memoria', {}, 'c'), ll('constructor', {}, 'd')], 'Listo.']);
     check('desconocida, JSON roto, sin consulta: cada una con su resultado, nada se ejecuta ni se guarda', x.r.resultado.ok && !x.reg.ejecutadas.length && !x.r.pasos.length && bienFormado(x.reg.pedidos[1].enCurso), J(x.r.pasos));
     const ap = await conGuion([[ll('buscar_web', { consulta: 'x' })], 'Listo.'], { deps: { tipos: ['archivo'] } });
-    check('una apagada no se ejecuta', !ap.reg.ejecutadas.length && ap.r.resultado.ok);
+    check('una apagada no se ejecuta ni queda en el hilo', !ap.reg.ejecutadas.length && ap.r.resultado.ok && !ap.r.pasos.length);
     const lanza = await conGuion([[ll('buscar_memoria', { consulta: 'x' })], 'Listo.'], { deps: { ejecutar: async () => { throw new Error('ruta secreta C:/x'); } } });
     check('un ejecutor que lanza no rompe el turno ni filtra el error', lanza.r.resultado.ok && !J(lanza.reg.pedidos[1]).includes('secreta'));
     const sincrono = await conGuion([[ll('buscar_memoria', { consulta: 'x' })], 'Listo.'], { deps: { ejecutar: () => { throw new Error('ya'); } } });
     check('… tampoco si lanza antes de devolver la promesa', sincrono.r.resultado.ok);
     const largo = await conGuion([[ll('buscar_memoria', { consulta: 'x' })], 'Listo.'], { deps: { ejecutar: async () => ({ herramienta: { tipo: 'archivo' }, texto: 'a'.repeat(9000) }) } });
     check('el resultado se corta', largo.r.pasos[0].resultado.length === bucle.MAX_RESULTADO);
+    const conAviso = await conGuion([[ll('buscar_memoria', { consulta: 'x' })], 'Listo.'], { deps: { ejecutar: async () => ({ herramienta: { tipo: 'archivo' }, texto: 'a'.repeat(9000), aviso: '[ojo]' }) } });
+    check('… sin perder el aviso (R1 F8)', conAviso.r.pasos[0].resultado.length === bucle.MAX_RESULTADO && conAviso.r.pasos[0].resultado.endsWith('[ojo]'));
     const enTexto = await conGuion(['buscar: el bar', 'Era La Boya.'], { deps: { pedidoEnTexto: (t) => (t.startsWith('buscar: ') ? { nombre: 'buscar_memoria', args: { consulta: t.slice(8) } } : null) } });
     check('un pedido en texto vale como una llamada: un paso y un solo camino', enTexto.r.resultado.texto === 'Era La Boya.' && enTexto.reg.ejecutadas.length === 1 && enTexto.r.pasos.length === 1 && bienFormado(enTexto.reg.pedidos[1].enCurso));
   });
@@ -118,6 +121,10 @@ async function main() {
     let cancelado = false;
     const cancel = await conGuion([[ll('buscar_memoria', { consulta: 'a' })], 'no llega'], { deps: { signal: control.signal, cancelado: () => cancelado, ejecutar: () => { setTimeout(() => { cancelado = true; control.abort(); }, 5); return new Promise(() => {}); } } });
     check('cancelar en medio de una herramienta: termina ahí, sin hilo', cancel.r.resultado.cancelado && cancel.r.resultado.hilo === null && cancel.reg.pedidos.length === 1);
+    check('una cancelación no es un fallo: sin `sinRespaldo` (R1 F6)', !cancel.r.resultado.sinRespaldo);
+    let tras400 = false;
+    const entre400 = await conGuion([[ll('buscar_web', { consulta: 'a' })], { ok: false, status: 400, error: 'x' }, 'no llega'], { alDespachar: (r) => { if (r.pedidos.length === 2) tras400 = true; }, deps: { cancelado: () => tras400, rechazoImagenes: () => true } });
+    check('cancelado con el 400 en la mano: no repite (R1 F2)', entre400.r.resultado.cancelado && entre400.reg.pedidos.length === 2);
     let n = 0;
     const entre = await conGuion([[ll('buscar_memoria', { consulta: 'a' }, 'a'), ll('buscar_memoria', { consulta: 'b' }, 'b')]], { deps: { cancelado: () => n > 0, ejecutar: async () => { n += 1; return { texto: 'x' }; } } });
     check('cancelar entre dos herramientas: la segunda no corre', entre.r.resultado.cancelado && n === 1);

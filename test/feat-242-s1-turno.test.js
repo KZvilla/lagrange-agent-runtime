@@ -28,6 +28,8 @@ const semilla = require(path.join(MCP, 'almas', 'semilla.js'));
 const webReal = require(path.join(MCP, 'almas', 'web.js'));
 const webConfig = require(path.join(MCP, 'almas', 'web-config.js'));
 const ajustesGeneral = require(path.join(MCP, 'lib', 'ajustes-general.js'));
+const { loadConfig } = require(path.join(MCP, 'lib', 'config.js'));
+const { ejecutarOpencodeGo } = require(path.join(MCP, 'motores', 'opencode-go-ejecutar.js'));
 
 const MODELO = 'deepseek-v4.1-flash';
 const env = { ...process.env };
@@ -128,11 +130,11 @@ async function main() {
     check('memoria y después web en un hilo limpio: pasa (R1 F7)', a.ok && a.herramientas.length === 2 && !a.herramientas[1].rechazo, J(a.herramientas));
     const sucio = goCon([[ll('buscar_web', { consulta: 'feria' })], [ll('buscar_web', { consulta: 'eventos Tandilia' })], 'Nada más.']);
     const b = await turno(sucio, 'buscá la feria', { opciones: { fresco: true } });
-    check('web y después otra web con un dato de la memoria: se rechaza', b.ok && Boolean(b.herramientas[1].rechazo) && !b.herramientas[0].rechazo, J(b.herramientas));
+    check('web y después otra web con un dato de la memoria: se rechaza', b.ok && /algo que sé de vos|memoria|sabe/.test(b.herramientas[1].rechazo || '') && !b.herramientas[0].rechazo, J(b.herramientas));
     const n = leidos.length;
     const pagina = goCon([[ll('buscar_web', { consulta: 'feria' })], [ll('leer_link', { resultado: 1 })], [ll('leer_link', { url: 'https://otra.com/pagina' })], 'Listo.']);
     const c = await turno(pagina, 'buscá la feria y leé', { opciones: { fresco: true } });
-    check('un link sacado de una página leída: se rechaza', c.ok && Boolean(c.herramientas[2].rechazo) && leidos.length === n + 1, J(c.herramientas));
+    check('un link sacado de una página leída: se rechaza', c.ok && /solo leo links/.test(c.herramientas[2].rechazo || '') && leidos.length === n + 1, J(c.herramientas));
     const solo = goCon([[ll('buscar_memoria', { consulta: 'bar' })], 'La Boyarin.\n<alma>\nrecordar: preguntó por el bar\n</alma>']);
     const d = await turno(solo, 'cómo se llamaba el bar', { opciones: { fresco: true } });
     check('solo la memoria: no contamina y guarda', d.ok && !d.bloqueado && d.aplicadas.length === 1);
@@ -155,6 +157,19 @@ async function main() {
     const g = goCon([[ll('buscar_web', { consulta: 'feria' })], 'no llega']);
     const c = await turno(g, 'buscá', { opciones: { fresco: true, cancelado: () => cancelado }, web: { ...web, buscarWeb: async () => { cancelado = true; return { ok: true, resultados: RESULTADOS }; } } });
     check('cancelado en medio: nada en el hilo', c.cancelled && g.reg.length === 1 && hiloActual() === antes);
+    // R1 F1 — Con el ejecutor de verdad y una petición colgada: el cancelador que recibe el bot (`onSpawn`) la corta.
+    let n1 = 0;
+    const colgado = async (url, op) => {
+      n1 += 1;
+      if (n1 === 1) return { ok: true, status: 200, text: async () => J({ choices: [{ message: { content: '', tool_calls: [ll('buscar_memoria', { consulta: 'bar' })] } }], usage: {} }) };
+      return new Promise((_, mal) => op.signal.addEventListener('abort', () => mal(new Error('abort')), { once: true }));
+    };
+    let cortar = null; let ya = false;
+    const t0 = Date.now();
+    const real = (spec, op) => ejecutarOpencodeGo(spec, { ...op, leer: () => 'sk-falsa', fetchImpl: colgado });
+    const pr = turno(real, 'cómo se llamaba', { opciones: { fresco: true, cancelado: () => ya, onSpawn: (c) => { cortar = () => { ya = true; c(); }; if (n1 === 1) setTimeout(() => cortar(), 30); } } });
+    const rr = await pr;
+    check('cancelar con la segunda petición en vuelo la corta enseguida', rr.cancelled && n1 === 2 && Date.now() - t0 < 5000 && hiloActual() === antes, J({ n1, ms: Date.now() - t0, c: rr.cancelled }));
     const t = goCon(['<alma>\nbuscar: el bar\n</alma>', 'Era el Boyarin.']);
     const r = await turno(t, 'cómo se llamaba', { opciones: { fresco: true } });
     const h = hiloLocal.leerHilo('alya', r.hilo, env);
@@ -177,12 +192,15 @@ async function main() {
     check('las dos están en la versión de la sección (409)', crudo({}) !== crudo({ almas_herramientas: 'nativas' }) && crudo({}) !== crudo({ almas_herramientas_fuera: ['leer_link'] }));
     const malo = webConfig.desdeDatos({ almas_herramientas: 3, almas_herramientas_fuera: ['leer_link', 'x'] });
     check('al leer, lo inválido se avisa y lo apagado sigue apagado', malo.herramientas === null && J(malo.fuera) === '["leer_link"]' && malo.avisos.length === 2);
-    check('la config del proyecto las ignora, como almas_web', /'almas_herramientas', 'almas_herramientas_fuera'\]\.filter/.test(fs.readFileSync(path.join(MCP, 'lib', 'config.js'), 'utf8')));
+    const proyecto = path.join(raiz, 'proyecto');
+    fs.mkdirSync(path.join(proyecto, '.claude'), { recursive: true });
+    fs.writeFileSync(path.join(proyecto, '.claude', 'antigravity.json'), J({ almas_herramientas: 'nativas', almas_herramientas_fuera: ['buscar_web'] }));
+    const cp = loadConfig(proyecto);
+    check('la config del proyecto las ignora, con aviso', cp.almasHerramientas === null && !cp.almasHerramientasFuera.length && cp.avisos.some((a) => a.includes('almas_herramientas')), J(cp.avisos));
 
     const v2 = await import(pathToFileURL(path.join(RAIZ, 'telegram-bridge', 'web', 'v2', 'ajustes.js')).href);
     const g = (o) => v2.ajustesV2({ general: o }).general;
     check('la v2 las proyecta', g({ almas_herramientas: 'nativas' }).almas_herramientas === 'nativas' && J(g({ almas_herramientas_fuera: ['leer_link', 'x'] }).almas_herramientas_fuera) === '["leer_link"]' && g({}).almas_herramientas === null && J(g({}).almas_herramientas_fuera) === '[]');
-    check('los nombres de la v2 son los del módulo', J(v2.HERRAMIENTAS_APAGABLES) === J(H.APAGABLES));
     const guardado = v2.validarPedidoV2({ general: { versionSeccion: 'v1', almas_herramientas: 'nativas', almas_herramientas_fuera: [] } });
     check('la v2 acepta un guardado con ellas', !guardado || guardado.ok !== false, J(guardado));
     check('set_config no las gana', !/almas_herramientas/.test(fs.readFileSync(path.join(MCP, 'index.js'), 'utf8')));

@@ -59,7 +59,7 @@ async function correr({
   let sinImagenes = false;
   let ejecutadas = 0;
 
-  const fin = (resultado) => ({ resultado: ejecutadas && !resultado.ok ? { ...resultado, sinRespaldo: true } : resultado, pasos, herramientas: hechas, sinImagenes });
+  const fin = (resultado) => ({ resultado: ejecutadas && !resultado.ok && !resultado.cancelado ? { ...resultado, sinRespaldo: true } : resultado, pasos, herramientas: hechas, sinImagenes });
   const cortado = () => fin({ ok: false, cancelado: true, texto: '', hilo: null, uso: null, error: 'Charla cancelada.' });
 
   const pedir = async () => {
@@ -70,16 +70,17 @@ async function correr({
     return r;
   };
 
-  /** Corre una y devuelve `{ herramienta, texto, enlaces?, args }`. Nunca lanza. */
+  /** Corre una y devuelve `{ herramienta, texto, aviso?, enlaces?, args }`; `rechazada` si no llegó a correr. Nunca lanza. */
   const correrUna = async (nombre, crudos, errorDeArgs, enEsta) => {
     const h = herramientas.definida(nombre);
-    if (!h || !tipos.includes(h.tipo)) return { texto: '[Esa herramienta no existe o está apagada.]', desconocida: !h, ...(h ? { herramienta: { tipo: h.tipo, n: 0, rechazo: 'está apagada' } } : {}), args: h ? herramientas.limpiarArgs(nombre, crudos) : null };
+    if (!h || !tipos.includes(h.tipo)) return { texto: '[Esa herramienta no existe o está apagada.]', rechazada: true, ...(h ? { herramienta: { tipo: h.tipo, n: 0, rechazo: 'está apagada' } } : {}) };
     const args = errorDeArgs ? null : herramientas.limpiarArgs(nombre, crudos);
-    if (!args) return { ...rechazo(h.tipo, null, errorDeArgs ? 'no se entendió el pedido' : h.falta), args: null };
+    if (!args) return rechazo(h.tipo, null, errorDeArgs ? 'no se entendió el pedido' : h.falta);
     const clave = `${nombre} ${JSON.stringify(args).toLowerCase()}`;
-    if (vistas.has(clave)) return { ...rechazo(h.tipo, args, 'ya lo pediste en este turno; el resultado está más arriba'), muda: true, args };
-    if ((enEsta[nombre] || 0) >= h.porVuelta) return { ...rechazo(h.tipo, args, 'una por vez: mirá lo que trae la anterior y, si hace falta, pedí otra'), muda: true, args };
-    if ((usadas[nombre] || 0) >= h.porTurno) return { ...rechazo(h.tipo, args, `ya la usaste ${h.porTurno} veces en este turno`), args };
+    if (vistas.has(clave)) return { ...rechazo(h.tipo, args, 'ya lo pediste en este turno; el resultado está más arriba'), muda: true };
+    if ((enEsta[nombre] || 0) >= h.porVuelta) return { ...rechazo(h.tipo, args, 'una por vez: mirá lo que trae la anterior y, si hace falta, pedí otra'), muda: true };
+    if ((usadas[nombre] || 0) >= h.porTurno) return rechazo(h.tipo, args, `ya la usaste ${h.porTurno} veces en este turno`);
+    if (signal && signal.aborted) return rechazo(h.tipo, args, 'se canceló el turno');
     vistas.add(clave);
     enEsta[nombre] = (enEsta[nombre] || 0) + 1;
     usadas[nombre] = (usadas[nombre] || 0) + 1;
@@ -92,12 +93,13 @@ async function correr({
     const abortada = new Promise((ok) => { soltar = () => ok(null); });
     control.signal.addEventListener('abort', () => soltar(), { once: true });
     const alCancelar = () => control.abort();
-    if (signal) { if (signal.aborted) control.abort(); else signal.addEventListener('abort', alCancelar, { once: true }); }
+    if (signal) signal.addEventListener('abort', alCancelar, { once: true });
     const reloj = setTimeout(() => { tarde = true; control.abort(); }, Math.max(0, CORTE_MS - (ahora() - inicio)));
     try {
       // La carrera: no todos los ejecutores escuchan el `signal` (la búsqueda de DeepSeek tiene su propio corte).
       const r = await Promise.race([new Promise((ok) => ok(ejecutar(nombre, args, { signal: control.signal }))).catch(() => rechazo(h.tipo, args, 'falló')), abortada]);
-      if (tarde || !r) return { ...rechazo(h.tipo, args, 'no llegó a tiempo'), args };
+      // Cortada: lo que traiga después se pierde (y lo que ya gastó, por ejemplo el mediador, queda anotado en el uso).
+      if (tarde || !r) return { ...rechazo(h.tipo, args, 'no llegó a tiempo'), rechazada: false, args };
       return { ...r, args };
     } finally {
       clearTimeout(reloj);
@@ -148,10 +150,13 @@ async function correr({
       const { args: crudos, error } = protocolo.leerArgumentos(c);
       const u = await correrUna(nombre, crudos, error, enEsta);
       if (cancelado()) return cortado();
-      const texto = String(u.texto || '').slice(0, MAX_RESULTADO);
+      // El `aviso` de quien ejecuta entra siempre: lo que se corta es el resultado.
+      const aviso = u.aviso ? `\n\n${u.aviso}` : '';
+      const texto = `${String(u.texto || '').slice(0, MAX_RESULTADO - aviso.length)}${aviso}`;
       resultados.push([c, texto]);
-      // D6 — Una desconocida no se guarda: el turno siguiente mandaría una llamada a algo que no existe.
-      if (!u.desconocida && u.args) pasos.push({ vuelta, nombre, args: u.args, resultado: texto, ...(u.enlaces && u.enlaces.length ? { enlaces: u.enlaces } : {}) });
+      // D6 — Solo se guarda lo que corrió: ni una desconocida o apagada (el turno siguiente mandaría una llamada a algo que
+      // no está en la lista), ni una repetida o pasada de tope.
+      if (!u.rechazada && u.args) pasos.push({ vuelta, nombre, args: u.args, resultado: texto, ...(u.enlaces && u.enlaces.length ? { enlaces: u.enlaces } : {}) });
       if (u.herramienta && !u.muda) hechas.push(u.herramienta);
     }
     cerrada = vuelta >= MAX_VUELTAS || ahora() - inicio >= CIERRE_MS;
