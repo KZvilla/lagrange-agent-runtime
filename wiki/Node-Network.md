@@ -45,8 +45,7 @@ turns for consolidation, forget, seed and import.
 If the server is down, narration goes out without a Soul and pending consolidations wait on the node. Souls, Soul
 cards and schedules a node already had move with `npm run bridge:nodo -- migrar-almas [--simular]` on the node:
 memories merge without duplicates, a different identity is kept aside as `alma.md.nodo-<name>`, and nothing is
-deleted locally until the server confirms. The server keeps a read-only replica of each node's board, so a Soul sees
-and annotates cards on every node; the console's **Todos** option shows the board and schedules of the whole network,
+deleted locally until the server confirms. The server keeps a read-only replica of each node's board: the console's **Todos** option shows the board and schedules of the whole network,
 with disconnected nodes at their last known state.
 
 ## Another machine

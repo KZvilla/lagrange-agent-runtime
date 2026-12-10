@@ -248,7 +248,7 @@ async function main() {
       check('las rutas de almas no están en la lista de un nodo', botMod.METODOS_DE_ALMAS.every((m) => ['almas', 'memoria', 'buscarProfunda', 'hiloAlma', 'diarioAlma', 'recordar', 'olvidar', 'hiloNuevo', 'mensaje'].includes(m)) && botMod.METODOS_DE_ALMAS.includes('almas'));
       const fuente = fs.readFileSync(path.join(BRIDGE, 'bot.js'), 'utf8');
       const usos = (fuente.match(/almasDisponibles\(\)/g) || []).length;
-      check('los usos de almasDisponibles() en bot.js son los de la tabla del §3.6 (una definición + 9 usos)', usos === 10, String(usos));
+      check('los usos de almasDisponibles() en bot.js son los de la tabla del §3.6 menos los dos del tablero, retirados en BE-192 (una definición + 7 usos)', usos === 8, String(usos));
       botMod.resetRuntimeState();
     });
 
@@ -325,30 +325,6 @@ async function main() {
       check('/api/red/tablero muestra un nodo desconectado con su última vista y lo en curso sin conexión', remota?.sinConexion === true && remota.ultimaVista && /\[casa-wsl · sin conexión\]/.test(remota.titulo));
     });
 
-    await group('Tablero de un alma sobre los nodos (§6.6, §10.1.11)', async () => {
-      const replicas = crearReplicas({});
-      replicas.rearmar(idNodo, { tareas: [{ id: 't_remota', titulo: 'arreglar el build', estado: 'por_hacer', creadaPor: 'alma:alya', propuesta: true, notasRecientes: [{ autor: 'usuario', texto: 'dale, pero sin tocar la API' }] }], workspaces: [{ id: 'w1', name: 'solo-wsl' }] });
-      const rpcs = [];
-      const red = {
-        conectados: new Set([idNodo]),
-        listaNodos() { return [{ id: idNodo, nombre: 'casa-wsl', conectado: this.conectados.has(idNodo) }]; },
-        nombreDe: () => 'casa-wsl',
-        conectado(id) { return this.conectados.has(id); },
-        rpc: async (id, metodo, args) => { rpcs.push({ id, metodo, args }); return metodo === 'proponerTarjetaDeAlma' ? { ok: false, codigo: 403 } : { ok: true }; }
-      };
-      botMod.resetRuntimeState();
-      botMod.usarRedParaTests({ rol: 'servidor', servidorNodos: red, replicas });
-      const vista = botMod.resumenTableroParaAlma('alya');
-      check('el resumen incluye la tarjeta de otro nodo con su nombre, sin pedirle nada', /t_remota .*en casa-wsl/.test(vista.texto) && rpcs.length === 0, vista.texto);
-      check('con las notas de sus propias tarjetas', vista.texto.includes('sin tocar la API') && vista.nodos.get('t_remota') === idNodo);
-      botMod.aplicarTableroDeAlma({ clave: 'alya', idsVistos: vista.ids, nodosVistos: vista.nodos, operaciones: [{ tipo: 'nota', tarjeta: 't_remota', texto: 'ok, sin la API' }] });
-      await esperar(30);
-      check('una nota va al nodo de la tarjeta', rpcs.some((r) => r.metodo === 'anotarDeAlma' && r.args[0] === 't_remota' && r.args[2] === 'alya'));
-      red.conectados.clear();
-      const r2 = botMod.aplicarTableroDeAlma({ clave: 'alya', idsVistos: vista.ids, nodosVistos: vista.nodos, operaciones: [{ tipo: 'nota', tarjeta: 't_remota', texto: 'otra' }] });
-      check('a un nodo desconectado, la nota se rechaza con el motivo', r2.rechazos.some((m) => /casa-wsl sin conexión/.test(m)));
-      botMod.resetRuntimeState();
-    });
   } finally {
     cliente.detener();
     try { enlace?.servidor.close(); } catch {}

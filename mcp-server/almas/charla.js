@@ -128,16 +128,13 @@ function rutasEnElHilo(motor, clave, hilo, env) {
  * memoria en cada vuelta duplica tokens y deja conviviendo la versión vieja y
  * la nueva de un recuerdo que se reemplazó a mitad de la charla.
  */
-function armarPrompt({ clave, mensaje, hilo, env, tablero = null, ahora = new Date(), profundos = [], pedidos = [], conFecha = false, puedePedirImagen = false, puedePedirAnterior = false, pideImagen: pide = false, versiones = null, hiloExterno = false, traspaso = null, imagenNativa = false }) {
-  // FEAT-058 — El tablero es estado vivo: va en cada turno, también en un
-  // hilo continuado, y con él la consigna de `<tablero>` (antes de `<alma>`).
-  const conTablero = typeof tablero === 'string';
-  const cierre = `${conTablero ? `${bloqueTablero.instruccionDeCierre()}\n` : ''}${bloque.instruccionDeCierre({ conTema: true, pedidos, puedePedirImagen, puedePedirAnterior, pideImagen: pide, versiones, hiloExterno, imagenNativa })}`;
+function armarPrompt({ clave, mensaje, hilo, env, ahora = new Date(), profundos = [], pedidos = [], conFecha = false, puedePedirImagen = false, puedePedirAnterior = false, pideImagen: pide = false, versiones = null, hiloExterno = false, traspaso = null, imagenNativa = false }) {
+  const cierre = bloque.instruccionDeCierre({ conTema: true, pedidos, puedePedirImagen, puedePedirAnterior, pideImagen: pide, versiones, hiloExterno, imagenNativa });
   // FEAT-172 — Qué día es, en cada turno: un hilo puede cruzar la medianoche y
   // el alma tiene que poder leer «mañana tengo la entrevista». El motor que ya
   // la pone él (deepseek, `fechaEnTurno`) no la recibe dos veces.
   const fecha = conFecha ? `[Hoy es ${fechaDeHoy(ahora)}]\n\n` : '';
-  const cuerpo = `${fecha}${conTablero ? `${bloqueTablero.contextoDelTablero(tablero, ahora)}\n\n---\n\n${mensaje}` : mensaje}`;
+  const cuerpo = `${fecha}${mensaje}`;
   if (hilo) return `${cuerpo}\n${cierre}`;
   // FEAT-228 — La nota de traspaso solo entra cuando nace el hilo (acá), y solo si la pasa `charlar`.
   const ctx = contexto.componerContexto(clave, { conMemoria: true, profundos, traspaso }, env);
@@ -785,7 +782,12 @@ async function charlar({
   const nativas = opciones.aislado ? [] : (Array.isArray(opciones.herramientas) ? opciones.herramientas.filter((t) => herramientasLib.nombreDeTipo(t)) : []);
   const cancelado = () => typeof opciones.cancelado === 'function' && Boolean(opciones.cancelado());
 
-  const sinBloques = (t) => bloque.extraerBloque(bloqueTablero.extraerBloque(t).respuesta, { conTema: true });
+  // BE-192 — Un hilo de antes puede repetir la consigna del tablero: se quita y no se aplica. Los sub-bloques sueltos, al
+  // final y solo de la prosa: antes de extraer `<alma>` podrían llevarse un recuerdo.
+  const sinBloques = (t) => {
+    const r = bloque.extraerBloque(bloqueTablero.quitarTablero(t), { conTema: true });
+    return { ...r, respuesta: bloqueTablero.limpiarSueltos(r.respuesta) };
+  };
   /**
    * FEAT-242 D4 — El turno con herramientas: el bucle pide, y acá se ejecuta cada una con los ejecutores de FEAT-172. Lo que
    * trae una de afuera (`externo`) cuenta para la siguiente (D7). Devuelve lo del bucle más `uso` y `costoUsd` sumados.
@@ -1125,7 +1127,7 @@ async function charlar({
     // alguna. Si no, el mismo turno va en texto, sin error.
     const conNativas = Boolean(!turno && !opciones.aislado && nativas.length && contextoMotor.config && contextoMotor.config.almasHerramientas === 'nativas'
       && typeof motor.admiteHerramientas === 'function' && motor.admiteHerramientas(modelo));
-    const promptCon = (mensajeArmado) => armarPrompt({ clave, mensaje: mensajeArmado, hilo, env, tablero: opciones.tablero ?? null, profundos, pedidos: conNativas ? [] : herramientas, conFecha: !motor.fechaEnTurno, puedePedirImagen, puedePedirAnterior: ofreceAnterior, pideImagen: recordarLinea(), versiones: ofrecidas, hiloExterno: conLineas(sinImagenPorAfuera(externo && !fotoSegura ? externo : null, hilo)), traspaso: !hilo && alNacer ? alNacer.inyectar : null, imagenNativa: conNativas && nativas.includes('imagen') });
+    const promptCon = (mensajeArmado) => armarPrompt({ clave, mensaje: mensajeArmado, hilo, env, profundos, pedidos: conNativas ? [] : herramientas, conFecha: !motor.fechaEnTurno, puedePedirImagen, puedePedirAnterior: ofreceAnterior, pideImagen: recordarLinea(), versiones: ofrecidas, hiloExterno: conLineas(sinImagenPorAfuera(externo && !fotoSegura ? externo : null, hilo)), traspaso: !hilo && alNacer ? alNacer.inyectar : null, imagenNativa: conNativas && nativas.includes('imagen') });
     const pedido = {
       perfil: conNativas ? motor.PERFIL_CHARLA : 'sin-tools',
       prompt: turno ? turno.prompt : promptCon(await mensajeCon(miradas)),
@@ -1301,14 +1303,10 @@ async function charlar({
   // La memoria que vio el alma queda en el hilo con la primera pasada: si no se pudo guardar, no la vio.
   let enElHilo = true;
 
-  // FEAT-058 — Primero el tablero: un `<tablero>` sin cerrar no se lleva el
-  // bloque de memoria. Se extrae siempre, aunque no se haya pedido, para que
-  // nunca se muestre; aplicarlo (o no) lo decide el bot.
-  let deTablero = bloqueTablero.extraerBloque(resultado.texto);
-  let extraido = bloque.extraerBloque(deTablero.respuesta, { conTema: true });
+  let extraido = sinBloques(resultado.texto);
 
   // FEAT-172 — La pasada 1 pidió algo: todo lo demás de esa pasada se descarta
-  // (prosa, memoria, tablero), el código ejecuta y la pasada 2 contesta sobre el
+  // (prosa y memoria), el código ejecuta y la pasada 2 contesta sobre el
   // mismo hilo y con la misma elección de motor (también la del fallback).
   let herramienta = null;
   // FEAT-242 D10 — La lista, solo con herramientas nativas; `herramienta` queda en la última para quien lee una sola.
@@ -1343,7 +1341,7 @@ async function charlar({
     if (Array.isArray(ejecucion.ids)) idsDelPedido = ejecucion.ids;
     externo = sumarExterno(externo, ejecucion.externo);
     if (cancelado()) return cancelada();
-    const prompt = armarPrompt({ clave, mensaje: ejecucion.mensaje, hilo: hiloNuevo, env, tablero: opciones.tablero ?? null, conFecha: !motor.fechaEnTurno, puedePedirImagen, puedePedirAnterior: ofreceAnterior, pideImagen: recordarLinea(), versiones: ofrecidas, hiloExterno: conLineas(sinImagenPorAfuera(externo, hiloNuevo)) });
+    const prompt = armarPrompt({ clave, mensaje: ejecucion.mensaje, hilo: hiloNuevo, env, conFecha: !motor.fechaEnTurno, puedePedirImagen, puedePedirAnterior: ofreceAnterior, pideImagen: recordarLinea(), versiones: ofrecidas, hiloExterno: conLineas(sinImagenPorAfuera(externo, hiloNuevo)) });
     const segundo = await intentarCon(eleccion, { prompt, hilo: hiloNuevo });
     if (segundo.resultado.preflight) return { ...base(), ok: false, motivo: segundo.resultado.error, herramienta };
     resultado = segundo.resultado;
@@ -1353,9 +1351,8 @@ async function charlar({
     costoUsd = sumarCosto(costoUsd, resultado.costoUsd);
     if (resultado.cancelado) return cancelada();
     if (!resultado.ok) return { ...base(), ok: false, motivo: resultado.error || 'La charla falló sin detalle.', herramienta };
-    deTablero = bloqueTablero.extraerBloque(resultado.texto);
     // Un pedido en la pasada 2 se ignora: como mucho una re-pasada por turno.
-    extraido = bloque.extraerBloque(deTablero.respuesta, { conTema: true });
+    extraido = sinBloques(resultado.texto);
   }
 
   const { respuesta, operaciones } = extraido;
@@ -1384,7 +1381,7 @@ async function charlar({
   }
 
   // FEAT-172 — Un hilo que trajo contenido de afuera (en este turno o antes)
-  // no escribe memoria ni toca el tablero: una inyección puede actuar en
+  // no escribe memoria: una inyección puede actuar en
   // cualquier turno siguiente. La marca se pone antes de decidir; si no se
   // puede escribir, este turno igual queda bloqueado.
   if (contaminados.contaminaElTurno(externo) && hiloNuevo && !opciones.aislado) {
@@ -1443,7 +1440,7 @@ async function charlar({
     herramienta,
     ...(listaHerramientas.length ? { herramientas: listaHerramientas } : {}),
     ...(externo ? { externo: externo.motivos } : {}),
-    ...(contaminado ? { bloqueado: ['memoria', 'tablero'] } : {}),
+    ...(contaminado ? { bloqueado: ['memoria'] } : {}),
     ...(retenido ? { retenido } : {}),
     // FEAT-210 — La imagen pedida (la cola la hace después del turno), el primer rechazo (el pie) y la lista (el diario);
     // las vistas que llevó el prompt (el bot las marca entregadas si el turno termina bien) y si la foto era segura.
@@ -1455,9 +1452,7 @@ async function charlar({
     fotoSegura,
     ...(deQuien.deOtra ? { fotoDeOtra: true } : {}),
     ...(comoVio() ? { vision: comoVio() } : {}),
-    ...(fotoSegura && descripcionFoto && descripcionFoto.orden ? { fotoSeguraOrden: true } : {}),
-    // FEAT-172 — Quien aplica el tablero es el bot: vaciarlo acá es lo que lo frena.
-    tablero: contaminado ? { operaciones: [], sobrantes: 0 } : { operaciones: deTablero.operaciones, sobrantes: deTablero.sobrantes }
+    ...(fotoSegura && descripcionFoto && descripcionFoto.orden ? { fotoSeguraOrden: true } : {})
   };
 }
 
