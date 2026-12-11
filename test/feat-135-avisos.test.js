@@ -34,6 +34,12 @@ async function main() {
     temporales.push(dir);
     fs.mkdirSync(path.join(dir, '.claude'));
     fs.writeFileSync(path.join(dir, '.claude', 'antigravity.json'), JSON.stringify({ background_toasts: 'cuota' }));
+    const viejo = fs.mkdtempSync(path.join(os.tmpdir(), 'feat135-viejo-'));
+    temporales.push(viejo);
+    fs.mkdirSync(path.join(viejo, '.claude'));
+    fs.writeFileSync(path.join(viejo, '.claude', 'antigravity.json'), JSON.stringify({ effort: 'high', orquestacion_modo: 'yolo', fanout_statusline: false, fanout_control: true, background_toasts: 'fanout,cuota' }));
+    const c = loadConfig(viejo);
+    check('BE-192: una config con lo retirado se lee y conserva lo demás', JSON.stringify(c.backgroundToasts) === '["cuota"]' && c.effort === 'high', JSON.stringify(c.backgroundToasts));
     check('el proyecto lo fija', JSON.stringify(loadConfig(dir).backgroundToasts) === '["cuota"]');
     fs.writeFileSync(path.join(dir, '.claude', 'antigravity.json'), JSON.stringify({ background_toasts: 'cualquiera' }));
     check('un valor roto no apaga nada', loadConfig(dir).backgroundToasts.length >= 1 && loadConfig(dir).backgroundToasts.length <= TIPOS_AVISOS_FONDO.length);

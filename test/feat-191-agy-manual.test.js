@@ -249,7 +249,7 @@ async function main() {
     check('un valor inválido se rechaza', err && err.campo === 'general.agy_modo');
     check('leerGeneral lo devuelve', ajustesGeneral.leerGeneral({ agy_modo: 'manual' }).general.agy_modo === 'manual');
     const web = fuente('telegram-bridge/web/public/ui/ajustes-general.js');
-    check('la consola lo manda al guardar y tiene su tarjeta', /'orquestacion_modo', 'agy_modo'\]/.test(web) && /function TarjetaModoAgy/.test(web));
+    check('la consola lo manda al guardar y tiene su tarjeta', /'agy_auto_recoger', 'agy_modo'\]/.test(web) && /function TarjetaModoAgy/.test(web));
     const src = fuente('mcp-server/index.js');
     check('set_config: solo global', /`agy_modo` solo se guarda con scope "global"/.test(src));
   });
