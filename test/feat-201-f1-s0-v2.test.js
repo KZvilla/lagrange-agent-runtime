@@ -22,26 +22,28 @@ function registroFalso() {
 }
 
 const tarea = (extra = {}) => ({
-  id: 't-1', estado: 'en_curso', origen: 'terminal', sujeto: { tipo: 'agente', nombre: 'lagrange-reviewer' },
+  id: 't-1', estado: 'en_curso', origen: 'terminal', sujeto: { tipo: 'alma', clave: 'alya' },
   pedido: 'revisá', resultado: null, error: null, creada: '2026-11-17T09:00:00.000Z', iniciada: '2026-11-17T09:00:01.000Z',
   terminada: null, actividad: [], memoria: null, ...extra
 });
 
-// Las dos formas de bot.js: cierreDeCharla (alma) y cierreDeCast (agente).
+// La forma de `cierreDeCharla` (bot.js).
 const MEMORIA_ALMA = {
   recordo: 2, corrigio: 0, olvido: 1, archivo: 0, rechazos: 0,
   tablero: { propuestas: 1, notas: 0, rechazos: 0 },
   herramienta: { tipo: 'web', consulta: 'mareas', n: 3, fuentes: ['a.org', 'b.org'] },
   externo: ['foto'], bloqueado: true
 };
+
+// Un turno de un agente, de antes de 4.0.0: ya no se crean, pero siguen en el registro.
 const MEMORIA_AGENTE = { usada: true, recuperada: false, guardadas: 1, enCuarentena: 0, red: 'leer', herramientasRed: ['web_fetch'] };
 
 async function main() {
   const esq = await importar('telegram-bridge/web/v2/esquema.js');
   const prod = await importar('telegram-bridge/web/v2/productores.js');
-  const lect = await importar('telegram-bridge/web/v2/lecturas.js');
+
   const { crearAlmacenEventos } = await importar('telegram-bridge/web/v2/almacen-eventos.js');
-  const { crearNucleoWeb } = await importar('telegram-bridge/web/nucleo.js');
+
   const tareasMod = await importar('telegram-bridge/tareas.js');
   const contrato = esq.cargarContrato();
   const valida = (n, v) => esq.validar(contrato, n, v);
@@ -57,8 +59,8 @@ async function main() {
     const alma = prod.turnoDe(tarea({ sujeto: { tipo: 'alma', clave: 'alya' }, estado: 'ok', memoria: MEMORIA_ALMA }), { recorte: tareasMod.RECORTE });
     check('pie de un alma: valida', valida('turno', alma).length === 0, valida('turno', alma).join('; '));
     check('pie de un alma: conserva fuentes y tablero', alma.memoria.herramienta.fuentes.length === 2 && alma.memoria.tablero.propuestas === 1);
-    const agente = prod.turnoDe(tarea({ estado: 'ok', memoria: MEMORIA_AGENTE, actividad: [{ t: '2026-11-17T09:00:02.000Z', texto: 'leyendo' }] }), { recorte: tareasMod.RECORTE });
-    check('pie de un agente y actividad: valida', valida('turno', agente).length === 0, valida('turno', agente).join('; '));
+    const agente = prod.turnoDe(tarea({ sujeto: { tipo: 'agente', nombre: 'lagrange-reviewer' }, estado: 'ok', memoria: MEMORIA_AGENTE, actividad: [{ t: '2026-11-17T09:00:02.000Z', texto: 'leyendo' }] }), { recorte: tareasMod.RECORTE });
+    check('un turno viejo de un agente: valida', valida('turno', agente).length === 0, valida('turno', agente).join('; '));
     check('la actividad sale con { t, texto }', agente.actividad.length === 1 && agente.actividad[0].texto === 'leyendo');
     const sin = prod.turnoDe(tarea(), { recorte: tareasMod.RECORTE });
     check('sin actividad ni memoria: los campos no aparecen', !('actividad' in sin) && !('memoria' in sin) && valida('turno', sin).length === 0);
@@ -129,27 +131,9 @@ async function main() {
     p.cerrar();
   });
 
-  await group('F1 S0 · workspaces con el favorito de la terminal', async () => {
-    const llamados = [];
-    const favoritos = { 'web:local': '2', 'web:terminal': '1' };
-    const nucleo = crearNucleoWeb({
-      bot: {}, almas: {},
-      workspaces: () => [{ id: 1, displayName: 'Lagrange' }, { id: 2, name: 'Desktop' }],
-      ultimoWorkspace: (chat) => { llamados.push(chat); return favoritos[chat]; }
-    });
-    const rutas = lect.rutasLecturaV2({ nucleo, estadoDeCarriles: () => [], recorte: tareasMod.RECORTE, arranque: 'arr', chatTerminal: 'web:terminal' });
-    const ruta = rutas.find((r) => r.metodo === 'GET' && r.patron.test('/api/v2/workspaces'));
-    const v2 = ruta.fn({ p: [], url: new URL('http://x/api/v2/workspaces') });
-    check('el favorito es el del chat de la terminal', llamados.join() === 'web:terminal' && v2.workspaces[0].favorito && !v2.workspaces[1].favorito);
-    check('cada workspace valida', v2.workspaces.every((w) => valida('workspace', w).length === 0));
-    check('inválido: workspace sin favorito', valida('workspace', { id: '1', nombre: 'x' }).length > 0);
-    check('un chat ausente o que no es texto → 400', nucleo.workspaces({ chat: null }).codigo === 400 && nucleo.workspaces({ chat: 3 }).codigo === 400);
-  });
-
-  await group('F1 S0 · bot.js conecta los productores y el chat de la terminal', () => {
+  await group('F1 S0 · bot.js conecta los productores', () => {
     const bot = fs.readFileSync(path.join(RAIZ, 'telegram-bridge', 'bot.js'), 'utf8');
     check('productores con el diario de las almas', /diario: almasDiario, almas: almasDisponibles/.test(bot));
-    check('las lecturas reciben chatTerminal', /secretos: intermediarioV2,\s*chatTerminal: CHAT_WEB_TERMINAL/.test(bot));
   });
 
   process.exit(report() ? 0 : 1);

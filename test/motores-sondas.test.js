@@ -11,7 +11,7 @@ const os = require('node:os');
 const path = require('node:path');
 const cp = require('node:child_process');
 
-let agentesQueResuelven = ['lagrange-alma', 'lagrange-sonda', 'lagrange-sonda-control', 'lector'];
+let agentesQueResuelven = ['lagrange-alma', 'lagrange-sonda', 'lagrange-sonda-control'];
 cp.execFile = function (_bin, _args, _opts, cb) {
   const responder = typeof _opts === 'function' ? _opts : cb;
   setImmediate(() => responder(null, `${agentesQueResuelven.join('\n')}\n`, ''));
@@ -23,8 +23,6 @@ const sondas = require('../mcp-server/motores/sondas.js');
 const sa = require('../mcp-server/motores/sondas-antigravity.js');
 const motor = require('../mcp-server/motores/antigravity.js');
 const charla = require('../mcp-server/almas/charla.js');
-const cast = require('../mcp-server/agents/cast.js');
-const registro = require('../mcp-server/agents/registry.js');
 const semilla = require('../mcp-server/almas/semilla.js');
 
 const borrar = d => { try { fs.rmSync(d, { recursive: true, force: true, maxRetries: 20, retryDelay: 50 }); } catch {} };
@@ -209,7 +207,7 @@ async function main() {
       agentesQueResuelven = ['lagrange-alma'];
       const sinSonda = await ctx.correrAhora();
       check('si agy no resuelve el agente de sonda → A1 falla (--agent falla abierto)', sinSonda.entrada.sondas.A1.resultado === 'falla' && sinSonda.entrada.resultado === 'falla');
-      agentesQueResuelven = ['lagrange-alma', 'lagrange-sonda', 'lagrange-sonda-control', 'lector'];
+      agentesQueResuelven = ['lagrange-alma', 'lagrange-sonda', 'lagrange-sonda-control'];
     });
 
     await group('el preflight exige la vigencia y no espera las sondas (§4.1, §4.4)', async () => {
@@ -225,13 +223,6 @@ async function main() {
       check('con vigencia, charla corre', ok.ok && llamadas === 1);
       const lanza = await charla.charlar({ clave: 'alya', texto: 'hola', agyBin: 'agy', ejecutar, homeDir: home, env, contextoMotor: { leerSondas: async () => { throw new Error('disco'); } } });
       check('leerSondas que lanza → rechazo, no éxito', !lanza.ok && llamadas === 1);
-
-      const dirSkill = path.join(home, '.gemini', 'config', 'skills', 'revisor');
-      fs.mkdirSync(dirSkill, { recursive: true });
-      fs.writeFileSync(path.join(dirSkill, 'SKILL.md'), '---\nname: revisor\ndescription: d\nrisk: low\n---\n\nRevisá.\n');
-      registro.instalarAgente('lector', { skill: 'revisor' }, home);
-      const rc = await cast.castear({ cwd: home, agyBin: 'agy', ejecutar, homeDir: home, agent: 'lector', prompt: 'x', opciones: { memory: false }, contextoMotor });
-      check('un perfil declarado (lectura de agy) no pasa por la vigencia: el cast corre', rc.ok, JSON.stringify(rc.error));
     });
 
     await group('BE-151: un motor sin sondas en este proceso rechaza, no lee las de agy', async () => {
@@ -252,7 +243,7 @@ async function main() {
       const leer = (p) => fs.readFileSync(path.join(__dirname, '..', p), 'utf8');
       const bot = leer('telegram-bridge/bot.js');
       check('bot: el contexto del motor trae leerSondas y dispararSondas', /contextoMotorBot = \(\) => \(\{[\s\S]*?leerSondas:[\s\S]*?dispararSondas:/.test(bot));
-      check('bot: charla y cast reciben ese contexto', (bot.match(/contextoMotor: contextoMotorBot\(\)/g) || []).length >= 2);
+      check('bot: la charla recibe ese contexto', (bot.match(/contextoMotor: contextoMotorBot\(\)/g) || []).length >= 1);
       check('bot: dispara las sondas al arrancar si hace falta', /dispararSiHaceFalta\(\)/.test(bot));
       const cons = leer('mcp-server/almas/consolidar.js');
       check('consolidación: su contexto trae leerSondas', /leerSondas: \(motor, perfil\) => sondasDelProceso\(\)\.leerSondas\(motor, perfil\)/.test(cons));

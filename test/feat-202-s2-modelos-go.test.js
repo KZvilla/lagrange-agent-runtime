@@ -3,7 +3,7 @@
  *
  *   - una tabla local versionada (`MODELOS_GO`) es la única fuente: la leen el validador de roles, el catálogo, `armar`
  *     y el bucle de lectura; un modelo fuera de la tabla falla al cargar la config y en `armar`;
- *   - los perfiles van por modelo; ningún modelo de Go corre casts;
+ *   - los perfiles van por modelo;
  *   - el catálogo de Go solo informa disponibilidad (6 h de caché) y no frena si no se pudo leer;
  *   - `lectura: 'sondeado'` pide una sonda vigente, con huella; sin ella, el modelo vale como `declarado`.
  */
@@ -46,14 +46,11 @@ async function main() {
 
   await group('capacidades por modelo', async () => {
     const c = cap.capacidadesDe('opencode-go');
-    check('opencode-go va por tabla y no corre casts', c.modelos === 'tabla' && c.casts === false);
+    check('opencode-go va por tabla', c.modelos === 'tabla');
     check('los perfiles del motor: el mejor estado de la tabla', c.perfiles['sin-tools'] === 'verificado' && c.perfiles.lectura === 'verificado', JSON.stringify(c.perfiles));
     check('el motor exporta la misma referencia', go.perfiles === c.perfiles);
     check('perfilesDe con modelo', cap.perfilesDe('opencode-go', 'deepseek-v4.1-flash').edicion === 'sondeado' && Object.keys(cap.perfilesDe('opencode-go', 'kimi-k3')).length === 0);
     check('audit en glm-5.3: vale', cap.faltaParaRol('opencode-go', 'audit', 'glm-5.3') === null);
-    check('cast en Go: le falta casts', /casts/.test(cap.faltaParaRol('opencode-go', 'cast', 'deepseek-v4.1-flash') || ''));
-    check('deepseek tampoco corre casts', cap.faltaParaRol('deepseek', 'cast:x') !== null);
-    check('claude y antigravity, sí', cap.faltaParaRol('claude', 'cast') === null && cap.faltaParaRol('antigravity', 'cast:x') === null);
   });
 
   await group('validarRoles', async () => {
@@ -64,7 +61,6 @@ async function main() {
     check('glm-5.3 con esfuerzo: estricto rechaza', !v({ texto: { motor: 'opencode-go', modelo: 'glm-5.3', esfuerzo: 'high' } }).ok);
     const suave = v({ texto: { motor: 'opencode-go', modelo: 'glm-5.3', esfuerzo: 'high' } }, false);
     check('glm-5.3 con esfuerzo: al cargar, sin esfuerzo y con aviso', suave.ok && suave.roles.texto.esfuerzo === null && suave.avisos.length === 1);
-    check('cast en Go: rechazado', !v({ 'cast:x': { motor: 'opencode-go', modelo: 'glm-5.3' } }).ok);
     check('run en deepseek: sin edicion', /edicion/.test(v({ run: { motor: 'deepseek', modelo: 'deepseek-flash' } }).motivo || ''));
   });
 

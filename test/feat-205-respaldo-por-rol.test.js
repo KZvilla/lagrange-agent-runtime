@@ -3,10 +3,10 @@
  *
  *   - la herencia (`alma:<x>` → `alma` → global) con `hasOwnProperty`: un `null` propio corta;
  *   - cada camino de `conRespaldo` usa el destino del rol, y la tabla `DESTINOS_POR_CAMINO` coincide con el runtime;
- *   - las reglas de siempre no cambian (un rol fijo no cae, la lectura con hilo no cae, un cast que edita no cae);
+ *   - las reglas de siempre no cambian (un rol fijo no cae, la lectura con hilo no cae);
  *   - la validación estricta (escritura) y la tolerante (carga);
  *   - la vista (`respaldo` por rol y por sujeto, sin secretos), `POST /api/v2/motores/rol` con `respaldo`, las reglas
- *     generales `alma` y `cast` en la v2, el 409 de Ajustes y `set_config`;
+ *     general `alma` en la v2, el 409 de Ajustes y `set_config`;
  *   - los mensajes de cuota con una regla por rol.
  *
  * Nunca lanza agy, claude ni una API: los intentos son dobles.
@@ -106,8 +106,8 @@ function motoresFalsos(config, { home }) {
 async function rutasCon(config, home, extra = {}) {
   const { crearNucleoWeb } = await importar('telegram-bridge/web/nucleo.js');
   const nucleo = crearNucleoWeb({
-    bot: { almasDisponibles: () => [{ clave: 'ana', voz: 'Ana' }], agentesCasteables: () => [{ nombre: 'lector' }] },
-    almas: {}, workspaces: () => [], ultimoWorkspace: () => null, logs: () => ({}), sesiones: () => ({}),
+    bot: { almasDisponibles: () => [{ clave: 'ana', voz: 'Ana' }] },
+    almas: {}, logs: () => ({}), sesiones: () => ({}),
     motores: { ...motoresFalsos(config, { home }), ...extra },
     ajustes: {
       leer: () => ajustes.leerAjustes({ homeDir: home }),
@@ -119,7 +119,7 @@ async function rutasCon(config, home, extra = {}) {
   const mut = await importar('telegram-bridge/web/v2/mutaciones.js');
   const tareasMod = await importar('telegram-bridge/tareas.js');
   const lecturas = lect.rutasLecturaV2({ nucleo, estadoDeCarriles: () => [], recorte: tareasMod.RECORTE, arranque: 'arr' });
-  const mutaciones = mut.rutasMutacionV2({ nucleo, cola: {}, ctx: { chat: { id: 'web:terminal' } }, chatTerminal: 'web:terminal', registro: { obtener: () => null }, idem: null, almacen: { publicar: () => {} }, recorte: tareasMod.RECORTE });
+  const mutaciones = mut.rutasMutacionV2({ nucleo, cola: {}, ctx: { chat: { id: 'web:terminal' } }, registro: { obtener: () => null }, idem: null, almacen: { publicar: () => {} }, recorte: tareasMod.RECORTE });
   const llamar = async (metodo, ruta, cuerpo = {}) => {
     const r = [...lecturas, ...mutaciones].find((x) => x.metodo === metodo && x.patron.test(ruta));
     return r.fn({ p: [], cuerpo, url: new URL(`http://x${ruta}`) });
@@ -129,27 +129,27 @@ async function rutasCon(config, home, extra = {}) {
 
 async function main() {
   await group('herencia', () => {
-    const c = { fallbackAgy: 'deepseek', fallbackAgyRoles: { alma: 'opencode-go', 'alma:ana': 'claude@trabajo', cast: null } };
+    const c = { fallbackAgy: 'deepseek', fallbackAgyRoles: { alma: 'opencode-go', 'alma:ana': 'claude@trabajo', consolidar: null } };
     const d = (rol) => { const x = respaldo.destinoDeFallback(c, rol); return x ? (x.cuenta ? `claude@${x.cuenta}` : x.motor) : null; };
     check('propio gana', d('alma:ana') === 'claude@trabajo');
     check('sin propio, la regla general', d('alma:bea') === 'opencode-go');
-    check('sin regla, el global', d('consolidar:ana') === 'deepseek' && d('texto') === 'deepseek' && d('audit') === 'deepseek');
-    check('un null en la general corta el global (cast: null)', d('cast:lector') === null && d('cast') === null);
+    check('sin regla, el global', d('texto') === 'deepseek' && d('audit') === 'deepseek');
+    check('un null en la general corta el global (consolidar: null)', d('consolidar:ana') === null && d('consolidar') === null);
     check('origen: rol, hereda, global, ninguno', respaldo.resolverRespaldo(c, 'alma:ana').origen === 'rol'
       && respaldo.resolverRespaldo(c, 'alma:bea').origen === 'hereda' && respaldo.resolverRespaldo(c, 'alma:bea').desde === 'alma'
-      && respaldo.resolverRespaldo(c, 'texto').origen === 'global' && respaldo.resolverRespaldo(c, 'cast:lector').origen === 'hereda'
-      && respaldo.resolverRespaldo(c, 'cast').origen === 'rol' && respaldo.resolverRespaldo(c, 'cast').valor === null
+      && respaldo.resolverRespaldo(c, 'texto').origen === 'global' && respaldo.resolverRespaldo(c, 'consolidar:ana').origen === 'hereda'
+      && respaldo.resolverRespaldo(c, 'consolidar').origen === 'rol' && respaldo.resolverRespaldo(c, 'consolidar').valor === null
       && respaldo.resolverRespaldo({}, 'texto').origen === 'ninguno');
     check('sin rol: el global', d(null) === 'deepseek');
     // Regresión: sin la clave nueva, cada rol da lo mismo que 2.12.0 (el global).
     const sin = { fallbackAgy: 'opencode-go' };
-    const todos = [...Object.keys(ROLES_INTENCION), 'alma', 'alma:ana', 'consolidar', 'consolidar:ana', 'cast', 'cast:lector'];
+    const todos = [...Object.keys(ROLES_INTENCION), 'alma', 'alma:ana', 'consolidar', 'consolidar:ana'];
     check('sin fallback_agy_roles: todos resuelven al global', todos.every((r) => respaldo.destinoDeFallback(sin, r).motor === 'opencode-go'));
   });
 
   await group('un solo mapeo de rol a camino', () => {
     const casos = { texto: 'textos', audit: 'lectura', review: 'lectura', plan: 'lectura', alma: 'alma', 'alma:ana': 'alma',
-      consolidar: 'consolidar', 'consolidar:ana': 'consolidar', cast: 'cast', 'cast:lector': 'cast', research: null, run: null, imagen: null, voz: null };
+      consolidar: 'consolidar', 'consolidar:ana': 'consolidar', cast: null, 'cast:lector': null, research: null, run: null, imagen: null, voz: null };
     const malos = Object.entries(casos).filter(([r, c]) => roles.caminoDeRespaldo(r) !== c);
     check('caminoDeRespaldo', malos.length === 0, JSON.stringify(malos));
     check('cada camino está en CAMINOS', Object.keys(roles.DESTINOS_POR_CAMINO).every((c) => respaldo.CAMINOS[c]));
@@ -161,7 +161,6 @@ async function main() {
     check('lectura: audit → opencode-go (global deepseek)', await caeA('lectura', C({ audit: 'opencode-go' }, 'deepseek'), { rol: 'audit' }) === 'opencode-go');
     check('alma: alma:ana → deepseek (global opencode-go)', await caeA('alma', C({ 'alma:ana': 'deepseek' }, 'opencode-go'), { rol: 'alma:ana' }) === 'deepseek');
     check('consolidar: consolidar:ana → claude (global deepseek)', await caeA('consolidar', C({ 'consolidar:ana': 'claude@trabajo' }, 'deepseek'), { rol: 'consolidar:ana' }) === 'claude');
-    check('cast: cast:lector → claude por la general (sin global)', await caeA('cast', C({ cast: 'claude@trabajo' }), { rol: 'cast:lector' }) === 'claude');
     check('alma: null propio no cae aunque haya global', await caeA('alma', C({ 'alma:ana': null }, 'deepseek'), { rol: 'alma:ana' }) === 'agy');
   });
 
@@ -169,7 +168,7 @@ async function main() {
     // FEAT-206 — Con `antigravity`. Estos roles corren en agy: agy como destino es el mismo motor y no cae, que es
     // justo lo que dice `destinosPosibles`.
     const destinoDe = { claude: 'claude@trabajo', deepseek: 'deepseek', 'opencode-go': 'opencode-go', antigravity: 'antigravity' };
-    const rolDe = { textos: 'texto', lectura: 'audit', alma: 'alma:ana', consolidar: 'consolidar:ana', cast: 'cast:lector' };
+    const rolDe = { textos: 'texto', lectura: 'audit', alma: 'alma:ana', consolidar: 'consolidar:ana' };
     const malos = [];
     for (const [camino, rol] of Object.entries(rolDe)) {
       for (const motor of ['claude', 'deepseek', 'opencode-go', 'antigravity']) {
@@ -180,23 +179,22 @@ async function main() {
       }
     }
     check('cae si y solo si el motor está en destinosPosibles', malos.length === 0, malos.join(' | '));
-    check('antigravity está en los cinco caminos de la tabla', Object.values(roles.DESTINOS_POR_CAMINO).every((l) => l.includes('antigravity')));
+    check('antigravity está en todos los caminos de la tabla', Object.values(roles.DESTINOS_POR_CAMINO).every((l) => l.includes('antigravity')));
   });
 
   await group('las reglas que no cambian', async () => {
-    const C = { fallbackAgy: null, fallbackAgyRoles: { 'alma:ana': 'deepseek', audit: 'deepseek', 'cast:lector': 'claude@trabajo' }, motores: { cuentas: CUENTAS } };
+    const C = { fallbackAgy: null, fallbackAgyRoles: { 'alma:ana': 'deepseek', audit: 'deepseek' }, motores: { cuentas: CUENTAS } };
     const fija = { ...enAgy(), fijo: true };
     // FEAT-206 — Un rol fijo también cae a su respaldo.
     check('un rol fijo en agy con respaldo también cae', await caeA('alma', C, { rol: 'alma:ana', eleccion: fija }) === 'deepseek');
     check('la lectura con hilo retomado no cae', await caeA('lectura', C, { rol: 'audit', conversationId: 'h1' }) === 'agy');
-    check('un cast que no es de lectura no cae', await caeA('cast', C, { rol: 'cast:lector', permitido: false }) === 'agy');
   });
 
   await group('validación estricta', () => {
     const v = (rol, valor) => forma.validarRespaldoRol(rol, valor, ['trabajo', 'principal']).ok;
     check('audit con claude@: no', !v('audit', 'claude@trabajo'));
     check('audit con deepseek y opencode-go: sí', v('audit', 'deepseek') && v('audit', 'opencode-go'));
-    check('cast con deepseek: no; con claude@: sí', !v('cast:lector', 'deepseek') && v('cast', 'claude@trabajo'));
+    check('cast, retirado en 4.0.0: no, y lo dice', !v('cast:lector', 'claude@trabajo') && /se retiró en 4\.0\.0/.test(forma.validarRespaldoRol('cast', 'claude@trabajo', ['trabajo']).motivo));
     check('research, run, imagen y voz: no', ['research', 'run', 'imagen', 'voz'].every((r) => !v(r, 'deepseek') && !v(r, null)));
     check('una cuenta que no existe: no', !forma.validarRespaldoRol('texto', 'claude@fantasma', ['trabajo']).ok);
     check('principal: no, aunque esté declarada', !v('texto', 'claude@principal'));
@@ -224,7 +222,7 @@ async function main() {
       process.env.HOME = antes.HOME; process.env.USERPROFILE = antes.USERPROFILE;
     }
     check('se queda con las buenas', JSON.stringify(c.fallbackAgyRoles) === JSON.stringify({ texto: 'opencode-go', 'alma:ana': 'claude@trabajo' }), JSON.stringify(c.fallbackAgyRoles));
-    check('un aviso por cada ignorada (audit, cast, run)', c.avisos.filter((a) => /fallback_agy_roles/.test(a) && /ignora esa entrada/.test(a)).length === 3, JSON.stringify(c.avisos));
+    check('un aviso por cada ignorada (audit, run); cast, retirado, se ignora sin error', c.avisos.filter((a) => /fallback_agy_roles/.test(a) && /ignora esa entrada/.test(a)).length === 2, JSON.stringify(c.avisos));
     check('la del proyecto se ignora con un aviso', c.fallbackAgyRoles.texto === 'opencode-go' && c.avisos.some((a) => /fallback_agy_roles solo se lee de la configuración global/.test(a)));
     const vacia = loadConfig(fs.mkdtempSync(path.join(os.tmpdir(), 'feat205-v-')));
     check('sin la clave: {}', vacia.fallbackAgyRoles && Object.keys(vacia.fallbackAgyRoles).length === 0);
@@ -253,15 +251,14 @@ async function main() {
     const vc = (c, rol) => respaldo.respaldoParaVista(c, rol, motoresMod.elegir(c, rol));
     const enDs = { fallbackAgyRoles: { review: 'deepseek' }, motores: { cuentas: config.motores.cuentas, roles: { review: { motor: 'deepseek', modelo: 'deepseek-flash' } } } };
     check('review en deepseek con respaldo deepseek: mismo-motor', vc(enDs, 'review').nota === 'mismo-motor' && vc(enDs, 'review').aplica === false && vc(enDs, 'review').destino === 'deepseek');
-    const enClaude = { fallbackAgyRoles: { cast: 'claude@trabajo' }, motores: { cuentas: config.motores.cuentas, roles: { cast: { motor: 'claude', modelo: 'sonnet' } } } };
-    check('cast en claude con claude@trabajo: claude-a-claude', vc(enClaude, 'cast:lector').nota === 'claude-a-claude' && vc(enClaude, 'cast:lector').aplica === false);
-    check('cast en claude: admite antigravity y ninguna cuenta de claude', JSON.stringify(vc(enClaude, 'cast:lector').admite) === '["antigravity"]', JSON.stringify(vc(enClaude, 'cast:lector').admite));
+    const enClaude = { fallbackAgyRoles: { texto: 'claude@trabajo' }, motores: { cuentas: config.motores.cuentas, roles: { texto: { motor: 'claude', modelo: 'sonnet' } } } };
+    check('texto en claude con claude@trabajo: claude-a-claude', vc(enClaude, 'texto').nota === 'claude-a-claude' && vc(enClaude, 'texto').aplica === false);
+    check('texto en claude: ninguna cuenta de claude', !vc(enClaude, 'texto').admite.some((x) => /^claude/.test(x)) && vc(enClaude, 'texto').admite.includes('antigravity'), JSON.stringify(vc(enClaude, 'texto').admite));
     const goGo = { fallbackAgy: 'opencode-go', motores: { cuentas: {}, roles: { alma: { motor: 'opencode-go', modelo: 'deepseek-v4.1-flash' } } } };
     const vd = vc(goGo, 'alma:ana');
     check('alma en Go con el global en Go: el valor por defecto agy, antes que mismo-motor', vd.destino === 'antigravity' && vd.origen === 'defecto' && vd.nota === null, JSON.stringify(vd));
     const sinNada = { motores: { cuentas: {} } };
     check('sin respaldo elegido: sin destino, no aplica, sin nota', vc(sinNada, 'texto').destino === null && vc(sinNada, 'texto').aplica === false && vc(sinNada, 'texto').nota === null);
-    check('cast:lector: cast-solo-lectura, global claude@trabajo', v('cast:lector').nota === 'cast-solo-lectura' && v('cast:lector').destino === 'claude@trabajo');
     check('research: sin respaldo', v('research').aplica === false && v('research').admite.length === 0 && v('research').nota === null);
     const principal = { fallbackAgy: 'claude@principal', motores: { cuentas: { principal: { configDir: '/y' } } } };
     check('global claude@principal heredado: destino null', respaldo.respaldoParaVista(principal, 'texto', motoresMod.elegir(principal, 'texto')).destino === null);
@@ -278,7 +275,7 @@ async function main() {
     check('audit con null propio: el rechazo aconseja Roles', r.preflight && /en Roles/.test(r.res.error), r.res && r.res.error);
     const hilo = await respaldo.conRespaldo('lectura', { config: { fallbackAgy: null }, rol: 'audit', intentarAgy: async () => ({}), intentarSuplente: async () => ({}), estado: agotado(), modelo: MODELO, conversationId: 'h', log: silencio });
     check('hilo retomado sin regla: el de siempre', /para hilos nuevos/.test(hilo.res.error));
-    check('tieneReglaDeRespaldo: propia, heredada y ninguna', respaldo.tieneReglaDeRespaldo({ fallbackAgyRoles: { cast: null } }, 'cast:x')
+    check('tieneReglaDeRespaldo: propia, heredada y ninguna', respaldo.tieneReglaDeRespaldo({ fallbackAgyRoles: { alma: null } }, 'alma:x')
       && respaldo.tieneReglaDeRespaldo({ fallbackAgyRoles: { texto: 'deepseek' } }, 'texto') && !respaldo.tieneReglaDeRespaldo({ fallbackAgyRoles: {} }, 'texto'));
   });
 
@@ -299,10 +296,10 @@ async function main() {
     const { llamar } = await rutasCon(config, home);
     const solo = await llamar('POST', '/api/v2/motores/rol', { rol: 'audit', respaldo: 'opencode-go' });
     check('solo respaldo: se guarda sin tocar el rol', solo && solo.ok !== false && leer(home).fallback_agy_roles.audit === 'opencode-go' && !(leer(home).motores.roles || {}).audit, JSON.stringify(solo).slice(0, 200));
-    const nulo = await llamar('POST', '/api/v2/motores/rol', { rol: 'cast', respaldo: null });
-    check('null: «sin respaldo» en el archivo', nulo.ok !== false && leer(home).fallback_agy_roles.cast === null);
-    await llamar('POST', '/api/v2/motores/rol', { rol: 'cast', respaldo: 'heredar' });
-    check('heredar: borra la clave', !Object.prototype.hasOwnProperty.call(leer(home).fallback_agy_roles, 'cast'));
+    const nulo = await llamar('POST', '/api/v2/motores/rol', { rol: 'consolidar', respaldo: null });
+    check('null: «sin respaldo» en el archivo', nulo.ok !== false && leer(home).fallback_agy_roles.consolidar === null);
+    await llamar('POST', '/api/v2/motores/rol', { rol: 'consolidar', respaldo: 'heredar' });
+    check('heredar: borra la clave', !Object.prototype.hasOwnProperty.call(leer(home).fallback_agy_roles, 'consolidar'));
     const juntos = await llamar('POST', '/api/v2/motores/rol', { rol: 'alma', motor: 'deepseek', modelo: 'deepseek-flash', respaldo: 'claude@trabajo' });
     check('motor y respaldo juntos (y alma general desde la v2)', juntos.ok !== false && leer(home).motores.roles.alma.motor === 'deepseek' && leer(home).fallback_agy_roles.alma === 'claude@trabajo', JSON.stringify(juntos).slice(0, 200));
     const quitar = await llamar('POST', '/api/v2/motores/rol', { rol: 'alma', quitar: true, respaldo: 'opencode-go' });
@@ -315,25 +312,20 @@ async function main() {
     const vacio = await llamar('POST', '/api/v2/motores/rol', { rol: 'audit' });
     check('un cuerpo sin nada: 400', vacio.codigo === 400);
     const cast = await llamar('POST', '/api/v2/motores/rol', { rol: 'cast', motor: 'claude', modelo: 'sonnet' });
-    check('cast general desde la v2', cast.ok !== false && leer(home).motores.roles.cast.motor === 'claude', JSON.stringify(cast).slice(0, 200));
-    const { nucleo } = await rutasCon(config, home);
-    const v1 = await nucleo.guardarMotor({ rol: 'alma', motor: 'deepseek', modelo: 'deepseek-flash' });
-    check('la consola vieja sigue sin editar alma general (404)', v1.codigo === 404);
-    const v1r = await nucleo.guardarMotor({ rol: 'alma:ana', respaldo: 'deepseek' });
-    check('la consola vieja no guarda respaldo', v1r.codigo === 400 && !Object.prototype.hasOwnProperty.call(leer(home).fallback_agy_roles, 'alma:ana'));
+    check('cast, retirado: 400 con campo rol, sin escribir', cast.codigo === 400 && cast.campo === 'rol' && /se retiró en 4\.0\.0/.test(cast.error) && fs.readFileSync(archivo(home), 'utf8') === antes, JSON.stringify(cast).slice(0, 200));
     removeFixture(home);
   });
 
   await group('GET /api/v2/motores: generales y respaldo', async () => {
-    const config = { fallbackAgy: 'opencode-go', fallbackAgyRoles: { cast: null }, motores: { cuentas: CUENTAS, roles: {} } };
+    const config = { fallbackAgy: 'opencode-go', fallbackAgyRoles: { consolidar: null }, motores: { cuentas: CUENTAS, roles: {} } };
     const home = homeNuevo({});
     const { llamar } = await rutasCon(config, home);
     const v = await llamar('GET', '/api/v2/motores');
     const fila = (rol) => v.roles.find((r) => r.rol === rol);
-    check('alma y cast en roles, con admiten', fila('alma') && fila('cast') && fila('consolidar') && Array.isArray(fila('alma').admiten) && fila('cast').admiten.length > 0);
-    check('cast general: «Ninguno» propio (origen rol, destino null)', fila('cast').respaldo.origen === 'rol' && fila('cast').respaldo.destino === null);
-    const s = v.sujetos.find((x) => x.rol === 'cast:lector');
-    check('el sujeto cast:lector hereda el null de cast', s && s.respaldo && s.respaldo.origen === 'hereda' && s.respaldo.desde === 'cast' && s.respaldo.destino === null, JSON.stringify(s && s.respaldo));
+    check('alma y consolidar en roles, con admiten; cast no', fila('alma') && !fila('cast') && fila('consolidar') && Array.isArray(fila('alma').admiten) && fila('alma').admiten.length > 0);
+    check('consolidar general: «Ninguno» propio (origen rol, destino null)', fila('consolidar').respaldo.origen === 'rol' && fila('consolidar').respaldo.destino === null);
+    const s = v.sujetos.find((x) => x.rol === 'consolidar:ana');
+    check('el sujeto consolidar:ana hereda el null de consolidar', s && s.respaldo && s.respaldo.origen === 'hereda' && s.respaldo.desde === 'consolidar' && s.respaldo.destino === null, JSON.stringify(s && s.respaldo));
     const texto = JSON.stringify(v);
     check('sin configDir ni rutas', !/configDir|\/tmp\/trabajo/.test(texto));
     check('respaldo global igual que antes', v.respaldo.destino === 'opencode-go');
@@ -379,7 +371,7 @@ async function main() {
   // F5 — La vista de motores anuncia el destino que rige para cada rol con la ventana de cuota abierta.
   await group('F5 — el fallback de cada sujeto sale de su rol', async () => {
     const home = homeNuevo({});
-    const config = { fallbackAgy: 'deepseek', defaultModel: MODELO, fallbackAgyRoles: { 'alma:ana': 'claude@trabajo', 'cast:lector': null }, motores: { cuentas: CUENTAS, roles: {} } };
+    const config = { fallbackAgy: 'deepseek', defaultModel: MODELO, fallbackAgyRoles: { 'alma:ana': 'claude@trabajo', alma: null }, motores: { cuentas: CUENTAS, roles: {} } };
     const estado = agotado();
     const fallbackVigente = (c, rol) => respaldo.fallbackVigente(c, motoresMod.elegir(c, rol), estado, Date.now(), rol);
     const { nucleo } = await rutasCon(config, home, { fallbackVigente });
@@ -387,7 +379,6 @@ async function main() {
     const s = (rol) => (v.sujetos || []).find((x) => x.rol === rol);
     check('alma:ana: su regla propia (claude@trabajo), no el global', s('alma:ana') && s('alma:ana').fallback && s('alma:ana').fallback.motor === 'claude' && s('alma:ana').fallback.cuenta === 'trabajo', JSON.stringify(s('alma:ana') && s('alma:ana').fallback));
     check('consolidar:ana: sin regla propia, el global (deepseek)', s('consolidar:ana') && s('consolidar:ana').fallback && s('consolidar:ana').fallback.motor === 'deepseek', JSON.stringify(s('consolidar:ana') && s('consolidar:ana').fallback));
-    check('cast:lector: un null propio, sin fallback anunciado', s('cast:lector') && s('cast:lector').fallback === null, JSON.stringify(s('cast:lector') && s('cast:lector').fallback));
     removeFixture(home);
   });
 

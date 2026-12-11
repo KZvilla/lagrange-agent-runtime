@@ -82,7 +82,7 @@ function herramientaDe(h, tipos = TIPOS_HERRAMIENTA) {
 }
 
 /**
- * El pie de memoria de `cierreDeCharla` y `cierreDeCast` (bot.js), solo con los
+ * El pie de memoria de `cierreDeCharla` (bot.js) y el de los turnos viejos de agentes, solo con los
  * campos y tipos del esquema: lo que no encaja se descarta, no se reenvía.
  */
 export function memoriaDe(m) {

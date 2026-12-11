@@ -194,7 +194,7 @@ async function main() {
     const mut = await importar('telegram-bridge/web/v2/mutaciones.js');
     const tareasMod = await importar('telegram-bridge/tareas.js');
     const lecturas = lect.rutasLecturaV2({ nucleo, estadoDeCarriles: () => [], recorte: tareasMod.RECORTE, arranque: 'arr' });
-    const mutaciones = mut.rutasMutacionV2({ nucleo, cola: {}, ctx: { chat: { id: 'web:terminal' } }, chatTerminal: 'web:terminal', registro: { obtener: () => null }, idem: null, almacen: { publicar: () => {} }, recorte: tareasMod.RECORTE });
+    const mutaciones = mut.rutasMutacionV2({ nucleo, cola: {}, ctx: { chat: { id: 'web:terminal' } }, registro: { obtener: () => null }, idem: null, almacen: { publicar: () => {} }, recorte: tareasMod.RECORTE });
     const llamar = async (rutas, metodo, ruta, cuerpo = {}) => {
       const r = rutas.find((x) => x.metodo === metodo && x.patron.test(ruta.split('?')[0]));
       return r.fn({ p: [], cuerpo, url: new URL(`http://x${ruta}`) });
@@ -220,7 +220,7 @@ async function main() {
     check('una ventana conserva sus campos y nada más', ventanas.ventanas[0].percent === 40 && ventanas.ventanas[0].duracionMs === 604800000 && !('cuenta' in ventanas.ventanas[0]));
     const saldo = proyeccion.cupoV2({ ok: true, tipo: 'saldo', saldo: '4.20', moneda: 'USD', disponible: true });
     check('el saldo de deepseek', saldo.tipo === 'saldo' && saldo.saldo === '4.20' && saldo.moneda === 'USD');
-    const error = await mut.rutasMutacionV2({ nucleo: { guardarMotor: async () => ({ codigo: 400, ok: false, error: 'rol inválido' }) }, cola: {}, ctx: {}, chatTerminal: 'web:terminal', registro: {}, idem: null, almacen: { publicar: () => {} }, recorte: tareasMod.RECORTE })
+    const error = await mut.rutasMutacionV2({ nucleo: { guardarMotor: async () => ({ codigo: 400, ok: false, error: 'rol inválido' }) }, cola: {}, ctx: {}, registro: {}, idem: null, almacen: { publicar: () => {} }, recorte: tareasMod.RECORTE })
       .find((x) => x.metodo === 'POST' && x.patron.test('/api/v2/motores/rol')).fn({ p: [], cuerpo: {} });
     check('un rechazo de guardarRol pasa tal cual', error.codigo === 400 && error.error === 'rol inválido');
   });

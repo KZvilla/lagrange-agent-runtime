@@ -6,7 +6,7 @@
  * que importa:
  *   - `fallback_agy: "opencode-go"` se acepta en config, set_config y Ajustes;
  *   - textos, almas y consolidación caen a Go con su único modelo, sin tools;
- *   - las tools de lectura y los casts no tienen fallback a Go;
+ *   - las tools que escriben no tienen fallback a Go;
  *   - la consolidación con el rol en Go corre aislada y, si Go no sale, cae una
  *     vez a agy (como los turnos de FEAT-173).
  */
@@ -90,7 +90,6 @@ async function main() {
     for (const [tipo, p] of Object.entries(fb.PERFIL_OPENCODE_GO)) {
       check(`PERFIL_OPENCODE_GO.${tipo}: el modelo de Go con un nivel que admite`, niveles.modeloBloqueado('opencode-go', p.modelo) === null && niveles.nivelesPara('opencode-go', p.modelo).niveles.includes(p.esfuerzo));
     }
-    check('PERFIL_OPENCODE_GO sin cast', !('cast' in fb.PERFIL_OPENCODE_GO));
     const idx = fs.readFileSync(path.join(MCP, 'index.js'), 'utf8');
     // FEAT-206 — El patrón suma antigravity; los dos campos (fallback_agy y fallback_agy_roles) lo usan.
     check('set_config acepta "opencode-go" (schema, los dos campos)', (idx.match(/pattern: '\^\(claude@\[a-z0-9\]\[a-z0-9-\]\{0,31\}\|deepseek\|opencode-go\|antigravity\)\$'/g) || []).length === 2);
@@ -121,12 +120,11 @@ async function main() {
     check('generarConDeepseek mantiene su firma y su texto', !ds.ok && /el motor deepseek no está disponible/.test(ds.error));
   });
 
-  await group('lectura a Go (FEAT-176); casts no', async () => {
+  await group('lectura a Go (FEAT-176)', async () => {
     const agy = agyCon({ success: false, error: CUOTA });
     const pedidos = [];
     const r = await fb.conFallbackLectura({ config: CONFIG_GO, intentarAgy: agy.fn, intentarSuplente: async (motor) => { pedidos.push(motor); return { ok: true }; }, estado: estadoFalso(), log: silencio });
     check('agy_audit/review/plan: agy sin cuota → Go', r.via === 'opencode-go' && agy.llamadas === 1 && pedidos.join() === 'opencode-go', JSON.stringify(r));
-    check('cast → sin-destino-capaz', fb.eleccionDeRespaldo(CONFIG_GO, { motor: antigravity, fijo: false }, 'cast').no === 'sin-destino-capaz');
   });
 
   // BE-155 — Lo que la auditoría de Go encontró en FEAT-175.

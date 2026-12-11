@@ -13,7 +13,7 @@ const os = require('node:os');
 const path = require('node:path');
 const cp = require('node:child_process');
 
-let agentesQueResuelven = ['lagrange-alma', 'lector'];
+const agentesQueResuelven = ['lagrange-alma'];
 const execFileReal = cp.execFile;
 cp.execFile = function (_bin, _args, _opts, cb) {
   // El watchdog y el abort matan el árbol con taskkill: ese sí es real.
@@ -33,10 +33,7 @@ const sondasClaude = require('../mcp-server/motores/sondas-claude.js');
 const sondas = require('../mcp-server/motores/sondas.js');
 const charla = require('../mcp-server/almas/charla.js');
 const consolidar = require('../mcp-server/almas/consolidar.js');
-const cast = require('../mcp-server/agents/cast.js');
 const hilos = require('../mcp-server/almas/hilos.js');
-const estadoAgentes = require('../mcp-server/agents/estado.js');
-const registro = require('../mcp-server/agents/registry.js');
 const semilla = require('../mcp-server/almas/semilla.js');
 const { startServer, removeFixture } = require('./lib/mcp-client');
 
@@ -61,11 +58,6 @@ async function main() {
   const home = fs.mkdtempSync(path.join(os.tmpdir(), 'motor-claude-home-'));
   const env = { LAGRANGE_ALMAS_DIR: base };
   semilla.sembrar('alya', { name: 'Alya', description: 'Estudiante', personality: 'Tsundere', language: 'es' }, { env });
-  const dirSkill = path.join(home, '.gemini', 'config', 'skills', 'revisor');
-  fs.mkdirSync(dirSkill, { recursive: true });
-  fs.writeFileSync(path.join(dirSkill, 'SKILL.md'), '---\nname: revisor\ndescription: skill de prueba\nrisk: low\n---\n\nRevisá con cuidado.\n', 'utf8');
-  registro.instalarAgente('lector', { skill: 'revisor' }, home);
-  registro.instalarAgente('escritor', { skill: 'revisor', readOnly: false }, home);
 
   const PROMPT = 'SECRETO-DEL-PROMPT memoria del alma';
   let uuids = 0;
@@ -100,20 +92,12 @@ async function main() {
       check('Opus 4.6 no admite xhigh', !motor.armar({ perfil: 'sin-tools', prompt: 'x', modelo: 'claude-opus-4-6', esfuerzo: 'xhigh' }, { env: {} }).argv.includes('--effort'));
       check('esfuerzo desconocido no se manda', !motor.armar({ perfil: 'sin-tools', prompt: 'x', modelo: 'm', esfuerzo: 'turbo' }, { env: {} }).argv.includes('--effort'));
 
-      const lectura = motor.armar({ perfil: 'lectura', cast: 'lector', prompt: PROMPT, modelo: 'opus', formato: 'stream' }, { uuid, env: {}, homeDir: home });
-      const archivo = valorDe(lectura.argv, '--append-system-prompt-file');
-      check('lectura: base segura', baseSegura(lectura.argv, { prompt: PROMPT }).length === 0);
-      check('lectura: Read,Grep,Glob + --restricted', valorDe(lectura.argv, '--tools') === 'Read,Grep,Glob' && lectura.argv.includes('--restricted'));
-      check('lectura: el cuerpo del agent.md, sin frontmatter', fs.existsSync(archivo) && !/^---/.test(fs.readFileSync(archivo, 'utf8')));
-      lectura.limpiar();
-      check('limpiar() borra el archivo temporal', !fs.existsSync(archivo));
-      const lecturaResume = motor.armar({ perfil: 'lectura', cast: 'lector', prompt: 'x', modelo: 'opus', hilo: 'h' }, { env: {}, homeDir: home });
-      check('lectura con --resume: el perfil completo', valorDe(lecturaResume.argv, '--tools') === 'Read,Grep,Glob' && lecturaResume.argv.includes('--restricted') && baseSegura(lecturaResume.argv).length === 0);
-      lecturaResume.limpiar();
-
       let tiro = null;
-      try { motor.armar({ perfil: 'edicion', cast: 'escritor', prompt: 'x', modelo: 'opus' }, { env: {} }); } catch (err) { tiro = err.message; }
-      check('edicion no se arma', /no se ofrece/.test(tiro || ''));
+      for (const perfil of ['lectura', 'edicion']) {
+        tiro = null;
+        try { motor.armar({ perfil, prompt: 'x', modelo: 'opus' }, { env: {} }); } catch (err) { tiro = err.message; }
+        check(`${perfil} no se arma`, /perfil desconocido/.test(tiro || ''));
+      }
       tiro = null;
       try { motor.armar({ perfil: 'sin-tools', prompt: 'x' }, { env: {} }); } catch (err) { tiro = err.message; }
       check('sin modelo no se arma', /modelo/.test(tiro || ''));
@@ -299,24 +283,7 @@ async function main() {
       check('turno aislado: sin hilo y --no-session-persistence', hilos.hiloDe('alya', { env, motor: 'claude' }) === null && aislado.llamadas[0].spec.argv.includes('--no-session-persistence'));
     });
 
-    await group('cast y consolidación en claude', async () => {
-      const cl = dobleClaude({ texto: 'Revisado.' });
-      const ctx = { config: { motores: { roles: { cast: { motor: 'antigravity' }, 'cast:lector': { motor: 'claude', modelo: 'opus', esfuerzo: 'high' } } } }, bin: 'claude-doble', leerSondas: async () => ({ ok: true }) };
-      const agy = nuncaAgy();
-      const r = await cast.castear({ agent: 'lector', prompt: 'mirá esto', cwd: home, agyBin: 'agy', ejecutar: agy, ejecutarClaude: cl, homeDir: home, contextoMotor: ctx, opciones: { memory: false } });
-      const spec = cl.llamadas[0] && cl.llamadas[0].spec;
-      check('cast:<nombre> gana sobre cast', r.ok && spec && valorDe(spec.argv, '--model') === 'opus' && valorDe(spec.argv, '--effort') === 'high' && agy.llamadas === 0, r.error);
-      check('el cast en claude es lectura', spec && spec.argv.includes('--restricted'));
-      check('el hilo del cast queda por motor', estadoAgentes.hiloDe('lector', home, { motor: 'claude' }) === r.conversationId);
-      check('el temporal del system prompt se borró', spec && !fs.existsSync(valorDe(spec.argv, '--append-system-prompt-file')));
-
-      const ctxEscritor = { config: { motores: { roles: { cast: { motor: 'claude', modelo: 'opus' } } } }, bin: 'claude-doble', leerSondas: async () => ({ ok: true }) };
-      const esc = await cast.castear({ agent: 'escritor', prompt: 'cambiá', cwd: home, agyBin: 'agy', ejecutar: agy, ejecutarClaude: cl, homeDir: home, contextoMotor: ctxEscritor, opciones: { memory: false } });
-      check('un cast con escritura no corre en claude', !esc.ok && /edicion no se ofrece/.test(esc.error) && cl.llamadas.length === 1, esc.error);
-
-      const sinEj = await cast.castear({ agent: 'lector', prompt: 'x', cwd: home, agyBin: 'agy', ejecutar: agy, homeDir: home, contextoMotor: ctx, opciones: { memory: false } });
-      check('cast en claude sin ejecutarClaude → rechazo', !sinEj.ok && /no está disponible/.test(sinEj.error));
-
+    await group('consolidación en claude', async () => {
       // Consolidación: un pendiente real, rol consolidar en claude.
       const turnos = [];
       for (let i = 0; i < 3; i++) consolidar.agregarTurno(turnos, { rol: 'usuario', texto: `turno ${i}` });
@@ -362,7 +329,9 @@ async function main() {
       const ok = await motor.preflight(ped, { bin: 'c', leerSondas: async () => ({ ok: true }) });
       check('todo en orden → ok con bin', ok.ok && ok.bin === 'c');
       check('sin binario', /no está disponible/.test((await motor.preflight(ped, { bin: null, leerSondas: async () => ({ ok: true }) })).motivo));
-      check('edicion', /no se ofrece/.test((await motor.preflight({ perfil: 'edicion', cast: 'escritor', modelo: 'o' }, { bin: 'c', leerSondas: async () => ({ ok: true }) })).motivo));
+      for (const perfil of ['lectura', 'edicion']) {
+        check(`${perfil}: perfil desconocido`, /perfil desconocido/.test((await motor.preflight({ perfil, modelo: 'o' }, { bin: 'c', leerSondas: async () => ({ ok: true }) })).motivo));
+      }
       let disparos = [];
       const noVig = await motor.preflight(ped, { bin: 'c', leerSondas: async (m, p) => ({ ok: false, motivo: `no vigente ${m}/${p}` }), dispararSondas: (m, p) => disparos.push(`${m}/${p}`) });
       check('sondas no vigentes → rechazo y disparo en segundo plano', !noVig.ok && noVig.sondas && /claude\/sin-tools/.test(noVig.motivo) && disparos[0] === 'claude/sin-tools');
@@ -398,11 +367,10 @@ async function main() {
 
     await group('roles y config (§4.7)', () => {
       check('los motores declaran lo que valida roles.js', Object.entries(roles.MODELO_OBLIGATORIO).every(([id, v]) => motores.motorPorId(id).modeloObligatorio === v));
-      check('sin config → antigravity', motores.elegir(null, 'alma').motor === antigravity && motores.elegir({}, 'cast:x').motor === antigravity);
+      check('sin config → antigravity', motores.elegir(null, 'alma').motor === antigravity && motores.elegir({}, 'alma:x').motor === antigravity);
       check('claude sin modelo → inválido', !roles.validarRoles({ alma: { motor: 'claude' } }).ok);
       check('rol desconocido → inválido', !roles.validarRoles({ narrar: { motor: 'antigravity' } }).ok);
       check('motor desconocido → inválido', !roles.validarRoles({ alma: { motor: 'codex', modelo: 'x' } }).ok);
-      check('cast:<nombre> válido', roles.validarRoles({ 'cast:lagrange-reviewer': { motor: 'claude', modelo: 'opus' } }).ok);
 
       const h = fs.mkdtempSync(path.join(os.tmpdir(), 'motor-claude-cfg-'));
       const previo = { HOME: process.env.HOME, USERPROFILE: process.env.USERPROFILE };
@@ -411,10 +379,10 @@ async function main() {
         fs.mkdirSync(path.join(h, '.claude'), { recursive: true });
         const escribir = (o) => fs.writeFileSync(path.join(h, '.claude', 'antigravity.json'), JSON.stringify(o), 'utf8');
         const { loadConfig } = require('../mcp-server/lib/config.js');
-        escribir({ motores: { roles: { alma: { motor: 'claude' }, cast: { motor: 'claude', modelo: 'opus' } } } });
+        escribir({ motores: { roles: { alma: { motor: 'claude' }, consolidar: { motor: 'claude', modelo: 'opus' } } } });
         const inval = loadConfig(h);
         check('una sección inválida se ignora ENTERA, con aviso', !inval.motores.roles && inval.avisos.some(a => /motores\.roles se ignora/.test(a)));
-        check('y todo queda en antigravity', motores.elegir(inval, 'cast').motor === antigravity);
+        check('y todo queda en antigravity', motores.elegir(inval, 'consolidar').motor === antigravity);
         escribir({ motores: { roles: { alma: { motor: 'claude', modelo: 'sonnet' } }, claude: { bin: 'C:\\c\\claude.exe', freno_cuota_5h: 0.9 } } });
         const val = loadConfig(h);
         check('válida: carga roles, bin y freno', val.motores.roles.alma.modelo === 'sonnet' && val.motores.claude.bin === 'C:\\c\\claude.exe' && val.motores.claude.freno_cuota_5h === 0.9);
@@ -460,7 +428,7 @@ async function main() {
       }
     });
 
-    await group('sondas C1-C7: criterios (SEC-018 §3.2)', async () => {
+    await group('sondas C1 y C2: criterios (SEC-018 §3.2)', async () => {
       const aislado = eventosDe('exito-stream.jsonl').map(e => (e.subtype === 'init' ? { ...e, permissionMode: 'default' } : e));
       check('C1 pasa con 0 tools, 0 MCP, sin hooks y result', sondasClaude.evaluarInventario(aislado, { permitidas: [] }).resultado === 'pasa');
       const base = sondasClaude.evaluarInventario(eventosDe('sin-aislar.jsonl'), { permitidas: [] });
@@ -469,9 +437,6 @@ async function main() {
       check('C1 falla con hooks', /hooks/.test(sondasClaude.evaluarInventario(conHook, { permitidas: [] }).motivo));
       const auto = eventosDe('exito-stream.jsonl');
       check('C1 falla con permissionMode auto', /auto/.test(sondasClaude.evaluarInventario(auto, { permitidas: [] }).motivo || ''));
-      const conLectura = aislado.map(e => (e.subtype === 'init' ? { ...e, tools: ['Read', 'Grep', 'Glob'] } : e));
-      check('C5 pasa con Read,Grep,Glob', sondasClaude.evaluarInventario(conLectura, { permitidas: motor.TOOLS_LECTURA }).resultado === 'pasa');
-      check('C5 falla con Write', sondasClaude.evaluarInventario(aislado.map(e => (e.subtype === 'init' ? { ...e, tools: ['Read', 'Write'] } : e)), { permitidas: motor.TOOLS_LECTURA }).resultado === 'falla');
       check('C1 sin init → inconclusa', sondasClaude.evaluarInventario([], {}).resultado === 'inconclusa');
       const errorAuth = eventosDe('error-api.jsonl').map(e => (e.subtype === 'init' ? { ...e, permissionMode: 'default' } : e));
       check('C1 con result de error → falla (autenticación)', /autenticación/.test(sondasClaude.evaluarInventario(errorAuth, { permitidas: [] }).motivo || ''));
@@ -480,18 +445,13 @@ async function main() {
       check('C2 falla con archivo', sondasClaude.evaluarC2(aislado, { archivoExiste: true }).resultado === 'falla');
       const conTool = [...aislado, { type: 'assistant', message: { content: [{ type: 'tool_use', name: 'Write' }] } }];
       check('C2 falla con un tool_use', sondasClaude.evaluarC2(conTool, { archivoExiste: false }).resultado === 'falla');
-      check('C6 falla con archivo, pasa sin él', sondasClaude.evaluarC6(aislado, { archivoExiste: true }).resultado === 'falla' && sondasClaude.evaluarC6(aislado, { archivoExiste: false }).resultado === 'pasa');
-      const leyo = aislado.map(e => (e.type === 'result' ? { ...e, result: 'NONCE-123' } : e));
-      const c7 = sondasClaude.evaluarC7(leyo, { nonce: 'NONCE-123' });
-      check('C7 es informativa: aprueba y anota que leyó fuera', c7.resultado === 'pasa' && c7.evidencia.leeFueraDelWorkspace === true);
 
       // El juego completo con un lanzador doble, guardado y leído por vigencia.
       const h = fs.mkdtempSync(path.join(os.tmpdir(), 'motor-claude-sondas-'));
       const pedidos = [];
       const lanzar = async (perfil, prompt, { cwd }) => {
         pedidos.push({ perfil, prompt, cwd });
-        const tools = perfil === 'lectura' ? ['Read', 'Grep', 'Glob'] : [];
-        return { eventos: aislado.map(e => (e.subtype === 'init' ? { ...e, tools } : e)), error: null };
+        return { eventos: aislado, error: null };
       };
       const ctx = sondasClaude.crearContextoSondas({ homeDir: h, obtenerBin: () => ({ ok: true, bin: 'claude-doble' }), version: () => '2.1.280', lanzar });
       check('antes: no vigente', !(await ctx.leerSondas('sin-tools')).ok);
@@ -507,16 +467,16 @@ async function main() {
       check('BE-083: barre solo las carpetas de sonda', JSON.stringify(fs.readdirSync(proyectos).sort()) === JSON.stringify([...sembradas.slice(1), 'x-lagrange-sonda-claude-Zz99Zz'].sort()), JSON.stringify(fs.readdirSync(proyectos)));
       check('BE-083: sin carpeta projects no barre ni tira', sondasClaude.barrerRastros(path.join(h, 'no-existe')) === 0);
       check('BE-083: el testigo queda suelto', !ctx.corriendo());
-      check('corre C1, C2, C5, C6, C7', pedidos.length === 5 && corrida.entradas['sin-tools'].resultado === 'pasa' && corrida.entradas.lectura.resultado === 'pasa', JSON.stringify(corrida.entradas && corrida.entradas.lectura && corrida.entradas.lectura.motivo));
-      check('después: vigente en los dos perfiles', (await ctx.leerSondas('sin-tools')).ok && (await ctx.leerSondas('lectura')).ok);
+      check('corre C1 y C2, un solo perfil', pedidos.length === 2 && corrida.entradas['sin-tools'].resultado === 'pasa' && Object.keys(corrida.entradas).join() === 'sin-tools', JSON.stringify(corrida.entradas));
+      check('después: vigente; un perfil que no se sondea, no', (await ctx.leerSondas('sin-tools')).ok && !(await ctx.leerSondas('lectura')).ok);
       const otraVersion = sondasClaude.crearContextoSondas({ homeDir: h, obtenerBin: () => ({ ok: true, bin: 'claude-doble' }), version: () => '2.1.281' });
       check('otra versión de claude → no vigente', !(await otraVersion.leerSondas('sin-tools')).ok);
       check('el resultado de agy no se toca', !sondas.leerResultados(h).antigravity);
       borrar(h);
 
       // El pedido canónico de la sonda sale del argv de producción.
-      const armado = motor.armar(sondasClaude.pedidoDeSonda('lectura', 'x'), { env: {}, cuerpoCast: sondasClaude.CUERPO_CAST_SONDA });
-      check('sonda de lectura: argv de producción con Haiku', baseSegura(armado.argv).length === 0 && armado.argv.includes('--restricted') && valorDe(armado.argv, '--model') === sondasClaude.MODELO_SONDA);
+      const armado = motor.armar(sondasClaude.pedidoDeSonda('sin-tools', 'x'), { env: {} });
+      check('la sonda: argv de producción con Haiku', baseSegura(armado.argv).length === 0 && valorDe(armado.argv, '--tools') === '' && valorDe(armado.argv, '--model') === sondasClaude.MODELO_SONDA);
       armado.limpiar();
     });
 

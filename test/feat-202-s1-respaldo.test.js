@@ -34,7 +34,7 @@ async function main() {
     recorrer(path.join(RAIZ, 'mcp-server'));
     recorrer(path.join(RAIZ, 'telegram-bridge'));
     check('el código del plugin ya no carga lib/fallback-agy.js', usos.length === 0, usos.join(', '));
-    const llamadores = ['mcp-server/index.js', 'mcp-server/almas/charla.js', 'mcp-server/almas/consolidar.js', 'mcp-server/agents/cast.js']
+    const llamadores = ['mcp-server/index.js', 'mcp-server/almas/charla.js', 'mcp-server/almas/consolidar.js']
       .map((r) => [r, fs.readFileSync(path.join(RAIZ, r), 'utf8')]);
     const directos = llamadores.filter(([, s]) => /\.(conFallback|conFallbackLectura|conFallbackDeRol)\(/.test(s)).map(([r]) => r);
     check('los llamadores entran por conRespaldo', directos.length === 0, directos.join(', '));
@@ -48,25 +48,26 @@ async function main() {
       await respaldo.conRespaldo('lectura', { modelo: 'm' });
       await respaldo.conRespaldo('alma', { eleccion: agy });
       await respaldo.conRespaldo('consolidar', { eleccion: agy });
-      await respaldo.conRespaldo('cast', { eleccion: agy, permitido: true });
       const caminos = llamadas.map((l) => l.n).join();
-      check('textos, lectura, alma, consolidar, cast', caminos === 'conFallback,conFallbackLectura,conFallbackDeRol,conFallbackDeRol,conFallbackDeRol', caminos);
-      check('los de rol reciben su tipo', llamadas.slice(2).map((l) => l.args[0].tipo).join() === 'alma,consolidar,cast');
-      check('las opciones pasan tal cual', llamadas[0].args[0].prompt === 'x' && llamadas[1].args[0].modelo === 'm' && llamadas[4].args[0].permitido === true);
+      check('textos, lectura, alma, consolidar', caminos === 'conFallback,conFallbackLectura,conFallbackDeRol,conFallbackDeRol', caminos);
+      check('los de rol reciben su tipo', llamadas.slice(2).map((l) => l.args[0].tipo).join() === 'alma,consolidar');
+      check('las opciones pasan tal cual', llamadas[0].args[0].prompt === 'x' && llamadas[1].args[0].modelo === 'm');
       llamadas.length = 0;
       const intentar = async () => ({});
       await respaldo.conRespaldo('alma', { eleccion: go, intentar });
       await respaldo.conRespaldo('consolidar', { eleccion: go, intentar });
-      await respaldo.conRespaldo('cast', { eleccion: go, intentar });
       const go3 = llamadas.map((l) => l.n).join();
       // FEAT-206 — El reintento en agy de FEAT-173/175 es el valor por defecto de `conFallbackDeRol`: no hay camino propio.
-      check('alma, consolidar y cast en opencode-go: conFallbackDeRol', go3 === 'conFallbackDeRol,conFallbackDeRol,conFallbackDeRol', go3);
+      check('alma y consolidar en opencode-go: conFallbackDeRol', go3 === 'conFallbackDeRol,conFallbackDeRol', go3);
       check('conFallbackDeRol recibe la elección y el intento', llamadas[0].args[0].eleccion === go && llamadas[0].args[0].intentar === intentar);
       check('conRespaldoEnAgy ya no existe', respaldo.conRespaldoEnAgy === undefined);
     });
     let lanzo = false;
     try { respaldo.conRespaldo('voz', {}); } catch { lanzo = true; }
     check('un tipo desconocido lanza', lanzo);
+    lanzo = false;
+    try { respaldo.conRespaldo('cast', {}); } catch { lanzo = true; }
+    check('cast, retirado, también', lanzo);
   });
 
   await group('alma en Go, en modo manual: no lanza agy', async () => {

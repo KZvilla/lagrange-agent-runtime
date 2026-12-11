@@ -14,7 +14,7 @@ const cp = require('node:child_process');
 
 const { check, group, report } = require('./lib/assert');
 const sondas = require('../mcp-server/motores/sondas.js');
-const { leerJson, guardarJson } = require('../mcp-server/agents/almacen.js');
+const { leerJson, guardarJson } = require('../mcp-server/lib/almacen.js');
 
 const SONDAS_JS = path.join(__dirname, '..', 'mcp-server', 'motores', 'sondas.js');
 const borrar = (d) => { try { fs.rmSync(d, { recursive: true, force: true, maxRetries: 20, retryDelay: 50 }); } catch {} };

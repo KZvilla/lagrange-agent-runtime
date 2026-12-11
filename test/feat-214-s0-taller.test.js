@@ -825,7 +825,7 @@ async function main() {
     const { crearIdempotencia } = await importar('telegram-bridge/web/v2/idempotencia.js');
     const { t } = armar();
     const despachos = [];
-    const base = { nucleo: { sujetos: async () => ({ almas: [{ clave: 'alya', voz: 'Alya' }], agentes: [] }) }, cola: { dispatchCharla: async (_c, o) => { const x = tareas.crear({ carril: 'alma', origen: 'web', sujeto: { tipo: 'alma', clave: 'alya' }, pedido: 'x' }); despachos.push(o); o.alEncolar(x.id); return { ok: true }; } }, ctx: {}, chatTerminal: 'x', registro: tareas, idem: crearIdempotencia({ registro: tareas }), recorte: '' };
+    const base = { nucleo: { sujetos: async () => ({ almas: [{ clave: 'alya', voz: 'Alya' }], agentes: [] }) }, cola: { dispatchCharla: async (_c, o) => { const x = tareas.crear({ carril: 'alma', origen: 'web', sujeto: { tipo: 'alma', clave: 'alya' }, pedido: 'x' }); despachos.push(o); o.alEncolar(x.id); return { ok: true }; } }, ctx: {}, registro: tareas, idem: crearIdempotencia({ registro: tareas }), recorte: '' };
     const rutas = rutasMutacionV2({ ...base, imagenes: {}, taller: () => t });
     const llamar = (metodo, ruta, cuerpo = {}) => { const u = new URL(`http://x${ruta}`); const r = rutas.find((x) => x.metodo === metodo && x.patron.test(u.pathname)); return r ? r.fn({ p: r.patron.exec(u.pathname).slice(1).map(decodeURIComponent), cuerpo, url: u }) : null; };
     const idc = (n) => `${String(n).repeat(8)}-1111-4111-8111-111111111111`;

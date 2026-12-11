@@ -115,14 +115,14 @@ async function main() {
       check('sin archivo: lo crea', nuevo.ok && leer().motores.roles['alma:tm'].modelo === 'sonnet');
 
       fs.writeFileSync(ruta, JSON.stringify({ model: 'gemini-3.8-flash', voicebox_url: 'http://x', motores: { roles: { alma: { motor: 'antigravity' } }, claude: { bin: 'C:\\c.exe' } } }, null, 2));
-      const r = guardarRol('cast:revisor', { motor: 'claude', modelo: 'haiku' }, { homeDir: home });
+      const r = guardarRol('alma:revisor', { motor: 'claude', modelo: 'haiku' }, { homeDir: home });
       const d = leer();
-      check('agrega un rol', r.ok && d.motores.roles['cast:revisor'].modelo === 'haiku');
+      check('agrega un rol', r.ok && d.motores.roles['alma:revisor'].modelo === 'haiku');
       check('conserva los demás roles', d.motores.roles.alma.motor === 'antigravity');
       check('conserva el resto del archivo', d.model === 'gemini-3.8-flash' && d.voicebox_url === 'http://x' && d.motores.claude.bin === 'C:\\c.exe');
 
-      check('reemplaza', guardarRol('cast:revisor', { motor: 'antigravity', modelo: 'gemini-3.1-pro', esfuerzo: 'high' }, { homeDir: home }).ok && leer().motores.roles['cast:revisor'].esfuerzo === 'high');
-      check('quita con null', guardarRol('cast:revisor', null, { homeDir: home }).ok && !('cast:revisor' in leer().motores.roles));
+      check('reemplaza', guardarRol('alma:revisor', { motor: 'antigravity', modelo: 'gemini-3.1-pro', esfuerzo: 'high' }, { homeDir: home }).ok && leer().motores.roles['alma:revisor'].esfuerzo === 'high');
+      check('quita con null', guardarRol('alma:revisor', null, { homeDir: home }).ok && !('alma:revisor' in leer().motores.roles));
 
       const antes = fs.readFileSync(ruta, 'utf8');
       const haiku = guardarRol('alma:tm', { motor: 'claude', modelo: 'claude-haiku-4-5', esfuerzo: 'high' }, { homeDir: home });

@@ -291,9 +291,8 @@ async function main() {
     const m = agregar('Le gusta correr.');
     const r = cuarentena.retener('alya', { operaciones: [{ tipo: 'reemplazar', prefijo: 'm', id: m.id, texto: 'Le gusta nadar.' }], nota: { texto: 'Nota del hilo.', motivo: 'pedido' }, origen: 'cierre', hilo: 'h-web', fuente: ['web'], nivel: 'externa', procedencia: { motor: 'opencode-go', modelo_real: 'x' } });
     const { crearNucleoWeb } = await import('../telegram-bridge/web/nucleo.js');
-    const bot = { almasDisponibles: () => [{ clave: 'alya', voz: 'Alya' }], agentesCasteables: () => [] };
-    const agentes = { listar: () => ({ ok: true, entradas: [] }), promover: async () => ({ ok: false, motivo: 'no' }), descartar: () => ({ ok: false, motivo: 'no' }) };
-    const nucleo = crearNucleoWeb({ canal: {}, bot, almas: { cuarentena: { ...cuarentena, promover } }, workspaces: () => [], cuarentena: agentes, nombreAgenteValido: (n) => /^[a-z0-9-]+$/.test(String(n)) });
+    const bot = { almasDisponibles: () => [{ clave: 'alya', voz: 'Alya' }] };
+    const nucleo = crearNucleoWeb({ canal: {}, bot, almas: { cuarentena: { ...cuarentena, promover } } });
     const v = nucleo.cuarentenaAlma('alya');
     const e = v.entradas[0];
     check('la vista trae origen, fuente, nivel, operaciones y nota', v.ok && v.total === 1 && e.origen === 'cierre' && e.fuente[0] === 'web' && e.nivel === 'externa' && e.operaciones[0].antes === 'Le gusta correr.' && e.operaciones[0].cambio === false && e.nota.estado === 'vigente' && e.procedencia.motor === 'opencode-go', JSON.stringify(v));
@@ -304,10 +303,10 @@ async function main() {
     const d = nucleo.descartarCuarentena('alya', r2.id);
     check('descartar por el id qa_', d.ok && d.total === 0);
     check('un id qa_ que no está → 409', (await nucleo.promoverCuarentena('alya', 'qa_noexiste1')).codigo === 409);
-    check('un id de agente sigue yendo a la de agentes', nucleo.descartarCuarentena('alya', 'q_abcdef12').codigo === 404);
+    check('un id que no es de un alma → 400', nucleo.descartarCuarentena('alya', 'q_abcdef12').codigo === 400 && (await nucleo.promoverCuarentena('alya', 'q_abcdef12')).codigo === 400);
     // Auditoría S3 (Go) F3: el panel trae todas las del almacén (tope 100), no las primeras 50.
     const setenta = { ok: true, entradas: Array.from({ length: 70 }, (_, i) => ({ id: `qa_cccccc${i}`, origen: 'turno', fuente: ['web'], operaciones: [] })) };
-    const n2 = crearNucleoWeb({ canal: {}, bot, almas: { cuarentena: { ...cuarentena, listar: () => setenta, promover } }, workspaces: () => [], cuarentena: agentes, nombreAgenteValido: (n) => /^[a-z0-9-]+$/.test(String(n)) });
+    const n2 = crearNucleoWeb({ canal: {}, bot, almas: { cuarentena: { ...cuarentena, listar: () => setenta, promover } } });
     const v70 = n2.cuarentenaAlma('alya');
     check('con 70 pendientes, el panel trae las 70', v70.total === 70 && v70.entradas.length === 70, `${v70.total}/${v70.entradas.length}`);
   });

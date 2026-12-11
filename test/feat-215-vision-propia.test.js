@@ -390,7 +390,7 @@ async function main() {
     const vd = (task, c = {}) => bot.visionDelTurno({ chatId: 1, ...task }, { ...d, ...c });
     check('qué ve', vd({}).marcadas && vd({}).propias && vd({}).vistas && path.resolve(vd({}).dirAdjuntos) === path.resolve(ADJ));
     check('con cada interruptor', vd({}, { fotos_seguras: false }).marcadas === false && vd({}, { fotos_seguras: false }).propias === false && vd({}, { reconocer_propias: false }).propias === false && vd({}, { alma_la_ve: false }).vistas === false);
-    check('apagada, una reacción o un programado: nada', vd({}, { vision_propia: false }) === null && vd({ diario: { tipo: 'reaccion' } }) === null && vd({ programado: 'p1' }) === null);
+    check('apagada o una reacción: nada', vd({}, { vision_propia: false }) === null && vd({ diario: { tipo: 'reaccion' } }) === null);
     check('el pie', bot.pieDeMemoria({ fotoSegura: 'reconocida', vision: 'propia' }).includes('🔓 foto segura (era tuya) · 👁 la vio') && bot.pieDeMemoria({ vision: 'descripcion' }).includes('👁 la recibió descripta') && !bot.pieDeMemoria({ fotoSegura: 'marcada' }).includes('👁'));
     check('memoria.vision', productores.memoriaDe({ vision: 'propia' }).vision === 'propia' && productores.memoriaDe({ vision: 'x', recordo: 1 }).vision === undefined && productores.memoriaDe({ recordo: 1 }).vision === undefined);
     const contrato = JSON.stringify(JSON.parse(fs.readFileSync(path.join(RAIZ, 'telegram-bridge/web/contrato-v2.json'), 'utf8')));

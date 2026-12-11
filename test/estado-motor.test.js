@@ -2,7 +2,7 @@
  * BE-039 — El estado persistente sabe qué motor corrió cada cosa.
  *
  * Todavía no hay un segundo motor (llega con FEAT-072): los casos de Claude usan
- * un motor de prueba con id `claude`, inyectado en `charlar`/`castear`. Lo que se
+ * un motor de prueba con id `claude`, inyectado en `charlar`. Lo que se
  * prueba es el estado, no el CLI: hilos por motor, la defensa contra retomar un
  * hilo protegido, el uso por motor y la cuota, y el freno.
  *
@@ -16,7 +16,7 @@ const cp = require('node:child_process');
 
 cp.execFile = function (_bin, _args, _opts, cb) {
   const responder = typeof _opts === 'function' ? _opts : cb;
-  setImmediate(() => responder(null, 'lagrange-alma\nlector\n', ''));
+  setImmediate(() => responder(null, 'lagrange-alma\n', ''));
   return { on() {} };
 };
 
@@ -28,9 +28,6 @@ const contexto = require('../mcp-server/almas/contexto.js');
 const hilos = require('../mcp-server/almas/hilos.js');
 const portable = require('../mcp-server/almas/portable.js');
 const semilla = require('../mcp-server/almas/semilla.js');
-const cast = require('../mcp-server/agents/cast.js');
-const estadoAgentes = require('../mcp-server/agents/estado.js');
-const registro = require('../mcp-server/agents/registry.js');
 const motorAgy = require('../mcp-server/motores/antigravity.js');
 const { verificarPoliticas } = require('../mcp-server/motores/politicas.js');
 const { crearAlmacenUso, cuotaDesdeRateLimit, resumenUso, diaLocal } = require('../mcp-server/lib/uso-agy.js');
@@ -47,7 +44,7 @@ const RATE_LIMIT = {
 function motorDePrueba({ modeloObligatorio = false } = {}) {
   const m = {
     id: 'claude',
-    perfiles: { 'sin-tools': 'verificado', lectura: 'declarado', edicion: 'declarado' },
+    perfiles: { 'sin-tools': 'verificado' },
     ejecutor: 'ejecutar',
     modeloObligatorio,
     async preflight(pedido, ctx) { return verificarPoliticas(m, pedido, ctx); },
@@ -94,10 +91,6 @@ async function main() {
   const usoReal = path.join(home, '.claude', 'antigravity-usage.json');
 
   semilla.sembrar('alya', { name: 'Alya', description: 'Estudiante', personality: 'Tsundere', language: 'es' }, { env });
-  const dirSkill = path.join(home, '.gemini', 'config', 'skills', 'revisor');
-  fs.mkdirSync(dirSkill, { recursive: true });
-  fs.writeFileSync(path.join(dirSkill, 'SKILL.md'), '---\nname: revisor\ndescription: skill de prueba\nrisk: low\n---\n\nRevisá.\n', 'utf8');
-  registro.instalarAgente('lector', { skill: 'revisor' }, home);
 
   try {
     await group('hilos del alma por motor (§4.2)', async () => {
@@ -141,22 +134,6 @@ async function main() {
       check('un hilo SOLO de claude se reconoce', hilos.esHiloDeAlma('solo-claude', env));
       check('y se olvida (antes cortaba sin conversation_id de primer nivel)', hilos.olvidarHilo('alya', env) === true && !hilos.esHiloDeAlma('solo-claude', env));
       check('sin nada que olvidar devuelve false', hilos.olvidarHilo('alya', env) === false);
-    });
-
-    await group('casts por motor y tablero (§4.3, §4.4)', async () => {
-      const ej = espia({ conversationId: 'cast-claude' });
-      const rc = await cast.castear({ cwd: home, agyBin: 'agy', ejecutar: ej, homeDir: home, agent: 'lector', prompt: 'mirá', opciones: { memory: false }, motor: motorDePrueba() });
-      const e = estadoAgentes.estadoDe('lector', home);
-      check('un cast solo en claude deja conversation_id de agy vacío', rc.ok && !e.conversation_id);
-      check('y su hilo en hilos_por_motor', e.hilos_por_motor.claude.conversation_id === 'cast-claude');
-      check('casts suma 1', e.casts === 1);
-      check('esHiloDeAgente lo reconoce', cast.esHiloDeAgente('cast-claude', home) === true);
-      check('motorDeHiloDeAgente dice cuál', cast.motorDeHiloDeAgente('cast-claude', home) === 'claude');
-      check('hiloDe por motor', estadoAgentes.hiloDe('lector', home, { motor: 'claude' }) === 'cast-claude' && estadoAgentes.hiloDe('lector', home) === null);
-
-      check('olvidarHilo limpia un hilo solo de claude', estadoAgentes.olvidarHilo('lector', home) === true);
-      const e2 = estadoAgentes.estadoDe('lector', home);
-      check('sin mapa, estado registrado', !e2.hilos_por_motor && e2.estado === 'registrado' && !cast.esHiloDeAgente('cast-claude', home));
     });
 
     await group('modelo explícito y freno de cuota (§4.5, §4.9)', async () => {
@@ -233,12 +210,12 @@ async function main() {
       check('sin origen es usuario', regFallo.llamadas[0][0].origen === 'usuario');
 
       const regCancel = registroDeUso();
-      await cast.castear({ cwd: home, agyBin: 'agy', ejecutar: espia({ conversationId: 'c1', success: false, cancelled: true }), homeDir: home, agent: 'lector', prompt: 'x', opciones: { memory: false }, registrarUso: regCancel });
-      check('cast cancelado registra una vez', regCancel.llamadas.length === 1 && regCancel.llamadas[0][0].tool === 'cast' && regCancel.llamadas[0][0].error);
+      await charla.charlar({ clave: 'alya', texto: 'hola', agyBin: 'agy', ejecutar: espia({ conversationId: 'c1', success: false, cancelled: true }), homeDir: home, env, registrarUso: regCancel, opciones: { aislado: true } });
+      check('charla cancelada registra una vez', regCancel.llamadas.length === 1 && regCancel.llamadas[0][0].tool === 'charla' && regCancel.llamadas[0][0].error);
 
       const regVerif = registroDeUso();
-      await cast.castear({ cwd: home, agyBin: 'agy', ejecutar: espia({}), homeDir: home, agent: 'fantasma', prompt: 'x', opciones: { memory: false }, registrarUso: regVerif });
-      check('un cast que no llegó a lanzarse no registra', regVerif.llamadas.length === 0);
+      await charla.charlar({ clave: 'nadie', texto: 'hola', agyBin: 'agy', ejecutar: espia({}), homeDir: home, env, registrarUso: regVerif });
+      check('una charla que no llegó a lanzarse no registra', regVerif.llamadas.length === 0);
 
       const regCons = registroDeUso();
       const turnos = [
@@ -252,8 +229,6 @@ async function main() {
       check('el diario de la consolidación anota motor y modelo', ultima.motor === 'antigravity' && ultima.modelo_real === '(default de agy)', JSON.stringify(ultima));
 
       check('sin registrarUso inyectado no se escribió ningún archivo de uso', !fs.existsSync(usoReal));
-      const fuenteMcp = fs.readFileSync(path.join(__dirname, '..', 'mcp-server', 'index.js'), 'utf8');
-      check('el handler MCP del cast ya no registra por su cuenta (sin doble conteo)', !/recordUsage\('cast'/.test(fuenteMcp));
     });
 
     await group('registrarLlamada y el archivo de siempre (§4.7)', () => {
@@ -314,6 +289,7 @@ async function main() {
       }
       almacen.registrarLlamada({ tool: 'charla', motor: 'claude', modelo: 'claude-haiku-4-5-20251001', usage: { total_tokens: 20 }, cuota: cuotaDesdeRateLimit(RATE_LIMIT) });
       almacen.registrarLlamada({ tool: 'consolidar', motor: 'antigravity', usage: { total_tokens: 5 } });
+      // Un archivo de antes de 4.0.0 puede traer casts: se siguen contando.
       almacen.registrarLlamada({ tool: 'cast', motor: 'antigravity', usage: { total_tokens: 5 } });
       server = startServer({ cwd: home });
       try {

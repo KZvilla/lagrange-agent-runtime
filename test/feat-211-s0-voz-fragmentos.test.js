@@ -432,7 +432,7 @@ async function main() {
     await llamar(sinIdem, 'GET', '/api/v2/turnos/t_sin/voz');
     check('sin idem (opcional), resuelve solo por tareaId', pedidosNucleo[2][1] === 't_sin');
 
-    const mutaciones = rutasMutacionV2({ nucleo, cola: {}, ctx: { chat: { id: 'web:terminal' } }, chatTerminal: 'web:terminal', registro: { obtener: () => null }, idem, almacen: { publicar: () => {} }, recorte: '' });
+    const mutaciones = rutasMutacionV2({ nucleo, cola: {}, ctx: { chat: { id: 'web:terminal' } }, registro: { obtener: () => null }, idem, almacen: { publicar: () => {} }, recorte: '' });
     await llamar(mutaciones, 'POST', '/api/v2/turnos/tid-1:escuchar', { fragmento: 0, huella: 'abcdef01', version: 1 });
     const ultimo = pedidosNucleo[pedidosNucleo.length - 1];
     check(':escuchar con fragmento 0 va a escucharFragmento con el cuerpo', ultimo[0] === 'fragmento' && ultimo[1] === 't_abc' && ultimo[2].fragmento === 0 && ultimo[2].huella === 'abcdef01' && ultimo[2].version === 1);
@@ -444,7 +444,7 @@ async function main() {
     const { Readable } = require('node:stream');
     const TOKEN = 't'.repeat(40);
     const nucleo409 = { ...nucleo, escucharFragmento: async () => ({ ok: false, codigo: 409, error: 'El texto o los fragmentos cambiaron: volvé a pedir la lista.', motivo: 'texto_cambio' }) };
-    const mut409 = rutasMutacionV2({ nucleo: nucleo409, cola: {}, ctx: { chat: { id: 'web:terminal' } }, chatTerminal: 'web:terminal', registro: { obtener: () => null }, idem, almacen: { publicar: () => {} }, recorte: '' });
+    const mut409 = rutasMutacionV2({ nucleo: nucleo409, cola: {}, ctx: { chat: { id: 'web:terminal' } }, registro: { obtener: () => null }, idem, almacen: { publicar: () => {} }, recorte: '' });
     const atender = crearAtenderV2({ token: TOKEN, tokenCoincide: (a, b) => a === b, capacidades: () => ({ ok: true }), rutasExtra: mut409 });
     const req = Readable.from([Buffer.from(JSON.stringify({ fragmento: 0, huella: '00000000', version: 1 }))]);
     req.method = 'POST'; req.headers = { authorization: `Bearer ${TOKEN}`, 'content-type': 'application/json' }; req.socket = { remotePort: 1 };

@@ -11,7 +11,6 @@ const { check, group, report } = require('./lib/assert');
 const { nivelesPara, admiteNivel, modeloBloqueado } = require('../mcp-server/motores/niveles.js');
 const compat = require('../mcp-server/lib/cli-compat.js');
 const roles = require('../mcp-server/motores/roles.js');
-const agy = require('../mcp-server/motores/antigravity.js');
 const claude = require('../mcp-server/motores/claude.js');
 
 const lista = (n) => n.niveles.join(',');
@@ -51,8 +50,6 @@ async function main() {
   });
 
   await group('motores', () => {
-    const argv = agy.armar({ perfil: 'lectura', cast: 'lector', prompt: 'x', modelo: 'gemini-3.8-flash', formato: 'json' });
-    check('cast de agy con Flash y sin esfuerzo: --effort medium', argv[argv.indexOf('--effort') + 1] === 'medium');
     check('claude.esfuerzo con Haiku → null', claude.esfuerzo({ modelo: 'claude-haiku-4-5-20251001', pedido: 'low' }) === null);
     check('claude.esfuerzo con Sonnet → el pedido', claude.esfuerzo({ modelo: 'sonnet', pedido: 'MEDIUM' }) === 'medium');
     check('claude.esfuerzo cae al defecto si el pedido no aplica', claude.esfuerzo({ modelo: 'claude-opus-4-6', pedido: 'xhigh', porDefecto: 'high' }) === 'high');
@@ -62,13 +59,13 @@ async function main() {
     const entrada = {
       alma: { motor: 'claude', modelo: 'claude-haiku-4-5-20251001', esfuerzo: 'low' },
       consolidar: { motor: 'antigravity', modelo: 'gemini-3.1-pro', esfuerzo: 'medium' },
-      cast: { motor: 'antigravity', esfuerzo: 'medium' }
+      texto: { motor: 'antigravity', esfuerzo: 'medium' }
     };
     const carga = roles.validarRoles(entrada);
     check('la carga no descarta la sección', carga.ok);
     check('Haiku queda sin esfuerzo', carga.roles.alma.esfuerzo === null);
     check('Pro+medium queda en low', carga.roles.consolidar.esfuerzo === 'low');
-    check('agy sin modelo: pasa tal cual', carga.roles.cast.esfuerzo === 'medium');
+    check('agy sin modelo: pasa tal cual', carga.roles.texto.esfuerzo === 'medium');
     check('con un aviso por cada normalización', carga.avisos.length === 2 && carga.avisos.every(a => /se usa/.test(a)));
     const escritura = roles.validarRoles(entrada, { estricto: true });
     check('la escritura rechaza con el motivo', !escritura.ok && /no admite esfuerzo/.test(escritura.motivo));

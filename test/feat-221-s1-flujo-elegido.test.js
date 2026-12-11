@@ -373,7 +373,7 @@ async function main() {
     t.guardarPlantilla({ nombre: 'Veinte textos', grafo: muchos });
     check('la caché de la lista sigue sin el grafo, también con 20 nodos de texto', t.plantillas().ok && [...t._cacheFilas.values()].every((c) => !('grafo' in c.fila) && JSON.stringify(c).length < 20000));
     // La ruta.
-    const ruta2 = rutasMutacionV2({ nucleo: {}, cola: {}, ctx: {}, chatTerminal: 'x', registro: {}, idem: { porId: () => null }, recorte: '', imagenes: {}, taller: () => t }).find((x) => x.patron.test('/api/v2/taller/biblioteca:elegible'));
+    const ruta2 = rutasMutacionV2({ nucleo: {}, cola: {}, ctx: {}, registro: {}, idem: { porId: () => null }, recorte: '', imagenes: {}, taller: () => t }).find((x) => x.patron.test('/api/v2/taller/biblioteca:elegible'));
     const resp = ruta2 ? await ruta2.fn({ cuerpo: { id: 'plugin:nueva', elegible: true, para: 'x' }, p: [], url: new URL('http://x/') }) : null;
     check('la ruta POST /api/v2/taller/biblioteca:elegible llega a elegible', Boolean(ruta2) && ruta2.metodo === 'POST' && JSON.stringify(resp).includes('id'), JSON.stringify(resp));
     cfg.taller = { ...cfg.taller, activo: false };

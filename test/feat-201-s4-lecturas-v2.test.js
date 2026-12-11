@@ -22,21 +22,17 @@ function nucleoFalso({ falla = null } = {}) {
   const anotar = (m, v) => { llamadas.push(m); if (falla === m) throw new Error('se rompió'); return v; };
   return {
     llamadas,
-    sujetos: () => anotar('sujetos', { ok: true, almas: [{ clave: 'alya', voz: 'Alya', enCurso: { desde: 'x' }, ultima: '2026-11-17T09:01:00.000Z' }], agentes: [{ nombre: 'lagrange-reviewer' }] }),
+    sujetos: () => anotar('sujetos', { ok: true, almas: [{ clave: 'alya', voz: 'Alya', enCurso: { desde: 'x' }, ultima: '2026-11-17T09:01:00.000Z' }] }),
     tareas: (clave) => anotar('tareas', { ok: true, sujeto: clave, tareas: clave === 'alma:alya' ? TAREAS : [] }),
     memoria: (id) => anotar('memoria', { ok: true, recuerdos: [`de ${id}`] }),
     hiloAlma: (id) => anotar('hilo', { ok: true, hilos: [id] }),
     diarioAlma: (id) => anotar('diario', { ok: true, entradas: [id] }),
-    contextoAgente: (n) => anotar('contexto', { ok: true, contexto: n }),
-    criterioAgente: (n) => anotar('criterio', { ok: true, criterio: n }),
-    cuarentenaAgente: (n) => anotar('cuarentena', { ok: true, items: [n] }),
     cuarentenaAlma: (id) => anotar('cuarentena', { ok: true, entradas: [`alma ${id}`] }),
-    reglaAgente: (n, id) => anotar('regla', { ok: true, regla: `${n}/${id}` }),
     buscarProfunda: (id, q) => anotar('profunda', { ok: true, q, de: id }),
-    motores: () => anotar('motores', { ok: true, sujetos: [], catalogo: {} }),
+    motoresV2: () => anotar('motores', { ok: true, sujetos: [], catalogo: {} }),
     cupoMotor: (m) => anotar('cupo', { ok: true, motor: m }),
     claude: () => anotar('claude', { ok: true, sesiones: [{ key: 'k1', sessionName: 'remota-1', cuenta: 'spica', proyecto: 'lagrange', modo: 'plan', desde: '2026-11-17T08:40:00.000Z', url: null }], maxSesiones: 3 }),
-    sesiones: () => anotar('sesiones', { ok: true, chats: [{ canal: 'telegram', conversationId: 'c' }], almas: [], agentes: [] }),
+    sesiones: () => anotar('sesiones', { ok: true, chats: [{ canal: 'telegram', conversationId: 'c' }], almas: [] }),
     logs: (n) => anotar('logs', { ok: true, n, lineas: ['a'] })
   };
 }
@@ -62,9 +58,9 @@ async function main() {
 
   await group('S4 · sujetos y turnos', async () => {
     const s = await llamar('GET', '/api/v2/sujetos');
-    check('sujetos: almas y agentes con la forma del contrato', s.sujetos.length === 2 && s.sujetos.every((x) => valida('sujeto', x).length === 0),
+    check('sujetos: las almas con la forma del contrato', s.sujetos.length === 1 && s.sujetos.every((x) => valida('sujeto', x).length === 0),
       s.sujetos.map((x) => valida('sujeto', x).join(';')).join(' | '));
-    check('un alma en curso está pensando', s.sujetos[0].pensando === true && s.sujetos[1].pensando === false);
+    check('un alma en curso está pensando', s.sujetos[0].pensando === true);
     const t = await llamar('GET', '/api/v2/sujetos/alya/turnos');
     check('turnos: los del sujeto, en orden, con la forma del contrato', t.turnos.length === 3 && t.turnos.every((x) => valida('turno', x).length === 0) && t.turnos[0].tareaId === 't-1');
     check('el origen terminal se conserva', t.turnos[2].origen === 'terminal');
@@ -80,10 +76,6 @@ async function main() {
     check('alma: memoria, hilo, diario y cuarentena por defecto', Object.keys(a.secciones).sort().join(',') === 'cuarentena,diario,hilo,memoria');
     check('cada sección es la respuesta del núcleo', a.secciones.memoria.recuerdos[0] === 'de alya');
     check('la cuarentena de un alma es la del alma', a.secciones.cuarentena.entradas && a.secciones.cuarentena.entradas[0] === 'alma alya', JSON.stringify(a.secciones.cuarentena));
-    const gq = await llamar('GET', '/api/v2/sujetos/lagrange-reviewer/panel?secciones=cuarentena');
-    check('la de un agente sigue siendo la del agente', gq.secciones.cuarentena.items && gq.secciones.cuarentena.items[0] === 'lagrange-reviewer', JSON.stringify(gq.secciones.cuarentena));
-    const g = await llamar('GET', '/api/v2/sujetos/lagrange-reviewer/panel?secciones=contexto,criterio');
-    check('agente: las secciones pedidas', Object.keys(g.secciones).sort().join(',') === 'contexto,criterio');
     check('una sección que no es del tipo → 400', (await llamar('GET', '/api/v2/sujetos/alya/panel?secciones=contexto')).codigo === 400);
     const roto = lect.rutasLecturaV2({ nucleo: nucleoFalso({ falla: 'hilo' }), estadoDeCarriles: () => [], recorte: tareasMod.RECORTE, arranque: 'arr' });
     const ruta = roto.find((r) => r.patron.test('/api/v2/sujetos/alya/panel'));
@@ -101,9 +93,11 @@ async function main() {
     }
     // FEAT-202 S6 (D9) — Las de motores ya no son la forma v1: pasan por la proyección (las cubre feat-202-s6).
     const pr = require(path.join(RAIZ, 'mcp-server', 'motores', 'proyeccion.js'));
-    check('/api/v2/motores = la proyección de la vista', JSON.stringify(await llamar('GET', '/api/v2/motores')) === JSON.stringify(pr.motoresV2(await nucleo.motores())));
+    check('/api/v2/motores = la proyección de la vista', JSON.stringify(await llamar('GET', '/api/v2/motores')) === JSON.stringify(pr.motoresV2(await nucleo.motoresV2())));
     check('/api/v2/motores/cupo = la proyección del cupo', JSON.stringify(await llamar('GET', '/api/v2/motores/cupo?motor=deepseek')) === JSON.stringify(pr.cupoV2(await nucleo.cupoMotor('deepseek'))));
-    check('archivo de un agente → 404', (await llamar('GET', '/api/v2/sujetos/lagrange-reviewer/archivo?q=x')).codigo === 404);
+    // BE-192 — Los agentes se retiraron en 4.0.0: su panel y la lista de proyectos, también.
+    check('un agente → 404', (await llamar('GET', '/api/v2/sujetos/lagrange-reviewer/archivo?q=x')).codigo === 404 && (await llamar('GET', '/api/v2/sujetos/lagrange-reviewer/panel')).codigo === 404);
+    check('/workspaces ya no existe', (await llamar('GET', '/api/v2/workspaces')).sinRuta === true);
   });
 
   await group('S4 · carriles, Claude remoto, Telegram y salud', async () => {

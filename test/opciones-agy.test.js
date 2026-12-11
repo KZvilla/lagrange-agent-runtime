@@ -22,7 +22,7 @@ const ESPERADAS = {
   'mcp-server/tools/voice-stream.js': 1, // agy_voice_stream
   'mcp-server/agy-stream.js': 2, // stdin y streaming (fan-out)
   'mcp-server/almas/consolidar.js': 1, // la consolidación, el caso que abría la ventana
-  'mcp-server/agents/registry.js': 1, // agy agents
+  'mcp-server/motores/antigravity/agentes.js': 1, // agy agents
   'mcp-server/motores/sondas-antigravity.js': 2, // SEC-018: --version y mcp list; las sondas A0-A3
   'mcp-server/lib/cuota-agy.js': 3, // FEAT-074: agy interactivo en la pseudo-terminal; BE-095: --version y -p /usage --output-format json
   'telegram-bridge/executor.js': 3, // el bot y getAgyVersion (--version y help)

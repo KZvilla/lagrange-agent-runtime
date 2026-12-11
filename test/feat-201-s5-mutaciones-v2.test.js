@@ -32,13 +32,6 @@ function entorno() {
       await new Promise((r) => setTimeout(r, 20));
       return { ok: true, tareaId: t.id };
     },
-    async dispatchCast(ctx, { agent, prompt, alEncolar }) {
-      despachos.push({ tipo: 'cast', agent, prompt });
-      const t = encolar({ sujeto: { tipo: 'agente', nombre: agent }, pedido: prompt });
-      alEncolar(t.id);
-      await new Promise((r) => setTimeout(r, 20));
-      return { ok: true, tareaId: t.id };
-    },
     async reintentarTarea(tareaId, ctx, { alEncolar }) {
       const vieja = tareas.get(tareaId);
       despachos.push({ tipo: 'reintento', tareaId });
@@ -51,8 +44,7 @@ function entorno() {
   const guardadas = [];
   const motoresGuardados = [];
   const nucleo = {
-    sujetos: () => ({ ok: true, almas: [{ clave: 'alya', voz: 'Alya' }], agentes: [{ nombre: 'lagrange-reviewer' }] }),
-    prepararCast: ({ agente, workspaceId, pedido }, { chat }) => (workspaceId ? { ok: true, cast: { agent: agente, prompt: pedido, cwd: '/p', workspaceName: 'p', workspaceId, chat } } : { codigo: 400, ok: false, error: 'Falta el proyecto.' }),
+    sujetos: () => ({ ok: true, almas: [{ clave: 'alya', voz: 'Alya' }] }),
     validarFoto: (clave, { base64, texto }) => (base64 ? { ok: true, alma: { clave, voz: 'Alya' }, pie: texto || '', contenido: Buffer.from('x'), nombre: 'f.jpg' } : { codigo: 400, ok: false, error: 'Falta la imagen.' }),
     guardarFoto: () => { guardadas.push(1); return { ok: true, ruta: `/adj/${guardadas.length}.jpg` }; },
     recordar: (id, { texto }) => (texto ? { ok: true, id: 'm1', texto } : { codigo: 400, ok: false, error: 'Falta el texto.' }),
@@ -61,6 +53,7 @@ function entorno() {
     descartarCuarentena: () => ({ ok: true }),
     hiloNuevo: () => ({ ok: true }),
     guardarMotor: (c) => { motoresGuardados.push(c); return { ok: true, eco: c }; },
+    motoresV2: async () => ({ ok: true, sujetos: [], roles: [], catalogo: {} }),
     prepararVoz: () => ({ ok: true }),
     escucharTarea: () => ({ binario: Buffer.from('RIFF'), tipo: 'audio/wav' }),
     cancelar: (carril) => ({ ok: true, carril: carril ?? 'todos' }),
@@ -85,7 +78,7 @@ async function main() {
     const e = entorno();
     const idem = crearIdempotencia({ archivo, registro: e.registro, ahora });
     const almacen = crearAlmacenEventos({ arranque: 'arr' });
-    const rutas = rutasMutacionV2({ nucleo: e.nucleo, cola: e.cola, ctx: { chat: { id: 'web:terminal' } }, chatTerminal: 'web:terminal', registro: e.registro, idem, almacen, recorte: tareasMod.RECORTE });
+    const rutas = rutasMutacionV2({ nucleo: e.nucleo, cola: e.cola, ctx: { chat: { id: 'web:terminal' } }, registro: e.registro, idem, almacen, recorte: tareasMod.RECORTE });
     const llamar = (metodo, ruta, cuerpo = {}) => {
       const r = rutas.find((x) => x.metodo === metodo && x.patron.test(ruta));
       if (!r) return Promise.resolve({ sinRuta: true });
@@ -115,12 +108,12 @@ async function main() {
       check('sujeto que no existe → 404', (await x.llamar('POST', '/api/v2/sujetos/nadie/turnos', { idCliente: ID1, texto: 'x' })).codigo === 404);
     });
 
-    await group('S5 · agentes: prepararCast con el chat de la terminal', async () => {
+    await group('BE-192 · los agentes se retiraron en 4.0.0', async () => {
       const x = armar();
-      const sin = await x.llamar('POST', '/api/v2/sujetos/lagrange-reviewer/turnos', { idCliente: ID1, texto: 'revisá' });
-      check('sin workspaceId → 400, nada encolado', sin.codigo === 400 && x.despachos.length === 0);
-      const con = await x.llamar('POST', '/api/v2/sujetos/lagrange-reviewer/turnos', { idCliente: ID1, texto: 'revisá', workspaceId: 'ws1' });
-      check('con workspaceId → cast encolado', con.codigo === 202 && x.despachos[0].tipo === 'cast');
+      const r = await x.llamar('POST', '/api/v2/sujetos/lagrange-reviewer/turnos', { idCliente: ID1, texto: 'revisá', workspaceId: 'ws1' });
+      check('un turno a un agente → 404, nada encolado', r.codigo === 404 && x.despachos.length === 0);
+      const f = await x.llamar('POST', '/api/v2/carriles:frenar', { carril: 'cast' });
+      check('frenar los casts → 400 y dice por qué', f.codigo === 400 && /se retiró en 4\.0\.0/.test(f.error), JSON.stringify(f));
     });
 
     await group('S5 · reinicio y vencimiento', async () => {
@@ -206,10 +199,8 @@ async function main() {
       const charla = bot.slice(bot.indexOf('export async function dispatchCharla('), bot.indexOf('export async function dispatchCharla(') + 3000);
       const iAl = charla.indexOf('avisarEncolada(alEncolar, task);');
       check('dispatchCharla avisa alEncolar antes de su primer await', iAl > 0 && iAl < charla.indexOf('await '));
-      const cast = bot.slice(bot.indexOf('export async function dispatchCast('), bot.indexOf('export async function dispatchCast(') + 3000);
-      check('dispatchCast avisa alEncolar antes de su primer await', cast.indexOf('avisarEncolada(alEncolar, task);') > 0 && cast.indexOf('avisarEncolada(alEncolar, task);') < cast.indexOf('await '));
-      check('los dos devuelven el tareaId', (bot.match(/return \{ ok: true, tareaId: task\.tareaId \?\? null \};/g) || []).length === 2);
-      check('reintentarTarea propaga alEncolar y devuelve el tareaId', /reintentarTarea\(tareaId, ctx, \{ alEncolar = null \} = \{\}\)/.test(bot) && (bot.match(/return \{ ok: true, tareaId: r\.tareaId \?\? null \};/g) || []).length === 2);
+      check('y devuelve el tareaId', (bot.match(/return \{ ok: true, tareaId: task\.tareaId \?\? null \};/g) || []).length === 1);
+      check('reintentarTarea propaga alEncolar y devuelve el tareaId', /reintentarTarea\(tareaId, ctx, \{ alEncolar = null \} = \{\}\)/.test(bot) && (bot.match(/return \{ ok: true, tareaId: r\.tareaId \?\? null \};/g) || []).length === 1);
       check('datosDeTarea: web:terminal → terminal, comparando exacto', /origen: task\.chatId === CHAT_WEB_TERMINAL \? 'terminal' : esChatWeb\(task\.chatId\) \? 'web' : 'telegram'/.test(bot));
       const canal = fs.readFileSync(path.join(RAIZ, 'telegram-bridge', 'web', 'canal.js'), 'utf8');
       check('canal.js exporta CHAT_WEB_TERMINAL = web:terminal', canal.includes('export const CHAT_WEB_TERMINAL = `${PREFIJO_CHAT_WEB}terminal`;'));
