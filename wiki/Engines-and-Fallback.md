@@ -20,6 +20,9 @@ on Antigravity. The one exception is on request: `plan`, `review` and `audit` ac
 `engine: "deepseek"` or `engine: "opencode-go"`, which runs that model with three read-only tools (`list_files`,
 `read_file`, `grep`) over a snapshot of your working tree — no shell, no writes, no network. Audits and reviews use
 `max` effort, plans `high`.
+Since 4.1.2, an audit or a review that comes back without reading a single file (`tool calls: 0` in the footer)
+is annulled: it returns as an error, without the report, because it cannot be based on the code. Repeat the request;
+nothing is retried on its own. Plans are exempt.
 
 ### 2. Roles can be moved to another engine (`motores.roles`)
 
