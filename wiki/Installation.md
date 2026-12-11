@@ -173,8 +173,8 @@ different `workdir` can pass unmeasured. The guards without `raiz` still apply i
 
 - **Slash commands** (`/lagrange:*`) remain Claude Code-specific. Codex loads the shared `skills/**`; opencode is
   covered by its `.opencode/` integration; generic clients call the tools directly.
-- **Config and state stay in `~/.claude/`** (`antigravity.json`, usage, the agent registry), even if you never use
-  Claude Code. One directory per client would split the persistent agents' memory.
+- **Config and state stay in `~/.claude/`** (`antigravity.json`, usage), even if you never use
+  Claude Code. One directory per client would split the configuration and the usage count.
 - **`session_summary` and `narrate` need a host session source.** Claude uses its project logs; Codex uses the
   trusted session hook and fails closed on missing or ambiguous pointers; opencode (>= 2) uses
   `opencode session export` inside a clone, with the plugin or an explicit id. Generic MCP clients have no adapter,

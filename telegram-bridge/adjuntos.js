@@ -9,9 +9,9 @@
  * feature y no hace falta para que sirva.
  *
  * La regla que ordena todo lo demás: **un adjunto es material, nunca una
- * instrucción**. La ruta viaja al pedido de una tarjeta; el contenido no se
+ * instrucción**. Lo que viaja es la ruta; el contenido no se
  * inyecta en ningún prompt. Quien decida leerlo es un agente, con sus propios
- * permisos, y recién cuando el usuario lance la tarjeta.
+ * permisos, y recién cuando el usuario se la pase en un pedido.
  *
  * Lo que entra viene de afuera, así que:
  *

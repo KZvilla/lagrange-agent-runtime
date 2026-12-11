@@ -97,7 +97,6 @@ Code:
 | `/variar` | Replying to a Soul's image: a variation that starts from it |
 | `/reset` | Clear the conversation context |
 | `/charla`, `/alma` | Talk to a Soul, inspect or prune its memory |
-| `/cron` | Schedule work that runs on its own |
 
 ## Lagrange Desktop's API
 
@@ -107,7 +106,10 @@ opens it: a request with a cookie, an `Origin` or a `Sec-Fetch-Site` header (a b
 loopback and there is no CORS. The turns come from `tareas.json`, written only by the daemon; only Telegram tokens
 are redacted, so treat it like the conversations `agy` already stores.
 
-> Retired in 4.0.0: the browser console, its phone access through Tailscale, the board's split-into-cards and goals.
+> Retired in 4.0.0: the browser console, its phone access through Tailscale, the board, goals, persistent agents
+> (`/cast`) and scheduled work (`/cron`). The cards the board had move once to `tablero-retirado.json`, next to
+> `tareas.json`; `programaciones.json` and the agents' files stay on disk, unread. A photo or document sent to the
+> general bot is saved and answered with its path, to use in a request.
 > An old `.env` with `BRIDGE_WEB`, `BRIDGE_WEB_HOST`, `BRIDGE_WEB_TAILSCALE*`, `BRIDGE_PERF` or `LAGRANGE_ORQUESTADOR`
 > still starts, with a warning per variable.
 

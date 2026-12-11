@@ -19,8 +19,7 @@
  * Sin `--dangerously-skip-permissions`, agy lo niega sola, y por eso
  * `argsBase` nunca lo agrega.
  *
- * El agente NO se registra en `antigravity-agents.json`: no es un agente
- * casteable y no tiene que aparecer en `cast_agent` ni en el tablero.
+ * El agente NO se registra en `antigravity-agents.json` (el registro de los agentes persistidos, retirados en 4.0.0).
  */
 
 const fs = require('node:fs');

@@ -4282,11 +4282,11 @@ const FALTA_TOKEN = 'Falta la variable TELEGRAM_BOT_TOKEN.';
 
 /** BE-192 — Las variables del `.env` que ya no hacen nada, por la cosa retirada: un aviso por cada una. */
 const VARIABLES_RETIRADAS = Object.freeze([
-  [/^BRIDGE_(NODO_PERMITE|NOMBRE_NODO|NODOS_)/, 'la red de nodos'],
-  [/^BRIDGE_WEB$/, 'la consola web (la API de Lagrange Desktop arranca siempre)'],
-  [/^BRIDGE_WEB_(TAILSCALE|HOST)/, 'la consola web y la del teléfono'],
-  [/^BRIDGE_PERF$/, 'la vista de rendimiento de la consola'],
-  [/^LAGRANGE_(ALMAS_TABLERO|ORQUESTADOR)$/, 'el tablero y la orquestación']
+  [/^BRIDGE_(NODO_PERMITE|NOMBRE_NODO|NODOS_)/, 'de la red de nodos'],
+  [/^BRIDGE_WEB$/, 'de la consola web (la API de Lagrange Desktop arranca siempre)'],
+  [/^BRIDGE_WEB_(TAILSCALE|HOST)/, 'de la consola web y la del teléfono'],
+  [/^BRIDGE_PERF$/, 'de la vista de rendimiento de la consola'],
+  [/^LAGRANGE_(ALMAS_TABLERO|ORQUESTADOR)$/, 'del tablero y la orquestación']
 ]);
 
 export function planDeArranque(env = process.env) {
@@ -4298,7 +4298,7 @@ export function planDeArranque(env = process.env) {
     const puestas = Object.keys(env).filter((k) => patron.test(k) && String(env[k] || '').trim()).sort();
     if (!puestas.length) continue;
     const varias = puestas.length > 1;
-    plan.avisos.push(`${puestas.join(', ')}: se ignora${varias ? 'n' : ''}, era${varias ? 'n' : ''} de ${que}; se retiró en 4.0.0. Podés sacarla${varias ? 's' : ''} del .env.`);
+    plan.avisos.push(`${puestas.join(', ')}: se ignora${varias ? 'n' : ''}, era${varias ? 'n' : ''} ${que}; se retiró en 4.0.0. Podés sacarla${varias ? 's' : ''} del .env.`);
   }
   const token = String(env.TELEGRAM_BOT_TOKEN || '').trim();
   if (!token) return { ...plan, fatal: FALTA_TOKEN };

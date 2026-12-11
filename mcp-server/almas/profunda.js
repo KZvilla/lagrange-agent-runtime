@@ -5,7 +5,7 @@
  * inyectan enteros. Cuando se llenan, el alma rechaza por `tope` o olvida para
  * hacer lugar, y ese recuerdo se perdía. Acá va una copia buscable de todo lo
  * que el alma supo, en un store propio (`almas`) para no mezclarse con la
- * memoria de agy ni la de los casts.
+ * memoria de agy.
  *
  * Sin umbral de relevancia: `memory_search` filtra por store y tags pero no
  * devuelve puntaje, y la REST que sí lo da no filtra (plan-almas-fase-6 §2).

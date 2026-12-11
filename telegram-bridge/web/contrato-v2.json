@@ -123,7 +123,7 @@
             },
             "galeria": {
               "type": "boolean",
-              "description": "FEAT-213 — true si este daemon tiene GET /imagenes (la galería desde el índice). Un nodo, false."
+              "description": "FEAT-213 — true si este daemon tiene GET /imagenes (la galería desde el índice)."
             },
             "comfyuiProceso": {
               "type": "boolean",
@@ -131,23 +131,23 @@
             },
             "versiones": {
               "type": "boolean",
-              "description": "FEAT-215 — true si este daemon numera las imágenes y tiene …:variar y …:partir. Un nodo, false."
+              "description": "FEAT-215 — true si este daemon numera las imágenes y tiene …:variar y …:partir."
             },
             "taller": {
               "type": "boolean",
-              "description": "FEAT-214 — true si este daemon tiene el taller (POST /taller:abrir y lo demás). Un nodo, false."
+              "description": "FEAT-214 — true si este daemon tiene el taller (POST /taller:abrir y lo demás)."
             },
             "tallerBiblioteca": {
               "type": "boolean",
-              "description": "FEAT-219 — true si el taller tiene su biblioteca: GET /taller/workflows, la forma workflow de :abrir, las propias con workflow, renombrar, duplicar, carpetas y exportar a ComfyUI. Un nodo, false."
+              "description": "FEAT-219 — true si el taller tiene su biblioteca: GET /taller/workflows, la forma workflow de :abrir, las propias con workflow, renombrar, duplicar, carpetas y exportar a ComfyUI."
             },
             "mostrarImagen": {
               "type": "boolean",
-              "description": "FEAT-223 — true si este daemon abre el explorador con una imagen seleccionada (POST /imagenes/<alma>/<tareaId>/<n>:mostrar). Solo en Windows; un nodo, false."
+              "description": "FEAT-223 — true si este daemon abre el explorador con una imagen seleccionada (POST /imagenes/<alma>/<tareaId>/<n>:mostrar). Solo en Windows."
             },
             "cuarentenaAlma": {
               "type": "boolean",
-              "description": "FEAT-237 D7 — true si el panel de un alma tiene la sección cuarentena (GET …/panel?secciones=cuarentena) y …/cuarentena/qa_…:promover y :descartar la aprueban o la descartan. Un nodo, false."
+              "description": "FEAT-237 D7 — true si el panel de un alma tiene la sección cuarentena (GET …/panel?secciones=cuarentena) y …/cuarentena/qa_…:promover y :descartar la aprueban o la descartan."
             }
           }
         },
@@ -187,6 +187,7 @@
       "additionalProperties": false,
       "properties": {
         "tipo": {
+          "description": "agente: sin emitir desde 4.0.0 (BE-192), con los agentes persistidos.",
           "type": "string",
           "enum": [
             "alma",
@@ -265,6 +266,7 @@
           "additionalProperties": false,
           "properties": {
             "tipo": {
+              "description": "agente: solo en un turno de antes de 4.0.0 (BE-192).",
               "type": "string",
               "enum": [
                 "alma",
@@ -485,6 +487,7 @@
               }
             },
             "tablero": {
+              "description": "Sin emitir en un turno nuevo desde 4.0.0 (BE-192): el tablero se retiró.",
               "type": "object",
               "additionalProperties": false,
               "properties": {
@@ -1315,6 +1318,7 @@
       }
     },
     "workspace": {
+      "description": "Sin emitir desde 4.0.0 (BE-192): los proyectos donde se casteaba un agente. La ruta GET /workspaces ya no existe.",
       "type": "object",
       "required": [
         "id",

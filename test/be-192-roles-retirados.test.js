@@ -69,6 +69,7 @@ async function main() {
     await group('guardar Ajustes conserva lo retirado', () => {
       poner();
       const antes = ajustes.leerAjustes({ homeDir: home });
+      check('leer Ajustes no avisa por lo de cast', !/cast/.test(J(antes.avisos || [])) && !/cast/.test(J(antes.motores.roles || {})), J(antes.avisos));
       const version = (antes.versiones || {}).general || (antes.general || {}).versionSeccion;
       const r = ajustes.guardarAjustes({ general: { versionSeccion: version, model: 'gemini-4-hydrogen' } }, { homeDir: home });
       check('guarda otra sección', r.ok && leer().model === 'gemini-4-hydrogen', J(r).slice(0, 300));
