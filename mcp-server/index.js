@@ -1393,7 +1393,7 @@ const TOOLS = [
         agy_modo: {
           type: 'string',
           enum: ['auto', 'manual'],
-          description: 'FEAT-191 — Who launches agy. "auto" (default): Lagrange launches it when a tool needs it. "manual": Lagrange never launches agy (no agy_* model calls, fan-outs, Telegram bot, isolation probes or /usage refresh); tools with fallback_agy fall back to it, audit/review/plan can use engine "opencode-go" or "deepseek", and the user runs agy in their own terminal. Meant for an account that already got a Google warning for automated use. The LAGRANGE_AGY_MODO=manual environment variable also forces it. Global only.'
+          description: 'FEAT-191 — Who launches agy. "auto" (default): Lagrange launches it when a tool needs it. "manual": Lagrange never launches agy (no agy_* model calls, Telegram bot, isolation probes or /usage refresh); tools with fallback_agy fall back to it, audit/review/plan can use engine "opencode-go" or "deepseek", and the user runs agy in their own terminal. Meant for an account that already got a Google warning for automated use. The LAGRANGE_AGY_MODO=manual environment variable also forces it. Global only.'
         },
         agy_auto_recoger: {
           type: ['boolean', 'null'],

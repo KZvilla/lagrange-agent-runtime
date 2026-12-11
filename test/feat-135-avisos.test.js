@@ -16,11 +16,13 @@ async function main() {
     const { tiposAvisosFondo, TIPOS_AVISOS_FONDO } = require('../mcp-server/lib/config.js');
     check('all', JSON.stringify(tiposAvisosFondo('all')) === JSON.stringify(TIPOS_AVISOS_FONDO));
     check('none', JSON.stringify(tiposAvisosFondo('none')) === '[]');
-    check('lista con espacios', JSON.stringify(tiposAvisosFondo('fanout, cuota')) === '["fanout","cuota"]');
+    check('lista con espacios', JSON.stringify(tiposAvisosFondo('cuota, informes')) === '["cuota","informes"]');
     check('arreglo', JSON.stringify(tiposAvisosFondo(['mensajes'])) === '["mensajes"]');
     check('tipo desconocido', tiposAvisosFondo('cuota,telefono') === null);
     // BE-185 — `lotes` se retiró en 3.0.0: al escribir es desconocido; al leer se quita sin invalidar la lista.
     check('lotes al escribir: desconocido', tiposAvisosFondo('lotes, cuota') === null);
+    // BE-192 — `fanout`, igual (4.0.0).
+    check('fanout al escribir: desconocido; al leer: se quita', tiposAvisosFondo('fanout, cuota') === null && JSON.stringify(tiposAvisosFondo('fanout, cuota', { filtrar: true })) === '["cuota"]');
     check('lotes al leer: se quita', JSON.stringify(tiposAvisosFondo('lotes, cuota', { filtrar: true })) === '["cuota"]');
     check('otro desconocido al leer: sigue invalidando', tiposAvisosFondo('lotes,telefono', { filtrar: true }) === null);
     check('vacío, null, número', tiposAvisosFondo('') === null && tiposAvisosFondo(null) === null && tiposAvisosFondo(5) === null);

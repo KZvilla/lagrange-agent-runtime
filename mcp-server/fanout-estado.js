@@ -1,5 +1,6 @@
 /**
  * Estado de orquestación de un fan-out, persistido a disco (FEAT-005 V1).
+ * BE-192 — `fanout` se retiró: solo lo lee la consola web del bridge, que se va con ella en la misma versión.
  *
  * `agy_fanout` es una única llamada MCP bloqueante que puede tardar 15+
  * minutos; mientras corre, Claude Code no tiene ninguna señal intermedia. Este

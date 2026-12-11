@@ -94,9 +94,8 @@ async function main() {
     check('con respaldo capaz: normal, no cola (FEAT-206)', ['agy_plan', 'agy_review', 'agy_audit'].every((h) => d(h, {}, { respaldo: true }) === 'normal'));
     check('agy_run con respaldo igual se rechaza (run no tiene respaldo)', d('agy_run', {}, { respaldo: true }) === 'rechazo');
     check('con una elección resuelta a antigravity: cola', d('agy_review', {}, { eleccion: { motor: 'antigravity' } }) === 'cola');
-    check('run, research, image y fanout: rechazo', ['agy_run', 'agy_research', 'agy_image', 'agy_fanout'].every((h) => d(h) === 'rechazo'));
+    check('run, research e image: rechazo', ['agy_run', 'agy_research', 'agy_image'].every((h) => d(h) === 'rechazo'));
     check('voice_stream: start, send y confirm se frenan; status no', d('agy_voice_stream') === 'rechazo' && d('agy_voice_stream', { action: 'send' }) === 'rechazo' && d('agy_voice_stream', { action: 'status' }) === 'normal');
-    check('cast_agent: list y register se frenan; cast va por el respaldo', d('cast_agent', { action: 'list' }) === 'rechazo' && d('cast_agent', { action: 'cast' }) === 'normal');
     check('alma agente se frena', d('alma', { action: 'agente' }) === 'rechazo' && d('alma', { action: 'listar' }) === 'normal');
     // BE-185 — agy_lote se retiró en 3.0.0: el modo manual ya no lo nombra.
     check('agy_lote ya no tiene regla propia', d('agy_lote', { accion: 'lanzar' }) === 'normal');

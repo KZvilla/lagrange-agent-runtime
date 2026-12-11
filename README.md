@@ -83,8 +83,7 @@ Restart the host afterwards. Migration from the old install scripts, generic MCP
 |---|---|
 | **Delegated reasoning** | `run`, `plan`, `review`, `audit` and `research`, with model, effort, timeout and permissions per call. See [Commands and Tools](https://github.com/KZvilla/lagrange-agent-runtime/wiki/Commands-and-Tools). |
 | **Image generation** | `image` generates or edits an image through agy's built-in `image-generator` subagent and returns a durable JPEG copy with format, dimensions and size. JPEG 1K by default; use the Gemini API for 2K/4K or PNG. |
-| **Parallel work** | `fanout` runs subagents in separate git worktrees with a disjoint-file contract; it prevents collisions, not writes outside the worktree. `/lagrange:watch` shows the progress. The confined `batch` tool was retired in 3.0.0. See [Fan-Out and Watch](https://github.com/KZvilla/lagrange-agent-runtime/wiki/Fan-Out-and-Confined-Batches). |
-| **Agents that remember** | `cast_agent` builds a persistent reviewer from a SKILL; `soul` gives a Soul an identity and curated memory. See [Persistent Agents](https://github.com/KZvilla/lagrange-agent-runtime/wiki/Persistent-Agents) and [Souls](https://github.com/KZvilla/lagrange-agent-runtime/wiki/Souls). |
+| **Souls** | `soul` gives a Soul an identity and curated memory. See [Souls](https://github.com/KZvilla/lagrange-agent-runtime/wiki/Souls). |
 | **Voice** | Narration that spends zero Claude tokens, and a real-time voice loop with barge-in through Voicebox or OmniVoice. See [Voice](https://github.com/KZvilla/lagrange-agent-runtime/wiki/Voice). |
 | **Context that survives compaction** | `session_summary` turns the raw session log into a checked Markdown document; `/lagrange:usage` reports tokens, cache and quota. See [Session Summary and Usage](https://github.com/KZvilla/lagrange-agent-runtime/wiki/Session-Summary-and-Usage). |
 | **From the phone** | Telegram notifications and questions, a local web console, remote `claude` sessions and a server/node network. See [Telegram Bridge](https://github.com/KZvilla/lagrange-agent-runtime/wiki/Telegram-Bridge) and [Node Network](https://github.com/KZvilla/lagrange-agent-runtime/wiki/Node-Network). |
@@ -121,8 +120,6 @@ The wiki is the manual. Start with the page that matches what you want to do.
 | Install, update or migrate | [Installation](https://github.com/KZvilla/lagrange-agent-runtime/wiki/Installation) |
 | Set defaults, permissions and engines | [Configuration](https://github.com/KZvilla/lagrange-agent-runtime/wiki/Configuration) |
 | Know what you can call | [Commands and Tools](https://github.com/KZvilla/lagrange-agent-runtime/wiki/Commands-and-Tools) |
-| Run work in parallel | [Fan-Out and Watch](https://github.com/KZvilla/lagrange-agent-runtime/wiki/Fan-Out-and-Confined-Batches) |
-| Keep a reviewer with memory across sessions | [Persistent Agents](https://github.com/KZvilla/lagrange-agent-runtime/wiki/Persistent-Agents) |
 | Give a voice a durable identity and memory | [Souls](https://github.com/KZvilla/lagrange-agent-runtime/wiki/Souls) |
 | Send messages between sessions or read another account's memory | [Sessions and Messages](https://github.com/KZvilla/lagrange-agent-runtime/wiki/Sessions-and-Messages) |
 | Summarize a session or read usage | [Session Summary and Usage](https://github.com/KZvilla/lagrange-agent-runtime/wiki/Session-Summary-and-Usage) |
@@ -143,7 +140,7 @@ The wiki is the manual. Start with the page that matches what you want to do.
 Lagrange runs agents that can execute commands and write files. Before you delegate, know which part is a boundary:
 
 - On your machine, `allow`, `deny`, `deny_paths`, `deny_commands` and `mode: "plan"` are **instructions to the model**, not a barrier.
-- agy always runs on the host: the read-only Docker container and the confined batches were retired in 3.0.0 (they re-injected agy's OAuth token). The structural boundaries left are a tool-limited agent, a worktree for `fanout`, and `engine: "deepseek"` or `"opencode-go"` on `plan`, `review` and `audit`, which read a snapshot with no shell, no writes and no network.
+- agy always runs on the host: the read-only Docker container and the confined batches were retired in 3.0.0 (they re-injected agy's OAuth token). The structural boundaries left are a tool-limited agent and `engine: "deepseek"` or `"opencode-go"` on `plan`, `review` and `audit`, which read a snapshot with no shell, no writes and no network.
 - Credentials can stay out of the `.env` in plain text: keep them in KeePassXC and leave only a reference ([Secrets in KeePassXC](https://github.com/KZvilla/lagrange-agent-runtime/wiki/Configuration#secrets-in-keepassxc-optional)).
 
 Read [Isolation and Security Model](https://github.com/KZvilla/lagrange-agent-runtime/wiki/Isolation-and-Security-Model) and [Known Limitations](https://github.com/KZvilla/lagrange-agent-runtime/wiki/Known-Limitations) before relying on either. To report a vulnerability, use [SECURITY.md](SECURITY.md).

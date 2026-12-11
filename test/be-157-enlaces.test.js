@@ -28,7 +28,7 @@ async function main() {
     const anclas = new Map([
       ['README.md', new Set(['portada'])],
       ['REFERENCE.md', new Set(['mcp-tools-reference'])],
-      ['wiki/Fan-Out-and-Confined-Batches.md', new Set(['confined-batches'])]
+      ['wiki/Voice.md', new Set(['setup'])]
     ]);
 
     const roto = validarEnlaces({
@@ -60,21 +60,21 @@ async function main() {
     check('un ancla inexistente en la portada del repo falla', repoRoot.length === 1, JSON.stringify(repoRoot));
 
     const wikiOk = validarEnlaces({
-      texto: '[x](https://github.com/KZvilla/lagrange-agent-runtime/wiki/Fan-Out-and-Confined-Batches#confined-batches)',
+      texto: '[x](https://github.com/KZvilla/lagrange-agent-runtime/wiki/Voice#setup)',
       archivo: 'README.md',
       anclas
     });
     check('una URL de wiki con ancla válida pasa', wikiOk.length === 0, JSON.stringify(wikiOk));
 
     const wikiSinAncla = validarEnlaces({
-      texto: '[x](https://github.com/KZvilla/lagrange-agent-runtime/wiki/Fan-Out-and-Confined-Batches)',
+      texto: '[x](https://github.com/KZvilla/lagrange-agent-runtime/wiki/Voice)',
       archivo: 'README.md',
       anclas
     });
     check('una URL de wiki sin ancla pasa', wikiSinAncla.length === 0, JSON.stringify(wikiSinAncla));
 
     const wikiRota = validarEnlaces({
-      texto: '[x](https://github.com/KZvilla/lagrange-agent-runtime/wiki/Fan-Out-and-Confined-Batches#no-existe)',
+      texto: '[x](https://github.com/KZvilla/lagrange-agent-runtime/wiki/Voice#no-existe)',
       archivo: 'README.md',
       anclas
     });

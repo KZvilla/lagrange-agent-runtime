@@ -17,7 +17,6 @@ const recuerdos = require('../mcp-server/almas/recuerdos.js');
 const semilla = require('../mcp-server/almas/semilla.js');
 const registry = require('../mcp-server/agents/registry.js');
 const hilos = require('../mcp-server/almas/hilos.js');
-const { descripcionActual } = require('../mcp-server/watch-inventory.js');
 
 const base = fs.mkdtempSync(path.join(os.tmpdir(), 'identidad-export-'));
 const env = { LAGRANGE_ALMAS_DIR: base };
@@ -74,32 +73,6 @@ async function main() {
     check('tipo usuario-memoria', sobre.tipo === 'usuario-memoria');
     check('clave es null (no pertenece a una sola voz)', sobre.clave === null);
     check('trae la entrada con fecha', sobre.contenido.usuario.entradas.some(e => e.texto === 'trabaja de noche' && e.fecha === '2026-02-02'));
-  });
-
-  await group('exportarAgente: BE-026 y respaldo de migración', () => {
-    const home = crearHome();
-    try {
-      registry.instalarAgente('reviewer', { skill: 'agency-code-reviewer', description: 'Revisor exportable' }, home);
-      const sobre = portable.exportarAgente('reviewer', { homeDir: home });
-      check('tipo agente', sobre.tipo === 'agente');
-      check('trae el insumo, no agent_md', sobre.contenido.skill === 'agency-code-reviewer' && sobre.contenido.description === 'Revisor exportable');
-      check('sin advertencias cuando ya hay description', sobre.advertencias.length === 0);
-      check('no lee agent.md para armar el sobre', !JSON.stringify(sobre).includes('Opinás, no editás'));
-
-      // Simula un registro pre-BE-026: sin `description` persistida.
-      const registro = registry.leerRegistro(home);
-      registro.agents.reviewer.description = null;
-      registry.guardarRegistro(registro, home);
-      const rutaMd = path.join(home, '.gemini', 'config', 'agents', 'reviewer', 'agent.md');
-      const conRespaldo = portable.exportarAgente('reviewer', {
-        homeDir: home,
-        descripcionDeArtefacto: () => descripcionActual(fs.readFileSync(rutaMd, 'utf8'))
-      });
-      check('cae al respaldo del artefacto', conRespaldo.contenido.description);
-      check('rotula el respaldo en advertencias', conRespaldo.advertencias.some(a => a.includes('respaldo de migración')));
-    } finally {
-      fs.rmSync(home, { recursive: true, force: true });
-    }
   });
 
   await group('sobre: validarSobre / leerSobre — schema_version, integridad, tope', () => {
@@ -214,35 +187,6 @@ async function main() {
 
     const conTope = portable.simularEntradas([{ fecha: '2020-01-01', texto: 'y'.repeat(50) }], ruta, 'm', 5);
     check('reporta rechazo por tope', conTope.rechazadas.some(r => r.motivo === 'tope'));
-  });
-
-  await group('previsualizarAgente / importarAgente: SKILL ausente falla, memoria no viaja', () => {
-    const homeOrigen = crearHome();
-    const homeSinSkill = fs.mkdtempSync(path.join(os.tmpdir(), 'identidad-export-sinskill-'));
-    const homeConSkill = crearHome();
-    try {
-      registry.instalarAgente('reviewer', { skill: 'agency-code-reviewer', description: 'Revisor', projectId: 'proyecto-origen' }, homeOrigen);
-      const sobre = portable.exportarAgente('reviewer', { homeDir: homeOrigen });
-
-      const previewNuevo = portable.previsualizarAgente(sobre, 'reviewer', { homeDir: homeSinSkill });
-      check('agente nuevo: no existe en destino', !previewNuevo.existeAgente);
-      check('SKILL no disponible en destino sin skill', !previewNuevo.skillDisponible);
-
-      let fallo = null;
-      try { portable.importarAgente(sobre, 'reviewer', { homeDir: homeSinSkill }); } catch (e) { fallo = e; }
-      check('sin el SKILL de origen, falla igual que instalarAgente', Boolean(fallo));
-      check('no crea un agent.md huérfano', !fs.existsSync(path.join(homeSinSkill, '.gemini', 'config', 'agents', 'reviewer')));
-
-      const previewOk = portable.previsualizarAgente(sobre, 'reviewer', { homeDir: homeConSkill });
-      check('con el SKILL disponible, sí se puede', previewOk.skillDisponible);
-      const r = portable.importarAgente(sobre, 'reviewer', { homeDir: homeConSkill });
-      check('se instala', r.resultado === 'escrito' && r.agente.description === 'Revisor');
-      check('declara que la memoria no viajó', r.advertencias.some(a => a.includes('mcp-memory')));
-    } finally {
-      fs.rmSync(homeOrigen, { recursive: true, force: true });
-      fs.rmSync(homeSinSkill, { recursive: true, force: true });
-      fs.rmSync(homeConSkill, { recursive: true, force: true });
-    }
   });
 
   await group('importarAlma: el hash que valida el token es el mismo que ve la precondición (BLOCKER agy_audit)', () => {

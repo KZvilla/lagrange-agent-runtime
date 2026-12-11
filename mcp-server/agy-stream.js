@@ -308,8 +308,8 @@ function executeAgyStdin(binario, prompt, args, options = {}) {
 }
 
 /**
- * Igual contrato de retorno que executeAgy (index.js), pero para el modo
- * fan-out (FEAT-009): un solo turno vía `-p`/argumentos normales — NO stdin,
+ * Igual contrato de retorno que executeAgy (index.js). La usa el bot del
+ * bridge (FEAT-009): un solo turno vía `-p`/argumentos normales — NO stdin,
  * a diferencia de executeAgyStdin de arriba, que es para el modo charla
  * bidireccional — con la salida parseada A MEDIDA QUE LLEGA en vez de
  * buffereada hasta el cierre. `options.onLine(linea)` se invoca por cada
@@ -403,7 +403,7 @@ function executeAgyStreaming(binario, args, options = {}) {
       });
       if (corte) {
         // BE-049 — 1.5.0 sale con 3 y status ERROR; 1.2.11 salía con 0 y
-        // SUCCESS. El error va sin el texto: fanout.esErrorDeCuota lo inspecciona.
+        // SUCCESS. El error va sin el texto: quien decide el respaldo lo inspecciona.
         resolve({
           success: false,
           parcial: true,

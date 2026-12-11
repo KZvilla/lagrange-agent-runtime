@@ -96,13 +96,13 @@ async function main() {
   await group('background_toasts: se filtra al leer, se rechaza al escribir', () => {
     const { tiposAvisosFondo, TIPOS_AVISOS_FONDO } = require('../mcp-server/lib/config.js');
     check('lotes ya no es un tipo', !TIPOS_AVISOS_FONDO.includes('lotes'));
-    check('leer "fanout,lotes" da ["fanout"]', JSON.stringify(tiposAvisosFondo('fanout,lotes', { filtrar: true })) === '["fanout"]');
+    check('leer "cuota,lotes,fanout" da ["cuota"] (BE-192: fanout también se retiró)', JSON.stringify(tiposAvisosFondo('cuota,lotes,fanout', { filtrar: true })) === '["cuota"]');
     check('leer ["lotes"] da [] (vale como none)', JSON.stringify(tiposAvisosFondo(['lotes'], { filtrar: true })) === '[]');
     check('escribir "lotes" sigue siendo inválido', tiposAvisosFondo('lotes') === null);
-    check('escribir "fanout,mensaje" (mal escrito) sigue siendo inválido', tiposAvisosFondo('fanout,mensaje') === null);
+    check('escribir "cuota,mensaje" (mal escrito) sigue siendo inválido', tiposAvisosFondo('cuota,mensaje') === null);
     const { leerGeneral, aplicarGeneral } = require('../mcp-server/lib/ajustes-general.js');
-    const { general, avisos } = leerGeneral({ background_toasts: 'fanout,lotes', readonly_isolation: 'container' });
-    check('Ajustes lee la lista filtrada', JSON.stringify(general.background_toasts) === '["fanout"]', JSON.stringify(general.background_toasts));
+    const { general, avisos } = leerGeneral({ background_toasts: 'cuota,fanout,lotes', readonly_isolation: 'container' });
+    check('Ajustes lee la lista filtrada', JSON.stringify(general.background_toasts) === '["cuota"]', JSON.stringify(general.background_toasts));
     check('Ajustes no expone readonly_isolation', !('readonly_isolation' in general));
     check('sin avisos por la clave vieja', !avisos.some((a) => /readonly_isolation/.test(a)));
     let error = null;
@@ -125,7 +125,7 @@ async function main() {
         const { loadConfig } = require('../mcp-server/lib/config.js');
         const c = loadConfig(home);
         check('sin readonlyIsolation', c.readonlyIsolation === undefined);
-        check('background_toasts filtrado', JSON.stringify(c.backgroundToasts) === '["fanout","cuota"]', JSON.stringify(c.backgroundToasts));
+        check('background_toasts filtrado', JSON.stringify(c.backgroundToasts) === '["cuota"]', JSON.stringify(c.backgroundToasts));
       } finally {
         for (const [k, v] of Object.entries(viejo)) { if (v === undefined) delete process.env[k]; else process.env[k] = v; }
       }
@@ -144,7 +144,7 @@ async function main() {
       check('readonly_isolation: error', r.result && r.result.isError === true && /se retiró en 3\.0\.0/.test(texto(r)), texto(r));
       r = await server.callTool('set_config', { background_toasts: 'lotes' });
       check('background_toasts "lotes": error', r.result && r.result.isError === true, texto(r));
-      r = await server.callTool('set_config', { background_toasts: 'fanout,cuota' });
+      r = await server.callTool('set_config', { background_toasts: 'mensajes,cuota' });
       check('background_toasts válido: se guarda', r.result && !r.result.isError, texto(r));
       // Auditoría f9ad11 (F1) — `status` interpolaba el módulo del contenedor ya borrado y respondía -32603.
       r = await server.callTool('status', {});
@@ -161,7 +161,11 @@ async function main() {
     const { validarPedidoV2 } = await import(pathToFileURL(path.join(RAIZ, 'telegram-bridge', 'web', 'v2', 'ajustes.js')).href);
     const r = validarPedidoV2({ general: { versionSeccion: 'g1', readonly_isolation: 'host' } });
     check('400 con el motivo', r && r.codigo === 400 && /se retiró en 3\.0\.0/.test(r.error || ''), JSON.stringify(r));
-    const ok = validarPedidoV2({ general: { versionSeccion: 'g1', orquestacion_modo: 'pedir' } });
+    const ok = validarPedidoV2({ general: { versionSeccion: 'g1', effort: 'low' } });
+    for (const general of [{ orquestacion_modo: 'pedir' }, { fanout_control: true }]) {
+      const q = validarPedidoV2({ general: { versionSeccion: 'g1', ...general } });
+      check(`BE-192: ${Object.keys(general)[0]} → 400 con el motivo`, q && q.codigo === 400 && /se retiró en 4\.0\.0/.test(q.error || ''), JSON.stringify(q));
+    }
     check('lo demás pasa', !ok || ok.ok !== false, JSON.stringify(ok));
   });
 }

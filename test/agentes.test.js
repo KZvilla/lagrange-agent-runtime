@@ -616,7 +616,7 @@ async function main() {
       const muchas = Array.from({ length: 12 }, (_, i) => ({ ruta: `r${i}.md` }));
       check('bloqueReglas: tope de 8', (cast.bloqueReglas(muchas).match(/^- /gm) || []).length === 8);
 
-      // FEAT-078 — reglasDelProyecto: lo que el bridge y el cast_agent del MCP le pasan a castear.
+      // FEAT-078 — reglasDelProyecto: lo que el bridge le pasa a castear.
       const proy = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'reglas-proy-')));
       const vacio = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'reglas-vacio-')));
       try {
@@ -637,15 +637,6 @@ async function main() {
         fs.rmSync(proy, { recursive: true, force: true });
         fs.rmSync(vacio, { recursive: true, force: true });
       }
-
-      // FEAT-078 — El cast_agent del MCP busca las reglas donde corre el agente y se las pasa a castear.
-      const fuenteMcp = fs.readFileSync(path.join(__dirname, '..', 'mcp-server', 'index.js'), 'utf8');
-      const iCase = fuenteMcp.indexOf("case 'cast_agent':");
-      const iBusca = fuenteMcp.indexOf('castAgentes.reglasDelProyecto(args.cwd || process.cwd())', iCase);
-      const iCastear = fuenteMcp.indexOf('castAgentes.castear({', iCase);
-      const opcionesMcp = fuenteMcp.slice(fuenteMcp.indexOf('opciones: {', iCastear), fuenteMcp.indexOf('});', iCastear));
-      check('cast_agent: busca las reglas antes de castear', iCase > 0 && iBusca > iCase && iCastear > iBusca);
-      check('cast_agent: pasa reglas en opciones', /^\s*reglas\s*$/m.test(opcionesMcp), opcionesMcp);
 
       // FEAT-054 — stream es opt-in; sin pedirlo, json como siempre (la tool MCP).
       check('por defecto el cast va en json', llamadas[0].args[llamadas[0].args.indexOf('--output-format') + 1] === 'json');

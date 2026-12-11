@@ -31,7 +31,6 @@ const semilla = require('../mcp-server/almas/semilla.js');
 const cast = require('../mcp-server/agents/cast.js');
 const estadoAgentes = require('../mcp-server/agents/estado.js');
 const registro = require('../mcp-server/agents/registry.js');
-const tablero = require('../mcp-server/agents/tablero.js');
 const motorAgy = require('../mcp-server/motores/antigravity.js');
 const { verificarPoliticas } = require('../mcp-server/motores/politicas.js');
 const { crearAlmacenUso, cuotaDesdeRateLimit, resumenUso, diaLocal } = require('../mcp-server/lib/uso-agy.js');
@@ -151,7 +150,6 @@ async function main() {
       check('un cast solo en claude deja conversation_id de agy vacío', rc.ok && !e.conversation_id);
       check('y su hilo en hilos_por_motor', e.hilos_por_motor.claude.conversation_id === 'cast-claude');
       check('casts suma 1', e.casts === 1);
-      check('el tablero lo ve inactivo, no registrado', tablero.estadoObservable({}, e) === 'inactivo');
       check('esHiloDeAgente lo reconoce', cast.esHiloDeAgente('cast-claude', home) === true);
       check('motorDeHiloDeAgente dice cuál', cast.motorDeHiloDeAgente('cast-claude', home) === 'claude');
       check('hiloDe por motor', estadoAgentes.hiloDe('lector', home, { motor: 'claude' }) === 'cast-claude' && estadoAgentes.hiloDe('lector', home) === null);

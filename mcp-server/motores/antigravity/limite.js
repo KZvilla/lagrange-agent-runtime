@@ -4,8 +4,7 @@
  * BE-179 — Tope de concurrencia en proceso para `agy_run`.
  *
  * El problema real es la cuota: dos `agy_run` solapados pueden pasar el
- * preflight a la vez y agotar el mismo grupo. `agy_fanout` ya tiene su propio
- * tope por lote; este módulo no lo toca en la primera entrega. El knob es
+ * preflight a la vez y agotar el mismo grupo. El knob es
  * `AGY_RUN_MAX_CONCURRENT` (entero 1..8, default 2), leído una sola vez.
  *
  * El semáforo es FIFO y libera el slot en `finally`, también cuando la función

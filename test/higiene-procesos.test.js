@@ -33,9 +33,6 @@ async function main() {
       check(`${nombre} sigue terminando en la confirmación`, texto.endsWith('respondiendo con una sola palabra: OK.'));
     }
 
-    const { reglasDelSubagente } = require('../mcp-server/fanout.js');
-    check('el fan-out las lleva', reglasDelSubagente({ archivos: ['a.js'], prompt: 'x' }).includes(h.REGLAS_ES));
-
     const { loadConfig } = require('../mcp-server/lib/config.js');
     const cfg = loadConfig(path.join(RAIZ, 'no-existe'));
     check('la config por defecto deniega matar por nombre', h.DENY_MATAR_POR_NOMBRE.every((x) => cfg.permissions.deny_commands.includes(x)));

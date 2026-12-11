@@ -4,7 +4,7 @@
  * Google documenta el 502/503 (`UNAVAILABLE`) como transitorio y recomienda
  * reintentar con retirada exponencial y jitter. La cuota (429,
  * `RESOURCE_EXHAUSTED`, sin créditos) no entra acá: tiene su propio camino
- * (fanout, auditor, fallback) y no se recupera en segundos. Un corte por
+ * (el fallback) y no se recupera en segundos. Un corte por
  * tiempo tampoco: repetirlo cuesta lo mismo y da lo mismo.
  */
 

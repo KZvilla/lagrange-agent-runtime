@@ -51,8 +51,7 @@ import { modelosDelPedido, modeloPorDefecto, restantes, bajo, pregunta, decision
  * anotaba un `claude -p`, y el panel y el freno leían datos de días.
  *
  * FEAT-109 — La banda de agy sobre el prompt: las llamadas de agy en curso con
- * su reloj, el cierre de cada una (veredicto) por 20 s y las tareas del fan-out
- * con su paso. Redibuja con el tick del panel; no agrega timers.
+ * su reloj, el cierre de cada una (veredicto) por 20 s. Redibuja con el tick del panel; no agrega timers.
  *
  * FEAT-114 — `/lagrange-gates`: corre `scripts/gates.mjs` sin turno de Claude y
  * muestra el avance en la sección «Gates» del panel. Solo existe donde está ese

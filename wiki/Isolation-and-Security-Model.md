@@ -7,9 +7,8 @@ contains them and what does not.
 
 | Level | Used by | What it really stops |
 |---|---|---|
-| **Prompt guardrails** | `run`, `image`, `research`, `session_summary`, fan-out subagents | Nothing by force. `allow`, `deny`, `deny_paths`, `deny_commands` are written into the prompt as instructions |
-| **Git worktree** | `fanout` | Collisions between parallel subagents in your checkout. **Not** writes elsewhere: agy writes to absolute paths outside the worktree |
-| **Tool-limited agent or engine** | `cast_agent`, `run` with a read-only `agent`, `engine: "deepseek"` / `"opencode-go"` on `plan`, `review`, `audit` | Whatever the agent or engine has no tool for: an API engine reads a snapshot with no shell, no writes and no network |
+| **Prompt guardrails** | `run`, `image`, `research`, `session_summary` | Nothing by force. `allow`, `deny`, `deny_paths`, `deny_commands` are written into the prompt as instructions |
+| **Tool-limited agent or engine** | `run` with a read-only `agent`, `engine: "deepseek"` / `"opencode-go"` on `plan`, `review`, `audit` | Whatever the agent or engine has no tool for: an API engine reads a snapshot with no shell, no writes and no network |
 
 The first two are hygiene that reduces the blast radius of a well-behaved model. **3.0.0 retired the Docker
 container** that used to run `plan`, `review`, `audit` and the confined `batch`: it re-injected agy's OAuth token
@@ -102,8 +101,6 @@ discards it (since 3.11.0).
   A per-launch token is exchanged for an `HttpOnly; SameSite=Strict` cookie; mutations also check `Origin` /
   `Sec-Fetch-Site`; there is no CORS and the CSP allows nothing inline. Phone access goes through Tailscale Serve
   on a separate channel with its own cookie, the Tailscale login header and a one-time code.
-- The **fan-out viewer** also listens on `127.0.0.1` only and requires a per-launch token on every request;
-  mutations need it in a custom header, which a hostile `<form>` cannot set.
 - The **node network** pairs with a single-use code and then authenticates with Ed25519 keys; across machines it only
   listens on a Tailscale or WireGuard interface. Each node decides what the server may do on it.
 

@@ -23,7 +23,7 @@ Antigravity is powered by Google Gemini models (Gemini 4 Hydrogen by default; Pr
 > `lagrange_plan`, `lagrange_review`, `lagrange_audit`, `lagrange_research`,
 > `lagrange_session_summary`, `lagrange_status`, `lagrange_set_config`,
 > `lagrange_usage`, `lagrange_narrate`, `lagrange_say`,
-> `lagrange_narrate_voices`, `lagrange_voice_stream`, `lagrange_cast_agent`
+> `lagrange_narrate_voices`, `lagrange_voice_stream`
 > and the `lagrange_telegram_*` tools.
 
 ## 🎯 When to Use This Subagent

@@ -115,7 +115,7 @@ async function main() {
       fs.writeFileSync(path.join(wt, '.fanout-status-demo.json'), JSON.stringify({ slug: 'demo', iniciado: ts, actualizado: ts, tareas: { a: { estado: 'ok' }, b: { estado: 'corriendo' } } }));
       escribir(cwd, 'vram-cache.json', { ts: Date.now(), ...VRAM });
       const lineas = correr(cwd).split('\n');
-      check('fanout y voz: dos líneas, fanout primero', lineas.length === 2 && /^🔀 fanout demo/.test(lineas[0]) && /^🎙️ voicebox/.test(lineas[1]), JSON.stringify(lineas));
+      check('BE-192: un resto de fan-out no agrega línea, solo la voz', lineas.length === 1 && /^🎙️ voicebox/.test(lineas[0]), JSON.stringify(lineas));
     });
   } finally { borrar(cwd); }
 

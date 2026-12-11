@@ -261,7 +261,6 @@ async function main() {
     }
     check('la matriz motor × destino × camino', fallas.length === 0, fallas.slice(0, 5).join(' | '));
     const src = fs.readFileSync(path.join(MCP, 'index.js'), 'utf8');
-    check('el pie del cast nombra el motor que respondió', /notaDeVia\(\{ \.\.\.cast\.fallback, via: cast\.fallback\.motor \|\| 'claude' \}\)/.test(src));
     check('el resumen fallido no culpa a agy si el rol corre en otro motor', /fbResumen\.via !== 'agy' && fbResumen\.via !== 'antigravity'/.test(src));
     check('notaDeVia de un cast que cayó a agy', respaldo.notaDeVia({ motivo: 'sin-cli', motor: 'antigravity', desde: 'claude', via: 'antigravity' }) === 'Antigravity (claude sin CLI)', respaldo.notaDeVia({ motivo: 'sin-cli', desde: 'claude', via: 'antigravity' }));
   });

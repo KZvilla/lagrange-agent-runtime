@@ -149,7 +149,6 @@ async function main() {
       && /!METODOS_DE_METAS\.includes\(m\)/.test(bot));
     check('la foto no corre en el SSE de tareas: solo se reprograma', /metasWeb\.programarFoto\(\);\n  \}\);/.test(bot) && /metasWeb\.cerrar\(\);/.test(bot));
     check('editarTarjeta no recibe metaId', !/editarTarjeta[^\n]*metaId/.test(leerTxt('telegram-bridge/tareas.js')));
-    check('/meta acepta tarjetas', /verbo === 'tarjetas'/.test(leerTxt('hooks/mods.tsx')));
   });
 
   await group('UI: franja, filtro, chip y selector', async () => {

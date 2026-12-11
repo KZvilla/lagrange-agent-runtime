@@ -184,7 +184,7 @@ async function main() {
     // FEAT-202 S1 — La decisión pasó a `motores/manual.js` (`destinoManual`); `frenoModoManual` la consulta.
     const srcManual = fuente('mcp-server/motores/manual.js');
     check('frenoModoManual consulta destinoManual', /destinoManual\(\{ herramienta: name, args, eleccion \}\) === 'rechazo'/.test(src));
-    check('frena agy_run, research, image y fanout', /new Set\(\['agy_run', 'agy_research', 'agy_image', 'agy_fanout'\]\)/.test(srcManual));
+    check('frena agy_run, research e image', /new Set\(\['agy_run', 'agy_research', 'agy_image'\]\)/.test(srcManual));
     check('frena agy_voice_stream start; agy_lote ya no está (BE-185)', /herramienta === 'agy_voice_stream'/.test(srcManual) && !/agy_lote/.test(srcManual));
     manual();
     const { runAgyArgs } = await import('../telegram-bridge/executor.js');
@@ -221,10 +221,6 @@ async function main() {
       check('F3 de la auditoría: start se frena en manual', avisa(nueva, 'Voice Stream'), texto(nueva).slice(0, 200));
       const st = await server.callTool('agy_voice_stream', { action: 'status', stream_id: streamId });
       check('F8: status no se frena (no lanza agy)', !texto(st).includes('Manual mode is on'), texto(st).slice(0, 200));
-      for (const action of ['list', 'register']) {
-        const r = await server.callTool('cast_agent', { action, name: 'x' });
-        check(`F7: cast_agent ${action} se frena`, avisa(r, 'Cast Agent'), texto(r).slice(0, 200));
-      }
       const al = await server.callTool('alma', { action: 'agente' });
       check('F13: alma action:"agente" se frena', avisa(al, 'Soul'), texto(al).slice(0, 200));
     } finally {
@@ -234,7 +230,7 @@ async function main() {
     const lanzados = fs.readFileSync(capture, 'utf8').trim().split('\n').filter(Boolean);
     check('F16: en manual no se lanzó nada (solo el start en auto)', lanzados.filter((l) => !/"event":"kill"/.test(l)).length === lanzadosEnAuto, lanzados.join(' | ').slice(0, 400));
     const agentes = fs.existsSync(agentsLog) ? fs.readFileSync(agentsLog, 'utf8').trim() : '';
-    check('F16: ninguna consulta a agy agents (cast_agent, alma)', agentes === '', agentes.slice(0, 300));
+    check('F16: ninguna consulta a agy agents (alma)', agentes === '', agentes.slice(0, 300));
   });
 
   await group('BE-181 (F18): el modo en la barra de la consola', () => {

@@ -38,7 +38,7 @@ async function main() {
       check('initialize responde', !!(init.result && init.result.serverInfo), JSON.stringify(init).slice(0, 200));
       const tools = (((await server.listTools()).result || {}).tools || []);
       const nombres = tools.map((t) => t.name);
-      for (const t of ['run', 'plan', 'usage', 'cast_agent', 'telegram_notify', 'soul']) {
+      for (const t of ['run', 'plan', 'usage', 'telegram_notify', 'soul']) {
         check(`tools/list trae ${t}`, nombres.includes(t));
       }
       const porNombre = Object.fromEntries(tools.map((t) => [t.name, t]));

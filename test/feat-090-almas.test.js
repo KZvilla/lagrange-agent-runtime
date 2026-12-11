@@ -131,7 +131,6 @@ async function main() {
         r.contexto = await a.contexto('alya');
         r.ver = await a.ver('alya');
         r.resumen = await a.resumenListado();
-        r.inventario = await a.inventario();
       `);
       check('el conector del nodo se sabe nodo', r.enNodo === true, JSON.stringify(r).slice(0, 300));
       check('listar da las almas del servidor, no las del nodo', JSON.stringify(r.listar) === JSON.stringify(operaciones.listar()) && !r.listar.includes('diego'), JSON.stringify(r.listar));
@@ -139,7 +138,6 @@ async function main() {
       check('contexto remoto = directo', r.contexto === operaciones.contexto('alya'));
       check('ver remoto = directo', JSON.stringify(r.ver) === JSON.stringify(operaciones.ver('alya')));
       check('resumen remoto = directo', JSON.stringify(r.resumen) === JSON.stringify(operaciones.resumenListado()));
-      check('el inventario también es el del servidor', r.inventario?.almas?.some((x) => x.clave === 'alya') && !r.inventario.almas.some((x) => x.clave === 'diego'));
       check('el directorio local de almas del nodo no cambió', JSON.stringify(arbol(almasNodo)) === JSON.stringify(antes));
       const raro = await conector(`await a.consolidar === undefined; r.x = await (async () => { const res = await fetch(new URL('/almas', require('fs').readFileSync ? JSON.parse(require('fs').readFileSync(${JSON.stringify(path.join(dirNodo, 'enlace.json'))}, 'utf8')).url : ''), { method: 'POST', headers: { 'x-lagrange-token': JSON.parse(require('fs').readFileSync(${JSON.stringify(path.join(dirNodo, 'enlace.json'))}, 'utf8')).token, 'content-type': 'application/json' }, body: JSON.stringify({ op: 'borrarTodo', args: [] }) }); return res.status; })();`);
       check('una operación fuera de la tabla → rechazada', raro.x === 400, JSON.stringify(raro));

@@ -125,8 +125,9 @@ function main() {
     // decide un humano; la tool MCP no la ofrece, así que no hay otra forma de
     // pedirla desde Claude Code.
     // 2026-12-01: baja a 13 sin `integrar-lote` (BE-185): los lotes confinados se retiraron en 3.0.0.
-    check('thirteen commands present', commands.length === 13, `found ${commands.length}: ${commands.join(', ')}`);
-    check('six skills present', skills.length === 6, `found ${skills.length}: ${skills.join(', ')}`);
+    // 2026-12-10: bajan a 11 comandos y 5 skills sin `fanout` ni `watch` (BE-192, retirados en 4.0.0).
+    check('eleven commands present', commands.length === 11, `found ${commands.length}: ${commands.join(', ')}`);
+    check('five skills present', skills.length === 5, `found ${skills.length}: ${skills.join(', ')}`);
     check('no command carries the redundant agy- prefix',
       commands.every(c => !c.startsWith('agy-')), commands.filter(c => c.startsWith('agy-')).join(', '));
     check('no skill is named after the plugin',

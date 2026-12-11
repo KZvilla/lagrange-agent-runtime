@@ -34,7 +34,7 @@ const referencia = fs.readFileSync(path.join(ROOT, 'REFERENCE.md'), 'utf8').repl
 
 async function main() {
   await group('los manifests compartidos conservan una sola fachada', () => {
-    check('son seis skills (FEAT-087 suma recall)', dirs.length === 6, dirs.join(', '));
+    check('son cinco skills (BE-192: sin fanout)', dirs.length === 5, dirs.join(', '));
     for (const [name, source] of fuentes) {
       const manifestName = source.match(/^---\n[\s\S]*?^name:\s*([^\n]+)$/m)?.[1]?.trim();
       check(`${name}: nombre coincide con el directorio`, manifestName === name, String(manifestName));
@@ -44,7 +44,7 @@ async function main() {
   });
 
   await group('BE-160: las skills de opencode se leen y conservan su prefijo', () => {
-    check('son seis skills de opencode', ocDirs.length === 6, ocDirs.join(', '));
+    check('son cinco skills de opencode', ocDirs.length === 5, ocDirs.join(', '));
     for (const [name, source] of ocFuentes) {
       const manifestName = source.match(/^---\n[\s\S]*?^name:\s*([^\n]+)$/m)?.[1]?.trim();
       check(`${name}: nombre coincide con el directorio`, manifestName === name, String(manifestName));
@@ -56,8 +56,8 @@ async function main() {
   await group('cada flujo central se descubre por nombre semantico', () => {
     for (const tool of [
       'run', 'plan', 'review', 'audit', 'research',
-      'usage', 'status', 'set_config', 'fanout',
-      'cast_agent', 'soul', 'say', 'telegram_notify'
+      'usage', 'status', 'set_config',
+      'soul', 'say', 'telegram_notify'
     ]) {
       // BE-048 / FEAT-197: sin prefijo, `plan`, `soul` o `say` son palabras comunes; como tool van entre backticks.
       const patron = `\`${tool}\``;
@@ -74,8 +74,6 @@ async function main() {
       /In Codex[\s\S]{0,220}narrate[\s\S]{0,250}`say`[\s\S]{0,100}do not guess/i.test(fuentes.get('agy-cli')));
     check('setup no toca statusLine desde Codex',
       /Claude Code only in the current MVP[\s\S]{0,250}skip this track without editing `~\/\.claude\/settings\.json`/i.test(fuentes.get('setup')));
-    check('fanout no promete statusline Codex',
-      /statusline is Claude Code-only in the MVP; it is not announced in\s+Codex/i.test(fuentes.get('fanout')));
     check('la skill adversarial no depende de Claude', !/\bClaude Code\b/.test(fuentes.get('adversarial-review')));
   });
 

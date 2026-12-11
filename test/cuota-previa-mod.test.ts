@@ -31,7 +31,7 @@ function uso({ gemini5h = 0.1, gemini7d = 0.1, claude5h = 0, visto = '2026-10-05
 
 // ----------------------------------------------------------------- puro
 
-test('grupoDe y modelosDelPedido: run y fanout, nada más (BE-185: batch se retiró en 3.0.0)', () => {
+test('grupoDe y modelosDelPedido: solo run (batch se retiró en 3.0.0; fanout, en 4.0.0)', () => {
   expect(grupoDe('gemini-3.8-flash')).toBe('gemini')
   expect(grupoDe('Claude-Sonnet-4-6')).toBe('claude_gpt')
   expect(grupoDe('gpt-oss-120b-medium')).toBe('claude_gpt')
@@ -39,8 +39,7 @@ test('grupoDe y modelosDelPedido: run y fanout, nada más (BE-185: batch se reti
   expect(grupoDe(null)).toBe(null)
   expect(modelosDelPedido(RUN, { prompt: 'x' }, 'gemini-3.8-flash')).toEqual({ tool: 'run', modelos: ['gemini-3.8-flash'] })
   expect(modelosDelPedido(RUN, { model: 'claude-sonnet-4-6' }, 'gemini-3.8-flash')?.modelos).toEqual(['claude-sonnet-4-6'])
-  expect(modelosDelPedido(FANOUT, { tasks: [{ id: 'a' }, { id: 'b', model: 'gpt-oss-120b-medium' }], model: 'gemini-3.1-pro' }, null))
-    .toEqual({ tool: 'fanout', modelos: ['gemini-3.1-pro', 'gpt-oss-120b-medium'] })
+  expect(modelosDelPedido(FANOUT, { tasks: [{ id: 'a' }] }, 'gemini-3.1-pro')).toBe(null)
   expect(modelosDelPedido(LOTE, { action: 'status' }, 'gemini-3.8-flash')).toBe(null)
   expect(modelosDelPedido(LOTE, { action: 'launch', tasks: [{ id: 'a' }] }, 'gemini-3.8-flash')).toBe(null)
   for (const t of ['mcp__lagrange__plan', 'mcp__lagrange__review', 'mcp__lagrange__audit', 'mcp__lagrange__research', 'Bash', 'run', 'mcp__x__run', 'mcp__lagrange__' + 'agy_run'])
@@ -94,7 +93,6 @@ test('BE-138: Argon es su propio grupo, solo semanal; Gemini bajo no lo frena', 
 test('pregunta y decision: textos, 0 % sin cuota, Seguir pasa, Cancelar y texto libre niegan', () => {
   const x = bajo(['gemini-3.8-flash'], restantes(uso({ gemini5h: 0.92 }), AHORA))!
   expect(pregunta(x, 'run', 1)).toMatch(/^Queda 8 % en el grupo Gemini de agy \(5 h, se renueva a las \d\d:30\)\. Esto lanza un run\. ¿Seguir\?$/)
-  expect(pregunta(x, 'fanout', 3)).toContain('Esto lanza 3 tareas (fanout)')
   const cero = bajo(['gemini-3.8-flash'], restantes(uso({ gemini5h: 1 }), AHORA))!
   expect(estadoDe(cero)).toMatch(/^sin cuota en el grupo Gemini/)
   expect(decision('Seguir', x)).toEqual({ pasar: true })
@@ -157,8 +155,8 @@ test('mod: cuota de Gemini al 8 % + «Cancelar» → deny con el motivo, la tool
 test('mod: «Seguir» corre la tool', async ($, on) => {
   const visto = simular(on, mundoCon(usoAhora(AHORA, 0.92), 'Seguir'))
   await $.session.start(inicio as never)
-  await $.tool.call({ tool: FANOUT, slug: 's', tasks: [{ id: 'a', prompt: 'x' }, { id: 'b', prompt: 'y' }] } as never)
-  expect(visto.preguntas[0]).toContain('Esto lanza 2 tareas (fanout)')
+  await $.tool.call({ tool: RUN, prompt: 'x' } as never)
+  expect(visto.preguntas[0]).toContain('Esto lanza un run')
   expect(visto.corrio).toBe(1)
 })
 
