@@ -1,21 +1,18 @@
 import { test, expect, mock } from 'claude-code/testing'
 import type { On } from 'claude-code'
-import type { CuotaPanel, FanoutPanel, MensajeBanda, InformeBanda } from '../types'
-import { avisosFanout, avisosCuota, avisosMensajes, avisosInformes, tiposDe } from '../hooks/avisos-fondo.ts'
+import type { CuotaPanel, MensajeBanda, InformeBanda } from '../types'
+import { avisosCuota, avisosMensajes, avisosInformes, tiposDe } from '../hooks/avisos-fondo.ts'
 
 /**
  * FEAT-135 — Avisos de fondo: la lógica pura (`hooks/avisos-fondo.ts`) y el
  * cableado en `hooks/mods.tsx` con el mundo simulado (`panel.js avisos`,
- * `panel.js fanout`, la carpeta de worktrees y el reloj).
+ * el reloj).
  */
 
 const AHORA = Date.parse('2026-10-07T18:00:00Z')
 const EN_1H = '2026-10-07T19:00:00Z'
 const HACE_1M = '2026-10-07T17:59:00Z'
 
-const fan = (terminado: boolean, estados = ['ok', 'ok']): FanoutPanel => ({
-  slug: 'demo', linea: 'x', terminado, tareas: estados.map((estado, i) => ({ id: `t${i}`, estado, inicio: '2026-10-07T17:00:00Z' }))
-})
 const cuota = (p5: number, reset = EN_1H, extra: Partial<CuotaPanel> = {}): CuotaPanel => ({
   antigravity: null, claude: null, claudePorCuenta: { trabajo: { ventana5h: p5, ventana7d: 0.3, resetea5h: reset, resetea7d: '2026-10-09T00:00:00Z' } }, ...extra
 })
@@ -23,22 +20,6 @@ const msg = (id: string, texto = 'hola'): MensajeBanda => ({ id, seq: 1, de: { n
 const quien = (m: MensajeBanda) => m.de.nombre
 
 // ----------------------------------------------------------------- puro
-
-test('fan-out: la línea de base no avisa; terminar avisa una vez; lo propio no avisa', () => {
-  const base = avisosFanout(undefined, fan(false), false)
-  expect(base.avisos).toEqual([])
-  const fin = avisosFanout(base.estado, fan(true, ['ok', 'error']), false)
-  expect(fin.avisos.map((a) => a.texto)).toEqual(['⚠️ Fan-out «demo»: 1/2 ok · 1 con error'])
-  expect(avisosFanout(fin.estado, fan(true, ['ok', 'error']), false).avisos).toEqual([])
-  // Desaparece y vuelve el mismo terminado: ya se avisó.
-  const sinFan = avisosFanout(fin.estado, null, false)
-  expect(avisosFanout(sinFan.estado, fan(true, ['ok', 'error']), false).avisos).toEqual([])
-  expect(avisosFanout(base.estado, fan(true), true).avisos).toEqual([])
-  expect(avisosFanout(base.estado, fan(true), false).avisos[0].texto).toBe('✅ Fan-out «demo»: 2/2 ok')
-  // Ya terminado en la línea de base: no avisa nunca.
-  const yaTerminado = avisosFanout(undefined, fan(true), false)
-  expect(avisosFanout(yaTerminado.estado, fan(true), false).avisos).toEqual([])
-})
 
 test('cuota: la propia avisa el cruce del 90 % una vez por ventana; la liberación, por reloj', () => {
   const base = avisosCuota(undefined, cuota(0.5), AHORA, 'claude@trabajo')
@@ -97,17 +78,17 @@ test('informes: la línea de base no avisa; un informe estable nuevo avisa una s
 })
 
 test('tipos: lista conocida, sin dato todos', () => {
-  // BE-185 — `lotes` ya no es un tipo (3.0.0): se ignora como cualquier desconocido.
-  expect([...tiposDe(['fanout', 'lotes', 'x'])]).toEqual(['fanout'])
+  // `lotes` (BE-185) y `fanout` (BE-192) ya no son tipos: se ignoran como cualquier desconocido.
+  expect([...tiposDe(['cuota', 'fanout', 'lotes', 'x'])]).toEqual(['cuota'])
   expect([...tiposDe([])]).toEqual([])
-  expect(tiposDe(null).size).toBe(4)
+  expect(tiposDe(null).size).toBe(3)
 })
 
 // ----------------------------------------------------------------- mod
 
 const RUN = (stdout: string) => ({ value: { exitCode: 0, stdout, stderr: '', isStdoutTruncated: false, isStderrTruncated: false } })
 
-type Mundo = { lotes: unknown[]; cuota: CuotaPanel | null; tipos?: string[]; archivos: Array<{ name: string; mtimeMs: number }>; fanout: FanoutPanel | null; informes?: InformeBanda[]; env?: Record<string, string | undefined>; files?: Record<string, { content: string; mtimeMs: number }> }
+type Mundo = { lotes: unknown[]; cuota: CuotaPanel | null; tipos?: string[]; archivos: Array<{ name: string; mtimeMs: number }>; informes?: InformeBanda[]; env?: Record<string, string | undefined>; files?: Record<string, { content: string; mtimeMs: number }> }
 
 function simular(on: On, mundo: Mundo) {
   const visto = { toasts: [] as string[], avisos: 0, avisosArgvs: [] as unknown[][], prompts: [] as string[], buzonCmds: [] as unknown[][] }
@@ -118,15 +99,14 @@ function simular(on: On, mundo: Mundo) {
       visto.buzonCmds.push(e.argv)
       return RUN(JSON.stringify({ sesion: null }))
     }
-    if (script.endsWith('metas.js')) return RUN(JSON.stringify({ ok: true, metas: [], transiciones: [] }))
     const modo = String(e.argv[2])
     if (modo === 'red') return RUN(JSON.stringify({ red: null }))
     if (modo === 'avisos') {
       visto.avisos++
       visto.avisosArgvs.push(e.argv)
-      return RUN(JSON.stringify({ lotes: mundo.lotes, cuota: mundo.cuota, propia: 'claude@trabajo', tipos: mundo.tipos ?? ['fanout', 'cuota', 'mensajes', 'informes'], informes: mundo.informes ?? [] }))
+      return RUN(JSON.stringify({ lotes: mundo.lotes, cuota: mundo.cuota, propia: 'claude@trabajo', tipos: mundo.tipos ?? ['cuota', 'mensajes', 'informes'], informes: mundo.informes ?? [] }))
     }
-    return RUN(JSON.stringify({ fanout: mundo.fanout }))
+    return RUN(JSON.stringify({}))
   })
   on('command.register', ($, e) => ({ value: { command: e.name } }))
   on('settings.read', () => ({ value: {} }))
@@ -149,13 +129,12 @@ function simular(on: On, mundo: Mundo) {
   return visto
 }
 
-const FANOUT = 'mcp__plugin_lagrange_lagrange__fanout'
 const inicio = { cwd: 'C:/repo', surface: 'terminal' as const, isInteractive: true }
 
 test('mod: BE-185 — los lotes que mande un panel viejo ya no avisan', async ($, on) => {
   const reloj = mock.clock(on, { now: AHORA })
   const lote = (estado: string) => ({ id: 'L1', motor: null, estado, creado: '2026-10-07T17:00:00Z', total: 3, listas: 2 })
-  const mundo: Mundo = { lotes: [lote('corriendo')], cuota: null, archivos: [], fanout: null }
+  const mundo: Mundo = { lotes: [lote('corriendo')], cuota: null, archivos: [] }
   const visto = simular(on, mundo)
   await $.session.start(inicio)
   await reloj.settle()
@@ -171,7 +150,7 @@ test('mod: BE-185 — los lotes que mande un panel viejo ya no avisan', async ($
 // la puerta test:mod). No es lento por un bug: es mucho reloj.
 test('mod: la cuota propia cruza el 90 % y después se libera', { timeoutMs: 30_000 }, async ($, on) => {
   const reloj = mock.clock(on, { now: AHORA })
-  const mundo: Mundo = { lotes: [], cuota: cuota(0.5), archivos: [], fanout: null }
+  const mundo: Mundo = { lotes: [], cuota: cuota(0.5), archivos: [] }
   const visto = simular(on, mundo)
   await $.session.start(inicio)
   await reloj.settle()
@@ -185,39 +164,6 @@ test('mod: la cuota propia cruza el 90 % y después se libera', { timeoutMs: 30_
   expect(visto.toasts.length).toBe(2)
 })
 
-test('mod: un fan-out que termina avisa; si esta sesión lo está esperando, no', async ($, on) => {
-  const reloj = mock.clock(on, { now: AHORA })
-  const mundo: Mundo = { lotes: [], cuota: null, archivos: [{ name: '.fanout-status-demo.json', mtimeMs: AHORA - 1000 }], fanout: fan(false) }
-  const visto = simular(on, mundo)
-  await $.session.start(inicio)
-  await reloj.settle()
-  await reloj.advance(21_000)
-  mundo.fanout = fan(true)
-  mundo.archivos = [{ name: '.fanout-status-demo.json', mtimeMs: AHORA + 22_000 }]
-  await reloj.advance(5_000)
-  expect(visto.toasts).toEqual(['✅ Fan-out «demo»: 2/2 ok'])
-})
-
-test('mod: con una llamada agy_fanout en curso, su fin no avisa (ni al rato de cerrarse)', async ($, on) => {
-  const reloj = mock.clock(on, { now: AHORA })
-  const mundo: Mundo = { lotes: [], cuota: null, archivos: [{ name: '.fanout-status-demo.json', mtimeMs: AHORA - 1000 }], fanout: fan(false) }
-  const visto = simular(on, mundo)
-  let terminar: (r: unknown) => void = () => {}
-  on('tool.call', { tool: FANOUT } as never, () => new Promise((resolve) => { terminar = resolve }) as never)
-  await $.session.start(inicio)
-  await reloj.settle()
-  await reloj.advance(21_000)
-  const llamada = $.tool.call({ tool: FANOUT, tasks: [] } as never)
-  await reloj.settle()
-  terminar({ result: 'ok', text: 'listo' })
-  await llamada
-  mundo.fanout = fan(true)
-  mundo.archivos = [{ name: '.fanout-status-demo.json', mtimeMs: AHORA + 22_000 }]
-  await reloj.advance(5_000)
-  await reloj.advance(5_000)
-  expect(visto.toasts).toEqual([])
-})
-
 test('mod FEAT-194: informes pasa --pid-padre, toastea una vez, nunca dispara prompt.submit solo y AbovePrompt respeta F16', async ($, on) => {
   const reloj = mock.clock(on, { now: AHORA })
   const cfgPath = 'C:/home/.claude/antigravity.json'
@@ -225,7 +171,6 @@ test('mod FEAT-194: informes pasa --pid-padre, toastea una vez, nunca dispara pr
     lotes: [],
     cuota: null,
     archivos: [],
-    fanout: null,
     informes: [],
     env: { USERPROFILE: 'C:/home' },
     files: { [cfgPath]: { content: JSON.stringify({ agy_auto_recoger: false }), mtimeMs: 1 } }
@@ -291,7 +236,6 @@ test('mod FEAT-195: [a] recoger manda el texto que armó panel.js (cola de audit
     lotes: [],
     cuota: null,
     archivos: [],
-    fanout: null,
     informes: [],
     env: { USERPROFILE: 'C:/home' },
     files: { [cfgPath]: { content: JSON.stringify({ agy_auto_recoger: false }), mtimeMs: 1 } }

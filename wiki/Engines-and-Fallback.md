@@ -15,7 +15,7 @@ There are three independent mechanisms. Keep them apart and the rest is easy.
 
 ### 1. Delegated work always starts on agy
 
-`run`, `plan`, `review`, `audit`, `research`, `fanout`, narration and the voice session run
+`run`, `plan`, `review`, `audit`, `research`, narration and the voice session run
 on Antigravity. The one exception is on request: `plan`, `review` and `audit` accept
 `engine: "deepseek"` or `engine: "opencode-go"`, which runs that model with three read-only tools (`list_files`,
 `read_file`, `grep`) over a snapshot of your working tree — no shell, no writes, no network. Audits and reviews use

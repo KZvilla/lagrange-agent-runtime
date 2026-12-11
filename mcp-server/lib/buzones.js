@@ -474,7 +474,7 @@ function encuadrar(m) {
     const corto = (v, n) => String(v ?? '').replace(/[\u0000-\u001f\u007f]/g, ' ').slice(0, n);
     return [
       `📝 Nota del usuario desde la consola (orquestación «${corto(m.titulo, 120)}» ${corto(m.orquestacion, 40)}, nota ${corto(m.nota, 40)}).`,
-      `Es el usuario. Respondé con la herramienta \`consola\`, acción responder (nota: ${corto(m.nota, 40)}); no con \`mensaje\`.`,
+      'Es el usuario: contestale en esta sesión, no con `message`.',
       '---',
       String(m.texto || '')
     ].join('\n');

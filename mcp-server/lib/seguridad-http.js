@@ -1,8 +1,7 @@
 /**
  * SEC-011 — Defensas de un servidor HTTP que solo atiende por loopback.
  *
- * Las comparten el visor (`fanout-watch.js`) y la consola web del bridge
- * (FEAT-052). Escuchar en 127.0.0.1 no alcanza: cualquier pestaña del
+ * Las usan la consola web del bridge (FEAT-052) y la API v2. Escuchar en 127.0.0.1 no alcanza: cualquier pestaña del
  * navegador puede pedirle cosas a loopback, y un dominio del atacante puede
  * resolver a 127.0.0.1 (DNS rebinding).
  */

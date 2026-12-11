@@ -26,7 +26,7 @@ const consolidar = require('./consolidar.js');
 /** §3.3 — Qué nivel pide cada operación. Un nodo tiene `lectura` por defecto. */
 const NIVEL = Object.freeze({
   existe: 'lectura', listar: 'lectura', claveExistente: 'lectura', resumenListado: 'lectura',
-  identidad: 'lectura', contexto: 'lectura', ver: 'lectura', inventario: 'lectura', inventarioAlma: 'lectura', inventarioUsuario: 'lectura', exportar: 'lectura',
+  identidad: 'lectura', contexto: 'lectura', ver: 'lectura', exportar: 'lectura',
   anotarDiario: 'escritura', consolidar: 'escritura', olvidar: 'escritura', sembrar: 'escritura',
   previsualizarImportacion: 'escritura', importar: 'escritura', migrarAlma: 'escritura'
 });

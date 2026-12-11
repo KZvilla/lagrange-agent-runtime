@@ -25,7 +25,7 @@
 const agyModo = require('./antigravity/modo.js');
 
 /** Lanzan agy y no tienen respaldo. */
-const SIN_RESPALDO = Object.freeze(new Set(['agy_run', 'agy_research', 'agy_image', 'agy_fanout']));
+const SIN_RESPALDO = Object.freeze(new Set(['agy_run', 'agy_research', 'agy_image']));
 /** Las de lectura que tienen cola de pedidos (FEAT-192). */
 const CON_COLA = Object.freeze(new Set(['agy_plan', 'agy_review', 'agy_audit']));
 
@@ -33,8 +33,6 @@ function lanzaAgy(herramienta, args) {
   return SIN_RESPALDO.has(herramienta)
     // Una sesión de voz abierta antes del cambio tampoco recibe turnos ni se relanza; status, drain y stop siguen.
     || (herramienta === 'agy_voice_stream' && ['start', 'send', 'confirm'].includes(args.action || 'start'))
-    // `list` y `register` consultan `agy agents`; `cast` cae al respaldo del rol.
-    || (herramienta === 'cast_agent' && ['list', 'register'].includes(args.action))
     // `alma action:"agente"` verifica el agente con `agy agents` (y con `sondas: true`, las corre).
     || (herramienta === 'alma' && args.action === 'agente');
 }

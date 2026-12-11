@@ -1,6 +1,6 @@
 ---
 name: setup
-description: '[skill, loads itself] Guided setup and troubleshooting for Antigravity CLI, local Voicebox TTS, Telegram notifications, the bidirectional daemon, the Claude Code-only fanout statusline, a second Claude account (`claude-work`) next to the default one, DeepSeek or OpenCode Go for Souls, native opencode, and a local ComfyUI for Soul images (a global plugin and MCP entry for opencode >= 2). Use when the user wants to configure, install, connect or fix those components. Claude Code exposes /lagrange:setup and opencode /lagrange/setup; other hosts discover this skill by intent.'
+description: '[skill, loads itself] Guided setup and troubleshooting for Antigravity CLI, local Voicebox TTS, Telegram notifications, the bidirectional daemon, the Claude Code-only statusline, a second Claude account (`claude-work`) next to the default one, DeepSeek or OpenCode Go for Souls, native opencode, and a local ComfyUI for Soul images (a global plugin and MCP entry for opencode >= 2). Use when the user wants to configure, install, connect or fix those components. Claude Code exposes /lagrange:setup and opencode /lagrange/setup; other hosts discover this skill by intent.'
 user-invocable: false
 license: MIT
 ---
@@ -76,7 +76,7 @@ desktop notifications into registering a background daemon they do not need.
 | **B. Voicebox** | `narrate`, `say`, voice chat | Yes |
 | **C. Telegram outbound** | `telegram_notify`, `telegram_ask`, voice notes to phone | Yes |
 | **D. Telegram daemon** | messaging the bot *from* the phone, answering `telegram_ask` | Yes — and it needs C |
-| **E. Fanout statusline (Claude Code only)** | seeing `fanout` progress live, without waiting for the whole batch | Yes — unavailable in Codex MVP |
+| **E. Statusline (Claude Code only)** | bridge state, plugin version, Soul quarantine and voice in the status line, next to the one you have | Yes — unavailable in Codex MVP |
 | **F. Second Claude account (Claude Code only)** | a `claude-work` command with its own account, for `recall` or a role | Yes — unavailable outside Claude Code |
 | **G. DeepSeek and OpenCode Go** | running a Soul (or its consolidation) on one of them instead of agy, or as the fallback when agy cannot run | Yes — needs C's `.env` |
 | **H. Native opencode (opencode >= 2)** | `session_summary` and `narrate` reading an opencode session, with the session id injected automatically | Yes — only for someone who also uses opencode |
@@ -283,20 +283,19 @@ or `active` (Linux) with a live PID. Then have them send `/status` to the bot
 from their phone. `npm run bridge:daemon` gives the platform-native view, and on
 Linux additionally reports the linger state.
 
-### Track E — Fanout status in the statusline (optional)
+### Track E — Lagrange in the statusline (optional)
 
 **opencode:** this track relies on Claude Code's `statusLine.command` contract,
-which opencode does not have. In opencode, skip Track E entirely — the fan-out
-still runs and writes its progress logs; use `/lagrange/watch` to follow it.
+which opencode does not have. In opencode, skip Track E entirely.
 
 This track is **Claude Code only in the current MVP**. Codex does not consume
 Claude Code's `statusLine.command`; when the active host is Codex, report the
 limitation and skip this track without editing `~/.claude/settings.json`.
 
-`fanout` is a single MCP tool call that can block for 15+ minutes with no
-intermediate feedback. This track makes its progress visible in the
-statusline while it runs, without needing anything from the MCP client beyond
-what `statusLine.command` already supports.
+The script adds one line with what needs attention (bridge down, another account on a
+newer plugin, memories in quarantine) and one for voice. Its file name,
+`fanout-statusline.js`, comes from the `fanout` tool, retired in 4.0.0; installed
+status lines point at it, so it stays.
 
 **Diagnose first, and never silently overwrite a customized statusline** —
 this is the one track where "just install it" would actively break something
@@ -332,16 +331,11 @@ the user already has (most commonly `claude-hud`).
 
 4. **Verify by effect**, not by assuming the edit worked: confirm the
    statusline still renders whatever it rendered before (if there was a
-   delegate), then trigger a small `fanout` (2 trivial disjoint-file
-   tasks are enough) and confirm a `🔀 fanout ...` line appears while it runs
-   and fades out a few minutes after it finishes.
+   delegate), and that running the script by hand with `{}` on stdin exits with 0.
 
 5. **Reverting**: restore `statusLine.command` to the value saved in
    `fanout_statusline_delegate` (or unset it if there was none), then clear
-   `fanout_statusline_delegate` with `set_config`. Disabling just the
-   status-file writes without touching the statusline goes through
-   `set_config(fanout_statusline: false)` instead — `fanout` still
-   runs, it just stops writing the progress file.
+   `fanout_statusline_delegate` with `set_config`.
 
 ### Track F — A second Claude account (optional, Claude Code only)
 
@@ -465,7 +459,7 @@ its own API key:
 
 - **DeepSeek** (`deepseek-flash`): for Souls and their consolidation only.
 - **OpenCode Go** (`deepseek-v4.1-flash`, served by an OpenCode Go subscription):
-  for Soul chat turns and voice-chat consolidation, never casts. It can also be
+  for Soul chat turns and voice-chat consolidation. It can also be
   the agy fallback.
 
 1. **The key goes in the bridge `.env`**, the same file as the Telegram token (the

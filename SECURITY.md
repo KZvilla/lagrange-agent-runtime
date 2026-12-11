@@ -72,7 +72,7 @@ of them is **worse than documented** is welcome.
   and the field table in [REFERENCE.md](REFERENCE.md#permission-fields).
 - **`sandbox: true`** in agy restricts the terminal only, and on Windows it is harmful (see
   [Isolation and Security Model](https://github.com/KZvilla/lagrange-agent-runtime/wiki/Isolation-and-Security-Model)).
-- **A read-only `cast_agent`** still reaches every MCP server you configured; `read_only` closes native write tools,
+- **A read-only agent** still reaches every MCP server you configured: its allowlist closes native write tools,
   not MCP.
 - **Anything that requires prior control of your user account** (reading files in your home directory, attaching to
   your processes, editing your `.env`) is outside the threat model: a local attacker with your privileges already has

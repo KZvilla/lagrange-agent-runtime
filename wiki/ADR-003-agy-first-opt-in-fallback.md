@@ -3,6 +3,8 @@
 **Status:** Accepted · **Origin:** FEAT-071/072 (engine interface), FEAT-097 (Claude fallback, replacing the Codex
 fallback of FEAT-093), FEAT-166/168 (DeepSeek), FEAT-173/175/176 (OpenCode Go)
 
+> **4.0.0:** fan-out and casts, which this decision names, were retired. The rest stands.
+
 ## Context
 
 Everything in Lagrange was built around one engine, Antigravity: delegation, permissions, the container, threads.

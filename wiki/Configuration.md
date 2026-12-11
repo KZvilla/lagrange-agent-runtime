@@ -32,8 +32,7 @@ from 1 to 120; an invalid per-call value is rejected before launching.
 
 `AGY_MODEL`, `AGY_EFFORT` and `AGY_TIMEOUT_MINUTES` set defaults for the current process; they are useful for a
 one-off shell. `AGY_RUN_MAX_CONCURRENT` (integer 1..8, default 2) caps concurrent `run` calls in one MCP process;
-an invalid value falls back to 2 with a `stderr` warning. It does not throttle `fanout`, which keeps its own
-per-batch cap.
+an invalid value falls back to 2 with a `stderr` warning.
 
 ## Per-call example
 
@@ -62,9 +61,6 @@ per-batch cap.
     "deny_commands": ["git push*", "npm publish*", "rm -rf*"],
     "sandbox": false
   },
-  "fanout_statusline": true,
-  "fanout_progress_log": true,
-  "fanout_control": true,
   "voice_setup": {
     "version": 3,
     "status": "configured",
@@ -108,7 +104,6 @@ with a warning:
 | Roles on `deepseek` / `opencode-go` in `motores.roles` | Sends a Soul's memory to a third party with your key |
 | `identidad_sesion` | Which voice each Claude account speaks with |
 | `sesiones_claude` | Remote Claude Code sessions launched from the console |
-| `orquestacion_modo` | How much a session may do in the web console without asking you |
 | `agy_modo` | Whether Lagrange may launch agy at all; a cloned repository must not turn it back on |
 | `guardas` / `guardas_efecto` | Which commands ask or deny for every account; a cloned repository must not choose that |
 | `almas_web` / `almas_web_tope` | Whether a Soul's web search launches agy on its own (the only exception to `agy_modo: "manual"`), and how often |
@@ -127,8 +122,7 @@ with a warning:
 
 | `motores` | everything on agy | Engine per role — see [[Engines and Fallback]] |
 | `fallback_agy` | off | Who answers when a role's engine cannot (any engine since 2.15.0; `"antigravity"` is also a destination) |
-| `orquestacion_modo` | `"pedir"` | What a session orchestrating the web console may do: `operar`, `pedir` (ask before launching), `yolo` |
-| `agy_modo` | `"auto"` | `"manual"`: Lagrange never launches agy (no `agy_*` model calls, fan-outs, the bot, isolation probes or `/usage` refresh); tools with `fallback_agy` use it, and `audit` / `review` / `plan` write a request for you to run in your agy (`npm run agy:plugin` installs its `/lagrange-audit`, `/lagrange-review` and `/lagrange-plan` skills; add `-- --statusline` or `-- --statusline-stack` for a status bar with context, quota and pending requests, or `-- --statusline-off` to remove it) and collect the report with `request_id: "<id>"`, or take `engine: "opencode-go"` / `"deepseek"`. You run agy yourself, in your own terminal. Meant for an account that already got a Google warning for automated use. `LAGRANGE_AGY_MODO=manual` also forces it |
+| `agy_modo` | `"auto"` | `"manual"`: Lagrange never launches agy (no `agy_*` model calls, the bot, isolation probes or `/usage` refresh); tools with `fallback_agy` use it, and `audit` / `review` / `plan` write a request for you to run in your agy (`npm run agy:plugin` installs its `/lagrange-audit`, `/lagrange-review` and `/lagrange-plan` skills; add `-- --statusline` or `-- --statusline-stack` for a status bar with context, quota and pending requests, or `-- --statusline-off` to remove it) and collect the report with `request_id: "<id>"`, or take `engine: "opencode-go"` / `"deepseek"`. You run agy yourself, in your own terminal. Meant for an account that already got a Google warning for automated use. `LAGRANGE_AGY_MODO=manual` also forces it |
 | `almas_web` | none (DeepSeek) | Global only (since 3.12.0). Where a Soul's `buscar-web:` goes: none keeps DeepSeek's search and link reader; `"agy"` runs `agy -p` with its `search_web` (one search at a time, 15 s apart, at most `almas_web_tope` a day, default 20, from 1 to 50) and reads links locally (public addresses only); `"apagada"` turns web search and links off. It is the only launch of agy allowed in `agy_modo: "manual"`, and `LAGRANGE_AGY_MODO=manual` still blocks it. If Google answers with a 403 or a terms warning, Lagrange sets it to `"apagada"` by itself, records `almas_web_apagada_por` (read-only) and never retries; choose `"agy"` again in Desktop → Settings → Souls to turn it back on. `set_config` does not change it |
 | `almas_herramientas` | none (in text) | Global only (since 3.13.0). With none, a Soul asks for one thing per turn by writing a line (`buscar:`, `buscar-web:`, `leer-link:`). With `"nativas"`, a Soul on OpenCode Go with `deepseek-v4.1-flash` gets real tools and can chain up to 4 rounds in a turn (3 memory searches, 2 web searches, 2 pages); what it read stays in its thread. Since 3.14.0 it also asks for an image (`pedir_imagen`, one per answer) and looks again at one of its own (`ver_imagen`, 2 per turn), if images are on for that Soul. Other engines and models keep the text request. Scheduled turns, reactions and thread closing never use tools. Change it in Desktop → Settings → Souls; `set_config` does not |
 | `almas_herramientas_fuera` | `[]` | Global only (since 3.13.0). Tools a Soul is not offered, in either mode: `buscar_memoria`, `buscar_web`, `leer_link`, `pedir_imagen`, `ver_imagen`. With `pedir_imagen` off, the Soul makes no images in text mode either; with `leer_link` off, a web search does not open a page (since 3.14.0) |

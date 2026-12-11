@@ -1,5 +1,8 @@
 # Commands and Tools
 
+> Retired in 4.0.0: `fanout` and its `watch` command, `cast_agent` (persistent agents), `console` and `/meta`. Calling one of the
+> tools says so. The confined `batch` went away in 3.0.0.
+
 Lagrange exposes two surfaces: **slash commands** (`/lagrange:*`, Claude Code only) that you type, and **MCP
 tools** that Claude (or Codex) calls on its own when you ask in plain language. Most commands are thin wrappers
 around one tool.
@@ -39,22 +42,10 @@ retry up to three times, so one edit can cost two or three images. For 2K/4K, PN
 the Gemini API is the route (not wired into Lagrange yet). See [[Known Limitations]] and the
 [Reference](https://github.com/KZvilla/lagrange-agent-runtime/blob/main/REFERENCE.md#image--parameter-reference).
 
-## Parallel and confined work
-
-| Tool | Command | What it does |
-|---|---|---|
-| `fanout` | `/lagrange:fanout` | Several agy subagents at once, one git worktree each, only if their files are disjoint |
-| — | `/lagrange:watch` | Local viewer for fan-outs, agents, Souls and voice profiles |
-
-A worktree keeps parallel subagents from colliding; it does **not** stop them writing elsewhere. The confined
-`batch` and the `integrar-lote` command were retired in 3.0.0. See [[Fan-Out and Watch|Fan-Out-and-Confined-Batches]]
-and [[Isolation and Security Model]].
-
-## Persistent agents and Souls
+## Souls
 
 | Tool | What it does |
 |---|---|
-| `cast_agent` | A reviewer or auditor built from a SKILL that keeps its identity, thread and learned criteria across sessions — see [[Persistent Agents]] |
 | `soul` | Souls: identities with memory that speak through narration, Telegram and voice chat — see [[Souls]] |
 
 ## Voice
@@ -69,14 +60,13 @@ and [[Isolation and Security Model]].
 
 See [[Voice]] for setup, identities, Voicebox, OmniVoice and real-time voice.
 
-## Telegram, sessions and the console
+## Telegram and sessions
 
 | Tool | What it does |
 |---|---|
 | `telegram_notify`, `telegram_ask`, `telegram_send_voice` | Reach your phone; `telegram_ask` blocks until you tap an answer — see [[Telegram Bridge]] |
 | `telegram_bridge_status` (`/lagrange:bridge`) | Diagnoses the daemon and shows which Lagrange version each part runs |
 | `message` | Messages between Claude Code sessions, on this machine or on other nodes — see [[Sessions and Messages]] |
-| `console` | Lets a session drive the web console; gated by `orquestacion_modo` — see [[Telegram Bridge]] |
 | `knowledge` | A knowledge base shared by every session and account on the machine |
 | `recall` | Reads this project's memory from another Claude account, read-only — see [[Sessions and Messages]] |
 

@@ -13,7 +13,7 @@ const AUDIT = 'mcp__plugin_lagrange_lagrange__audit'
 const RUN_DEV = 'mcp__lagrange-dev__run'
 const RUN = (stdout: string) => ({ value: { exitCode: 0, stdout, stderr: '', isStdoutTruncated: false, isStderrTruncated: false } })
 
-type Mundo = { archivos: Array<{ name: string; mtimeMs: number }>; fanout: unknown }
+type Mundo = { archivos: Array<{ name: string; mtimeMs: number }> }
 
 function simular(on: On, mundo: Mundo) {
   const visto = { corridas: [] as string[] }
@@ -21,10 +21,8 @@ function simular(on: On, mundo: Mundo) {
   on('process.run', ($, e) => {
     const script = String(e.argv[1])
     if (script.endsWith('buzon.js')) return RUN(JSON.stringify({ sesion: null }))
-    // FEAT-126 — Sin metas en este mundo.
-    if (script.endsWith('metas.js')) return RUN(JSON.stringify({ ok: true, metas: [], transiciones: [] }))
     visto.corridas.push(String(e.argv[2]))
-    return RUN(JSON.stringify({ fanout: mundo.fanout }))
+    return RUN(JSON.stringify({}))
   })
   on('command.register', ($, e) => ({ value: { command: e.name } }))
   on('settings.read', () => ({ value: {} }))
@@ -52,10 +50,10 @@ const montar = ($: Parameters<Parameters<typeof test>[1]>[0], surface: 'terminal
 
 // ----------------------------------------------------------------- puro
 
-test('esToolDeAgy: las seis de agy, solo de los servidores de Lagrange (FEAT-197; BE-185 sin batch)', () => {
+test('esToolDeAgy: las de agy, solo de los servidores de Lagrange (FEAT-197; BE-192 sin fanout)', () => {
   expect(esToolDeAgy(AUDIT)).toBe(true)
   expect(esToolDeAgy(RUN_DEV)).toBe(true)
-  for (const t of ['fanout', 'plan', 'review', 'research']) expect(esToolDeAgy(`mcp__lagrange__${t}`)).toBe(true)
+  for (const t of ['plan', 'review', 'research']) expect(esToolDeAgy(`mcp__lagrange__${t}`)).toBe(true)
   for (const t of ['mcp__plugin_lagrange_lagrange__status', 'mcp__plugin_lagrange_lagrange__usage', 'mcp__lagrange__batch', 'Bash', 'mcp__otro__run', 'mcp__x__plan', 'mcp__lagrange__' + 'agy_audit', 'audit', null])
     expect(esToolDeAgy(t)).toBe(false)
   expect(nombreCorto(AUDIT)).toBe('audit')
@@ -70,27 +68,12 @@ test('duracion y cierreDe', () => {
   expect(cierreDe(AUDIT, { texto: '## Verdict: PASS', fallo: true }, 0, 1).resultado).toBe('error')
 })
 
-test('filasDeBanda: tope de 6 tareas con «+N», campos null omitidos, sin fan-out terminado', () => {
-  const ahora = Date.parse('2026-10-03T12:00:00Z')
-  const tareas = Array.from({ length: 8 }, (_, i) => ({ id: `t${i + 1}`, estado: i === 0 ? 'corriendo' : 'pendiente', modelo: i === 0 ? 'gemini-3.8-flash' : null, inicio: i === 0 ? '2026-10-03T11:58:20Z' : null, fin: null, paso: i === 0 ? 'run_command' : null }))
-  const fanout = { slug: 'demo', linea: null, tareas, terminado: false }
-  const filas = filasDeBanda({ llamadas: [], cierres: [], fanout, ahora })
-  expect(filas[0].texto).toBe('fanout demo')
-  expect(filas[1].texto).toBe('  t1  corriendo   gemini-3.8-flash  run_command  1m40s')
-  expect(filas[2]).toEqual({ texto: '  t2  pendiente', tono: 'tenue' })
-  expect(filas.length).toBe(1 + 6 + 1)
-  expect(filas[7].texto).toBe('  +2')
-  expect(filasDeBanda({ llamadas: [], cierres: [], fanout: { ...fanout, terminado: true }, ahora })).toEqual([])
-  expect(hayAlgo({ llamadas: [], cierres: [], fanout: { ...fanout, terminado: true }, ahora })).toBe(false)
-  expect(filasDeBanda({ llamadas: [], cierres: [], fanout, ahora, maxFilas: 3 }).length).toBe(3)
-})
-
 // ----------------------------------------------------------------- mod
 
 for (const surface of ['terminal', 'desktop'] as const) {
   test(`una auditoría muestra su reloj y, al terminar, el veredicto 20 s (${surface})`, async ($, on) => {
     const reloj = mock.clock(on, { now: 1_000_000 })
-    simular(on, { archivos: [], fanout: null })
+    simular(on, { archivos: [] })
     const tool = toolPendiente(on, AUDIT)
     await $.session.start({ ...inicio, surface })
     await reloj.settle()
@@ -114,7 +97,7 @@ for (const surface of ['terminal', 'desktop'] as const) {
 
 test('si la tool falla, el error llega tal cual y el cierre dice «error»', async ($, on) => {
   const reloj = mock.clock(on, { now: 1_000_000 })
-  simular(on, { archivos: [], fanout: null })
+  simular(on, { archivos: [] })
   const tool = toolPendiente(on, RUN_DEV)
   await $.session.start(inicio)
   await reloj.settle()
@@ -130,7 +113,7 @@ test('si la tool falla, el error llega tal cual y el cierre dice «error»', asy
 
 test('si la tool lanza, la llamada sigue en error y el cierre dice «error»', async ($, on) => {
   const reloj = mock.clock(on, { now: 1_000_000 })
-  simular(on, { archivos: [], fanout: null })
+  simular(on, { archivos: [] })
   const tool = toolPendiente(on, AUDIT)
   await $.session.start(inicio)
   await reloj.settle()
@@ -149,7 +132,7 @@ test('si la tool lanza, la llamada sigue en error y el cierre dice «error»', a
 
 test('dos llamadas en paralelo dan dos líneas', async ($, on) => {
   const reloj = mock.clock(on, { now: 1_000_000 })
-  simular(on, { archivos: [], fanout: null })
+  simular(on, { archivos: [] })
   toolPendiente(on, AUDIT)
   toolPendiente(on, RUN_DEV)
   await $.session.start(inicio)
@@ -164,7 +147,7 @@ test('dos llamadas en paralelo dan dos líneas', async ($, on) => {
 
 test('una tool que no es de agy no dibuja nada', async ($, on) => {
   const reloj = mock.clock(on, { now: 1_000_000 })
-  simular(on, { archivos: [], fanout: null })
+  simular(on, { archivos: [] })
   on('tool.call', { tool: 'Bash' }, () => ({ result: 'ok' }))
   await $.session.start(inicio)
   await reloj.settle()
@@ -175,7 +158,7 @@ test('una tool que no es de agy no dibuja nada', async ($, on) => {
 
 test('con una encuesta en la banda, calla', async ($, on) => {
   const reloj = mock.clock(on, { now: 1_000_000 })
-  simular(on, { archivos: [], fanout: null })
+  simular(on, { archivos: [] })
   toolPendiente(on, AUDIT)
   await $.session.start(inicio)
   await reloj.settle()
@@ -183,41 +166,4 @@ test('con una encuesta en la banda, calla', async ($, on) => {
   void $.tool.call({ tool: AUDIT, target: 'x' } as never)
   await reloj.settle()
   expect(await ui.find({ type: 'Text', text: /audit ·/ })).toBeUndefined()
-})
-
-const FANOUT = {
-  slug: 'demo', linea: '🔀 fanout demo: 1/2 · 1 ok · 1 corriendo (12s)', terminado: false,
-  tareas: [
-    { id: 't1', estado: 'ok', modelo: 'gemini-3.8-flash', inicio: null, fin: null },
-    { id: 't2', estado: 'corriendo', modelo: 'gemini-3.8-flash', inicio: null, fin: null, paso: 'run_command' }
-  ]
-}
-
-test('un fan-out en curso muestra cada tarea con su paso, sin repetir los contadores', async ($, on) => {
-  const reloj = mock.clock(on, { now: 1_000_000 })
-  simular(on, { archivos: [{ name: '.fanout-status-demo.json', mtimeMs: 999_000 }], fanout: FANOUT })
-  await $.session.start(inicio)
-  await reloj.settle()
-  const ui = await montar($)
-  expect(await ui.find({ type: 'Text', text: 'fanout demo' })).toBeUndefined()
-  // El mismo tick que trae el fan-out lo dibuja: sin esperar al siguiente.
-  await reloj.advance(5000)
-  expect(await ui.find({ type: 'Text', text: 'fanout demo' })).toBeDefined()
-  expect(await ui.find({ type: 'Text', text: /t2 +corriendo +gemini-3\.8-flash +run_command/ })).toBeDefined()
-  expect(await ui.find({ type: 'Text', text: /1\/2/ })).toBeUndefined()
-})
-
-test('un .agy-progress nuevo dispara panel.js fanout en el siguiente tick, sin esperar 30 s', async ($, on) => {
-  const reloj = mock.clock(on, { now: 1_000_000 })
-  const mundo: Mundo = { archivos: [{ name: '.fanout-status-demo.json', mtimeMs: 999_000 }, { name: '.agy-progress-demo-t2-abc.jsonl', mtimeMs: 999_000 }], fanout: FANOUT }
-  const visto = simular(on, mundo)
-  await $.session.start(inicio)
-  await reloj.settle()
-  await reloj.advance(5000)
-  expect(visto.corridas).toEqual(['fanout'])
-  await reloj.advance(5000)
-  expect(visto.corridas).toEqual(['fanout'])
-  mundo.archivos = [mundo.archivos[0], { name: '.agy-progress-demo-t2-abc.jsonl', mtimeMs: 1_009_000 }]
-  await reloj.advance(5000)
-  expect(visto.corridas).toEqual(['fanout', 'fanout'])
 })

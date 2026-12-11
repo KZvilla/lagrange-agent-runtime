@@ -34,7 +34,7 @@ function enlaceDeNodo({ env = process.env, dataDir = buzones.dataDirPath(env), v
   return null;
 }
 
-const OPS = ['claveExistente', 'existe', 'listar', 'resumenListado', 'identidad', 'contexto', 'ver', 'inventario', 'inventarioAlma', 'inventarioUsuario',
+const OPS = ['claveExistente', 'existe', 'listar', 'resumenListado', 'identidad', 'contexto', 'ver',
   'anotarDiario', 'olvidar', 'sembrar', 'exportar', 'previsualizarImportacion', 'importar', 'consolidar'];
 
 function crearAlmas({ env = process.env, fetchFn = globalThis.fetch, enlace = () => enlaceDeNodo({ env }) } = {}) {
@@ -65,12 +65,6 @@ function crearAlmas({ env = process.env, fetchFn = globalThis.fetch, enlace = ()
   function local(op, args) {
     const [a, b, c] = Array.isArray(args) ? args : [];
     switch (op) {
-      case 'inventario': {
-        const inv = require('../watch-inventory.js');
-        return inv.listarAlmas();
-      }
-      case 'inventarioAlma': return require('../watch-inventory.js').detalleAlma(a);
-      case 'inventarioUsuario': return require('../watch-inventory.js').memoriaUsuario();
       case 'consolidar': return operaciones.recibirPendiente(a);
       default: return operaciones[op](a, b, c);
     }

@@ -5,7 +5,6 @@ const fs = require('node:fs');
 const path = require('node:path');
 const { check, group, report } = require('./lib/assert.js');
 const r = require('../mcp-server/lib/reintento.js');
-const { ejecutarConReintento } = require('../mcp-server/fanout.js');
 
 // El texto real con que cayó la 4.ª auditoría del lote de FEAT-148 G3.
 const ERROR_503 = 'Antigravity error: "API error (attempt 1): UNAVAILABLE (code 503): The service is currently unavailable."';
@@ -59,28 +58,6 @@ group('esperaEscalonada', () => {
   });
 
   // BE-185 — Sin el grupo del auditor de lotes: los lotes confinados se retiraron en 3.0.0.
-
-  await group('fan-out', async () => {
-    const marcas = [];
-    const registrarEstado = { marcar: (id, m) => marcas.push(m.estado) };
-    const dormidas = [];
-    const alDormir = async (ms) => { dormidas.push(ms); };
-    const opciones = { reintentos: 2, esperaBaseMs: 20000, alDormir, taskId: 't', registrarEstado, azar: () => 0 };
-
-    let n = 0;
-    const a = await ejecutarConReintento(async () => (++n < 2 ? { success: false, error: ERROR_503 } : { success: true }), {}, opciones);
-    check('503 y después éxito', a.success && a.intentos === 2 && marcas.join(',') === 'reintentando', JSON.stringify(a));
-    check('la espera de la caída es en segundos, no la de cuota', dormidas.join(',') === '2500', dormidas.join(','));
-
-    n = 0;
-    const b = await ejecutarConReintento(async () => { n++; return { success: false, error: 'SyntaxError: boom' }; }, {}, opciones);
-    check('un error de código: un solo intento', !b.success && b.intentos === 1 && n === 1);
-
-    n = 0;
-    dormidas.length = 0;
-    const c = await ejecutarConReintento(async () => { n++; return { success: false, error: '429 rate limit' }; }, {}, opciones);
-    check('la cuota conserva su backoff', c.intentos === 3 && dormidas.join(',') === '20000,40000', dormidas.join(','));
-  });
 
   group('ejecutarSoloLectura pasa por el reintento', () => {
     const fuente = fs.readFileSync(path.join(__dirname, '..', 'mcp-server', 'index.js'), 'utf8');

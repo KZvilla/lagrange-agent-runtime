@@ -126,9 +126,8 @@ export function copiarFixture(destino) {
     copiarDir(path.join(REPO_DIR, 'mcp-server', d), path.join(destino, 'mcp-server', d));
   }
 
-  // FEAT-034: executor.js carga el lector del stream de mcp-server/.
-  // FEAT-064: bot.js lista los worktrees sin integrar para el barrido.
-  for (const f of ['agy-stream.js', 'fanout-tail.js', 'prompt-offload.js', 'fanout-estado.js', 'fanout.js', 'reparto.js', 'adversarial-review.js', 'worktrees.js']) {
+  // FEAT-034: executor.js carga el lector del stream (BE-192: está en motores/antigravity/eventos.js).
+  for (const f of ['agy-stream.js', 'prompt-offload.js', 'fanout-estado.js', 'adversarial-review.js']) {
     copiarArchivo(path.join(REPO_DIR, 'mcp-server', f), path.join(destino, 'mcp-server', f));
   }
 

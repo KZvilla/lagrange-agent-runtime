@@ -81,7 +81,7 @@ async function main() {
       .map((l) => l.match(/^### `(\w+)` — .*Param/))
       .filter(Boolean)
       .map((m) => m[1]);
-    check('hay tablas de parámetros que comparar', tablas.length >= 3, JSON.stringify(tablas));
+    check('hay tablas de parámetros que comparar', tablas.length >= 2, JSON.stringify(tablas));
     for (const tool of tablas) {
       const esquema = (porNombre.get(tool) || {}).inputSchema;
       check(`${tool}: la tool existe`, !!esquema);

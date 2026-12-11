@@ -308,8 +308,8 @@ function executeAgyStdin(binario, prompt, args, options = {}) {
 }
 
 /**
- * Igual contrato de retorno que executeAgy (index.js), pero para el modo
- * fan-out (FEAT-009): un solo turno vía `-p`/argumentos normales — NO stdin,
+ * Igual contrato de retorno que executeAgy (index.js). La usa el bot del
+ * bridge (FEAT-009): un solo turno vía `-p`/argumentos normales — NO stdin,
  * a diferencia de executeAgyStdin de arriba, que es para el modo charla
  * bidireccional — con la salida parseada A MEDIDA QUE LLEGA en vez de
  * buffereada hasta el cierre. `options.onLine(linea)` se invoca por cada
@@ -323,12 +323,7 @@ function executeAgyStdin(binario, prompt, args, options = {}) {
  * esquema de eventos (`init`/`step_update`/`result`) es el mismo que ya
  * usa executeAgyStdin, así que se reutiliza crearAcumuladorStream tal cual.
  *
- * `options.stopCheck`/`options.stopCheckIntervalMs` (FEAT-012): mismo
- * mecanismo que executeAgy — un predicado sondeado por setInterval que, si
- * dispara, mata el proceso (vía `options.terminate`, inyectado para no
- * acoplar este módulo a terminateTree de index.js) y resuelve con
- * `stopped: true`. Mismo cuidado de limpiar ambos timers en los 4 caminos
- * de salida que la auditoría adversarial de FEAT-012 exigió para executeAgy.
+ * `options.terminate` se inyecta para no acoplar este módulo a `terminateTree` de index.js.
  */
 function executeAgyStreaming(binario, args, options = {}) {
   const timeoutMinutes = options.timeoutMinutes || 15;
@@ -365,7 +360,6 @@ function executeAgyStreaming(binario, args, options = {}) {
 
     const timer = setTimeout(() => {
       killed = true;
-      clearInterval(stopTimer);
       terminate(child);
       limpiarPrompt();
       resolve({
@@ -375,28 +369,6 @@ function executeAgyStreaming(binario, args, options = {}) {
         stderr
       });
     }, timeoutMs);
-
-    let stopTimer = null;
-    if (typeof options.stopCheck === 'function') {
-      stopTimer = setInterval(() => {
-        const motivo = options.stopCheck();
-        if (!motivo) return;
-        killed = true;
-        clearTimeout(timer);
-        clearInterval(stopTimer);
-        terminate(child);
-        limpiarPrompt();
-        resolve({
-          success: false,
-          error: 'Detenido por el usuario',
-          stopped: true,
-          motivo: typeof motivo === 'string' ? motivo : (motivo.motivo || null),
-          stdout: acumulador.resultado().response,
-          stderr
-        });
-      }, options.stopCheckIntervalMs || 2000);
-      stopTimer.unref?.();
-    }
 
     const rl = readline.createInterface({ input: child.stdout, terminal: false });
     rl.on('line', (linea) => {
@@ -408,21 +380,14 @@ function executeAgyStreaming(binario, args, options = {}) {
 
     child.on('error', (err) => {
       clearTimeout(timer);
-      clearInterval(stopTimer);
       limpiarPrompt();
       resolve({ success: false, error: `Failed to spawn ${binario}: ${err.message}`, stdout: '', stderr });
     });
 
     child.on('close', (code) => {
       clearTimeout(timer);
-      clearInterval(stopTimer);
       limpiarPrompt();
       if (killed) return;
-
-      // Mismo motivo que executeAgy: consumir un centinela que haya llegado
-      // justo antes del cierre natural, aunque ya no sirva para matar nada —
-      // para no dejarlo huérfano en disco hasta la próxima corrida.
-      if (typeof options.stopCheck === 'function') options.stopCheck();
 
       const r = acumulador.resultado();
       const data = {
@@ -438,7 +403,7 @@ function executeAgyStreaming(binario, args, options = {}) {
       });
       if (corte) {
         // BE-049 — 1.5.0 sale con 3 y status ERROR; 1.2.11 salía con 0 y
-        // SUCCESS. El error va sin el texto: fanout.esErrorDeCuota lo inspecciona.
+        // SUCCESS. El error va sin el texto: quien decide el respaldo lo inspecciona.
         resolve({
           success: false,
           parcial: true,

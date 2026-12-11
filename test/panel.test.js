@@ -1,7 +1,5 @@
 /**
- * FEAT-101 — Los datos del panel de Lagrange: `mcp-server/lib/fanout-linea.js`
- * (movido sin cambios desde `fanout-statusline.js`) y `hooks/panel.js`, corrido
- * como proceso, como lo corre el mod. Todo en directorios temporales.
+ * FEAT-101 — Los datos del panel de Lagrange: `hooks/panel.js`, corrido como proceso, como lo corre el mod. Todo en directorios temporales.
  */
 const fs = require('fs');
 const path = require('path');
@@ -9,15 +7,8 @@ const { spawnSync, spawn } = require('child_process');
 const http = require('http');
 const { check, group, report } = require('./lib/assert');
 const { temporalQueSeBorra } = require('./lib/temporales');
-const linea = require('../mcp-server/lib/fanout-linea.js');
 
 const PANEL = path.join(__dirname, '..', 'hooks', 'panel.js');
-
-function estado(cwd, nombre, datos) {
-  const dir = path.join(cwd, '.claude', 'worktrees');
-  fs.mkdirSync(dir, { recursive: true });
-  fs.writeFileSync(path.join(dir, `.fanout-status-${nombre}.json`), JSON.stringify(datos));
-}
 
 // FEAT-105 — El bridge y las almas también al temporal: si no, `foto` le habla al daemon real.
 // BE-095 — PATH y LOCALAPPDATA al temporal: `foto` no encuentra agy y nunca lo lanza.
@@ -55,70 +46,6 @@ function panelAsync(modo, cwd, home, extraEnv) {
 
 async function main() {
   const hace = (min) => new Date(Date.now() - min * 60000).toISOString();
-  const enCurso = { slug: 'demo', iniciado: hace(1), actualizado: hace(0), tareas: { t1: { estado: 'ok' }, t2: { estado: 'corriendo' } } };
-
-  await group('fanout-linea: la misma línea que la statusline', () => {
-    check('en curso: progreso y lo que sigue corriendo', /^🔀 fanout demo: 1\/2 · 1 ok · 1 corriendo \(1m\d+s\)$/.test(linea.armarLinea(enCurso)), linea.armarLinea(enCurso));
-    const terminada = { ...enCurso, terminado: hace(2), tareas: { t1: { estado: 'ok' }, t2: { estado: 'error' } } };
-    check('terminada hace 2 min: no expiró y lo dice', !linea.estaExpirada(terminada) && /\(terminado, /.test(linea.armarLinea(terminada)));
-    check(`terminada hace más de ${linea.TTL_TERMINADO_MIN} min: expirada`, linea.estaExpirada({ ...terminada, terminado: hace(linea.TTL_TERMINADO_MIN + 1) }));
-    check('sin tareas: null', linea.armarLinea({ slug: 'x', tareas: {} }) === null);
-    const cwd = temporalQueSeBorra('panel-linea-');
-    estado(cwd, 'vieja', { ...enCurso, slug: 'vieja', actualizado: hace(30) });
-    estado(cwd, 'nueva', enCurso);
-    check('corridaMasReciente elige la de actualizado más nuevo', linea.corridaMasReciente(cwd).slug === 'demo');
-  });
-
-  await group('panel.js fanout', () => {
-    const home = temporalQueSeBorra('panel-home-');
-    const vacio = temporalQueSeBorra('panel-vacio-');
-    const r = panel('fanout', vacio, home);
-    check('sin nada: { fanout: null } y exit 0', r.status === 0 && r.j && r.j.fanout === null, r.stdout + r.stderr);
-    const cwd = temporalQueSeBorra('panel-fan-');
-    estado(cwd, 'demo', enCurso);
-    const f = panel('fanout', cwd, home).j?.fanout;
-    check('con uno en curso: la línea y las tareas', f && /fanout demo: 1\/2/.test(f.linea) && f.tareas.length === 2 && f.tareas.some((t) => t.id === 't2' && t.estado === 'corriendo') && f.terminado === false, JSON.stringify(f));
-    estado(cwd, 'demo', { ...enCurso, terminado: hace(20) });
-    check('expirado: null', panel('fanout', cwd, home).j?.fanout === null);
-  });
-
-  await group('FEAT-109: paso, modelo y tiempos por tarea', () => {
-    const { pasoDe } = require('../hooks/panel.js');
-    const { rutaProgreso } = require('../mcp-server/fanout-estado.js');
-    const su = (x) => JSON.stringify({ event: 'step_update', step_update: { conversation_id: 'c', step_index: 1, ...x } });
-    const toolActiva = su({ step_type: 'tool', state: 'ACTIVE', tool_name: 'run_command', tool_info: { name: 'run_command', parameters: { CommandLine: 'rm -rf secreto' } } });
-    const toolHecha = su({ step_type: 'tool', state: 'DONE', tool_name: 'run_command' });
-    const prosa = su({ step_type: 'agent_response', state: 'ACTIVE', text_delta: 'hola' });
-    const dir = temporalQueSeBorra('panel-paso-');
-    const escribir = (nombre, lineas) => { const r = path.join(dir, nombre); fs.writeFileSync(r, lineas.join('\n') + '\n'); return r; };
-
-    check('tool en ACTIVE: el nombre, sin el parámetro', pasoDe(escribir('a.jsonl', [prosa, toolActiva])) === 'run_command');
-    check('tool en DONE después de su ACTIVE: respondiendo, no la tool', pasoDe(escribir('b.jsonl', [toolActiva, toolHecha])) === 'respondiendo');
-    check('respuesta del agente al final: respondiendo', pasoDe(escribir('c.jsonl', [toolActiva, toolHecha, prosa])) === 'respondiendo');
-    check('una sola línea, archivo chico: no se descarta', pasoDe(escribir('d.jsonl', [toolActiva])) === 'run_command');
-    check('con el result: null (terminó)', pasoDe(escribir('e.jsonl', [toolActiva, JSON.stringify({ event: 'result', result: { status: 'SUCCESS' } })])) === null);
-    check('archivo ausente: null', pasoDe(path.join(dir, 'no-existe.jsonl')) === null);
-    check('basura: null', pasoDe(escribir('f.jsonl', ['{no es json', 'tampoco'])) === null);
-    const relleno = Array.from({ length: 4000 }, () => prosa);
-    check('1 MB: lee solo la cola y encuentra la tool del final', pasoDe(escribir('g.jsonl', [...relleno, ...relleno, toolActiva])) === 'run_command'
-      && fs.statSync(path.join(dir, 'g.jsonl')).size > 16 * 1024);
-    // Un archivo grande cuyo final es una línea gigante sin cortar: la cola entera queda a medias y se descarta.
-    check('cola cortada a la mitad de una línea: null, sin romper', pasoDe(escribir('h.jsonl', [toolActiva, su({ step_type: 'agent_response', text_delta: 'x'.repeat(40 * 1024) }).slice(0, 30 * 1024)])) === null);
-
-    const home = temporalQueSeBorra('panel-paso-home-');
-    const cwd = temporalQueSeBorra('panel-paso-fan-');
-    estado(cwd, 'feat-109', {
-      slug: 'feat-109', iniciado: hace(2), actualizado: hace(0),
-      tareas: { t1: { estado: 'ok', modelo: 'gemini-3.8-flash', inicio: hace(2), fin: hace(1) }, t2: { estado: 'corriendo', modelo: null, inicio: hace(1), fin: null }, t3: { estado: 'pendiente' } }
-    });
-    fs.writeFileSync(rutaProgreso(cwd, 'feat-109', 't2'), [prosa, toolActiva].join('\n') + '\n');
-    const f = panel('fanout', cwd, home).j?.fanout;
-    const t = (id) => f && f.tareas.find((x) => x.id === id);
-    check('la tarea corriendo trae su paso por rutaProgreso', t('t2')?.paso === 'run_command', JSON.stringify(f));
-    check('modelo, inicio y fin por tarea; null cuando faltan', t('t1')?.modelo === 'gemini-3.8-flash' && Boolean(t('t1')?.fin) && t('t2')?.modelo === null && t('t3')?.inicio === null);
-    check('solo la corriendo tiene paso', !('paso' in (t('t1') || {})) && !('paso' in (t('t3') || {})));
-    check('la línea de la statusline no cambia', /fanout feat-109: 1\/3/.test(f?.linea || ''), f?.linea);
-  });
 
   await group('panel.js foto: cuota y versiones, sin rutas', () => {
     const home = temporalQueSeBorra('panel-foto-');
@@ -131,10 +58,9 @@ async function main() {
       }
     }));
     const cwd = temporalQueSeBorra('panel-foto-cwd-');
-    estado(cwd, 'demo', enCurso);
     const r = panel('foto', cwd, home);
     const j = r.j || {};
-    check('exit 0 con las tres secciones', r.status === 0 && 'fanout' in j && 'cuota' in j && 'versiones' in j, r.stdout + r.stderr);
+    check('exit 0 con sus secciones, sin las retiradas (BE-192)', r.status === 0 && !('fanout' in j) && !('metas' in j) && !('programaciones' in j) && 'cuota' in j && 'versiones' in j, r.stdout + r.stderr);
     check('la cuota de agy por grupo, como fracción usada', j.cuota?.antigravity?.grupos?.gemini?.ventana5h === 0.1 && j.cuota.antigravity.grupos.gemini.ventana7d === 0.25, JSON.stringify(j.cuota));
     check('sin la cuenta enmascarada de agy', !r.stdout.includes('gmail') && !('cuenta' in (j.cuota?.antigravity || {})));
     check('la cuota de Claude', j.cuota?.claude?.ventana5h === 0.2);
@@ -145,29 +71,20 @@ async function main() {
     check('ninguna ruta del temporal en la salida', !sinBarras(r.stdout).includes(sinBarras(home)) && !sinBarras(r.stdout).includes(sinBarras(cwd)) && !r.stdout.includes('dir'), r.stdout);
     fs.writeFileSync(path.join(home, '.claude', 'antigravity-usage.json'), '{ roto');
     const roto = panel('foto', cwd, home);
-    check('una sección sin datos queda null y las demás salen igual', roto.status === 0 && roto.j?.cuota === null && roto.j?.fanout?.slug === 'demo' && roto.j?.versiones, roto.stdout);
-    check('un modo desconocido: exit 0 con error', panel('otro', cwd, home).j?.error === 'modo desconocido');
+    check('una sección sin datos queda null y las demás salen igual', roto.status === 0 && roto.j?.cuota === null && roto.j?.versiones, roto.stdout);
+    check('un modo desconocido (o uno retirado): exit 0 con error', panel('otro', cwd, home).j?.error === 'modo desconocido' && panel('fanout', cwd, home).j?.error === 'modo desconocido');
   });
 
   // FEAT-105 — Las secciones nuevas de foto.
-  await group('panel.js foto: almas, programaciones y worktrees huérfanos, sin rutas ni pedidos', () => {
+  await group('panel.js foto: almas y worktrees huérfanos, sin rutas', () => {
     const home = temporalQueSeBorra('panel-105-');
     fs.mkdirSync(path.join(home, 'almas', '.pendientes'), { recursive: true });
     fs.writeFileSync(path.join(home, 'almas', '.pendientes', 'a.json'), '{}');
     fs.writeFileSync(path.join(home, 'almas', '.pendientes', 'b.json'), '{}');
     fs.mkdirSync(path.join(home, '.claude'), { recursive: true });
-    fs.writeFileSync(path.join(home, '.claude', 'lagrange-cuarentena.json'), JSON.stringify({ entradas: [
-      { id: 'q_a', agente: 'x', creada: hace(1), decisions: [{ what: 'usar v2', why: 'doc' }] },
-      // BE-164 — Retenida antes de BE-078: va aparte, no como pendiente.
-      { id: 'q_danada01', agente: 'x', creada: hace(1), decisions: ['[object Object]'] }
-    ] }));
+    // BE-192 — La de los agentes ya no cuenta; la de las almas, sí, y una ilegible no tapa a las demás.
+    fs.writeFileSync(path.join(home, '.claude', 'lagrange-cuarentena.json'), JSON.stringify({ entradas: [{ id: 'q_a', agente: 'x', creada: hace(1), decisions: [{ what: 'usar v2', why: 'doc' }] }] }));
     fs.mkdirSync(path.join(home, 'bridge'), { recursive: true });
-    const proyecto = path.join(home, 'proyecto-secreto');
-    const prog = (titulo, proxima, activa) => ({ id: `p_${titulo}`, titulo, pedido: 'PEDIDO-PRIVADO '.repeat(20), proyecto, workspaceId: 'w1', activa, proxima });
-    fs.writeFileSync(path.join(home, 'bridge', 'programaciones.json'), JSON.stringify({ version: 1, programaciones: [
-      prog('tercera', '2026-10-05T10:00:00Z', true), prog('primera', '2026-10-03T10:00:00Z', true),
-      prog('pausada', '2026-10-02T10:00:00Z', false), prog('x'.repeat(90), '2026-10-04T10:00:00Z', true)
-    ] }));
     // FEAT-127 — Almas activas en 24 h: sin memoria, sin usuario.md, sin el resumen del diario.
     const alma = (clave, nombre, eventos) => {
       fs.mkdirSync(path.join(home, 'almas', clave), { recursive: true });
@@ -182,6 +99,8 @@ async function main() {
     alma('vieja', 'Vieja', [{ ts: haceMs(3 * 24 * 3600e3), superficie: 'web' }]);
     alma('rara', null, [{ ts: haceMs(30 * 60e3), superficie: 'Con Espacio' }]);
     alma('otra', 'Otra', [{ ts: haceMs(60 * 60e3), superficie: 'telegram' }]);
+    fs.writeFileSync(path.join(home, 'almas', 'alya', 'cuarentena.json'), JSON.stringify({ version: 1, entradas: [{ id: 'qa_1', creada: hace(1), operaciones: [] }, { id: 'qa_2', creada: hace(1), operaciones: [] }] }));
+    fs.writeFileSync(path.join(home, 'almas', 'otra', 'cuarentena.json'), '{ roto');
     const cwd = temporalQueSeBorra('panel-105-cwd-');
     fs.mkdirSync(path.join(cwd, '.worktrees', 'viva'), { recursive: true });
     fs.writeFileSync(path.join(cwd, '.worktrees', 'viva', '.git'), 'gitdir: x');
@@ -190,23 +109,18 @@ async function main() {
     const r = panel('foto', cwd, home);
     const j = r.j || {};
     check('exit 0 con una línea de JSON (no {})', r.status === 0 && 'almas' in j && 'worktrees' in j, r.stdout + r.stderr);
-    check('almas: 2 pendientes y 1 en cuarentena', j.almas?.pendientes === 2 && j.almas?.cuarentena === 1, JSON.stringify(j.almas));
-    check('BE-164: la dañada se cuenta aparte', j.almas?.cuarentenaDanada === 1, JSON.stringify(j.almas));
+    check('almas: 2 pendientes y 2 en cuarentena', j.almas?.pendientes === 2 && j.almas?.cuarentena === 2, JSON.stringify(j.almas));
     const rec = j.almas?.recientes || [];
     check('FEAT-127: las 3 más recientes de las últimas 24 h, en orden', rec.map((x) => x.nombre).join() === 'Diego Alvarez,rara,Otra', JSON.stringify(rec));
     check('FEAT-127: superficie rara → null; nombre de alma.md o la clave', rec[1]?.superficie === null && rec[0]?.superficie === 'narracion' && Number.isFinite(rec[0]?.ts));
     check('FEAT-127: nada de memoria, usuario.md ni resumen del diario', !/PRIVAD/.test(r.stdout));
-    const p = j.programaciones || {};
-    check('programaciones: 3 próximas activas en orden y totales', p.proximas?.map((x) => x.titulo.slice(0, 7)).join(',') === 'primera,xxxxxxx,tercera' && p.activas === 3 && p.pausadas === 1, JSON.stringify(p));
-    check('título recortado a 60', p.proximas?.[1]?.titulo.length === 60);
-    check('sin pedido, proyecto ni workspaceId', !r.stdout.includes('PEDIDO-PRIVADO') && !r.stdout.includes('proyecto-secreto') && !r.stdout.includes('workspaceId'));
     check('worktrees: solo las sin .git, con la vacía marcada', JSON.stringify(j.worktrees) === JSON.stringify([{ nombre: 'con-restos', vacia: false }, { nombre: 'vacia', vacia: true }]), JSON.stringify(j.worktrees));
     check('agentes sin enlace', j.agentes?.estado === 'sin-enlace', JSON.stringify(j.agentes));
     const sinBarras = (s) => s.replace(/\\/g, '/');
     check('ninguna ruta del temporal', !sinBarras(r.stdout).includes(sinBarras(home)) && !sinBarras(r.stdout).includes(sinBarras(cwd)), r.stdout);
     const limpio = temporalQueSeBorra('panel-105-limpio-');
     const s = panel('foto', limpio, limpio).j || {};
-    check('sin .worktrees ni programaciones: [] y ceros', Array.isArray(s.worktrees) && s.worktrees.length === 0 && s.programaciones?.activas === 0 && s.almas?.pendientes === 0, JSON.stringify(s));
+    check('sin .worktrees: [] y ceros', Array.isArray(s.worktrees) && s.worktrees.length === 0 && s.almas?.pendientes === 0, JSON.stringify(s));
   });
 
   await group('panel.js foto: agentes del daemon (servidor HTTP local con token)', async () => {
@@ -245,14 +159,14 @@ async function main() {
     }
   });
 
-  // BE-095 — `foto` refresca la cuota de agy (a pedido) antes de leerla; `fanout` nunca.
-  await group('panel.js: foto refresca la cuota de agy, fanout no', async () => {
+  // BE-095 — `foto` refresca la cuota de agy (a pedido) antes de leerla; los modos livianos, nunca.
+  await group('panel.js: foto refresca la cuota de agy, red no', async () => {
     const { main } = require('../hooks/panel.js');
     const home = temporalQueSeBorra('panel-095-');
     let llamadas = 0;
     const refrescar = async () => { llamadas++; return { ok: true, fresca: true }; };
-    await main(['fanout', home], entorno(home), { refrescar });
-    check('fanout no refresca', llamadas === 0);
+    await main(['red', home], entorno(home), { refrescar });
+    check('red no refresca', llamadas === 0);
     const r = await main(['foto', home], entorno(home), { refrescar });
     check('foto refresca una vez y sigue', llamadas === 1 && 'cuota' in r);
     const falla = await main(['foto', home], entorno(home), { refrescar: async () => { throw new Error('agy explotó'); } });

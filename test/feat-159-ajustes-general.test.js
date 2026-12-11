@@ -39,7 +39,7 @@ async function main() {
     const g = e.general;
     check('sin claves → todo null', g.model === null && g.effort === null && g.timeout_minutes === null && !('readonly_isolation' in g) && g.background_toasts === null && g.agy_auto_recoger === null && g.frenos.claude === null && g.frenos.antigravity === null, JSON.stringify(g));
     check('versión propia de 16 hex', /^[0-9a-f]{16}$/.test(e.versiones.general));
-    check('límites del servidor', e.limites.avisosFondo.join() === 'fanout,cuota,mensajes,informes' && !('aislamientos' in e.limites) && e.limites.esfuerzos.join() === 'low,medium,high' && e.limites.timeoutMax === 120, JSON.stringify(e.limites));
+    check('límites del servidor', e.limites.avisosFondo.join() === 'cuota,mensajes,informes' && !('modosOrquestacion' in e.limites) && !('aislamientos' in e.limites) && e.limites.esfuerzos.join() === 'low,medium,high' && e.limites.timeoutMax === 120, JSON.stringify(e.limites));
     removeFixture(home);
     const roto = homeNuevo({ ...BASE, timeout_minutes: '15', readonly_isolation: 'docker', background_toasts: 'spam', motores: { antigravity: { freno_cuota_5h: 3 } } });
     const r = ajustes.leerAjustes({ homeDir: roto });
@@ -54,9 +54,9 @@ async function main() {
     const v = () => ajustes.leerAjustes({ homeDir: home }).versiones;
     const guardar = (general) => ajustes.guardarAjustes({ general: { versionSeccion: v().general, ...general } }, { homeDir: home });
     const antes = v();
-    let r = guardar({ orquestacion_modo: 'operar' });
+    let r = guardar({ effort: 'high' });
     let d = leer(home);
-    check('orquestacion_modo se escribe', r.ok && d.orquestacion_modo === 'operar', JSON.stringify(r));
+    check('effort se escribe', r.ok && d.effort === 'high', JSON.stringify(r));
     check('lo ajeno queda intacto', d.x_otra === 1 && d.voice_setup.defaults.es.audio.profile === 'P' && d.motores.roles.alma.modelo === 'sonnet');
     check('backup', fs.existsSync(`${archivo(home)}.bak-ajustes`));
     check('las otras versiones no cambian', ['identidades', 'voz', 'motores'].every((k) => v()[k] === antes[k]));
@@ -68,6 +68,10 @@ async function main() {
       [{ frenos: { codex: 0.5 } }, 'general.frenos.codex'],
       [{ effort: 'ultra' }, 'general.effort'],
       [{ model: 'a\u0007b' }, 'general.model'],
+      // BE-192 — Lo retirado en 4.0.0 se rechaza con su motivo.
+      [{ orquestacion_modo: 'operar' }, 'general.orquestacion_modo'],
+      [{ fanout_control: true }, 'general.fanout_control'],
+      [{ background_toasts: ['cuota', 'fanout'] }, 'general.background_toasts'],
       [{ otra: 1 }, 'general.otra']
     ];
     for (const t of [0, 121, 2.5, '15']) casos.push([{ timeout_minutes: t }, 'general.timeout_minutes']);
@@ -77,12 +81,12 @@ async function main() {
       check(`${JSON.stringify(pedido)} → 400 en ${campo}, sin escribir`, !r.ok && r.codigo === 400 && r.campo === campo && fs.readFileSync(archivo(home), 'utf8') === crudo, JSON.stringify(r));
     }
 
-    r = guardar({ background_toasts: ['cuota', 'fanout'] });
-    check('avisos en orden canónico', r.ok && leer(home).background_toasts.join() === 'fanout,cuota');
+    r = guardar({ background_toasts: ['mensajes', 'cuota'] });
+    check('avisos en orden canónico', r.ok && leer(home).background_toasts.join() === 'cuota,mensajes');
     r = guardar({ background_toasts: [] });
     check('ninguno → "none"', r.ok && leer(home).background_toasts === 'none');
-    r = guardar({ background_toasts: ['mensajes', 'cuota', 'fanout', 'informes'] });
-    check('los cuatro → se borra la clave', r.ok && !('background_toasts' in leer(home)));
+    r = guardar({ background_toasts: ['mensajes', 'cuota', 'informes'] });
+    check('los tres → se borra la clave', r.ok && !('background_toasts' in leer(home)));
     r = guardar({ agy_auto_recoger: true });
     check('agy_auto_recoger true se guarda', r.ok && leer(home).agy_auto_recoger === true);
     r = guardar({ agy_auto_recoger: false });

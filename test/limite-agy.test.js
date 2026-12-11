@@ -1,7 +1,7 @@
 /**
  * BE-179 — Tope de concurrencia en proceso para `agy_run`. El semáforo es FIFO,
  * libera el slot en error y una cancelación mientras espera no lanza el trabajo.
- * `agy_fanout` conserva su propio tope por lote.
+ * (El de `fanout` se fue con él, BE-192.)
  */
 const fs = require('node:fs');
 const os = require('node:os');

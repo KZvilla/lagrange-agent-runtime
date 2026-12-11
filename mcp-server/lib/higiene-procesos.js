@@ -25,7 +25,7 @@ const REGLA_DATOS = '- USER DATA: When you run project code to check how it beha
   "The user's real state — under %LOCALAPPDATA%, ~/.claude, ~/.gemini — is live data that another process is using: " +
   'read it if you need to, write to it only when the task asks for it.';
 
-// Para los bloques en castellano (charla de voz y fan-out): una sola pieza, corta.
+// Para los bloques en castellano (charla de voz): una sola pieza, corta.
 const REGLAS_ES = 'Si lanzás un proceso, es tuyo: que termine solo o cortalo por su PID; los demás procesos de la máquina ' +
   '(mi bot, los servidores MCP, otros node) son míos y siguen corriendo. Si corrés código del proyecto para probarlo, ' +
   'apuntalo a un directorio temporal: mis datos reales en %LOCALAPPDATA%, ~/.claude y ~/.gemini están en uso.';

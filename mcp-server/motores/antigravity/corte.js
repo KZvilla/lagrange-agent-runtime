@@ -34,8 +34,8 @@ function detectarCortePorTimeout(stderr, { finishedReason, error } = {}) {
 }
 
 /**
- * Mensaje de error corto, sin el texto de la respuesta: `fanout.esErrorDeCuota`
- * y el auditor del lote miran /quota|429/ en `error`, y una respuesta parcial
+ * Mensaje de error corto, sin el texto de la respuesta: quien decide el
+ * respaldo mira /quota|429/ en `error`, y una respuesta parcial
  * que mencionara "quota" dispararía un reintento falso.
  */
 function mensajeCorte({ limite, conversationId } = {}) {

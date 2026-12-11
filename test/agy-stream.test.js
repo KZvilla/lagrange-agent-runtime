@@ -1,5 +1,5 @@
 /**
- * executeAgyStreaming (FEAT-009) — invocación de agy en modo fan-out
+ * executeAgyStreaming (FEAT-009) — invocación de agy por streaming
  * (un turno vía `-p`, NO stdin) con la salida NDJSON parseada a medida que
  * llega. Se prueba contra `process.execPath -e "<script>"` en vez de un
  * `agy` real: un proceso Node de verdad, así que ejercita el spawn, el
@@ -93,38 +93,6 @@ async function main() {
     const r = await executeAgyStreaming('binario-que-no-existe-xyz', [], { timeoutMinutes: 1 });
     check('success false', r.success === false);
     check('no revienta el proceso de test', typeof r.error === 'string' && r.error.length > 0);
-  });
-
-  await group('stopCheck (FEAT-012) mata antes de que el script termine solo', async () => {
-    // El script espera 3s antes de imprimir nada — de sobra para que un
-    // sondeo de 30ms dispare varias veces antes.
-    const script = `setTimeout(() => { console.log(JSON.stringify({event:'result',result:{status:'SUCCESS',response:'tarde'}})); }, 3000);`;
-
-    let consultas = 0;
-    const stopCheck = () => { consultas++; return consultas >= 2 ? 'porque sí' : false; };
-
-    let matado = false;
-    const terminate = (child) => { matado = true; try { child.kill('SIGKILL'); } catch {} };
-
-    const inicio = Date.now();
-    const r = await executeAgyStreaming(process.execPath, ['-e', script, '--', '--output-format', 'ignorado-por-node'], {
-      timeoutMinutes: 1,
-      stopCheck,
-      stopCheckIntervalMs: 30,
-      terminate
-    });
-    const elapsedMs = Date.now() - inicio;
-
-    check('resuelve mucho antes de los 3s del script', elapsedMs < 1000, `elapsed = ${elapsedMs}ms`);
-    check('success false, stopped true', r.success === false && r.stopped === true, JSON.stringify(r));
-    check('propaga el motivo', r.motivo === 'porque sí', r.motivo);
-    check('llamó a terminate', matado === true);
-  });
-
-  await group('sin stopCheck no cambia nada (no-op por defecto)', async () => {
-    const eventos = [{ event: 'result', result: { status: 'SUCCESS', response: 'ok' } }];
-    const r = await executeAgyStreaming(process.execPath, ['-e', scriptQueImprime(eventos), '--', '--output-format', 'ignorado-por-node'], { timeoutMinutes: 1 });
-    check('funciona igual sin stopCheck', r.success === true && r.data.response === 'ok');
   });
 
   await group('stdin a través de un binario exterior', async () => {

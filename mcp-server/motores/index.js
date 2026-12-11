@@ -249,8 +249,7 @@ async function despacharApi({ eleccion, pedido, contexto = {}, perfilEsperado })
  */
 const EXCEPCIONES_AGY = Object.freeze({
   agy_image: 'el subagente image-generator no tiene perfil',
-  agy_voice_stream: 'stream con un hilo vivo (agy-stream.js)',
-  agy_fanout: 'congelado (decisión del 2026-11-17): entra en un FEAT aparte'
+  agy_voice_stream: 'stream con un hilo vivo (agy-stream.js)'
 });
 
 /**

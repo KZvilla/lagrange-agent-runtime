@@ -333,4 +333,14 @@ function descartar(clave, id, { env = process.env, ahora = () => Date.now(), sup
   return { ok: true, entrada: quitada };
 }
 
-module.exports = { TOPE, ID_VALIDO, PROMOCION_VENCE_MS, MOTIVO_CAMBIO, ruta, retener, listar, promover, descartar, textoActual };
+/** Cuántas entradas esperan entre todas las almas, sin leer sus memorias. Una ilegible cuenta cero. Nunca lanza. */
+function contarTodas(env = process.env) {
+  let claves = [];
+  try { claves = rutas.listarClaves(env); } catch { return 0; }
+  return claves.reduce((n, clave) => {
+    try { return n + leerTabla(ruta(clave, env)).entradas.length; } catch { return n; }
+  }, 0);
+}
+
+module.exports = {
+  contarTodas, TOPE, ID_VALIDO, PROMOCION_VENCE_MS, MOTIVO_CAMBIO, ruta, retener, listar, promover, descartar, textoActual };

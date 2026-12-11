@@ -90,11 +90,12 @@ function parteVersion({ cwd }) {
   return max && (compararVersiones(v.propia, max) || 0) < 0 ? `⟳ lagrange ${v.propia} < ${max}` : null;
 }
 
-function parteCuarentena() {
-  const { listar } = require('../agents/cuarentena.js');
-  const r = listar();
-  // BE-164 — Solo las promovibles: una dañada no tiene salida desde acá y dejaría el aviso encendido para siempre.
-  const n = r && r.ok ? r.entradas.filter((e) => e.promovible).length : 0;
+/**
+ * BE-192 — Lo que las almas quisieron guardar en un hilo con contenido de afuera (FEAT-237 D7). Cuenta las entradas de cada
+ * `cuarentena.json` sin resolver el texto de ahora de cada una: esto corre cada pocos segundos. Un alma ilegible cuenta cero.
+ */
+function parteCuarentena({ env = process.env } = {}) {
+  const n = require('../almas/cuarentena.js').contarTodas(env);
   return n > 0 ? `🧪 ${n} en cuarentena` : null;
 }
 

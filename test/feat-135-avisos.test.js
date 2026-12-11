@@ -16,11 +16,13 @@ async function main() {
     const { tiposAvisosFondo, TIPOS_AVISOS_FONDO } = require('../mcp-server/lib/config.js');
     check('all', JSON.stringify(tiposAvisosFondo('all')) === JSON.stringify(TIPOS_AVISOS_FONDO));
     check('none', JSON.stringify(tiposAvisosFondo('none')) === '[]');
-    check('lista con espacios', JSON.stringify(tiposAvisosFondo('fanout, cuota')) === '["fanout","cuota"]');
+    check('lista con espacios', JSON.stringify(tiposAvisosFondo('cuota, informes')) === '["cuota","informes"]');
     check('arreglo', JSON.stringify(tiposAvisosFondo(['mensajes'])) === '["mensajes"]');
     check('tipo desconocido', tiposAvisosFondo('cuota,telefono') === null);
     // BE-185 — `lotes` se retiró en 3.0.0: al escribir es desconocido; al leer se quita sin invalidar la lista.
     check('lotes al escribir: desconocido', tiposAvisosFondo('lotes, cuota') === null);
+    // BE-192 — `fanout`, igual (4.0.0).
+    check('fanout al escribir: desconocido; al leer: se quita', tiposAvisosFondo('fanout, cuota') === null && JSON.stringify(tiposAvisosFondo('fanout, cuota', { filtrar: true })) === '["cuota"]');
     check('lotes al leer: se quita', JSON.stringify(tiposAvisosFondo('lotes, cuota', { filtrar: true })) === '["cuota"]');
     check('otro desconocido al leer: sigue invalidando', tiposAvisosFondo('lotes,telefono', { filtrar: true }) === null);
     check('vacío, null, número', tiposAvisosFondo('') === null && tiposAvisosFondo(null) === null && tiposAvisosFondo(5) === null);
@@ -32,6 +34,12 @@ async function main() {
     temporales.push(dir);
     fs.mkdirSync(path.join(dir, '.claude'));
     fs.writeFileSync(path.join(dir, '.claude', 'antigravity.json'), JSON.stringify({ background_toasts: 'cuota' }));
+    const viejo = fs.mkdtempSync(path.join(os.tmpdir(), 'feat135-viejo-'));
+    temporales.push(viejo);
+    fs.mkdirSync(path.join(viejo, '.claude'));
+    fs.writeFileSync(path.join(viejo, '.claude', 'antigravity.json'), JSON.stringify({ effort: 'high', orquestacion_modo: 'yolo', fanout_statusline: false, fanout_control: true, background_toasts: 'fanout,cuota' }));
+    const c = loadConfig(viejo);
+    check('BE-192: una config con lo retirado se lee y conserva lo demás', JSON.stringify(c.backgroundToasts) === '["cuota"]' && c.defaultEffort === 'high' && !('orquestacionModo' in c), JSON.stringify(c.backgroundToasts));
     check('el proyecto lo fija', JSON.stringify(loadConfig(dir).backgroundToasts) === '["cuota"]');
     fs.writeFileSync(path.join(dir, '.claude', 'antigravity.json'), JSON.stringify({ background_toasts: 'cualquiera' }));
     check('un valor roto no apaga nada', loadConfig(dir).backgroundToasts.length >= 1 && loadConfig(dir).backgroundToasts.length <= TIPOS_AVISOS_FONDO.length);

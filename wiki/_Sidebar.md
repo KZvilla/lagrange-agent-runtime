@@ -6,15 +6,13 @@
 - [[Commands and Tools]]
 
 **Operations**
-- [[Fan-Out and Watch|Fan-Out-and-Confined-Batches]]
 - [[Sessions and Messages]]
 - [[Session Summary and Usage]]
 - [[Telegram Bridge]]
 - [[Node Network]]
 - [[Claude Code Mods]]
 
-**Agents and memory**
-- [[Persistent Agents]]
+**Souls**
 - [[Souls]]
 - [[Image Models]]
 

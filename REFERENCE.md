@@ -8,8 +8,6 @@ the tool table, the parameter tables, permission fields, slash commands, compone
 - [MCP Tools Reference](#mcp-tools-reference)
 - [`run` — Full Parameters](#run--full-parameters)
 - [`image` — Parameter Reference](#image--parameter-reference)
-- [`fanout` — Parameter Reference](#fanout--parameter-reference)
-- [`cast_agent` — Parameter Reference](#cast_agent--parameter-reference)
 - [Permission Fields](#permission-fields)
 - [Host capability matrix](#host-capability-matrix)
 - [Components](#components)
@@ -20,8 +18,6 @@ the tool table, the parameter tables, permission fields, slash commands, compone
 |---------|-------------|
 | `/lagrange:run <prompt>` | Delegate any task to Antigravity (read + write) |
 | `/lagrange:plan <task>` | Generate an architectural plan (read-only, no file changes) |
-| `/lagrange:fanout [plan]` | Run atomic tasks in parallel, one Antigravity subagent per isolated git worktree |
-| `/lagrange:watch [slug]` | Open the local Lagrange inventory; with a slug, open that fan-out directly |
 | `/lagrange:review [target]` | Adversarial code review on staged/unstaged diffs or specific files |
 | `/lagrange:audit [target]` | Heavyweight, evidence-based adversarial audit (Mode 1: Code vs Plan, Mode 2: Plan vs Repo) |
 | `/lagrange:summary [focus]` | Generate structured session summary from Claude Code's raw JSONL logs (`full`, `decisions`, `changes`, `debugging`, `handoff`) |
@@ -39,13 +35,12 @@ the tool table, the parameter tables, permission fields, slash commands, compone
 
 ## MCP Tools Reference
 
-The tools exposed via the MCP server: `agy_*` tools (the ones whose result Antigravity produces, or that report on it), Lagrange tools without a prefix (your host adds the server's: `lagrange_say` in opencode, `mcp__plugin_lagrange_lagrange__say` in Claude Code), `telegram_*` bridge tools, and `cast_agent`. `npm test` checks this table against what the server actually registers:
+The tools exposed via the MCP server: `agy_*` tools (the ones whose result Antigravity produces, or that report on it), Lagrange tools without a prefix (your host adds the server's: `lagrange_say` in opencode, `mcp__plugin_lagrange_lagrange__say` in Claude Code), and `telegram_*` bridge tools. `npm test` checks this table against what the server actually registers:
 
 | Tool | Mode | Default Timeout | Description |
 |------|------|-----------------|-------------|
 | `run` | read + write | 15m | Execute a full subagent session with optional permission guardrails |
 | `image` | read + network (no edits/commands) | 10m | Generate or edit an image through agy's built-in `image-generator` subagent; copies the JPEG artifact to a durable path and returns format, dimensions and size. JPEG 1K by default; use the Gemini API for 2K/4K or PNG |
-| `fanout` | read + write | 15m/subagent | Concurrent fan-out: validates the tasks are disjoint in files, one worktree + branch each, batched with a concurrency cap and quota backoff |
 | `plan` | read-only (asked, not enforced) | 15m | Step-by-step architectural / implementation plan; `mode: "consultation"` returns a short second opinion instead (recommendation, why, risks, what would change it, confidence). agy runs on the host (the read-only container was retired in 3.0.0) - see [Isolation and Security Model](https://github.com/KZvilla/lagrange-agent-runtime/wiki/Isolation-and-Security-Model) |
 | `review` | read-only (asked, not enforced) | 20m | Adversarial code review on git diffs or specific files |
 | `audit` | read-only (asked, not enforced) | 25m | Rigorous adversarial audit with severity rubric (BLOCKER, MAJOR, MINOR); always forces `sandbox=false`. With `agy_modo: "manual"` (FEAT-192) these three tools write a request and return its id (`audit` in the cross-harness queue `.lagrange/auditorias/`, FEAT-195, which any other session can take; `review` and `plan` under `.lagrange/agy/`); you run it in your agy (`/lagrange-audit <id>` and friends, from `npm run agy:plugin`) and collect the report with `request_id: "<id>"` (`wait_seconds` up to 600) |
@@ -58,17 +53,15 @@ The tools exposed via the MCP server: `agy_*` tools (the ones whose result Antig
 | `voice_model` | GPU memory | — | Start Voicebox headless (or OmniVoice with `engine: "omnivoice"`), and pin / release / unload the TTS model in VRAM across both (`status` is read-only) |
 | `usage` | — | — | Session token telemetry, context window saturation, model limits, quota health |
 | `status` | — | — | Binary path, CLI version, active model/effort defaults, permission policies |
-| `set_config` | — | — | Persist model, effort, timeout, permissions, the versioned `voice_setup` block, the voice of a session identity (`identidad_voz`), engines (`motores`, `fallback_agy`), `orquestacion_modo`, `agy_modo` (FEAT-191: `manual` = Lagrange never launches agy), fan-out display flags and Voicebox/OmniVoice tuning |
+| `set_config` | — | — | Persist model, effort, timeout, permissions, the versioned `voice_setup` block, the voice of a session identity (`identidad_voz`), engines (`motores`, `fallback_agy`), `agy_modo` (FEAT-191: `manual` = Lagrange never launches agy) and Voicebox/OmniVoice tuning |
 | `telegram_notify` | outbound | - | Push a notification (with optional file attachment) to your phone - see [Telegram Bridge Setup](https://github.com/KZvilla/lagrange-agent-runtime/wiki/Telegram-Bridge#setup) |
 | `telegram_ask` | Human-in-the-Loop | 5m | Ask a question with tappable choice buttons and block until you answer on your phone |
 | `telegram_send_voice` | outbound audio | — | Send an audio file (or the latest Voicebox generation) as a native voice note |
-| `cast_agent` | read-only by default | 15m | Cast a persistent, SKILL-bound agent that keeps its identity, thread and accumulated criteria across sessions — see [Persistent Agents](https://github.com/KZvilla/lagrange-agent-runtime/wiki/Persistent-Agents) |
 | `telegram_bridge_status` | read-only | — | Diagnose the bridge: daemon state, which copy of the code each half runs, where credentials and shared state resolve — `/lagrange:bridge` |
 | `recall` | read-only | — | Read this project's Claude Code memory from another Claude account on this machine; never writes — see [Recall](https://github.com/KZvilla/lagrange-agent-runtime/wiki/Sessions-and-Messages#recall) |
 | `audit_queue` | local files | single check (`wait_seconds` up to 600) | Cross-harness audit queue under `.lagrange/auditorias/` of the main checkout (from a git worktree too, #430: the request records the worktree as the code to audit), for manual mode (FEAT-195): one session asks (`request`), another one — in the harness the user picks — takes it (`take`), audits it and delivers the report (`submit`); the asker collects it (`collect`). Nobody audits their own request; one auditor at a time (`force`, `release`). `list` shows what you can audit, or what you asked for. Inside agy (FEAT-196, `npm run agy:plugin -- --mcp`) it is one of the only three tools Lagrange exposes, with `status` and `usage`; there `request` always uses the queue and the identity is the agy conversation |
 | `message` | local, via the daemon | up to 10m (`wait`) | Messages between Claude Code sessions on this machine or on other nodes: list them, send, read, reply, with an optional wait for the answer — see [Messages between sessions](https://github.com/KZvilla/lagrange-agent-runtime/wiki/Sessions-and-Messages#messages) |
 | `soul` | local files | — | Manage Souls independently from acoustic profiles: list, inspect, explicitly seed and prune identity/memory files; install the tool-less `lagrange-alma` agent — see [Souls](https://github.com/KZvilla/lagrange-agent-runtime/wiki/Souls) |
-| `console` | local, via the web console | up to 10m (`wait`) | Orchestrate the web console from the session: the board through its REST API, with a plan the user watches live. What it may do depends on `orquestacion_modo`: `operar` never launches, `pedir` (default) holds every launch, integration or discard until you approve it in the console, `yolo` does not ask. Settings, Soul memory and schedules are never reachable |
 | `knowledge` | local files | — | The project's shared knowledge base (`~/.claude/lagrange-conocimiento/`, Open Knowledge Format), common to every account and session: recent log, search, read, write notes, mark a note as confirmed by the user. What it returns is data written by other sessions; secrets are redacted |
 
 ### `run` — Full Parameters
@@ -110,47 +103,6 @@ The tool denies edits and shell commands and forbids web tools, but `agy` still 
 
 ---
 
-### `fanout` — Parameter Reference
-
-| Parameter | Type | Default | Description |
-|-----------|------|---------|-------------|
-| `slug` | `string` | *required* | Short identifier for the batch (names base branch and worktrees) |
-| `tasks` | `object[]` | *required* | Array of atomic tasks (must be disjoint in `files`) |
-| `tasks[].id` | `string` | *required* | Unique identifier for the task |
-| `tasks[].prompt` | `string` | *required* | Implementation instructions for the subagent |
-| `tasks[].files` | `string[]` | *required* | Repo-relative files or directories (`dir/`) this task may touch |
-| `tasks[].model` | `string` | — | Per-task model override |
-| `tasks[].effort` | `string` | batch `effort` | Per-task reasoning effort (`"low"`, `"medium"`, `"high"`, `"xhigh"` on explicit request) |
-| `tasks[].read_only` | `boolean` | `false` | Run task in read-only plan mode (`--mode plan`) |
-| `tasks[].skill` | `string` | — | Name of an installed SKILL whose body is injected into this subagent's prompt as guidance, below the subagent rules; grants no permissions. The batch is rejected before spending quota if it is missing, empty or too large |
-| `concurrency` | `number` | `3` | Maximum concurrent subagents running at once |
-| `model` | `string` | configured | Default model for the batch |
-| `effort` | `string` | configured | Default effort for the batch (the configured default applies only to Gemini models without an effort suffix) |
-| `cwd` | `string` | repo root | Repository root directory |
-| `timeout_minutes` | `number` | `15` | Per-subagent timeout limit in minutes |
-| `approval` | `string` | — | With a console orchestration open in mode `pedir` (see `console`), the approval id the user granted; call again with the same arguments |
-
-### `cast_agent` — Parameter Reference
-
-| Parameter | Type | Default | Description |
-|-----------|------|---------|-------------|
-| `action` | `string` | `"cast"` | `cast`, `register`, `unregister`, `list`, `skills`, `forget`, `export`, `import` |
-| `agent` | `string` | — | Agent name. Required for `cast`, `register`, `unregister`, `forget` |
-| `prompt` | `string` | — | Required for `cast` |
-| `skill` | `string` | — | SKILL to derive the identity from. Required for `register` |
-| `read_only` | `boolean` | `true` | On `register`: tool allowlist without write tools, plus `--mode plan` on every cast |
-| `project_id` | `string` | — | Scopes the agent's memory to one project |
-| `fresh` | `boolean` | `false` | Ignore the stored thread and start a new one, same identity and memory |
-| `memory` | `boolean` | `true` | Rehydrate before and commit after. `false` skips `mcp-memory` entirely |
-| `budget_tokens` | `integer` | `2048` | Token budget for the rehydrated context |
-| `addendum` | `string` | — | On `register`: project-specific text appended to `agent.md` after the SKILL body, taking precedence over it. Re-registering without it keeps the previous one; `""` removes it |
-| `file` | `string` | — | `export`: destination path (defaults under `~/.claude/lagrange-almas-exportes/`); `import`: the envelope to read (required) |
-| `force` | `boolean` | `false` | `export`: overwrite `file` when it exists and is not a Lagrange envelope |
-| `confirm` | `boolean` | `false` | `import`: `false` only previews and never writes; `true`, after reviewing the preview, applies it |
-| `confirmation_token` | `string` | — | `import` with `confirm: true`: the token the preview returned |
-| `approval` | `string` | — | With a console orchestration open in mode `pedir` (see `console`), the approval id the user granted; call again with the same arguments |
-| `model` / `effort` / `timeout_minutes` / `cwd` | | configured, `15` | As in `run` |
-
 ## Permission Fields
 
 | Field | Type | Default | Description |
@@ -170,11 +122,10 @@ Denying `"network"` tells the subagent not to search or fetch URLs (a prompt gua
 | Capability | Claude Code | Codex MVP |
 |---|---:|---:|
 | Planning, implementation, review, audit and research | Full | Full |
-| Persistent agents, fan-out and Almas | Full | Full; effective permissions are verified in the next phase |
+| Souls | Full | Full; effective permissions are verified in the next phase |
 | Explicit speech with `say` and outbound Telegram | Full | Full |
 | `session_summary` | Full | Full after trusting the packaged session hook |
 | Automatic checkpoint narration with `narrate` | Full | Full after trusting the packaged session hook; otherwise use `say` |
-| Fan-out statusline | Full | Not supported |
 | Telegram `/claude` reverse control | Full | Claude Code only |
 | Slash commands | `/lagrange:*` | Not applicable; use skills or semantic tool intent |
 
@@ -183,20 +134,13 @@ Denying `"network"` tells the subagent not to search or fetch URLs (a prompt gua
 | Component | Path | Description |
 |-----------|------|-------------|
 | **MCP Server** | `mcp-server/index.js` | Zero-dependency JSON-RPC stdio server (tools listed in [MCP Tools Reference](#mcp-tools-reference)) |
-| | `mcp-server/fanout.js` | Orchestrator for concurrent subagent fan-out across git worktrees |
-| | `mcp-server/fanout-watch.js` | Local Lagrange inventory and live fan-out viewer — HTTP + SSE on loopback, zero dependencies |
-| | `mcp-server/watch-inventory.js` | Local-first read model for agents, Souls, memory, batches and voice profiles |
-| | `mcp-server/fanout-estado.js` | Per-batch state, per-subagent progress log paths, and stop sentinels |
-| | `mcp-server/fanout-tail.js` | Formats one subagent's NDJSON log; also `tail -f` for a single subagent |
-| | `mcp-server/fanout-stop.js` | CLI to request a running subagent be stopped |
-| | `mcp-server/fanout-statusline.js` | Renders fan-out progress into the Claude Code statusline |
+| | `mcp-server/fanout-statusline.js` | The Claude Code statusline: base line, bridge state, versions, Soul quarantine and voice (the name is from the retired `fanout`) |
 | | `mcp-server/lib/sentence-chunker.js` | Groups streamed `text_delta` fragments into complete sentences for TTS |
 | **Subagent** | `agents/agy.md` | Autonomous subagent definition (`lagrange:agy` / `agy`) |
 | **Skills** | `skills/agy-cli/SKILL.md` | Context-aware delegation guidelines |
 | | `skills/adversarial-review/SKILL.md` | Skeptical, evidence-based audit guidelines |
 | | `skills/session-summary/SKILL.md` | Session summary & anti-compaction skill |
 | | `skills/setup/SKILL.md` | Guided setup for Voicebox, Telegram and the daemon — never handles secrets |
-| | `skills/fanout/SKILL.md` | Concurrent subagents orchestration in isolated git worktrees |
 | | `skills/recall/SKILL.md` | Bring a project's memory from another Claude account and save it with judgment |
 | **Daemon** | `telegram-bridge/daemon.mjs` | Platform dispatcher — same npm command everywhere |
 | | `telegram-bridge/daemon.ps1` | Windows: Task Scheduler, at logon |
@@ -204,8 +148,6 @@ Denying `"network"` tells the subagent not to search or fetch URLs (a prompt gua
 | | `telegram-bridge/claude-launcher.js` | Lifecycle engine & process manager for Claude Code Remote Control |
 | **Commands** | `commands/run.md` | `/lagrange:run <prompt>` |
 | | `commands/plan.md` | `/lagrange:plan <task>` |
-| | `commands/fanout.md` | `/lagrange:fanout [plan]` |
-| | `commands/watch.md` | `/lagrange:watch [slug]` |
 | | `commands/review.md` | `/lagrange:review [target]` |
 | | `commands/audit.md` | `/lagrange:audit [target]` |
 | | `commands/summary.md` | `/lagrange:summary [focus]` |

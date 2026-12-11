@@ -1,7 +1,7 @@
 import { atom, read, update } from 'claude-code'
 import type { Register, EngineInterface } from 'claude-code'
-import type { FotoPanel, FanoutPanel, BandejaBanda, MetaPanel, RedPanel, CuotaPanel, InformeBanda } from '../types'
-import { filasDeFoto, textoDeFoto, textoDeMetas, avisosDeRed } from './panel-texto.ts'
+import type { FotoPanel, BandejaBanda, RedPanel, CuotaPanel, InformeBanda } from '../types'
+import { filasDeFoto, textoDeFoto, avisosDeRed } from './panel-texto.ts'
 import type { AvisoRed } from './panel-texto.ts'
 import { validarGuardas, guardaQueFrena, guardasVigentes, motivoDeFreno, textoDeFreno, efectoDeGuardas } from './guardas.ts'
 import { FOCOS, leerArgs, ramaDeHead, gitdirDe, promptDeResumen, validarResumen, archivoDeResumen, frontmatter, pieDeCosto, textoDeEstimacion } from './resumen-texto.ts'
@@ -24,8 +24,8 @@ import { leerVoz, mensajeDeVoz, frases, fraseEn, filaDeSubtitulo, esToolDeVoz } 
 import type { VozEnCurso } from './voz-texto.ts'
 import { clasificar, sumarPaso, sumarSpawn, leerMedicion, textoDeMedicion, MEDICION_VACIA } from './haiku-medicion.ts'
 import type { Medicion } from './haiku-medicion.ts'
-import { avisosFanout, avisosCuota, avisosMensajes, avisosInformes, tiposDe } from './avisos-fondo.ts'
-import type { Aviso, TipoAviso, EstadoFanout, EstadoCuota, EstadoMensajes, EstadoInformes } from './avisos-fondo.ts'
+import { avisosCuota, avisosMensajes, avisosInformes, tiposDe } from './avisos-fondo.ts'
+import type { Aviso, TipoAviso, EstadoCuota, EstadoMensajes, EstadoInformes } from './avisos-fondo.ts'
 import { modelosDelPedido, modeloPorDefecto, restantes, bajo, pregunta, decision, SEGUIR, CANCELAR } from './cuota-previa.ts'
 
 /**
@@ -43,19 +43,15 @@ import { modelosDelPedido, modeloPorDefecto, restantes, bajo, pregunta, decision
  * aviso: el texto sale únicamente por la tool `mensaje`. Nunca
  * `$.session.append`, que le llega al modelo como un mensaje del usuario (S3).
  *
- * FEAT-101 — El panel de Lagrange (comando `lagrange-panel`): fan-out, cuota y
- * versiones en un panel lateral, y la línea del fan-out en la status line
- * mientras corre uno. Datos de `hooks/panel.js`; sin fan-out y con el panel
- * cerrado, solo un `fs.list` cada 5 s. Si la status line ya corre
- * `fanout-statusline.js`, no pone el status (saldría dos veces).
+ * FEAT-101 — El panel de Lagrange (comando `lagrange-panel`): cuota, versiones, red, agentes y
+ * almas en un panel lateral. Datos de `hooks/panel.js`, solo con el panel abierto.
  *
  * BE-093 — La cuota de Claude que mide la sesión (`session.measure`) va a
  * `antigravity-usage.json` con `panel.js cuota-sesion`: sin esto solo la
  * anotaba un `claude -p`, y el panel y el freno leían datos de días.
  *
  * FEAT-109 — La banda de agy sobre el prompt: las llamadas de agy en curso con
- * su reloj, el cierre de cada una (veredicto) por 20 s y las tareas del fan-out
- * con su paso. Redibuja con el tick del panel; no agrega timers.
+ * su reloj, el cierre de cada una (veredicto) por 20 s. Redibuja con el tick del panel; no agrega timers.
  *
  * FEAT-114 — `/lagrange-gates`: corre `scripts/gates.mjs` sin turno de Claude y
  * muestra el avance en la sección «Gates» del panel. Solo existe donde está ese
@@ -80,7 +76,7 @@ import { modelosDelPedido, modeloPorDefecto, restantes, bajo, pregunta, decision
  * y «[x] ahora no», solo entre turnos. Una vez por umbral y por ciclo de
  * compactación; sin dígitos de atajo (un «1» suelto lanzaría el fork).
  *
- * FEAT-111 — Antes de un `agy_run` o `agy_fanout`, si la
+ * FEAT-111 — Antes de un `agy_run`, si la
  * cuota guardada del grupo de sus modelos tiene menos del 20 % (dato de menos
  * de 30 min), pregunta «Seguir / Cancelar» con `$.ui.ask`. Sin interfaz
  * (`claude -p`) o sin dato, pasa. Va dentro del hook de FEAT-109, antes de
@@ -98,12 +94,6 @@ import { modelosDelPedido, modeloPorDefecto, restantes, bajo, pregunta, decision
  * proyecto desde la última marca (`$.store`, «recall-visto»), una fila con
  * «[t] traer» (le pide a Claude el recall, sin nombres de archivo) y «[n]
  * ahora no». Una vez por sesión; nada se copia solo.
- *
- * FEAT-126 — `/meta`: metas del proyecto (fecha, conteo, condición; riesgo
- * opcional), compartidas entre cuentas en la base de conocimiento. Los
- * comandos corren cada 5 min por `hooks/metas.js` SOLO si esta cuenta los
- * aprobó (hashes en `$.store` «metas-permitidos»): el archivo es compartido.
- * Sección «Metas» del panel (desde `panel.js`) y un toast por transición.
  *
  * FEAT-122 — La línea de tiempo del turno: cada tool del loop principal (sin
  * `agentId`) con su inicio y duración, los requests, los tokens (sumados por
@@ -230,117 +220,6 @@ async function costoSesion($: EngineInterface): Promise<number | null> {
   }
 }
 
-// ----------------------------------------------------------------- metas (FEAT-126)
-
-const MEDIR_METAS_MS = 5 * 60 * 1000
-let midiendoMetas = false
-let metasPendientes = false
-
-type RespuestaMetas = { ok?: boolean; error?: string; metas?: MetaPanel[]; transiciones?: Array<{ nombre: string; tipo: string }>; hashes?: string[]; huerfanos?: string[]; meta?: MetaPanel }
-
-async function metasPermitidos($: EngineInterface): Promise<string[]> {
-  const v = await $.store.get('metas-permitidos').catch(() => undefined)
-  return Array.isArray(v) ? v.filter((x): x is string => typeof x === 'string') : []
-}
-
-async function pedirMetas($: EngineInterface, cuerpo: Record<string, unknown>): Promise<RespuestaMetas> {
-  try {
-    const raiz = raizSesion || (await $.session.root())
-    const r = await $.process.run(['node', `${$.plugin.root}/hooks/metas.js`], { stdin: JSON.stringify({ cwd: raiz, ...cuerpo }), timeoutMs: 5 * 60 * 1000 })
-    return JSON.parse(r.stdout) as RespuestaMetas
-  } catch (err) {
-    return { ok: false, error: String((err as Error)?.message ?? err) }
-  }
-}
-
-/** Mide (una a la vez) y avisa cada transición con un toast. Nunca lanza. */
-async function medirMetas($: EngineInterface): Promise<MetaPanel[] | null> {
-  if (midiendoMetas) return null
-  midiendoMetas = true
-  try {
-    const r = await pedirMetas($, { accion: 'medir', permitidos: await metasPermitidos($) })
-    if (!r.ok || !r.metas) return null
-    metasPendientes = r.metas.some((m) => !m.estado.cumplida)
-    for (const t of r.transiciones ?? []) $.ui.toast(t.tipo === 'cumplida' ? `🎯 Meta «${t.nombre}» cumplida` : `⚠️ Meta «${t.nombre}» en riesgo`)
-    if (r.transiciones?.length) void actual?.refrescar().catch(() => {})
-    return r.metas
-  } catch {
-    return null
-  } finally {
-    midiendoMetas = false
-  }
-}
-
-async function iniciarMetas($: EngineInterface): Promise<void> {
-  await $.command.register({ name: 'meta', description: 'Metas del proyecto con progreso: /meta (lista), /meta fecha|conteo|condicion|tarjetas …, /meta aprobar|borrar <id>, /meta revisar, /meta ayuda' })
-  await medirMetas($)
-  $.clock.every(MEDIR_METAS_MS, () => { if (metasPendientes) void medirMetas($).catch(() => {}) })
-}
-
-const AYUDA_META = [
-  'Metas del proyecto (compartidas entre tus cuentas):',
-  '  /meta fecha "P3" 2026-10-09T05:37Z',
-  '  /meta conteo "Major" 20 -- git rev-list --count main..next/v1',
-  '  /meta condicion "Gates verdes" -- node scripts/gates.mjs --quick',
-  '  /meta tarjetas "Tablero v2"  (avanza con las tarjetas que le vincules en la consola)',
-  '  … cualquiera admite al final: --riesgo <comando> (si sale distinto de 0, la meta queda en riesgo)',
-  '  /meta (lista) · /meta revisar (mide ya) · /meta aprobar <id> · /meta borrar <id>',
-  'Los comandos corren sin shell, en la raíz del proyecto, cada 5 min, y solo si esta cuenta los aprobó.'
-].join(String.fromCharCode(10))
-
-async function comandoMeta($: EngineInterface, args: string): Promise<{ text: string }> {
-  const ahora = await $.clock.now()
-  const texto = args.trim()
-  const verbo = texto.split(/\s+/)[0] ?? ''
-  const resto = texto.slice(verbo.length).trim()
-  const permitidos = await metasPermitidos($)
-  if (verbo === 'ayuda') return { text: AYUDA_META }
-  if (verbo === 'fecha' || verbo === 'conteo' || verbo === 'condicion' || verbo === 'tarjetas') {
-    const r = await pedirMetas($, { accion: 'crear', args: texto })
-    if (!r.ok || !r.meta) return { text: `No se creó: ${r.error ?? 'error desconocido'}` }
-    await $.store.set('metas-permitidos', [...new Set([...permitidos, ...(r.hashes ?? [])])])
-    metasPendientes = true
-    void medirMetas($).then(() => actual?.refrescar()).catch(() => {})
-    return { text: `Meta ${r.meta.id} «${r.meta.nombre}» creada${r.hashes?.length ? '; su comando quedó aprobado en esta cuenta' : ''}.` }
-  }
-  if (verbo === 'borrar') {
-    const r = await pedirMetas($, { accion: 'borrar', id: resto })
-    if (!r.ok) return { text: `No se borró: ${r.error ?? 'error desconocido'}` }
-    const fuera = new Set(r.huerfanos ?? [])
-    await $.store.set('metas-permitidos', permitidos.filter((h) => !fuera.has(h)))
-    void actual?.refrescar().catch(() => {})
-    return { text: `Meta ${resto} borrada.` }
-  }
-  if (verbo === 'aprobar') {
-    const r = await pedirMetas($, { accion: 'listar' })
-    const m = r.metas?.find((x) => x.id === resto)
-    if (!m) return { text: `No hay una meta ${resto} en este proyecto.` }
-    const nuevos = m.hashes.filter((h) => !permitidos.includes(h))
-    if (!nuevos.length) return { text: `La meta ${m.id} ya está aprobada en esta cuenta.` }
-    const cmds = [m.medir, m.riesgo].filter((a): a is string[] => Array.isArray(a)).map((a) => a.join(' ')).join(' · ')
-    let respuesta = ''
-    try {
-      respuesta = await $.ui.ask(`La meta «${m.nombre}» corre «${cmds}» cada 5 min en ${raizSesion}. ¿Aprobar en esta cuenta?`, { options: ['Aprobar', 'No'], header: 'Meta' })
-    } catch {
-      return { text: 'Sin respuesta: la meta sigue sin aprobar.' }
-    }
-    if (respuesta !== 'Aprobar') return { text: 'La meta sigue sin aprobar.' }
-    await $.store.set('metas-permitidos', [...new Set([...permitidos, ...nuevos])])
-    metasPendientes = true
-    void medirMetas($).then(() => actual?.refrescar()).catch(() => {})
-    return { text: `Meta ${m.id} aprobada en esta cuenta.` }
-  }
-  if (verbo === 'revisar') {
-    const metas = await medirMetas($)
-    return { text: metas ? textoDeMetas(metas, ahora, await metasPermitidos($)) : 'Hay una medición en curso; probá en un rato.' }
-  }
-  if (verbo === '') {
-    const r = await pedirMetas($, { accion: 'listar' })
-    return { text: r.ok ? textoDeMetas(r.metas ?? [], ahora, permitidos) : `No se pudieron leer: ${r.error}` }
-  }
-  return { text: AYUDA_META }
-}
-
 // BE-110 — El MCP da de alta la sesión (y escribe el puntero) 500 ms después de arrancar, y session.start
 // puede llegar antes: sin puntero, se reintenta (cada 5 s los primeros 2 min, después cada 60 s).
 const REINTENTO_RAPIDO_MS = 5000
@@ -402,8 +281,6 @@ async function vigilarBuzon($: EngineInterface, ubicacion: Ubicacion): Promise<v
 
 const PANE = 'lagrange'
 const TICK_PANEL_MS = 5000
-const RECIENTE_MS = 10 * 60 * 1000
-const REFRESCO_FANOUT_MS = 30 * 1000
 const REFRESCO_FOTO_MS = 60 * 1000
 
 const foto = atom({ plugin: 'lagrange', key: 'foto' } as const, null as FotoPanel | null)
@@ -423,7 +300,7 @@ type Sesion = {
 // La sesión vigente: la reinicia cada `session.start` (también al recargar el módulo).
 let actual: Sesion | null = null
 
-async function pedirPanel($: EngineInterface, modo: 'fanout' | 'foto', root: string): Promise<Partial<FotoPanel> | null> {
+async function pedirPanel($: EngineInterface, modo: 'foto', root: string): Promise<Partial<FotoPanel> | null> {
   try {
     const r = await $.process.run(['node', `${$.plugin.root}/hooks/panel.js`, modo, root])
     if (r.exitCode !== 0) return null
@@ -435,33 +312,11 @@ async function pedirPanel($: EngineInterface, modo: 'fanout' | 'foto', root: str
 
 /** Arranca el comando, el status y el refresco del panel (FEAT-101). */
 async function iniciarPanel($: EngineInterface): Promise<void> {
-    await $.command.register({ name: 'lagrange-panel', description: 'Panel de Lagrange: fan-out, cuota, versiones, agentes, almas, programaciones, guardas y worktrees huérfanos' })
-    let statusHabilitado = true
-    try {
-      const comando = (await $.settings.read())?.statusLine?.command
-      if (typeof comando === 'string' && comando.includes('fanout-statusline')) statusHabilitado = false
-    } catch {}
+    await $.command.register({ name: 'lagrange-panel', description: 'Panel de Lagrange: cuota, versiones, red, agentes, almas, guardas y worktrees huérfanos' })
     const root = await $.session.root()
     let ocupado = false
-    let statusMostrado = false
-    let hayFanout = false
-    let ultimaHuella = ''
-    let ultimaCorrida = 0
     let ultimaFoto = 0
     const sesion: Sesion = { abierto: false, refrescar: async () => {} }
-
-    const aplicarFanout = async (fan: FanoutPanel | null) => {
-      hayFanout = Boolean(fan)
-      fanoutBanda = fan
-      void avisarFanout($, fan).catch(() => {})
-      // FEAT-109 — Sin esto la banda mostraba el fan-out del tick anterior.
-      $.ui.invalidate('ui.render')
-      if (statusHabilitado) {
-        if (fan?.linea) { await $.ui.status(fan.linea); statusMostrado = true }
-        else if (statusMostrado) { await $.ui.status(undefined); statusMostrado = false }
-      }
-      if (sesion.abierto) await update($, foto, (f) => (f ? { ...f, fanout: fan } : f))
-    }
 
     sesion.refrescar = async () => {
       const r = await pedirPanel($, 'foto', root)
@@ -469,15 +324,12 @@ async function iniciarPanel($: EngineInterface): Promise<void> {
       if (!r) return
       // FEAT-105 — Cada clave a mano: lo que no esté acá se pierde en el refresco.
       const nueva: FotoPanel = {
-        fanout: r.fanout ?? null, cuota: r.cuota ?? null, versiones: r.versiones ?? null,
-        agentes: r.agentes ?? null, almas: r.almas ?? null, programaciones: r.programaciones ?? null, worktrees: r.worktrees ?? null,
-        // BE-109 — FEAT-126 agregó la sección y no la clave: sin esto, las metas nunca llegaban al panel.
-        metas: r.metas ?? null,
-        // FEAT-121 — La red (mismo cuidado que BE-109: sin la clave, el bloque queda en «sin datos»).
+        cuota: r.cuota ?? null, versiones: r.versiones ?? null,
+        agentes: r.agentes ?? null, almas: r.almas ?? null, worktrees: r.worktrees ?? null,
+        // FEAT-121 — La red (BE-109: sin la clave, el bloque queda en «sin datos»).
         red: r.red ?? null
       }
       await update($, foto, () => nueva)
-      await aplicarFanout(nueva.fanout)
     }
     actual = sesion
 
@@ -495,21 +347,6 @@ async function iniciarPanel($: EngineInterface): Promise<void> {
           await sesion.refrescar()
           return
         }
-        let lista: Array<{ name: string; mtimeMs: number }> = []
-        try { lista = await $.fs.list(`${root}/.claude/worktrees`) } catch {}
-        const recientes = lista.filter((x) => x.name.startsWith('.fanout-status-') && x.name.endsWith('.json') && ahora - x.mtimeMs < RECIENTE_MS)
-        if (!recientes.length) {
-          if (hayFanout) await aplicarFanout(null)
-          return
-        }
-        // FEAT-109 — El avance fino va a los .agy-progress: sin ellos el paso se congelaba 30 s.
-        const progreso = lista.filter((x) => x.name.startsWith('.agy-progress-') && x.name.endsWith('.jsonl') && ahora - x.mtimeMs < RECIENTE_MS)
-        const huellaFanout = [...recientes, ...progreso].map((x) => `${x.name}:${x.mtimeMs}`).sort().join('|')
-        if (huellaFanout === ultimaHuella && ahora - ultimaCorrida < REFRESCO_FANOUT_MS) return
-        ultimaHuella = huellaFanout
-        ultimaCorrida = ahora
-        const r = await pedirPanel($, 'fanout', root)
-        if (r) await aplicarFanout(r.fanout ?? null)
       })().catch(() => {}).finally(() => { ocupado = false })
     })
 }
@@ -520,7 +357,6 @@ async function iniciarPanel($: EngineInterface): Promise<void> {
 // con la próxima llamada. Nada en `$.state`.
 const llamadas = new Map<string, LlamadaAgy>()
 let cierres: CierreAgy[] = []
-let fanoutBanda: FanoutPanel | null = null
 let bandaDibujada = false
 
 // ----------------------------------------------------------------- voz
@@ -579,9 +415,8 @@ function iniciarRed($: EngineInterface): void {
 // ----------------------------------------------------------------- FEAT-135
 
 /**
- * Avisos de fondo con toasts (lógica en `avisos-fondo.ts`): un fan-out que
- * termina, una cuota que se libera (o la propia que cruza el 90 %) y
- * un mensaje nuevo en la banda. El fan-out y los mensajes usan sus ticks; la
+ * Avisos de fondo con toasts (lógica en `avisos-fondo.ts`): una cuota que se libera (o la propia que cruza el 90 %) y
+ * un mensaje nuevo en la banda. Los mensajes usan su tick; la
  * cuota y los informes, `panel.js avisos` cada minuto, aunque el panel esté
  * cerrado. Lo que esta sesión está esperando no se avisa: llega por la tool.
  * Hasta el primer `panel.js avisos` no se sabe qué tipos quiere el usuario
@@ -589,12 +424,7 @@ function iniciarRed($: EngineInterface): void {
  */
 const PRIMEROS_AVISOS_MS = 20_000
 const TICK_AVISOS_MS = 60_000
-const PROPIA_MS = 2 * 60_000
-const TOOLS_CON_FIN = ['fanout'] as const
-const finesPropios = new Map<string, number>()
 let tiposAviso: Set<TipoAviso> | null = null
-let estadoFanoutAv: EstadoFanout | undefined
-
 let estadoCuotaAv: EstadoCuota | undefined
 let estadoMensajesAv: EstadoMensajes | undefined
 let estadoInformesAv: EstadoInformes | undefined
@@ -626,18 +456,6 @@ function textoRecogerInforme(inf: InformeBanda): string {
 function avisar($: EngineInterface, avisos: Aviso[]): void {
   if (!tiposAviso) return
   for (const a of avisos) if (tiposAviso.has(a.tipo)) $.ui.toast(a.texto, { timeoutMs: a.timeoutMs })
-}
-
-function esPropia(tool: (typeof TOOLS_CON_FIN)[number], ahora: number): boolean {
-  for (const l of llamadas.values()) if (l.tool.endsWith(`__${tool}`)) return true
-  const fin = finesPropios.get(tool)
-  return fin !== undefined && ahora - fin < PROPIA_MS
-}
-
-async function avisarFanout($: EngineInterface, fan: FanoutPanel | null): Promise<void> {
-  const r = avisosFanout(estadoFanoutAv, fan, esPropia('fanout', await $.clock.now()))
-  estadoFanoutAv = r.estado
-  avisar($, r.avisos)
 }
 
 async function mirarAvisos($: EngineInterface): Promise<void> {
@@ -684,7 +502,7 @@ async function mirarAvisos($: EngineInterface): Promise<void> {
 
 function iniciarAvisos($: EngineInterface): void {
   tiposAviso = null
-  estadoFanoutAv = estadoCuotaAv = estadoMensajesAv = estadoInformesAv = undefined
+  estadoCuotaAv = estadoMensajesAv = estadoInformesAv = undefined
   pedidosDespachados.clear()
   huellaInformesBanda = ''
   $.clock.after(PRIMEROS_AVISOS_MS, () => { void mirarAvisos($).catch(() => {}) })
@@ -781,7 +599,7 @@ let contadorLlamadas = 0
 const COLOR_DE_TONO: Record<Tono, string | undefined> = { normal: undefined, ok: 'green', error: 'red', tenue: undefined }
 
 function bandaViva(ahora: number): boolean {
-  return hayAlgo({ llamadas: [...llamadas.values()], cierres, fanout: fanoutBanda, ahora })
+  return hayAlgo({ llamadas: [...llamadas.values()], cierres, ahora })
 }
 
 /** Cierra una llamada: la saca de las en curso y deja su cierre. Nunca lanza. */
@@ -793,7 +611,6 @@ async function cerrarLlamada($: EngineInterface, clave: string, salida: { texto?
     const ahora = await $.clock.now()
     cierres = [...cierres.filter((c) => ahora < c.hasta), cierreDe(l.tool, salida, l.desde, ahora)]
     // FEAT-135 — Lo que termine de esta tool en los próximos minutos ya llegó como resultado.
-    for (const t of TOOLS_CON_FIN) if (l.tool.endsWith(`__${t}`)) finesPropios.set(t, ahora)
     $.ui.invalidate('ui.render')
   } catch {}
 }
@@ -1328,7 +1145,7 @@ async function frenoDeCuota($: EngineInterface, tool: unknown, input: unknown): 
     if (!x) return null
     let respuesta: string
     try {
-      respuesta = await $.ui.ask(pregunta(x, pedido.tool, pedido.modelos.length), { options: [SEGUIR, CANCELAR], header: 'Cuota agy' })
+      respuesta = await $.ui.ask(pregunta(x, pedido.tool), { options: [SEGUIR, CANCELAR], header: 'Cuota agy' })
     } catch {
       return null // Sin nadie a quién preguntar (claude -p) o descartado: no se retiene nada.
     }
@@ -1550,7 +1367,6 @@ export const register: Register = (on) => {
     await arrancar($, 'guardas', () => iniciarGuardas($))
     await arrancar($, 'identidad', () => iniciarIdentidad($))
     void arrancar($, 'voz', () => iniciarVoz($))
-    void arrancar($, 'metas', () => iniciarMetas($))
     await arrancar($, 'red', () => iniciarRed($))
     // FEAT-117 — La medición acumulada de otras sesiones.
     try { medicion = leerMedicion(await $.store.get(CLAVE_MEDICION)) } catch {}
@@ -1638,7 +1454,6 @@ export const register: Register = (on) => {
   })
 
   // FEAT-126 — Responde al usuario; no entra a la conversación.
-  on('command.run', { command: 'meta' }, async ($, e) => comandoMeta($, String(e.args ?? '')))
 
   // FEAT-103 — Ver generarResumen.
   on('command.run', { command: 'lagrange-resumen' }, async ($, e) => generarResumen($, e.args))
@@ -1651,7 +1466,7 @@ export const register: Register = (on) => {
     }
     await $.ui.open({ id: PANE, title: 'Lagrange' })
     const ahora = await $.clock.now()
-    const texto = textoDeFoto(await read($, foto), ahora, { guardas: guardasVigentes(guardas, { raiz: raizSesion, ahora }), metasPermitidos: await metasPermitidos($), turno: turnosCerrados.at(-1) ?? null })
+    const texto = textoDeFoto(await read($, foto), ahora, { guardas: guardasVigentes(guardas, { raiz: raizSesion, ahora }), turno: turnosCerrados.at(-1) ?? null })
     // FEAT-114 — Una sola línea: la cola de las rotas va solo al pane.
     return { text: gates ? `${texto}\n\n**Gates**\n${lineaDeGates(gates, ahora)}` : texto }
   })
@@ -1718,7 +1533,7 @@ export const register: Register = (on) => {
     bandaId = typeof e.requestId === 'string' ? e.requestId : bandaId
     const ahora = await $.clock.now()
     cierres = cierres.filter((c) => ahora < c.hasta)
-    const estado = { llamadas: [...llamadas.values()], cierres, fanout: fanoutBanda, ahora }
+    const estado = { llamadas: [...llamadas.values()], cierres, ahora }
     handoff = vigente(handoff, ahora)
     void sembrarContexto($, ahora).catch(() => {})
     // FEAT-182 — Solo entre turnos y donde la banda se dibuja: `-p` no pasa por acá.
@@ -1812,7 +1627,7 @@ export const register: Register = (on) => {
   on('ui.render', { component: 'Pane', requestId: PANE }, async ($, e) => {
     const { Box, Text } = $.ui.resolve(e)
     const ahora = await $.clock.now()
-    const bloques = filasDeFoto(await read($, foto), ahora, { guardas: guardasVigentes(guardas, { raiz: raizSesion, ahora }), metasPermitidos: await metasPermitidos($), turno: turnosCerrados.at(-1) ?? null })
+    const bloques = filasDeFoto(await read($, foto), ahora, { guardas: guardasVigentes(guardas, { raiz: raizSesion, ahora }), turno: turnosCerrados.at(-1) ?? null })
     // FEAT-114 — La sección «Gates», solo si hubo alguna corrida.
     if (gates) bloques.push(bloqueDeGates(gates, ahora))
     return (

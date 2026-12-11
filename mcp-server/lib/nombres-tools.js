@@ -1,7 +1,7 @@
 'use strict';
 
 // FEAT-197 — La interfaz pública de las tools va en inglés y sin el proveedor en el nombre. Por dentro, las
-// definiciones y los handlers conservan sus nombres de siempre (agy_fanout, accion, tareas…): esta tabla es el único
+// definiciones y los handlers conservan sus nombres de siempre (agy_run, accion…): esta tabla es el único
 // lugar donde se traduce, en las dos direcciones, para que el esquema publicado y la traducción de argumentos no
 // puedan divergir.
 //
@@ -12,21 +12,9 @@
 //   { quitar: true }                → alias viejo: no se publica y una llamada que lo use se rechaza
 
 const PEDIDO = { pedido: 'request_id', esperar_segundos: 'wait_seconds' };
-const TAREA_FANOUT = { archivos: 'files', modelo: 'model', soloLectura: 'read_only' };
-
 const TOOLS = Object.freeze({
   agy_run: { nuevo: 'run' },
   agy_image: { nuevo: 'image' },
-  agy_fanout: {
-    nuevo: 'fanout',
-    params: {
-      aprobacion: 'approval',
-      tareas: { a: 'tasks', items: TAREA_FANOUT },
-      concurrencia: 'concurrency',
-      modelo: 'model'
-    }
-  },
-
   agy_plan: { nuevo: 'plan', params: PEDIDO },
   agy_review: { nuevo: 'review', params: PEDIDO },
   agy_audit: { nuevo: 'audit', params: PEDIDO },
@@ -51,35 +39,6 @@ const TOOLS = Object.freeze({
       informe: 'report',
       nombre: 'label',
       esperar_segundos: 'wait_seconds'
-    }
-  },
-  consola: {
-    nuevo: 'console',
-    params: {
-      accion: {
-        a: 'action',
-        enum: {
-          estado: 'status', rutas: 'routes', abrir: 'open', pasos: 'steps', terminar: 'finish', llamar: 'call',
-          esperar: 'wait', responder: 'reply', preguntar: 'ask'
-        }
-      },
-      texto: 'text',
-      nota: 'note',
-      titulo: 'title',
-      pasos: {
-        a: 'steps',
-        items: {
-          texto: 'text',
-          estado: { a: 'status', enum: { pendiente: 'pending', en_curso: 'in_progress', hecho: 'done', fallo: 'failed' } },
-          enlaces: { a: 'links', items: { tipo: { a: 'type', enum: { tarjeta: 'card' } } } }
-        }
-      },
-      metodo: 'method',
-      ruta: 'route',
-      cuerpo: 'body',
-      tipo: { a: 'type', enum: { tarea: 'task', aprobacion: 'approval', nota: 'note' } },
-      estados: 'states',
-      segundos: 'seconds'
     }
   },
   mensaje: {
@@ -119,17 +78,6 @@ const TOOLS = Object.freeze({
     nuevo: 'telegram_send_voice',
     params: { reaccionable: { a: 'reactable', props: { alma: 'soul', extracto: 'excerpt' } } }
   },
-  cast_agent: {
-    nuevo: 'cast_agent',
-    params: {
-      aprobacion: 'approval',
-      action: { enum: { exportar: 'export', importar: 'import' } },
-      archivo: 'file',
-      forzar: 'force',
-      confirmar: 'confirm',
-      confirmacion: 'confirmation_token'
-    }
-  },
   alma: {
     nuevo: 'soul',
     params: {
@@ -157,6 +105,9 @@ const NOMBRES = Object.freeze(Object.fromEntries(
   Object.entries(TOOLS).filter(([viejo, t]) => t.nuevo !== viejo).map(([viejo, t]) => [viejo, t.nuevo])
 ));
 const INTERNO = Object.freeze(Object.fromEntries(Object.entries(TOOLS).map(([viejo, t]) => [t.nuevo, viejo])));
+
+/** BE-192 — Las que se retiraron, con su nombre público y el interno: una sesión que las recuerde lo sabe, en lugar de «desconocida». */
+const RETIRADAS = new Set(['fanout', 'agy_fanout', 'console', 'consola', 'cast_agent']);
 
 const spec = (s) => (typeof s === 'string' ? { a: s } : s || {});
 const nombrePublico = (viejo, s) => spec(s).a || viejo;
@@ -261,6 +212,7 @@ function argsValor(valor, sp, ruta) {
  * no es un alias, no corre nada; el texto dice el nombre nuevo). Una tool que no está en la tabla pasa igual.
  */
 function llamadaInterna(nombre, args) {
+  if (RETIRADAS.has(nombre)) return { error: `La tool \`${nombre}\` se retiró en 4.0.0.` };
   if (Object.prototype.hasOwnProperty.call(NOMBRES, nombre)) {
     return { error: `La tool \`${nombre}\` ahora se llama \`${NOMBRES[nombre]}\` (FEAT-197).`, nuevo: NOMBRES[nombre] };
   }
@@ -294,7 +246,7 @@ function argsPublicosObjeto(args, params) {
 }
 
 /**
- * La llamada pública que corresponde a una interna (`consola` + `accion: "estado"` → `console` + `action: "status"`).
+ * La llamada pública que corresponde a una interna (`auditoria` + `accion: "listar"` → `audit_queue` + `action: "list"`).
  * Un nombre que ya es público (o desconocido) pasa con los argumentos tal cual.
  */
 function llamadaPublica(nombre, args) {

@@ -8,16 +8,15 @@ For known technical debt and deliberately deferred work, see [[Technical Debt]].
 ## Containment
 
 - **On your machine, permissions are instructions.** `allow`, `deny`, `deny_paths`, `deny_commands` and
-  `mode: "plan"` shape what the model does; they do not stop a model that ignores them. `run`, fan-out
-  subagents, `research` and `session_summary` run under that regime.
+  `mode: "plan"` shape what the model does; they do not stop a model that ignores them. `run`,
+  `research` and `session_summary` run under that regime.
 - **`run` rejects `dangerously_skip_permissions: false`.** Without skip agy still does not gate
   `write_to_file`/`replace_file_content`, and the JSON output cannot report denials. For a tool-limited run, use
-  `agent` with an installed read-only agent (for example `lagrange-plan`, when present) or `cast_agent`.
+  `agent` with an installed read-only agent (for example `lagrange-plan`, when present).
 - **`image` is prompt-guardrailed, not confined.** It runs agy with `--dangerously-skip-permissions` in an
   empty temporary directory and tells it not to edit, run commands or use web tools, but those are instructions. It
   rejects symlinked output paths and copies only a validated image; the subagent remains free to ignore the prompt.
-- **A git worktree does not confine writes.** `fanout` uses one per subagent to avoid collisions; agy can still
-  write to absolute paths outside it.
+- **A git worktree does not confine writes.** agy can still write to absolute paths outside it.
 - **`sandbox: true` restricts the terminal only**, and on Windows it is harmful (ignores the working directory, asks
   for UAC, leaves a mount). Audits always force it off.
 - **The `git status` check after a read-only call only sees that repository.** Gitignored paths, writes elsewhere
@@ -38,8 +37,8 @@ For known technical debt and deliberately deferred work, see [[Technical Debt]].
 
 ## Agents and tools
 
-- **A read-only `cast_agent` still reaches every MCP server you configured.** Antigravity injects its MCP tools into
-  every agent regardless of the tool allowlist. `read_only` removes the native write tools; it is not a sandbox
+- **A read-only agent still reaches every MCP server you configured.** Antigravity injects its MCP tools into
+  every agent regardless of the tool allowlist: without native write tools it still is not a sandbox
   against MCP.
 - **An agent's thread identity is fixed when the thread is created.** Resuming a thread with a different agent is
   silently ignored by agy, so isolation-sensitive threads are always born with the right agent.
@@ -64,7 +63,7 @@ For known technical debt and deliberately deferred work, see [[Technical Debt]].
 
 ## Voice and Telegram
 
-- **The fan-out statusline is Claude Code-only.** It relies on Claude Code's `statusLine` contract.
+- **The statusline is Claude Code-only.** It relies on Claude Code's `statusLine` contract.
 - **`/run` and `/plan` are launched from Telegram only.** The web console shows them but cannot launch, cancel or
   retry them.
 - **The console cannot answer `telegram_ask`.** Those questions still go to Telegram.

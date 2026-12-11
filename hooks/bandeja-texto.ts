@@ -45,7 +45,7 @@ const limpio = (v: unknown) => String(v ?? '').replace(/[^A-Za-z0-9._/-]/g, '').
 
 /** «Pasar a Claude»: el aviso de siempre, sin el texto. */
 export function avisoParaClaude(m: MensajeBanda): string {
-  if (m.consola) return '📝 Tenés 1 nota del usuario desde la consola (orquestación). Leela con la herramienta `message`, action: read, y respondé con `console` (action: reply).'
+  if (m.consola) return '📝 Tenés 1 nota del usuario desde la consola (orquestación). Leela con la herramienta `message`, action: read, y contestale en esta sesión.'
   return `📨 Tenés 1 mensaje de otros agentes (de ${limpio(m.de.nodo)}/${limpio(m.de.nombre)}). Leelo con la herramienta \`message\`, action: read.`
 }
 

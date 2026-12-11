@@ -333,8 +333,7 @@ async function main() {
     check('dato de hace 2 h: desconocida y nada agotado', !vieja.conocida && !vieja.grupos.gemini.agotada && !vieja.grupos.claude_gpt.agotada);
     const rota = cuota.estadoCuotaAgy({ ahora, leer: () => { throw new Error('ilegible'); } });
     check('ilegible: desconocida, con el contrato completo', !rota.conocida && rota.grupos.gemini.agotada === false);
-    const sin = cuota.primerModeloSinCuota(['claude-sonnet-4-6', 'gemini-3.8-flash', null], (m) => (m.startsWith('gemini') ? { grupo: 'gemini', agotada: true, hasta: Date.parse(iso(2)), ventana: '5 h' } : null));
-    check('primerModeloSinCuota y su texto', sin && sin.modelo === 'gemini-3.8-flash' && /sin cuota en el grupo gemini hasta .* \(5 h\)/.test(cuota.textoSinCuota(sin)));
+    check('textoSinCuota', /sin cuota en el grupo gemini hasta .* \(5 h\)/.test(cuota.textoSinCuota({ grupo: 'gemini', hasta: Date.parse(iso(2)), ventana: '5 h' })));
     check('cuotaDeModelo: sin modelo no dice el grupo', cuota.cuotaDeModelo(null) === null);
   });
 

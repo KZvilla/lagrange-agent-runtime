@@ -2626,7 +2626,7 @@ export function validarCastDesdeChat(nombre, homeDir = os.homedir()) {
   const disponibles = Object.entries(agentes).filter(([, a]) => a && a.read_only).map(([n]) => n);
   const lista = disponibles.length
     ? `\n\nDisponibles: ${disponibles.map((n) => `\`${n}\``).join(', ')}`
-    : '\n\nNo hay agentes read-only registrados. Se registran desde Claude Code con `cast_agent` action:"register".';
+    : '\n\nNo hay agentes read-only registrados. El registro de agentes nuevos se retiró en 4.0.0.';
 
   // El nombre solo se repite si tiene forma de nombre: es texto del usuario y
   // va dentro de Markdown.
@@ -6142,12 +6142,10 @@ export function servirWeb({ armado, host, puerto, respaldo = 0, tokenFile = null
     productoresV2.cerrar(); productoresLecturaV2.cerrar(); recolectorV2.cerrar(); bajaResueltos(); clearInterval(relojBarridoV2);
     if (secretosV2) { intermediarioV2.olvidarTodo(); borrarCredencialV2(archivoSecretosV2); }
   };
-  // FEAT-162 — Un segundo token para la herramienta MCP `consola`: nunca da el acceso completo, pasa por el modo
-  // (`orquestacion_modo` de la config global, releído en cada pedido para que un cambio en Ajustes valga ya).
+  // FEAT-162 — Un segundo token para la herramienta MCP `consola`: nunca da el acceso completo, pasa por el modo.
+  // BE-192 — La herramienta y `orquestacion_modo` se retiraron: fijo en `pedir` hasta que se vaya la consola (S5).
   const tokenOrquestador = crypto.randomBytes(24).toString('hex');
-  const modoOrquestacion = () => {
-    try { return requireCjs('../mcp-server/lib/config.js').loadConfig(resolveWorkspace()).orquestacionModo || 'pedir'; } catch { return 'pedir'; }
-  };
+  const modoOrquestacion = () => 'pedir';
   const opciones = { nucleo: armado.nucleo, token, red, nombreLocal, v2, consola, rendimiento: {
     enabled: rendimientoActivo, instanciaId: INSTANCIA_PROCESO, desde: ARRANQUE_PROCESO,
     rol: rolDaemon, version: VERSION_LAGRANGE

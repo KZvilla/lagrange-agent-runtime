@@ -4,12 +4,11 @@
 /**
  * FEAT-101 — Los datos del panel de Lagrange, para `hooks/panel-mod.tsx`.
  *
- *   node panel.js fanout <cwd>   { fanout }: la corrida de fan-out en curso (liviano).
  *   node panel.js red <cwd>      { red }: la red del daemon local (FEAT-121, liviano).
  *   node panel.js avisos <cwd>   { cuota, propia, tipos, informes }: lo que miran los
  *                                avisos de fondo (FEAT-135, liviano: no refresca agy).
- *   node panel.js foto <cwd>     { fanout, cuota, versiones, agentes, almas,
- *                                programaciones, worktrees }: todo el panel (FEAT-105).
+ *   node panel.js foto <cwd>     { cuota, versiones, agentes, red, almas, worktrees }: todo el
+ *                                panel (FEAT-105).
  *   node panel.js cuota-sesion <cwd> <pct5h> <reset5h> <pct7d> <reset7d>
  *                                { ok, clave?, motivo? }: guarda la cuota de Claude
  *                                que midió la sesión (BE-093); `-` = sin dato.
@@ -24,64 +23,6 @@
 
 const fs = require('fs');
 const path = require('path');
-const { corridaMasReciente, estaExpirada, armarLinea } = require('../mcp-server/lib/fanout-linea.js');
-
-// FEAT-109 — Solo la cola del log de cada subagente: puede pesar megas.
-const COLA_PROGRESO_BYTES = 16 * 1024;
-
-/**
- * FEAT-109 — El paso de un subagente: su último `step_update`. Una tool en
- * ACTIVE da el nombre de la tool, sin el parámetro (puede traer rutas o un
- * comando); una tool en DONE o una respuesta del agente, `respondiendo`. Una
- * tool en DONE nunca cuenta como activa aunque más atrás esté su ACTIVE.
- */
-function pasoDe(ruta) {
-  const { interpretarEvento } = require('../mcp-server/fanout-tail.js');
-  let fd;
-  try {
-    fd = fs.openSync(ruta, 'r');
-    const tam = fs.fstatSync(fd).size;
-    const desde = Math.max(0, tam - COLA_PROGRESO_BYTES);
-    const buf = Buffer.alloc(tam - desde);
-    fs.readSync(fd, buf, 0, buf.length, desde);
-    const lineas = buf.toString('utf8').split('\n');
-    // Solo si se cortó: la primera puede haber quedado a medias.
-    if (desde > 0) lineas.shift();
-    for (let i = lineas.length - 1; i >= 0; i--) {
-      const linea = lineas[i].trim();
-      if (!linea) continue;
-      let ev;
-      try { ev = JSON.parse(linea); } catch { continue; }
-      if (!ev || ev.event === 'result') return null;
-      if (ev.event !== 'step_update') continue;
-      const su = ev.step_update || {};
-      if (su.step_type === 'tool') {
-        if (su.state && su.state !== 'ACTIVE') return 'respondiendo';
-        const r = interpretarEvento(linea);
-        return r && r.tipo === 'tool' ? r.texto.split(' → ')[0] : null;
-      }
-      if (su.step_type === 'agent_response') return 'respondiendo';
-    }
-    return null;
-  } catch {
-    return null;
-  } finally {
-    if (fd !== undefined) try { fs.closeSync(fd); } catch {}
-  }
-}
-
-function fanout(cwd) {
-  const d = corridaMasReciente(cwd);
-  if (!d || estaExpirada(d)) return null;
-  const { rutaProgreso } = require('../mcp-server/fanout-estado.js');
-  const tareas = Object.entries(d.tareas || {}).map(([id, t]) => {
-    const estado = (t && t.estado) || 'desconocido';
-    const tarea = { id, estado, modelo: (t && t.modelo) || null, inicio: (t && t.inicio) || null, fin: (t && t.fin) || null };
-    if (estado === 'corriendo' && d.slug) tarea.paso = pasoDe(rutaProgreso(cwd, d.slug, id));
-    return tarea;
-  });
-  return { slug: d.slug || null, linea: armarLinea(d), tareas, terminado: Boolean(d.terminado) };
-}
 
 function cuota() {
   const { resumenUso } = require('../mcp-server/lib/uso.js');
@@ -163,8 +104,6 @@ function cuotaSesion(cwd, [pct5h, reset5h, pct7d, reset7d] = [], env = process.e
 // ----------------------------------------------------------------- FEAT-105
 
 const TIMEOUT_AGENTES_MS = 2000;
-const TOPE_TITULO = 60;
-const PROXIMAS = 3;
 
 /**
  * Las sesiones de la red, del daemon (`GET /sesiones`). Sin enlace vivo,
@@ -278,20 +217,16 @@ async function red(env = process.env) {
 
 function almas(env = process.env) {
   const rutas = require('../mcp-server/almas/rutas.js');
-  const cuarentena = require('../mcp-server/agents/cuarentena.js');
   let pendientes = 0;
   try {
     pendientes = fs.readdirSync(path.join(rutas.dirAlmas(env), '.pendientes')).filter((n) => n.endsWith('.json')).length;
   } catch (err) {
     if (err.code !== 'ENOENT') throw err;
   }
-  const lista = cuarentena.listar(null, { homeDir: rutas.homeDir(env) });
-  if (!lista.ok) throw new Error('cuarentena ilegible');
   let recientes = [];
   try { recientes = almasRecientes(env); } catch {}
-  // BE-164 — Las dañadas aparte: no se pueden promover, se descartan en la consola web.
-  const danadas = lista.entradas.filter((e) => !e.promovible).length;
-  return { pendientes, cuarentena: lista.entradas.length - danadas, cuarentenaDanada: danadas, recientes };
+  // BE-192 — La cuarentena de las almas (FEAT-237 D7); la de los agentes se fue con ellos.
+  return { pendientes, cuarentena: require('../mcp-server/almas/cuarentena.js').contarTodas(env), recientes };
 }
 
 // FEAT-127 — Quién estuvo activa, dónde y cuándo. Nunca memoria.md, usuario.md ni el resumen del diario:
@@ -327,26 +262,6 @@ function almasRecientes(env = process.env, ahora = Date.now()) {
     } catch {}
   }
   return out.sort((a, b) => b.ts - a.ts).slice(0, MAX_RECIENTES);
-}
-
-/** Solo título y próxima fecha: nunca el pedido ni el proyecto (vuelve a la conversación). */
-function programaciones(env = process.env) {
-  const buzones = require('../mcp-server/lib/buzones.js');
-  let datos;
-  try {
-    datos = JSON.parse(fs.readFileSync(path.join(buzones.dataDirPath(env), 'programaciones.json'), 'utf8'));
-  } catch (err) {
-    if (err.code === 'ENOENT') return { proximas: [], activas: 0, pausadas: 0 };
-    throw err;
-  }
-  const lista = Array.isArray(datos && datos.programaciones) ? datos.programaciones.filter((p) => p && typeof p === 'object') : [];
-  const activas = lista.filter((p) => p.activa);
-  const proximas = activas
-    .filter((p) => typeof p.proxima === 'string' && !Number.isNaN(Date.parse(p.proxima)))
-    .sort((a, b) => Date.parse(a.proxima) - Date.parse(b.proxima))
-    .slice(0, PROXIMAS)
-    .map((p) => ({ titulo: String(p.titulo || '(sin título)').slice(0, TOPE_TITULO), proxima: p.proxima }));
-  return { proximas, activas: activas.length, pausadas: lista.length - activas.length };
 }
 
 /** Carpetas de `.worktrees/` sin `.git`: git ya no las tiene. Solo avisa, no borra. */
@@ -392,7 +307,6 @@ async function refrescarAgy() {
 async function main(argv = process.argv.slice(2), env = process.env, { refrescar = refrescarAgy } = {}) {
   const [modo, cwd = process.cwd(), ...resto] = argv;
   if (modo === 'cuota-sesion') return cuotaSesion(cwd, resto);
-  if (modo === 'fanout') return { fanout: seccion(() => fanout(cwd)) };
   // FEAT-121 — Liviano: solo la red, para los avisos del mod.
   if (modo === 'red') return { red: await seccionAsync(() => red(env)) };
   // FEAT-135 / FEAT-194 — Liviano: sin refrescar agy (la liberación de una cuota se decide con el reloj).
@@ -408,16 +322,12 @@ async function main(argv = process.argv.slice(2), env = process.env, { refrescar
   if (modo === 'foto') {
     await seccionAsync(refrescar);
     return {
-      fanout: seccion(() => fanout(cwd)),
       cuota: seccion(cuota),
       versiones: seccion(() => versiones(cwd)),
       agentes: await seccionAsync(() => agentes(env)),
       red: await seccionAsync(() => red(env)),
       almas: seccion(() => almas(env)),
-      programaciones: seccion(() => programaciones(env)),
-      worktrees: seccion(() => worktrees(cwd)),
-      // FEAT-126 — Solo lee metas.json: medir es de hooks/metas.js, con los comandos aprobados por la cuenta.
-      metas: seccion(() => require('../mcp-server/lib/metas.js').listar({ cwd, env }).metas)
+      worktrees: seccion(() => worktrees(cwd))
     };
   }
   return { error: 'modo desconocido' };
@@ -428,4 +338,4 @@ if (require.main === module) {
   main().then(escribir, () => escribir({ error: 'falló' }));
 }
 
-module.exports = { main, fanout, pasoDe, cuota, versiones, cuotaSesion, claveDeEstaCuenta, tiposAvisos, pidDeArgs, informesAviso, agentes, red, almas, almasRecientes, programaciones, worktrees, refrescarAgy };
+module.exports = { main, cuota, versiones, cuotaSesion, claveDeEstaCuenta, tiposAvisos, pidDeArgs, informesAviso, agentes, red, almas, almasRecientes, worktrees, refrescarAgy };

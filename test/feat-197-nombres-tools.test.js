@@ -26,6 +26,8 @@ const texto = (r) => ((r && r.result && r.result.content) || []).map((c) => c.te
 const esError = (r) => Boolean(r && r.result && r.result.isError);
 
 // Palabras en español que no pueden quedar como parámetro o valor de la interfaz (FEAT-197).
+const ESPERADAS = ['audit', 'audit_queue', 'image', 'knowledge', 'message', 'narrate', 'narrate_voices', 'plan', 'recall', 'research', 'review', 'run', 'say',
+  'session_summary', 'set_config', 'soul', 'status', 'telegram_ask', 'telegram_bridge_status', 'telegram_notify', 'telegram_send_voice', 'usage', 'voice_model', 'voice_stream'];
 const ESPANOL = new Set([
   'accion', 'pedir', 'pedido', 'listar', 'tomar', 'soltar', 'anular', 'entregar', 'recoger', 'mios', 'para_auditar', 'forzar',
   'informe', 'nombre', 'esperar', 'esperar_segundos', 'texto', 'nota', 'titulo', 'pasos', 'metodo', 'ruta', 'cuerpo',
@@ -74,11 +76,12 @@ async function main() {
     const tools = await conServidor(base, async (s) => (await s.listTools()).result.tools);
     const nombresPublicos = tools.map((t) => t.name);
     check('ningún nombre empieza con agy_', nombresPublicos.every((n) => !n.startsWith('agy_')), nombresPublicos.filter((n) => n.startsWith('agy_')).join(', '));
-    for (const n of ['run', 'plan', 'review', 'audit', 'research', 'fanout', 'image', 'usage', 'status',
-      'session_summary', 'voice_stream', 'audit_queue', 'soul', 'console', 'message', 'knowledge']) {
+    for (const n of ['run', 'plan', 'review', 'audit', 'research', 'image', 'usage', 'status',
+      'session_summary', 'voice_stream', 'audit_queue', 'soul', 'message', 'knowledge']) {
       check(`publica ${n}`, nombresPublicos.includes(n));
     }
-    check('BE-185: ya no publica batch', !nombresPublicos.includes('batch'));
+    // BE-192 — La lista exacta: una tool nueva o una que vuelve sin querer tiene que pasar por acá.
+    check('la lista exacta de tools', [...nombresPublicos].sort().join(',') === ESPERADAS.join(','), [...nombresPublicos].sort().join(','));
     check('sin nombres repetidos', new Set(nombresPublicos).size === nombresPublicos.length);
     const malos = [];
     for (const t of tools) {
@@ -96,7 +99,6 @@ async function main() {
   await group('la tabla va y vuelve', () => {
     const casos = [
 
-      ['consola', { accion: 'pasos', pasos: ['uno', { id: 'p1', texto: 't', estado: 'en_curso', enlaces: [{ tipo: 'tarjeta', id: 't_1' }] }] }],
       ['auditoria', { accion: 'entregar', id: 'abcdef', informe: '## Verdict: PASS', nombre: 'x', forzar: true }],
       ['alma', { action: 'importar', voz: 'Alya', archivo: 'f', confirmar: true, confirmacion: 'tok', tipo: 'completa' }],
       ['conocimiento', { accion: 'anotar', tipo: 'Hallazgo', titulo: 't', cuerpo: 'c', revisar: true }],
@@ -109,10 +111,11 @@ async function main() {
       check(`${nombre} → ${pub.nombre} → ${vuelta.nombre}`, vuelta.nombre === nombre && JSON.stringify(vuelta.args) === JSON.stringify(args), JSON.stringify(vuelta));
     }
     // BE-185 — 16: sin agy_lote → batch (los lotes se retiraron en 3.0.0).
-    check('NOMBRES tiene los 16 cambios', Object.keys(nombres.NOMBRES).length === 16, Object.keys(nombres.NOMBRES).join(','));
+    // BE-192 — 14: sin agy_fanout → fanout ni consola → console.
+    check('NOMBRES tiene los 14 cambios', Object.keys(nombres.NOMBRES).length === 14, Object.keys(nombres.NOMBRES).join(','));
     check('un nombre viejo no es un alias', Boolean(nombres.llamadaInterna('agy_audit', {}).error) && nombres.llamadaInterna('agy_audit', {}).nuevo === 'audit');
-    check('un parámetro viejo se rechaza con el nuevo', /`accion` ahora se llama `action`/.test(nombres.llamadaInterna('console', { accion: 'estado' }).error || ''));
-    check('un valor viejo se rechaza con el nuevo', /"estado".*"status"/.test(nombres.llamadaInterna('console', { action: 'estado' }).error || ''));
+    check('un parámetro viejo se rechaza con el nuevo', /`accion` ahora se llama `action`/.test(nombres.llamadaInterna('audit_queue', { accion: 'listar' }).error || ''));
+    check('un valor viejo se rechaza con el nuevo', /"listar".*"list"/.test(nombres.llamadaInterna('audit_queue', { action: 'listar' }).error || ''));
     check('un alias quitado se rechaza', /ya no existe/.test(nombres.llamadaInterna('voice_stream', { alma: 'x' }).error || ''));
     check('una tool fuera de la tabla pasa igual', nombres.llamadaInterna('telegram_notify', { message: 'm' }).nombre === 'telegram_notify');
   });
@@ -126,6 +129,15 @@ async function main() {
       check('agy_lote ya no existe', esError(r2) && !/ahora se llama/.test(texto(r2)), texto(r2));
       const r3 = await s.requestCrudo('tools/call', { name: 'batch', arguments: { action: 'status' } });
       check('batch ya no existe', esError(r3), texto(r3));
+      // BE-192 — Las retiradas en 4.0.0 lo dicen: una sesión vieja puede seguir pidiéndolas.
+      for (const name of ['fanout', 'console', 'cast_agent', 'agy_fanout', 'consola']) {
+        const r5 = await s.requestCrudo('tools/call', { name, arguments: {} });
+        check(`${name}: se retiró en 4.0.0`, esError(r5) && /se retiró en 4\.0\.0/.test(texto(r5)), texto(r5));
+      }
+      for (const [clave, valor] of [['orquestacion_modo', 'operar'], ['fanout_statusline', false], ['fanout_control', true], ['fanout_progress_log', true], ['fanout_stop_check_interval_ms', 2000]]) {
+        const r6 = await s.requestCrudo('tools/call', { name: 'set_config', arguments: { [clave]: valor } });
+        check(`set_config ${clave}: se retiró en 4.0.0`, esError(r6) && /se retiró en 4\.0\.0/.test(texto(r6)), texto(r6));
+      }
       const r4 = await s.requestCrudo('tools/call', { name: 'status', arguments: {} });
       check('status corre', !esError(r4), texto(r4).slice(0, 200));
     });
@@ -137,14 +149,6 @@ async function main() {
       const tools = (await s.listTools()).result.tools.map((t) => t.name).sort();
       check('dentro de agy, solo audit_queue, status y usage', JSON.stringify(tools) === JSON.stringify(['audit_queue', 'status', 'usage']), tools.join(','));
     });
-  });
-
-  await group('política: el MCP y el servidor web usan la misma tabla (r1 F4)', () => {
-    const mcp = fs.readFileSync(path.join(RAIZ, 'mcp-server', 'lib', 'politica-herramientas.js'), 'utf8');
-    const web = fs.readFileSync(path.join(RAIZ, 'telegram-bridge', 'web', 'servidor.js'), 'utf8');
-    const tabla = (src) => (/agy_fanout: \['lanzar'\], cast_agent: \[[^\]]*\]/.exec(src) || [])[0];
-    check('las dos tablas existen y son iguales', Boolean(tabla(mcp)) && tabla(mcp) === tabla(web));
-    check('la tabla nombra tools internas de la tabla de nombres', ['agy_fanout', 'cast_agent'].every((t) => nombres.TOOLS[t]));
   });
 
   await group('cursores y pedidos de antes del cambio (r1 F6, F11)', async () => {
@@ -186,17 +190,16 @@ async function main() {
     if (!banda || !cuota || !voz) {
       // Node sin soporte de .ts: lo cubren los tests de mods (`npm run test:mod`); acá, la fuente.
       const src = fs.readFileSync(path.join(RAIZ, 'hooks', 'banda-texto.ts'), 'utf8');
-      check('banda-texto nombra los servidores de Lagrange', /mcp__\(\?:plugin_lagrange_lagrange\|lagrange\|lagrange-dev\)__\(run\|audit\|plan\|review\|research\|fanout\)\$/.test(src));
+      check('banda-texto nombra los servidores de Lagrange', /mcp__\(\?:plugin_lagrange_lagrange\|lagrange\|lagrange-dev\)__\(run\|audit\|plan\|review\|research\)\$/.test(src));
       return;
     }
     check('banda: mcp__plugin_lagrange_lagrange__run sí', banda.esToolDeAgy('mcp__plugin_lagrange_lagrange__run'));
-    check('banda: mcp__lagrange-dev__fanout sí', banda.esToolDeAgy('mcp__lagrange-dev__fanout'));
+    check('banda: fanout ya no (BE-192)', !banda.esToolDeAgy('mcp__lagrange-dev__fanout'));
     check('banda: batch ya no (BE-185)', !banda.esToolDeAgy('mcp__lagrange-dev__batch'));
     check('banda: mcp__otro__run no', !banda.esToolDeAgy('mcp__otro__run'));
     check('banda: el nombre viejo no', !banda.esToolDeAgy('mcp__lagrange__agy_run'));
-    check('cuota: mcp__otro__fanout no se mira', cuota.modelosDelPedido('mcp__otro__fanout', { tasks: [{}] }, 'gemini-x') === null);
-    const p = cuota.modelosDelPedido('mcp__lagrange__fanout', { tasks: [{ model: 'gemini-a' }, {}], model: 'gemini-c' }, null);
-    check('cuota: fanout lee tasks/model', p && p.tool === 'fanout' && JSON.stringify(p.modelos) === JSON.stringify(['gemini-a', 'gemini-c']), JSON.stringify(p));
+    check('cuota: mcp__otro__run no se mira', cuota.modelosDelPedido('mcp__otro__run', { prompt: 'x' }, 'gemini-x') === null);
+    check('cuota: fanout ya no se mira (BE-192)', cuota.modelosDelPedido('mcp__lagrange__fanout', { tasks: [{}], model: 'gemini-c' }, null) === null);
     check('cuota: batch ya no se mira (BE-185)', cuota.modelosDelPedido('mcp__lagrange__batch', { action: 'launch', tasks: [{}] }, null) === null);
     check('voz: mcp__otro__say no', !voz.esToolDeVoz('mcp__otro__say') && voz.esToolDeVoz('mcp__plugin_lagrange_lagrange__say'));
   });

@@ -85,7 +85,7 @@ agent.
 
 By default everything runs on agy. A role (`alma`, `alma:<soul>`, `consolidar`, `consolidar:<soul>`) can be moved to
 a Claude account, DeepSeek or OpenCode Go; the details, keys, quotas and limits are in
-[[Engines and Fallback]]. Casts and agents are separate — see [[Persistent Agents]].
+[[Engines and Fallback]].
 
 ## Images in the thread
 

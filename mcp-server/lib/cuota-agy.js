@@ -645,16 +645,6 @@ function cuotaDeModelo(modelo, opciones = {}) {
   return e.conocida ? { grupo, ...e.grupos[grupo], visto_en: e.visto_en } : null;
 }
 
-/** Para un lote o un fan-out: el primer modelo cuyo grupo está agotado, o `null`. */
-function primerModeloSinCuota(modelos, revisar = (m) => cuotaDeModelo(m)) {
-  for (const m of new Set(modelos.filter(Boolean))) {
-    let r = null;
-    try { r = revisar(m); } catch {}
-    if (r && r.agotada) return { modelo: m, ...r };
-  }
-  return null;
-}
-
 function textoSinCuota(r) {
   const hora = r.hasta ? new Date(r.hasta).toLocaleString('es-AR', { hour12: false, day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' }) : 'sin hora';
   return `agy sin cuota en el grupo ${r.grupo} hasta ${hora} (${r.ventana}). Elegí un modelo de otro grupo o esperá.`;
@@ -689,6 +679,5 @@ module.exports = {
   CUOTA_DECIDE_MS,
   estadoCuotaAgy,
   cuotaDeModelo,
-  primerModeloSinCuota,
   textoSinCuota
 };

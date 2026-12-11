@@ -1,12 +1,12 @@
 /**
- * FEAT-051 — Exportar e importar identidad: almas, memoria y agentes.
+ * FEAT-051 — Exportar e importar identidad: almas y memoria. (BE-192: los agentes persistidos se retiraron en 4.0.0.)
  *
  * Exportar es una vista adicional de lo que ya existe: nada de red salvo el
  * perfil de Voicebox, y ese lo resuelve quien llama (este módulo no importa
  * `index.js`, que arrancaría el servidor MCP). Importar nunca escribe un
  * archivo directo: siempre entra por la operación de dominio que también
  * usaría una edición manual — `recuerdos.aplicar()`, `semilla.escribirIdentidad()`
- * (FEAT-050 §9.2) o `registry.instalarAgente()` — así hereda lock, escritura
+ * (FEAT-050 §9.2) — así hereda lock, escritura
  * atómica, escaneo y backup sin duplicar ninguno.
  *
  * El sobre es el formato de FEAT-051 §4: JSON con `schema_version`,
@@ -28,7 +28,6 @@ const archivo = require('./archivo.js');
 const diario = require('./diario.js');
 const semilla = require('./semilla.js');
 const hilos = require('./hilos.js');
-const registry = require('../agents/registry.js');
 
 const SCHEMA_VERSION = 1;
 // FEAT-237 D2 — 2 MB (antes 256 KB): el archivo partido por mes ya no tiene tope global.
@@ -148,38 +147,6 @@ function exportarUsuario({ env = process.env } = {}) {
   const archivadas = archivo.leer(null, { compartido: true, env });
   if (archivadas.length) contenido.archivo_usuario = archivadas.map(entradaDeArchivo);
   return construirSobre('usuario-memoria', null, contenido);
-}
-
-/**
- * FEAT-051 §5.3 / BE-026 — El insumo de `instalarAgente()`, nunca el
- * `agent.md` materializado. Para entradas registradas antes de BE-026 (sin
- * `description` persistida), cae como respaldo de migración a la descripción
- * vigente en el artefacto, y lo rotula en `advertencias`.
- */
-function exportarAgente(nombre, { homeDir, descripcionDeArtefacto } = {}) {
-  if (!registry.nombreValido(nombre)) throw new ErrorPortable(`Nombre de agente inválido: "${nombre}".`, 'invalido');
-  const registro = registry.leerRegistro(homeDir);
-  const entrada = registro.agents[nombre];
-  if (!entrada) throw new ErrorPortable(`No hay agente registrado "${nombre}".`, 'no_encontrado');
-
-  const advertencias = [];
-  let description = entrada.description || '';
-  if (!description && typeof descripcionDeArtefacto === 'function') {
-    description = descripcionDeArtefacto(entrada) || '';
-    if (description) {
-      advertencias.push('description: recuperada del agent.md vigente como respaldo de migración (el registro no la tenía persistida)');
-    }
-  }
-
-  const contenido = {
-    skill: entrada.skill,
-    read_only: entrada.read_only,
-    tools: entrada.tools,
-    description: description || null,
-    addendum: entrada.addendum || null,
-    project_id: entrada.project_id || null
-  };
-  return construirSobre('agente', nombre, contenido, advertencias);
 }
 
 // --- Validación del sobre -----------------------------------------------
@@ -388,57 +355,6 @@ function importarEntradas(entradasSobre, ruta, prefijo, tope) {
   return recuerdos.aplicar(ruta, prefijo, operaciones, tope);
 }
 
-// --- Importación: agente -------------------------------------------------
-
-function previsualizarAgente(sobre, nombre, { homeDir } = {}) {
-  validarSobre(sobre);
-  if (sobre.tipo !== 'agente') throw new ErrorPortable(`Sobre de tipo "${sobre.tipo}" no trae un agente.`, 'tipo_incorrecto');
-  if (!registry.nombreValido(nombre)) throw new ErrorPortable(`Nombre de agente inválido: "${nombre}".`, 'invalido');
-
-  const c = sobre.contenido;
-  const registro = registry.leerRegistro(homeDir);
-  const actual = registro.agents[nombre] || null;
-  const skillDisponible = Boolean(registry.leerCuerpoSkill(c.skill, homeDir));
-
-  const cambios = [];
-  if (!actual) {
-    cambios.push({ campo: '(agente)', anterior: null, nuevo: 'nuevo' });
-  } else {
-    for (const campo of ['skill', 'read_only', 'description', 'addendum', 'project_id']) {
-      const anterior = actual[campo] ?? null;
-      const nuevo = c[campo] ?? null;
-      if (JSON.stringify(anterior) !== JSON.stringify(nuevo)) cambios.push({ campo, anterior, nuevo });
-    }
-    const toolsAnteriores = JSON.stringify([...(actual.tools || [])].sort());
-    const toolsNuevas = JSON.stringify([...(c.tools || [])].sort());
-    if (toolsAnteriores !== toolsNuevas) cambios.push({ campo: 'tools', anterior: actual.tools, nuevo: c.tools });
-  }
-
-  return { existeAgente: Boolean(actual), skillDisponible, cambios };
-}
-
-/** Siempre por `instalarAgente()`: nunca escribe `agent.md` directo. La memoria de `mcp-memory` no viaja (queda en `advertencias`). */
-function importarAgente(sobre, nombre, { homeDir } = {}) {
-  validarSobre(sobre);
-  if (sobre.tipo !== 'agente') throw new ErrorPortable(`Sobre de tipo "${sobre.tipo}" no trae un agente.`, 'tipo_incorrecto');
-  const c = sobre.contenido;
-
-  const entrada = registry.instalarAgente(nombre, {
-    skill: c.skill,
-    readOnly: c.read_only,
-    tools: c.tools,
-    description: c.description,
-    addendum: c.addendum,
-    projectId: c.project_id
-  }, homeDir);
-
-  return {
-    resultado: 'escrito',
-    agente: entrada,
-    advertencias: ['la memoria de mcp-memory no viaja con este import: el agente resuelve y castea, pero llega sin sus criterios acumulados']
-  };
-}
-
 // --- Referencia de voz -----------------------------------------------------
 
 /** Nunca escribible: Voicebox no expone un endpoint de escritura. Sirve solo como insumo de `semilla.sembrar()` a mano. */
@@ -468,14 +384,11 @@ module.exports = {
   exportarAlma,
   exportarIdentidad,
   exportarUsuario,
-  exportarAgente,
   exportarPerfilVoz,
   previsualizarAlma,
   importarAlma,
   simularEntradas,
   tokenEntradas,
   importarEntradas,
-  importarArchivo,
-  previsualizarAgente,
-  importarAgente
+  importarArchivo
 };

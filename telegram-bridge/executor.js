@@ -24,7 +24,7 @@ export { loadPolicy, resolveWorkspace, resolveExtraDirs } from './policy.js';
 // dice qué herramienta abrió el agente. Ninguno toca el disco al cargarse.
 const requireCjs = createRequire(import.meta.url);
 const { crearAcumuladorStream } = requireCjs('../mcp-server/agy-stream.js');
-const { interpretarEvento } = requireCjs('../mcp-server/fanout-tail.js');
+const { interpretarEvento } = requireCjs('../mcp-server/motores/antigravity/eventos.js');
 // BE-015 — Las mismas reglas de `--model`/`--effort` que el servidor MCP.
 const { modeloAdmiteEsfuerzo, esfuerzoParaCli, validarModeloEsfuerzo } = requireCjs('../mcp-server/lib/cli-compat.js');
 const { SOLO_A_PEDIDO } = requireCjs('../mcp-server/motores/niveles.js');

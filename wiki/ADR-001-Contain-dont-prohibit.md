@@ -4,7 +4,8 @@
 
 > **Retired in 3.0.0.** The read-only container and the confined batches re-injected agy's OAuth token into Docker,
 > which conflicts with Antigravity's terms of service. agy now always runs on the host; see
-> [[Isolation and Security Model]]. What follows is the original decision.
+> [[Isolation and Security Model]]. What follows is the original decision. `fanout` and `cast_agent`, which it also names,
+> were retired in 4.0.0.
 
 ## Context
 

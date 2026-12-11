@@ -651,7 +651,6 @@ function dobleClaude(respuesta = {}) {
       check('reescribirEnPersona devuelve quién escribió', /escritoPor: fallbackAgy\.notaDeVia\(fb\) \|\| 'agy'/.test(idx));
       check('say y narrate le pasan escritoPor', /escritoPor: escritoPorSay/.test(idx) && /escritoPor: escritoPorNarrate/.test(idx));
       check('el resumen dice quién lo escribió', /Escrito por: \$\{escritoPorResumen\}/.test(idx));
-      check('el cast del MCP recibe el estado del fallback', /fallback: estadoFallback/.test(idx));
       const bot = fs.readFileSync(path.join(__dirname, '..', 'telegram-bridge', 'bot.js'), 'utf8');
       check('el bot también', /fallback: estadoFallbackBot\(\)/.test(bot));
       const cons = fs.readFileSync(path.join(MCP, 'almas', 'consolidar.js'), 'utf8');

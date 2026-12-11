@@ -1,8 +1,8 @@
 /**
  * FEAT-203 S0 — Ajustes en la API v2 (`GET/POST /api/v2/ajustes`), para el diálogo «Motores» de la terminal.
  *
- * Las secciones `motores` (el destino si agy no puede), `general` (los valores por defecto de agy, el aislamiento,
- * los avisos de fondo, el modo del orquestador y los frenos) y, desde FEAT-204 (plugin 2.14.0), `identidades` y `voz`
+ * Las secciones `motores` (el destino si agy no puede), `general` (los valores por defecto de agy, los avisos
+ * de fondo y los frenos) y, desde FEAT-204 (plugin 2.14.0), `identidades` y `voz`
  * (la pestaña Voz). Los roles se guardan por `POST /api/v2/motores/rol`.
  *
  * FEAT-204 suma también las rutas de la pestaña Voz: `GET /api/v2/voz/perfiles`, `POST /api/v2/voz/caracter` y
@@ -20,6 +20,7 @@ import { createRequire } from 'node:module';
 
 const requireCjs = createRequire(import.meta.url);
 const capacidades = () => requireCjs('../../../mcp-server/motores/capacidades.js');
+const retiradas = () => requireCjs('../../../mcp-server/lib/config.js').CLAVES_RETIRADAS;
 const formaFallback = () => requireCjs('../../../mcp-server/lib/forma-fallback.js');
 // FEAT-224 — Las familias, de perfiles.js: la copia propia filtraba las nuevas (qwen-image llegaba como null).
 const perfilesImagen = () => requireCjs('../../../mcp-server/imagenes/perfiles.js');
@@ -31,7 +32,7 @@ const retoquesImagen = () => ajustesImagen().RETOQUES;
 const PRINCIPAL = 'principal';
 const RE_CUENTA = /^[a-z0-9][a-z0-9-]{0,31}$/;
 // BE-185 — Sin `readonly_isolation` (el contenedor se retiró en 3.0.0): el PUT la rechaza con un motivo claro.
-const CLAVES_GENERAL = Object.freeze(['model', 'effort', 'timeout_minutes', 'background_toasts', 'orquestacion_modo', 'agy_modo', 'agy_auto_recoger', 'almas_traspaso', 'almas_web', 'almas_web_tope', 'almas_web_apagada_por', 'almas_herramientas', 'almas_herramientas_fuera', 'frenos']);
+const CLAVES_GENERAL = Object.freeze(['model', 'effort', 'timeout_minutes', 'background_toasts', 'agy_modo', 'agy_auto_recoger', 'almas_traspaso', 'almas_web', 'almas_web_tope', 'almas_web_apagada_por', 'almas_herramientas', 'almas_herramientas_fuera', 'frenos']);
 // FEAT-242 — Las herramientas de las almas que se pueden apagar: la lista es la del módulo.
 const apagables = () => requireCjs('../../../mcp-server/almas/herramientas.js').APAGABLES;
 const CLAVES_MOTORES = Object.freeze(['fallback_agy']);
@@ -84,7 +85,6 @@ function generalV2(g, motoresConFreno) {
     effort: texto(o.effort, 16),
     timeout_minutes: numero(o.timeout_minutes),
     background_toasts: Array.isArray(o.background_toasts) ? listaDeTextos(o.background_toasts) : (o.background_toasts === 'none' ? 'none' : null),
-    orquestacion_modo: texto(o.orquestacion_modo, 16),
     agy_modo: texto(o.agy_modo, 16),
     agy_auto_recoger: typeof o.agy_auto_recoger === 'boolean' ? o.agy_auto_recoger : null,
     // FEAT-228 — `null` es prendido; la terminal oculta la casilla si el campo no viene (un daemon anterior).
@@ -107,7 +107,6 @@ function generalV2(g, motoresConFreno) {
 function limitesV2(l) {
   const o = esObjeto(l) ? l : {};
   return {
-    modosOrquestacion: listaDeTextos(o.modosOrquestacion),
     esfuerzos: listaDeTextos(o.esfuerzos),
     timeoutMax: numero(o.timeoutMax),
     avisosFondo: listaDeTextos(o.avisosFondo)
@@ -462,8 +461,8 @@ export function validarPedidoV2(cuerpo) {
   }
   if (cuerpo.general !== undefined) {
     if (!esObjeto(cuerpo.general)) return error(400, 'general tiene que ser un objeto.', 'general');
-    if (cuerpo.general.readonly_isolation !== undefined) {
-      return error(400, 'readonly_isolation se retiró en 3.0.0: el contenedor de solo lectura ya no existe y agy corre siempre en el host.', 'general.readonly_isolation');
+    for (const [k, motivo] of Object.entries(retiradas())) {
+      if (cuerpo.general[k] !== undefined) return error(400, `${k} ${motivo}`, `general.${k}`);
     }
     for (const k of Object.keys(cuerpo.general)) {
       if (k === 'versionSeccion') continue;

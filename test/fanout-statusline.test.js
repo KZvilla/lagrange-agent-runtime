@@ -1,5 +1,5 @@
 /**
- * Script standalone de statusline para agy_fanout (FEAT-008 V1).
+ * El script de la statusline (FEAT-008 V1). Nació con el progreso de `fanout`, retirado en 4.0.0 (BE-192); conserva su nombre.
  *
  * Regresión concreta que motiva este archivo (2026-09-05): `ejecutarDelegado`
  * corría el comando delegado con el shell default de `execSync`, que en
@@ -14,11 +14,10 @@
 const fs = require('node:fs');
 const path = require('node:path');
 const os = require('node:os');
-const { execFileSync } = require('node:child_process');
+const { execFileSync, spawnSync } = require('node:child_process');
 const { check, group, report } = require('./lib/assert');
 const { resolverBash } = require('../mcp-server/lib/bash');
 
-const { crearEscritorDeEstado } = require('../mcp-server/fanout-estado.js');
 
 const SCRIPT = path.join(__dirname, '..', 'mcp-server', 'fanout-statusline.js');
 const borrar = d => { try { fs.rmSync(d, { recursive: true, force: true, maxRetries: 20, retryDelay: 50 }); } catch {} };
@@ -57,6 +56,9 @@ async function main() {
   try {
     await group('sin corrida activa y sin delegado', () => {
       check('no imprime nada', correr(cwd) === '');
+      // BE-192 — Es la barra de las dos cuentas: con un módulo de menos se rompería entera.
+      const r = spawnSync(process.execPath, [SCRIPT], { input: JSON.stringify({ cwd }), encoding: 'utf8', env: { ...process.env, HOME: cwd, USERPROFILE: cwd, TELEGRAM_BRIDGE_DATA_DIR: cwd } });
+      check('sale en 0 y sin nada en stderr', r.status === 0 && r.stderr === '', `${r.status} ${r.stderr}`);
     });
   } finally { borrar(cwd); }
 
@@ -87,78 +89,35 @@ async function main() {
     });
   } finally { borrar(cwd); }
 
-  cwd = fs.mkdtempSync(path.join(os.tmpdir(), 'fanout-sl-'));
-  try {
-    await group('corrida activa sin delegado', () => {
-      const escritor = crearEscritorDeEstado(cwd, 'demo', [{ id: 'a' }, { id: 'b' }]);
-      escritor.iniciar({ ramaBase: 'feat/demo', concurrencia: 2 });
-      escritor.marcar('a', { estado: 'ok' });
-      escritor.marcar('b', { estado: 'corriendo' });
-      const salida = correr(cwd);
-      check('muestra la línea de fanout', /fanout demo: 1\/2/.test(salida), salida);
-      check('cuenta el que sigue corriendo', /1 corriendo/.test(salida), salida);
-    });
-  } finally { borrar(cwd); }
-
-  cwd = fs.mkdtempSync(path.join(os.tmpdir(), 'fanout-sl-'));
-  try {
-    await group('compone delegado + corrida activa, delegado primero', () => {
-      escribirDelegado(cwd, 'echo "BASE"');
-      const escritor = crearEscritorDeEstado(cwd, 'demo2', [{ id: 'a' }]);
-      escritor.iniciar({});
-      escritor.marcar('a', { estado: 'corriendo' });
-      const salida = correr(cwd);
-      const lineas = salida.trim().split('\n');
-      check('primera línea es el delegado', lineas[0] === 'BASE', salida);
-      check('segunda línea es el fanout', /fanout demo2/.test(lineas[1] || ''), salida);
-    });
-  } finally { borrar(cwd); }
-
-  cwd = fs.mkdtempSync(path.join(os.tmpdir(), 'fanout-sl-'));
-  try {
-    await group('corrida terminada hace rato no se muestra (TTL)', () => {
-      const escritor = crearEscritorDeEstado(cwd, 'vieja', [{ id: 'a' }]);
-      escritor.iniciar({});
-      escritor.marcar('a', { estado: 'ok' });
-      escritor.terminar();
-      const ruta = escritor.rutaArchivo;
-      const datos = JSON.parse(fs.readFileSync(ruta, 'utf8'));
-      datos.terminado = new Date(Date.now() - 20 * 60 * 1000).toISOString();
-      fs.writeFileSync(ruta, JSON.stringify(datos));
-      check('no imprime nada', correr(cwd) === '');
-    });
-  } finally { borrar(cwd); }
-
   // FEAT-104 — Sin delegado, la primera línea es la propia; con delegado, la suya.
   const STDIN = (dir) => ({ cwd: dir, model: { display_name: 'Opus 5.5' }, effort: 'high', context_window: { used_percentage: 41 }, cost: { total_cost_usd: 1.5 } });
   cwd = fs.mkdtempSync(path.join(os.tmpdir(), 'fanout-sl-'));
   try {
     await group('FEAT-104: sin delegado, la base propia primero', () => {
-      const escritor = crearEscritorDeEstado(cwd, 'demo3', [{ id: 'a' }]);
-      escritor.iniciar({});
-      escritor.marcar('a', { estado: 'corriendo' });
+      const dir = path.join(cwd, '.claude', 'worktrees');
+      fs.mkdirSync(dir, { recursive: true });
+      fs.writeFileSync(path.join(dir, '.fanout-status-demo3.json'), JSON.stringify({ slug: 'demo3', iniciado: new Date().toISOString(), actualizado: new Date().toISOString(), tareas: { a: { estado: 'corriendo' } } }));
       const salida = correr(cwd, STDIN(cwd));
       const lineas = salida.trim().split('\n');
       check('primera línea: modelo y esfuerzo', /^Opus 5\.5 · high │ /.test(sinAnsi(lineas[0] || '')), salida);
       check('el modelo en cian por defecto', (lineas[0] || '').startsWith('\x1b[36mOpus 5.5'), JSON.stringify(lineas[0]));
       check('con contexto y costo', /ctx .*41%/.test(lineas[0]) && lineas[0].includes('$1.50'), salida);
-      check('después el fanout', /fanout demo3/.test(lineas[1] || ''), salida);
+      check('BE-192: un resto de fan-out en el disco no agrega nada', !/demo3/.test(salida), salida);
       check('nunca [object Promise]', !salida.includes('[object'), salida);
     });
   } finally { borrar(cwd); }
 
   cwd = fs.mkdtempSync(path.join(os.tmpdir(), 'fanout-sl-'));
   try {
-    await group('FEAT-104: la línea de Lagrange va entre la base y el fanout', () => {
+    await group('FEAT-104: la línea de Lagrange va después de la base, con la cuarentena de las almas (BE-192)', () => {
       fs.mkdirSync(path.join(cwd, '.claude'), { recursive: true });
-      fs.writeFileSync(path.join(cwd, '.claude', 'lagrange-cuarentena.json'), JSON.stringify({ entradas: [{ id: 'q_a', agente: 'a', creada: new Date().toISOString(), decisions: [{ what: 'usar v2', why: 'doc' }] }] }));
+      const alma = path.join(cwd, '.claude', 'lagrange-almas', 'alya');
+      fs.mkdirSync(alma, { recursive: true });
+      fs.writeFileSync(path.join(alma, 'cuarentena.json'), JSON.stringify({ version: 1, entradas: [{ id: 'qa_1', creada: new Date().toISOString(), operaciones: [] }] }));
       fs.writeFileSync(path.join(cwd, 'bridge.lock'), JSON.stringify({ pid: 999999, startedAt: new Date().toISOString() }));
-      const escritor = crearEscritorDeEstado(cwd, 'demo4', [{ id: 'a' }]);
-      escritor.iniciar({});
-      escritor.marcar('a', { estado: 'corriendo' });
       const lineas = correr(cwd, STDIN(cwd)).trim().split('\n');
       check('segunda línea: Lagrange (lock huérfano y cuarentena)', lineas[1] === 'bridge caído │ 🧪 1 en cuarentena', JSON.stringify(lineas));
-      check('tercera: el fanout', /fanout demo4/.test(lineas[2] || ''), JSON.stringify(lineas));
+      check('y nada más', lineas.length === 2, JSON.stringify(lineas));
       // §7 — statusline_colores del antigravity.json del HOME de prueba.
       fs.writeFileSync(path.join(cwd, '.claude', 'antigravity.json'), JSON.stringify({ statusline_colores: { modelo: 'verde' } }));
       check('statusline_colores se aplica', correr(cwd, STDIN(cwd)).startsWith('\x1b[32mOpus 5.5'));

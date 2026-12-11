@@ -6,9 +6,10 @@
  * `refreshInterval` segundos, con el JSON de estado de Claude Code por stdin
  * (mismo contrato que usa claude-hud — ver
  * plugins/cache/claude-hud/<version>/dist/stdin.js e index.js:97, que leen
- * `stdin.cwd`). Lee el archivo que `fanout-estado.js` escribe durante un
- * `agy_fanout` en curso y agrega una línea de progreso a lo que ya hubiera en
- * la statusline, sin reemplazarlo.
+ * `stdin.cwd`). Agrega las líneas de Lagrange y de Voicebox a lo que ya hubiera en la statusline, sin reemplazarlo.
+ *
+ * BE-192 — El nombre viene de cuando mostraba el progreso de `fanout` (retirado en 4.0.0). No se renombra ni se borra: es la
+ * ruta que tiene guardada `statusLine.command` en la configuración de quien la instaló.
  *
  * Nunca debe tirar una excepción sin capturar ni colgarse: una statusline
  * rota es peor que una statusline muda.
@@ -19,7 +20,6 @@ const path = require('node:path');
 const { execSync } = require('node:child_process');
 const { resolverBash } = require('./lib/bash');
 const rutaGlobal = require('./lib/ruta-config-global.js');
-const { corridaMasReciente, estaExpirada, armarLinea } = require('./lib/fanout-linea');
 
 const PRIMER_BYTE_TIMEOUT_MS = 250;
 const INACTIVIDAD_TIMEOUT_MS = 30;
@@ -124,13 +124,7 @@ function ejecutarDelegado(comando, stdinCrudo) {
   }
 }
 
-function segmentoFanout(ctx) {
-  const corrida = corridaMasReciente(ctx.cwd);
-  if (!corrida || estaExpirada(corrida)) return null;
-  return armarLinea(corrida);
-}
-
-// Si el módulo del segmento de Voicebox no carga, el fanout sigue pintándose.
+// Si el módulo del segmento de Voicebox no carga, los demás siguen pintándose.
 let segmentoVoicebox = () => null;
 try {
   ({ segmentoVoicebox } = require('./statusline-voicebox.js'));
@@ -165,7 +159,7 @@ try {
 // Una línea por segmento, en este orden. Agregar información a la statusline
 // es sumar una función `(ctx) => string | null` acá: sincrónica, lo asíncrono
 // se resuelve en `main` antes y llega en `ctx`.
-const SEGMENTOS = [segmentoLagrange, segmentoFanout, segmentoVoicebox];
+const SEGMENTOS = [segmentoLagrange, segmentoVoicebox];
 
 async function main() {
   // El texto crudo de stdin se necesita dos veces: para nuestro propio parseo

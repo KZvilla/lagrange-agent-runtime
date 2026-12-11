@@ -5,21 +5,20 @@ other hosts keep the command hooks; Codex never sees the module.
 
 - **Mailbox notice (FEAT-100).** New `message` messages wake an idle session with a plugin prompt instead of a
   blocked Stop. Only the notice; the text still comes through the `message` tool. See [[Sessions and Messages]].
-- **Panel (FEAT-101).** `/lagrange-panel` opens a side panel with the running fan-out, quota used and the Lagrange
-  version in each account. While a fan-out runs, its line shows in the status line unless your status line already
-  runs `fanout-statusline.js`.
+- **Panel (FEAT-101).** `/lagrange-panel` opens a side panel with the quota used, the Lagrange version in each
+  account, the network, the sessions and the Souls.
 - **Network in the panel (FEAT-121).** A **Red** section shows this daemon (name, role, version), each node it knows
   with its connection and the version its daemon reports, and what each lane is running or queueing. It reads
   `GET /red` on the local link with the same token as `message`; names, versions and counts only, no hosts or ids.
   A toast tells you once when a node drops, comes back, runs another version, or the daemon stops answering —
   20 s after the session starts and every 5 minutes, panel open or not.
-- **Background toasts (FEAT-135).** A toast when something finishes or changes while you look elsewhere: a fan-out
-  in this repo, an exhausted quota window that freed up, this account crossing
+- **Background toasts (FEAT-135).** A toast when something finishes or changes while you look elsewhere: an
+  exhausted quota window that freed up, this account crossing
   90 % of its 5-hour window (once per window), and a new message. What the current session is waiting on is not
   announced; it arrives as the tool result. No toast on start or after a mod reload. Quota is checked
   every minute through `panel.js avisos`, which returns ids, states and counts only. Pick the kinds with
-  `set_config background_toasts` (`all`, `none`, or a list of `fanout`, `cuota`, `mensajes`, `informes`). The
-  `lotes` kind went away with the confined batches in 3.0.0: a saved list that still has it keeps the rest, and
+  `set_config background_toasts` (`all`, `none`, or a list of `cuota`, `mensajes`, `informes`). The
+  `lotes` kind went away in 3.0.0 and `fanout` in 4.0.0: a saved list that still has one keeps the rest, and
   writing it is an error.
 - **What could run on Haiku 5.5 (FEAT-117, measurement only).** The mod classifies every model request — a
   main-loop step that only chains read-only tools, any other main-loop step, or a subagent step by type — and adds

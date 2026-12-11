@@ -10,20 +10,18 @@
 import { html } from './html.js';
 
 const ETIQUETA_AVISO = {
-  fanout: 'Fanout: terminó un fan-out lanzado en otra parte',
   cuota: 'Cuota: se liberó una ventana agotada, o esta cuenta pasó el 90 % de su ventana de 5 h',
   mensajes: 'Mensajes: llegó un mensaje nuevo a la banda (teléfono u otro agente)',
   informes: 'Informes: quedó listo un informe manual de agy en este proyecto'
 };
 const ETIQUETA_MOTOR = { claude: 'Claude', antigravity: 'agy' };
-const ETIQUETA_MODO = { operar: 'Solo operar', pedir: 'Pedir permiso', yolo: 'YOLO' };
 const FRENO_NUEVO = 0.9;
 
 /** Las claves de `general` que cambiaron respecto de lo leído (los frenos, por motor). */
 export function cambiosGenerales(original, borrador) {
   const salida = {};
   const igual = (a, b) => JSON.stringify(a ?? null) === JSON.stringify(b ?? null);
-  for (const k of ['model', 'effort', 'timeout_minutes', 'background_toasts', 'agy_auto_recoger', 'orquestacion_modo', 'agy_modo']) {
+  for (const k of ['model', 'effort', 'timeout_minutes', 'background_toasts', 'agy_auto_recoger', 'agy_modo']) {
     if (!igual(original[k], borrador[k])) salida[k] = borrador[k] ?? null;
   }
   const frenos = {};
@@ -32,10 +30,6 @@ export function cambiosGenerales(original, borrador) {
   }
   if (Object.keys(frenos).length) salida.frenos = frenos;
   return salida;
-}
-
-function Aviso({ children }) {
-  return html`<p class="ajustes-aviso">${children}</p>`;
 }
 
 function TarjetaAgy({ g, datos, editar, campo }) {
@@ -79,23 +73,8 @@ function TarjetaModoAgy({ g, editar, Segmentado }) {
     <label class="ajustes-opcion"><input type="checkbox" checked=${g.agy_auto_recoger === true}
       onChange=${(e) => { const on = e.currentTarget.checked; editar((x) => { x.agy_auto_recoger = on ? true : null; }); }} /> Despertar sesión automáticamente cuando termina un pedido manual</label>
     <p class="nota-chica">${valor === 'manual'
-      ? 'Lagrange nunca lanza agy: ni herramientas, ni fan-outs, ni el bot, ni sondas, ni la cuota. Lo que tiene fallback cae a él; para auditar, engine opencode-go o deepseek. Pensado para una cuenta que ya recibió un aviso de Google por uso automatizado.'
-      : 'Lagrange lanza agy cuando lo necesita (run, auditorías, fan-outs, el bot).'}</p>
-  </div>`;
-}
-
-/** FEAT-162 — Qué puede hacer una sesión que orquesta la consola con la herramienta `consola`. */
-function TarjetaOrquestacion({ g, datos, editar, Segmentado }) {
-  const valor = g.orquestacion_modo || 'pedir';
-  return html`<div class="ajustes-tarjeta"><h3>Orquestación desde una sesión</h3>
-    <${Segmentado} etiqueta="Qué puede hacer una sesión con la consola" campo="general.orquestacion_modo" valor=${valor}
-      opciones=${(datos.limites.modosOrquestacion || ['operar', 'pedir', 'yolo']).map((m) => [m, ETIQUETA_MODO[m] || m, m === 'yolo'])}
-      alElegir=${(v) => editar((x) => { x.orquestacion_modo = v === 'pedir' && !g.orquestacion_modo ? null : v; })} />
-    ${valor === 'yolo' ? html`<${Aviso}>YOLO: la sesión lanza agentes y fan-outs, integra y descarta sin preguntarte. Nunca toca Ajustes, la memoria de las almas ni las programaciones.<//>` : null}
-    <p class="nota-chica">${valor === 'operar'
-      ? 'Lee y opera el tablero (crear, mover, partir, notas); lanzar, integrar y descartar quedan para vos.'
-      : valor === 'yolo' ? 'Lo frenás desde la vista Orquestación.'
-        : 'Lanzar, integrar y descartar esperan tu aprobación en la vista Orquestación.'}</p>
+      ? 'Lagrange nunca lanza agy: ni herramientas, ni el bot, ni sondas, ni la cuota. Lo que tiene fallback cae a él; para auditar, engine opencode-go o deepseek. Pensado para una cuenta que ya recibió un aviso de Google por uso automatizado.'
+      : 'Lagrange lanza agy cuando lo necesita (run, auditorías, el bot).'}</p>
   </div>`;
 }
 
@@ -139,7 +118,6 @@ export function SeccionGeneral({ datos, borrador, cambiar, campo, Segmentado, ex
     <div class="ajustes-rejilla">
       <${TarjetaAgy} ...${props} />
       <${TarjetaModoAgy} ...${props} />
-      <${TarjetaOrquestacion} ...${props} />
       <${TarjetaAvisos} ...${props} />
       <${TarjetaFrenos} ...${props} />
       ${extra}
