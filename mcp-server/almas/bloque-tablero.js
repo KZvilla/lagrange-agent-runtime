@@ -24,15 +24,22 @@ const APERTURA_SUB = /<(propuesta|nota)\b/i;
 const ATRIBUTO = /([a-z]+)\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s"'>]+))/gi;
 
 // BE-192 — Las etiquetas, sin distinguir mayúsculas: medido en vivo, un `<Tablero>` quedaba a la vista.
-const TABLERO_CERRADO = /<tablero>(?:(?!<tablero>|<alma>)[\s\S])*?<\/tablero\s*>/gi;
+const TABLERO_CERRADO = /<tablero>(?:(?!<tablero>)[\s\S])*?<\/tablero\s*>/gi;
 const TABLERO_ABIERTO = /<tablero>(?:(?!<alma>)[\s\S])*/gi;
 // Un sub-bloque fuera de su bloque: solo con la forma de la consigna, con su atributo. «nota» en la prosa no lo es.
 const NOMBRE_SUELTO = 'nota(?=\\s+tarjeta\\s*=)|propuesta(?=\\s+(?:para|proyecto)\\s*=)';
 const APERTURA_SUELTA = `<(?:${NOMBRE_SUELTO})`;
-const SUELTO_CERRADO = new RegExp(`<(${NOMBRE_SUELTO})[^>]*>(?:(?!${APERTURA_SUELTA})[\\s\\S])*?</\\1\\s*>`, 'gi');
-const SUELTO_ABIERTO = new RegExp(`${APERTURA_SUELTA}[^>]*>`, 'gi');
-const CIERRE_SUELTO = /<\/(?:nota|propuesta)\s*>/gi;
+const SUELTO_CERRADO = new RegExp(`<(${NOMBRE_SUELTO})[^>]{0,200}>(?:(?!${APERTURA_SUELTA})[\\s\\S])*?</\\1\\s*>`, 'gi');
+const SUELTO_ABIERTO = new RegExp(`${APERTURA_SUELTA}[^>]{0,200}>`, 'gi');
 const HAY_SUELTO = new RegExp(APERTURA_SUELTA, 'i');
+
+/** Lo único que se conserva de un `<tablero>` cerrado: el bloque de memoria que haya adentro, también sin cerrar. */
+function soloMemoria(tablero) {
+  const almas = tablero.match(/<alma>[\s\S]*?<\/alma>/g);
+  if (almas) return `\n${almas.join('\n')}\n`;
+  const i = tablero.indexOf(APERTURA_ALMA);
+  return i === -1 ? '\n' : `\n${tablero.slice(i).replace(/<\/tablero\s*>$/i, '</alma>')}\n`;
+}
 
 /**
  * BE-192 — El texto sin ningún bloque `<tablero>`, sean cuantos sean. Uno sin cerrar llega hasta el `<alma>` que lo siga
@@ -41,7 +48,7 @@ const HAY_SUELTO = new RegExp(APERTURA_SUELTA, 'i');
 function quitarTablero(textoCrudo) {
   const texto = String(textoCrudo || '');
   if (!/<\/?tablero\b/i.test(texto)) return texto;
-  return texto.replace(TABLERO_CERRADO, '\n').replace(TABLERO_ABIERTO, '\n').replace(/<\/tablero\s*>/gi, '').replace(/\n{3,}/g, '\n\n').trim();
+  return texto.replace(TABLERO_CERRADO, soloMemoria).replace(TABLERO_ABIERTO, '\n').replace(/<\/tablero\s*>/gi, '').replace(/\n{3,}/g, '\n\n').trim();
 }
 
 /**
@@ -54,7 +61,7 @@ function limpiarSueltos(textoCrudo, { enVivo = false } = {}) {
   if (!HAY_SUELTO.test(texto)) return texto;
   // Uno adentro de otro: sale primero el de adentro. Con tope: más vueltas que eso no es una consigna repetida.
   let sinCerrados = texto;
-  for (let i = 0, antes = null; i < 4 && sinCerrados !== antes; i++) {
+  for (let i = 0, antes = null; i < 8 && sinCerrados !== antes; i++) {
     antes = sinCerrados;
     sinCerrados = antes.replace(SUELTO_CERRADO, '\n');
   }
@@ -62,7 +69,7 @@ function limpiarSueltos(textoCrudo, { enVivo = false } = {}) {
     const i = sinCerrados.search(HAY_SUELTO);
     return (i === -1 ? sinCerrados : sinCerrados.slice(0, i)).replace(/\n{3,}/g, '\n\n');
   }
-  return sinCerrados.replace(SUELTO_ABIERTO, '').replace(CIERRE_SUELTO, '').replace(/\n{3,}/g, '\n\n').trim();
+  return sinCerrados.replace(SUELTO_ABIERTO, '').replace(/\n{3,}/g, '\n\n').trim();
 }
 
 function atributos(crudo) {

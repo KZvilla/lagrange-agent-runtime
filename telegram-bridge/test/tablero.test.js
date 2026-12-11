@@ -276,6 +276,7 @@ console.log('✔ Test 107 [FEAT-058]: propuestas de un alma en el registro');
     for (const parte of ['<nota', '<nota ', '<propuesta par', '<propuesta para ', '<propuesta para = "yo">x']) assert.strictEqual(vis(`Uno. ${parte}`), 'Uno. ', `retiene «${parte}»`);
     assert(/^Uno\.\s+Dos$/.test(vis('Uno. <nota tarjeta="t_a">sec</nota>\nDos')), vis('Uno. <nota tarjeta="t_a">sec</nota>\nDos'));
     assert.strictEqual(vis('tomá nota de <notas>'), 'tomá nota de <notas>', 'la prosa no se toca');
+    assert(/^Hola\.\s+Sigo acá\.$/.test(vis('Hola.\n<nota tarjeta="t_a">\n<alma>\nrecordar: x\n</alma>\n</nota>\nSigo acá.')), 'un <alma> dentro de una nota cerrada no congela el resto');
     const t0 = Date.now();
     vis(`<nota${' '.repeat(32000)}!`);
     assert(Date.now() - t0 < 200, `una tira de espacios no frena el texto en vivo: ${Date.now() - t0} ms`);

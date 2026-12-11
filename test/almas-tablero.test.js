@@ -120,6 +120,10 @@ async function main() {
     check('sin cerrar: no se lleva la memoria', !/propuesta|tablero/.test(abierto) && bloque.extraerBloque(abierto).operaciones.length === 1, JSON.stringify(abierto));
     const mezclado = q('Hola.\n<tablero>\nx\n<alma>\nrecordar: algo\n</alma>\n</tablero>');
     check('un <alma> adentro conserva su recuerdo, y no queda el cierre suelto', bloque.extraerBloque(mezclado).operaciones.length === 1 && !/tablero/.test(mezclado), JSON.stringify(mezclado));
+    const conResto = bloque.extraerBloque(q('Hola.\n<tablero>\n<alma>\nrecordar: x\n</alma>\nresto\n</tablero>\nChau.'));
+    check('cerrado con un <alma> adentro: queda la memoria y nada más del bloque', conResto.respuesta === 'Hola.\n\nChau.' && conResto.operaciones.length === 1, JSON.stringify(conResto));
+    const almaAbierta = bloque.extraerBloque(q('Hola.\n<tablero>\n<alma>\nrecordar: x\n</tablero>\nChau.'));
+    check('y si ese <alma> no se cerró, tampoco se lleva lo de después', almaAbierta.respuesta === 'Hola.\n\nChau.' && almaAbierta.operaciones.length === 1, JSON.stringify(almaAbierta));
     check('sin cerrar y sin memoria: hasta el final', q('Hola.\n<tablero>\nuno') === 'Hola.');
     check('no lanza con nada', q(null) === '' && q(undefined) === '');
   });
@@ -132,14 +136,15 @@ async function main() {
     check('sin cerrar: se va la etiqueta y el texto queda', l('Uno. <nota tarjeta="t_a">dos tres') === 'Uno. dos tres', l('Uno. <nota tarjeta="t_a">dos tres'));
     check('una sin cerrar no arrastra a la siguiente', l('<nota tarjeta="t_a">esto es prosa\n<nota tarjeta="t_b">x</nota>\nfin') === 'esto es prosa\n\nfin', JSON.stringify(l('<nota tarjeta="t_a">esto es prosa\n<nota tarjeta="t_b">x</nota>\nfin')));
     check('una propuesta adentro de una nota: se van las dos', l('<nota tarjeta="t_a">ver <propuesta para="yo">x</propuesta> fin</nota>\nListo.') === 'Listo.', JSON.stringify(l('<nota tarjeta="t_a">ver <propuesta para="yo">x</propuesta> fin</nota>\nListo.')));
-    check('un cierre que queda sin su apertura tampoco se ve', l('<nota tarjeta="t_a">a <nota tarjeta="t_b">b</nota> c') === 'a \n c' && !/<\/nota>/.test(l('<nota tarjeta="t_a">a</propuesta> b')), JSON.stringify(l('<nota tarjeta="t_a">a <nota tarjeta="t_b">b</nota> c')));
+    check('una sin cerrar con otra cerrada adentro', l('<nota tarjeta="t_a">a <nota tarjeta="t_b">b</nota> c') === 'a \n c', JSON.stringify(l('<nota tarjeta="t_a">a <nota tarjeta="t_b">b</nota> c')));
+    check('el cierre de una <nota> de la prosa no se toca', l('<nota tarjeta="t_a">x</nota>Uso <nota al="pie">algo</nota>') === 'Uso <nota al="pie">algo</nota>', l('<nota tarjeta="t_a">x</nota>Uso <nota al="pie">algo</nota>'));
     for (const prosa of ['Tomá nota de esto: la nota de ayer.', 'Uso <nota> y </nota> para marcar.', '<nota al="pie">algo</nota>', 'Mi propuesta para vos = descansar.', '<propuesta>sin atributo</propuesta>', '<notas tarjeta="x">y</notas>']) {
       check(`la prosa no se toca: ${prosa.slice(0, 30)}`, l(prosa) === prosa, l(prosa));
     }
     check('en vivo, una abierta retiene desde ahí', l('Uno.\n<nota tarjeta="t_a">dos', { enVivo: true }) === 'Uno.\n');
     check('y al cerrarse, lo que sigue se ve', /Tres/.test(l('Uno.\n<nota tarjeta="t_a">dos</nota>\nTres', { enVivo: true })));
     const largo = `${'<nota tarjeta="t_a">'.repeat(1500)}${'x'.repeat(8000)}`;
-    const t0 = Date.now(); l(largo); l(largo, { enVivo: true }); tablero.quitarTablero('<tablero>'.repeat(3000));
+    const t0 = Date.now(); l(largo); l(largo, { enVivo: true }); tablero.quitarTablero('<tablero>'.repeat(3000)); l('<nota tarjeta='.repeat(2300)); l('<nota tarjeta="t">x'.repeat(1600));
     check('un texto hostil no cuelga el turno', Date.now() - t0 < 1500, `${Date.now() - t0} ms`);
   });
 

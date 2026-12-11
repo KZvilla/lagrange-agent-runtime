@@ -51,7 +51,8 @@ export const TOPE_ACUMULADO = 32 * 1024;
  * quita cuando se cierra, y lo que viene después se ve.
  */
 export function textoVisibleEnVivo(acumulado, marcador) {
-  const texto = String(acumulado ?? '');
+  // BE-192 — Primero los sub-bloques sueltos: si uno trajera un `<alma>` adentro, cortar antes congelaría el resto.
+  const texto = limpiarSueltos(String(acumulado ?? ''), { enVivo: true });
   // FEAT-058 — Con varios marcadores: corta en el primero que aparezca, y la
   // cola que se retiene es la más larga que sea prefijo de cualquiera.
   const marcadores = Array.isArray(marcador) ? marcador : [marcador];
@@ -60,7 +61,7 @@ export function textoVisibleEnVivo(acumulado, marcador) {
     const i = m === '<tablero>' ? texto.search(/<tablero>/i) : texto.indexOf(m);
     if (i >= 0 && (corte === -1 || i < corte)) corte = i;
   }
-  if (corte >= 0) return limpiarSueltos(texto.slice(0, corte), { enVivo: true });
+  if (corte >= 0) return texto.slice(0, corte);
   const fin = texto.toLowerCase();
   let cola = 0;
   for (const m of [...marcadores, ...APERTURAS_SUELTAS]) {
@@ -71,7 +72,7 @@ export function textoVisibleEnVivo(acumulado, marcador) {
   const final = texto.slice(-LARGO_A_MEDIAS);
   const aMedias = final.search(APERTURA_A_MEDIAS);
   if (aMedias >= 0) cola = Math.max(cola, final.length - aMedias);
-  return limpiarSueltos(texto.slice(0, texto.length - cola), { enVivo: true });
+  return texto.slice(0, texto.length - cola);
 }
 
 /**
