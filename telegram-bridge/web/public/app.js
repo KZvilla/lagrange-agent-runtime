@@ -904,7 +904,8 @@ window.addEventListener('lagrange-native-status', (event) => {
     try { nodos = (await api('/api/nodos')).nodos || []; } catch { nodos = []; }
     estado.nodos = nodos;
     document.body.dataset.permite = permiteDeVista();
-    if (esRemoto() && estado.nodo !== 'todos' && !nodos.some((n) => n.id === estado.nodo)) {
+    // BE-192 — Un nodo (o «todos») guardado de antes de 4.0.0 ya no existe: se vuelve a lo local.
+    if (esRemoto() && !nodos.some((n) => n.id === estado.nodo)) {
       try { localStorage.removeItem('lagrange.nodo'); } catch { /* sin almacenamiento */ }
       location.reload();
       return;

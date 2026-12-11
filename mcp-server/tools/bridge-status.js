@@ -4,8 +4,8 @@
  * BE-173 - Segunda rebanada: `telegram_bridge_status`.
  *
  * Diagnostico de solo lectura del bridge de Telegram: servicio, daemon vivo,
- * rol, consola web, copias de codigo, credenciales, estado compartido,
- * versiones, bots y red. Vive fuera de `index.js` para poder probarlo sin
+ * consola web, copias de codigo, credenciales, estado compartido,
+ * versiones y bots. Vive fuera de `index.js` para poder probarlo sin
  * arrancar el MCP; el `switch` de `handleToolCall` sigue siendo la tabla de
  * ruteo y delega aca.
  *

@@ -68,7 +68,7 @@ export function purgaV2(r) {
 const deClaudeV2 = (r, forma, opciones) => (r && r.ok !== false && !(Number.isInteger(r.codigo) && r.codigo >= 400) ? forma(r) : errorClaudeV2(r, opciones));
 
 export function rutasMutacionV2({ nucleo, cola, ctx, chatTerminal, registro, idem, almacen = null, recorte, topeTexto = 16384, redactar = (t) => t, imagenes = null, comfy = null, conGaleria = false, taller = null, mostrar = null, topeMostrarMs = 2000, log = () => {} }) {
-  // FEAT-213 — La galería y el proceso de ComfyUI son de este daemon: en un nodo no están.
+  // FEAT-213 — La galería y el proceso de ComfyUI son de este daemon.
   const galeria = conGaleria && imagenes ? imagenes.galeria : null;
   // FEAT-223 — «Abrir la ubicación». `mostrar(ruta)` lanza el explorador (`imagenes/explorador.js`); `null` fuera de
   // Windows. Una ventana por vez: el lugar se reserva antes del `await` y solo un lanzamiento logrado arma el tope.
