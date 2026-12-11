@@ -225,7 +225,7 @@ window is the terminal's (Desktop v0.24 and later); the daemon side is `/api/v2/
 - **«Ampliar» (4.1.0):** doubles an image that already exists, with an upscale model and no prompt (`plugin:ampliar`, capability
   `tallerAmpliar`). It uses the model of the second pass of the profile that made the image, or the first one in ComfyUI's
   `upscale_models`; you can change both the model and the size in the workflow. The result is capped at 12.6 MP, because an image
-  over 20 MB cannot be brought back; one that is already over 8 MP is refused. A kept one carries its base's prompt.
+  over 20 MB cannot be brought back; one that cannot reach 1.25× within that cap (over about 8 MP) is refused. A kept one carries its base's prompt.
 - **«Variación» (4.1.0)** opens with the prompt of the image you start from. From an edit or a retouch, with the prompt of the
   image it came from, and the bar tells you what was changed afterwards.
 - **What comes back:** while a session is open the daemon watches ComfyUI's history. A run belongs to the session if its output

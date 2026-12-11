@@ -494,10 +494,11 @@ export function crearTaller({
       if (!b.ok) return b;
       const est = estadoAmpliar(config, catalogo, b.e);
       if (est.motivo) return no(409, 'no-disponible', `No se puede: ${est.motivo}.`);
-      const real = Number.isInteger(b.e.ancho) && Number.isInteger(b.e.alto) && b.e.ancho > 0 && b.e.alto > 0 ? b.e : medidasDe(fs.readFileSync(b.ruta));
+      let real = Number.isInteger(b.e.ancho) && Number.isInteger(b.e.alto) && b.e.ancho > 0 && b.e.alto > 0 ? b.e : null;
+      if (!real) { try { real = medidasDe(fs.readFileSync(b.ruta)); } catch { return no(404, 'no-existe', 'Esa imagen ya no está.'); } }
       if (!real) return no(409, 'no-disponible', 'No se puede: no se sabe el tamaño de esa imagen.');
       const m2 = medidaAmpliada(real.ancho, real.alto);
-      if (!m2) return no(409, 'grande', 'No se puede: ya es grande, y ampliada pasaría de los 20 MB que se pueden guardar.');
+      if (!m2) return no(409, 'grande', 'No se puede: ya es grande. Ampliada, no llega a 1,25 veces sin pasar los 12,6 MP que entran en los 20 MB que se pueden guardar.');
       return {
         ok: true, armado: flujosLib.plantillaAmpliar(), datos: { hires_modelo: est.modelo, hires_ancho: m2.ancho, hires_alto: m2.alto }, mascara: null, base: b.ruta, externoBase: b.externo,
         origen: { tipo: 'plantilla', plantilla: id, num: b.num, ...almaDe(b) }, caso: null, etiqueta: 'ampliar', aviso: null, clave: disposicionLib.validarClave(`plugin:${flujosLib.NOMBRE_AMPLIAR}`), modelo: null,
@@ -1318,6 +1319,7 @@ export function crearTaller({
     if (!catalogo) return { modelo: null, motivo: 'ComfyUI no respondió' };
     let grafo = null;
     try { grafo = flujosLib.plantillaAmpliar(); } catch { return { modelo: null, motivo: 'no se pudo leer la plantilla' }; }
+    if (!esObjeto(grafo) || !flujosLib.formaDeGrafo(grafo).ok) return { modelo: null, motivo: 'no se pudo leer la plantilla' };
     if (Object.values(grafo).some((n) => !catalogo.nodos.has(n.class_type))) return { modelo: null, motivo: 'faltan nodos de ComfyUI' };
     const hay = Array.isArray(catalogo.upscalers) ? catalogo.upscalers : [];
     if (!hay.length) return { modelo: null, motivo: 'falta un modelo de ampliado (carpeta upscale_models)' };
