@@ -56,7 +56,7 @@ const NOMBRE_CASO = { nueva: 'imagen nueva', variacion: 'variación', retoque: '
 export const TOPE_AREA_AMPLIAR = 12_600_000;
 const ESCALA_AMPLIAR = 2;
 const ESCALA_AMPLIAR_MINIMA = 1.25;
-const TOPE_LADO = 16384;
+const TOPE_LADO = 16384; // lo que acepta ComfyUI en un lado, y lo que lee `medidasDe`
 /** Los cambios que se muestran en el aviso de «Variación». */
 const TOPE_CAMBIOS = 300;
 export const TOPE_SESIONES = 4;
@@ -446,11 +446,11 @@ export function crearTaller({
   const referenciaDe = (alma, e) => { try { return (cola && cola.referenciaDe && cola.referenciaDe(alma, e)) || null; } catch { return null; } };
   /** FEAT-243 S3 (D18) — El alma de la base, para el `origen`: los números son por alma. */
   const almaDe = (b) => (b.alma ? { alma: b.alma } : {});
-  /** Lo que se le cambió a la base después del prompt con que abre: son instrucciones, no van al prompt. */
-  function avisoDeCambios(ref) {
+  /** Lo que se le cambió a la base después del prompt con que abre: son instrucciones, no van al prompt. Sin el número si es de otra alma. */
+  function avisoDeCambios(ref, mismaAlma) {
     if (!ref || !ref.cambios.length) return null;
     const que = ref.cambios.join('; ');
-    return `El prompt es el de ${ref.num ? `la #${ref.num}` : 'la original'}. Después se le cambió: ${que.length > TOPE_CAMBIOS ? `${que.slice(0, TOPE_CAMBIOS).trimEnd()}…` : que.replace(/[.\s]+$/, '')}. Ajustalo.`;
+    return `El prompt es el de ${ref.num && mismaAlma ? `la #${ref.num}` : 'la original'}. Después se le cambió: ${que.length > TOPE_CAMBIOS ? `${que.slice(0, TOPE_CAMBIOS).trimEnd()}…` : que.replace(/[.\s]+$/, '')}. Ajustalo.`;
   }
 
   function armarPlantilla(c, config, catalogo) {
@@ -473,7 +473,7 @@ export function crearTaller({
       const ref = caso === 'variacion' ? referenciaDe(c.base.alma, b.e) : null;
       const p = armarPedido({ seccion: config, caso, modelo: est.modelo, perfil: est.perfil, catalogo, log, loras: casosLib.lorasDe(config, est.perfil.plantillas, est.modelo), pedido: { prompt: ref ? ref.prompt : '', negativo: ref ? ref.negativo : '', ancho, alto, zona: '', instruccion: '' } });
       if (!p.ok) return no(409, 'no-disponible', 'No se pudo armar la plantilla.');
-      return { ok: true, armado: p.armado, datos: p.datos, mascara: (p.resuelto && p.resuelto.salidaMascara) || null, base: b.ruta, externoBase: b.externo, origen: { tipo: 'plantilla', plantilla: id, num: b.num, ...almaDe(b) }, caso, etiqueta: NOMBRE_CASO[caso], aviso: avisoDeCambios(ref), clave: disposicionLib.claveDeResuelto(p.resuelto), modelo: est.modelo };
+      return { ok: true, armado: p.armado, datos: p.datos, mascara: (p.resuelto && p.resuelto.salidaMascara) || null, base: b.ruta, externoBase: b.externo, origen: { tipo: 'plantilla', plantilla: id, num: b.num, ...almaDe(b) }, caso, etiqueta: NOMBRE_CASO[caso], aviso: avisoDeCambios(ref, b.alma === c.alma), clave: disposicionLib.claveDeResuelto(p.resuelto), modelo: est.modelo };
     }
     if (id === 'plugin:retoque-a-mano') {
       if (!catalogo) return no(409, 'no-disponible', 'ComfyUI no respondió: probá de nuevo en un momento.');
@@ -1086,7 +1086,8 @@ export function crearTaller({
     const mismaAlma = !s.origen || s.origen.alma === undefined || s.origen.alma === alma;
     // D16 — Una ampliada es la misma escena: lleva el prompt de su base. Si tiene uno propio, o salió de otra imagen que cargó el
     // usuario, en esa ventana se hizo otra cosa.
-    const amp = esObjeto(s.ampliada) && !img.prompt && (s.externoBase || img.externo === false) ? s.ampliada : null;
+    const deLaBase = grafo ? cargadoresDe(grafo) : [];
+    const amp = esObjeto(s.ampliada) && !img.prompt && deLaBase.length && deLaBase.every(([, nombre]) => (s.subidos || []).includes(sinMarca(nombre))) ? s.ampliada : null;
     const refAmp = amp && esObjeto(amp.referencia) ? { ...amp.referencia, num: mismaAlma ? amp.referencia.num : null } : null;
     indice.actualizar(alma, tareaId, 1, () => ({
       ...camposDeImagen({
@@ -1315,7 +1316,9 @@ export function crearTaller({
    */
   function estadoAmpliar(config, catalogo, e = null) {
     if (!catalogo) return { modelo: null, motivo: 'ComfyUI no respondió' };
-    if (Object.values(flujosLib.plantillaAmpliar()).some((n) => !catalogo.nodos.has(n.class_type))) return { modelo: null, motivo: 'faltan nodos de ComfyUI' };
+    let grafo = null;
+    try { grafo = flujosLib.plantillaAmpliar(); } catch { return { modelo: null, motivo: 'no se pudo leer la plantilla' }; }
+    if (Object.values(grafo).some((n) => !catalogo.nodos.has(n.class_type))) return { modelo: null, motivo: 'faltan nodos de ComfyUI' };
     const hay = Array.isArray(catalogo.upscalers) ? catalogo.upscalers : [];
     if (!hay.length) return { modelo: null, motivo: 'falta un modelo de ampliado (carpeta upscale_models)' };
     const perfil = e && typeof e.perfil === 'string' ? perfilesLib.perfil(config, e.perfil) : null;

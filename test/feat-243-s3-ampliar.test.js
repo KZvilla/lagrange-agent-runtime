@@ -171,6 +171,8 @@ async function main() {
     const ve = await abrir(t, 'plugin:variacion', edicion);
     check('de una edición: el de la original, con su negativo', textos(ve.grafo).some((x) => x.includes('a knight with wings')) && textos(ve.grafo).some((x) => x.includes('lowres')) && !textos(ve.grafo).some((x) => /remove|feathers/.test(x)));
     check('y el cambio, en el aviso', ve.aviso === `El prompt es el de la #${nueva.num}. Después se le cambió: remove the wings. Ajustalo.`);
+    const deOtra = await abrir(t, 'plugin:variacion', edicion, 'bananero');
+    check('en una sesión de otra alma, sin nombrar el número (F2)', /^El prompt es el de la original\. /.test(deOtra.aviso));
     const larga = await abrir(t, 'plugin:variacion', poner({ caso: 'edicion', instruccion: 'x'.repeat(2000), baseNum: nueva.num }));
     check('el aviso se corta', larga.aviso.length < 400 && larga.aviso.includes('…'));
     const afuera = await abrir(t, 'plugin:variacion', poner({ externo: true, prompt: 'de afuera' }));
@@ -203,6 +205,15 @@ async function main() {
     const id = Object.keys(r4.grafo).find((k) => r4.grafo[k].class_type === 'LoadImage');
     const q4 = await quedarse(x, r4, 'alya', { ...r4.grafo, [id]: { class_type: 'LoadImage', inputs: { image: 'otra.png' } } });
     check('con otra imagen cargada, no lleva el prompt de la base', q4.e.prompt === '' && !q4.e.referencia && q4.e.externo === true);
+    // Auditoría S3a F1 — Con una base de afuera pasa lo mismo: lo decide qué imagen cargó la corrida, no si es de afuera.
+    const deAfuera = poner({ externo: true, prompt: 'from outside' });
+    const r5 = await abrir(x.t, 'plugin:ampliar', deAfuera);
+    const q5 = await quedarse(x, r5, 'alya');
+    check('una de afuera: con su prompt, sigue siendo de afuera y sin referencia', q5.e.prompt === 'from outside' && q5.e.externo === true && !q5.e.referencia && q5.e.baseNum === deAfuera.num);
+    const r6 = await abrir(x.t, 'plugin:ampliar', deAfuera);
+    const id6 = Object.keys(r6.grafo).find((k) => r6.grafo[k].class_type === 'LoadImage');
+    const q6 = await quedarse(x, r6, 'alya', { ...r6.grafo, [id6]: { class_type: 'LoadImage', inputs: { image: 'otra.png' } } });
+    check('una de afuera con otra imagen cargada: sin el prompt de la base', q6.e.prompt === '');
     x.t.parar();
   });
 
