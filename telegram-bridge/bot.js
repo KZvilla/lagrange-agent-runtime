@@ -2495,8 +2495,8 @@ export function formatearPieDeCast(task, cast, segundos) {
     cast.memoria?.guardadas
       ? `criterio guardado: ${cast.memoria.guardadas}`
       : cast.memoria?.enCuarentena
-        // SEC-021 — Retenido hasta que el usuario lo revise en la terminal.
-        ? `🔒 ${cast.memoria.enCuarentena} en cuarentena (${cast.memoria.motivoCuarentena}): revisalo en la consola`
+        // SEC-021 — Retenido, sin entrar a su memoria.
+        ? `🔒 ${cast.memoria.enCuarentena} en cuarentena (${cast.memoria.motivoCuarentena})`
         : (cast.memoria?.extraidas
           ? `criterio NO guardado (${cast.memoria.motivoCierre})`
           : 'criterio guardado: 0')
@@ -3376,6 +3376,7 @@ function instalarPerfilDeAlma(bot, clave, { recibirAdjunto = null } = {}) {
       }
       if (comando === 'charla') return comandoCharla(ctx, match, { almaFija: alma });
       if (comando === 'alma') return comandoAlma(ctx, match, { almaFija: alma });
+      if (COMANDOS_RETIRADOS.includes(comando)) return ctx.reply(RETIRADO);
       return ctx.reply(general);
     }
 
@@ -3454,6 +3455,8 @@ async function otraOVariar(ctx, que) {
 
 /** BE-192 — Lo que contesta un comando o un botón de algo que ya no está. */
 const RETIRADO = 'Se retiró en la versión 4.0.0.';
+/** La red de nodos y la consola web: los comandos quedan para decirlo, en lugar de «no reconocido». También en el bot de un alma. */
+const COMANDOS_RETIRADOS = Object.freeze(['nodo', 'web']);
 
 export function createBot({
   token = process.env.TELEGRAM_BOT_TOKEN,
@@ -3544,8 +3547,7 @@ _El texto suelto se ejecuta en modo \`plan\` sobre la sesión activa: primero ve
     await sendSafeChunk(ctx, helpText);
   });
 
-  // BE-192 — La red de nodos y la consola web: los comandos quedan para decirlo, en lugar de «no reconocido».
-  bot.command(['nodo', 'web'], (ctx) => ctx.reply(RETIRADO));
+  bot.command([...COMANDOS_RETIRADOS], (ctx) => ctx.reply(RETIRADO));
 
   bot.command('claude', async (ctx) => {
     const rawMatch = ctx.match?.trim() || '';

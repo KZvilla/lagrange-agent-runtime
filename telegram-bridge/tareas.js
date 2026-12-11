@@ -765,8 +765,7 @@ export function registrarPartida(madre, tareaId) {
 
 /**
  * Una tarjeta que propone un alma: entra en Por hacer marcada como propuesta
- * y nunca corre sola. Los textos llegan ya validados por el bot
- * (`bloque-tablero.validarOperacion`); acá se vuelven a acotar igual.
+ * y nunca corre sola. Los textos se acotan acá.
  * `rechazo` es un motivo corto para el diario y el pie de la respuesta.
  */
 /**

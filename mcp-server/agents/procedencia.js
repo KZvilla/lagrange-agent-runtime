@@ -55,7 +55,7 @@ function anotar(entrada, { homeDir = os.homedir(), ahora = new Date() } = {}) {
     ...(entrada.motivo ? { motivo: String(entrada.motivo).slice(0, 200) } : {})
   };
   const r = historia.archivar(dirProcedencia(homeDir), [linea], (e) => e.ts);
-  return r.archivadas === 1 ? { ok: true } : { ok: false, motivo: 'no se pudo anexar (ver consola)' };
+  return r.archivadas === 1 ? { ok: true } : { ok: false, motivo: 'no se pudo anexar (ver daemon.log)' };
 }
 
 /** Las últimas `n` líneas de los dos meses más recientes (más nuevas al final), por agente si se pide. */

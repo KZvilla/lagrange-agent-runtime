@@ -699,11 +699,7 @@ export function crearNucleoWeb({
     async guardarMotor(cuerpo, { deV2 = false } = {}) {
       if (!motores) return error(503, 'Sin configuración de motores.');
       const rol = typeof cuerpo?.rol === 'string' ? cuerpo.rol : '';
-      // FEAT-202 S0 — También los roles por intención (`audit`, `run`, `texto`…), para la terminal (API v2). La consola
-      // vieja no los lista: siguen fuera de `sujetosDeMotor()`.
-      // FEAT-203 S0 — Y, desde la API v2, la regla general de las consolidaciones (`consolidar`), que la terminal muestra
-      // en Roles. La consola vieja sigue sin editarla (queda para `set_config`).
-      // FEAT-205 — Y, desde la API v2, las de las almas (`alma`) y los casts (`cast`).
+      // FEAT-202 S0, FEAT-205 — Los de cada sujeto, los roles por intención y, desde la API v2, las reglas generales.
       const deIntencion = (deV2 && GENERALES_V2.includes(rol)) || (motores.rolesIntencion ? motores.rolesIntencion.includes(rol) : false);
       if (!deIntencion && !sujetosDeMotor().some((s) => s.rol === rol)) return error(404, 'No es un rol editable desde acá (alma, su consolidación, agente castable o rol por intención).');
       // FEAT-205 — `respaldo` (solo API v2): ausente no se toca; `"heredar"`, un destino o `null`. Sin `motor` ni `quitar`,
@@ -724,7 +720,7 @@ export function crearNucleoWeb({
       }
       if (!r.ok) return r.campo ? { ...error(400, r.motivo), campo: r.campo } : error(400, r.motivo);
       // FEAT-206 — Lo que la escritura dejó fuera de lo guardado (un rol de lectura en claude) queda en el log.
-      for (const a of (Array.isArray(r.avisos) ? r.avisos : [])) process.stderr.write(`[consola] motores.roles: ${a}
+      for (const a of (Array.isArray(r.avisos) ? r.avisos : [])) process.stderr.write(`[motores] motores.roles: ${a}
 `);
       // Un rol en claude exige sondas vigentes: se disparan ya, en segundo
       // plano, si hacen falta (si están vigentes no se vuelven a pagar).
