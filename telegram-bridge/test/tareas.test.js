@@ -782,7 +782,7 @@ console.log('✔ Test 99 [FEAT-055]: agregar un recuerdo desde la terminal');
     pendiente = new Promise((res) => { soltar = res; });
     const primera = botMod.escucharTarea(deAlma);
     await new Promise((res) => setImmediate(res));
-    assert.strictEqual((await botMod.escucharTarea(deCast)).codigo, 409, 'una síntesis por vez');
+    assert.strictEqual((await botMod.escucharTarea(deAlma)).codigo, 409, 'una síntesis por vez');
     soltar();
     pendiente = null;
     assert((await primera).ok, 'la primera termina bien');

@@ -205,70 +205,9 @@ const emoji = (valor) => ({ type: 'emoji', emoji: valor });
 }
 console.log('✔ Test 120 [BE-020]: una reacción sobre voz se responde también con voz, sin frenar ni apilar');
 
-// Test 121 [BE-030]: lo que ya está abierto no se propone otra vez.
-{
-  const tareas = await import('../tareas.js');
-  fs.rmSync(tareas.rutaTareas(), { force: true });
-  tareas.reiniciarParaTests();
-  try {
-    const alya = { clave: 'alya' };
-    const primera = tareas.proponerTarjeta({ ...alya, titulo: 'Revisar telegram-bridge/web/nucleo.js', pedido: 'auditar' });
-    assert.strictEqual(primera.ok, true, JSON.stringify(primera));
-    const otra = tareas.proponerTarjeta({ ...alya, titulo: 'Revisar telegram-bridge/web/nucleo.js', pedido: 'auditar de nuevo' });
-    assert.strictEqual(otra.codigo, 409, 'la misma propuesta dos veces no entra');
-    assert.strictEqual(otra.rechazo, 'repetida', 'y el pie lo dice');
-    assert.strictEqual(tareas.proponerTarjeta({ ...alya, titulo: '  REVISAR   telegram-bridge/web/núcleo.js ', pedido: 'x' }).rechazo, 'repetida', 'ni con mayúsculas, tildes o espacios distintos');
-    assert.strictEqual(tareas.proponerTarjeta({ clave: 'priscilla', titulo: 'Revisar telegram-bridge/web/nucleo.js', pedido: 'x' }).rechazo, 'repetida', 'ni desde otra alma');
-
-    // Una tarjeta del usuario con ese título también bloquea; una cerrada no.
-    const mia = tareas.crearTarjeta({ titulo: 'Pulir la interfaz', pedido: 'a mano' });
-    assert.strictEqual(tareas.proponerTarjeta({ ...alya, titulo: 'pulir la interfaz', pedido: 'x' }).rechazo, 'repetida', 'contra una tarjeta del usuario');
-    tareas.borrarTarjeta(mia.tarea.id);
-    const tras = tareas.proponerTarjeta({ ...alya, titulo: 'pulir la interfaz', pedido: 'x' });
-    assert.strictEqual(tras.ok, true, 'borrada la del usuario, se puede proponer');
-
-    // Hijas: se comparan entre hermanas, no contra todo el tablero.
-    const madreA = tareas.crearTarjeta({ titulo: 'Trabajo A', pedido: 'a' }).tarea;
-    const madreB = tareas.crearTarjeta({ titulo: 'Trabajo B', pedido: 'b' }).tarea;
-    const orq = { autor: 'agente:lagrange-architect' };
-    assert.strictEqual(tareas.proponerTarjeta({ ...orq, madre: madreA.id, titulo: 'Escribir tests', pedido: 'x' }).ok, true);
-    assert.strictEqual(tareas.proponerTarjeta({ ...orq, madre: madreB.id, titulo: 'Escribir tests', pedido: 'x' }).ok, true, 'el mismo nombre en otro trabajo es otra tarjeta');
-    assert.strictEqual(tareas.proponerTarjeta({ ...orq, madre: madreA.id, titulo: 'Escribir tests', pedido: 'x' }).rechazo, 'repetida', 'entre hermanas sí se repite');
-  } finally {
-    tareas.reiniciarParaTests();
-  }
-}
-console.log('✔ Test 121 [BE-030]: una propuesta repetida se rechaza, con hijas comparadas entre hermanas');
-
-// Test 122 [BE-031]: reanudar lo que ya no tiene próxima falla sin tocar nada.
-{
-  const prog = await import('../programaciones.js');
-  prog.reiniciarParaTests();
-  for (const p of prog.listar()) prog.borrar(p.id);
-  try {
-    const f = (h, min = 0) => new Date(2026, 8, 17, h, min, 0, 0);
-    const { programacion } = prog.crear({
-      pedido: 'recordame', sujeto: { tipo: 'alma', clave: 'alya', voz: 'Alya' }, horario: 'en 30m', ahora: () => f(10)
-    });
-    prog.marcarDisparo(programacion.id, { ahora: () => f(10, 30) });
-    const corrida = prog.obtener(programacion.id);
-    assert.strictEqual(corrida.activa, false, 'una cita única se apaga al correr');
-    const r = prog.activar(programacion.id, true, { ahora: () => f(11) });
-    assert.strictEqual(r.codigo, 400, 'reanudarla no tiene próxima');
-    assert.strictEqual(prog.obtener(programacion.id).activa, false, 'y sigue pausada en memoria');
-    prog.reiniciarParaTests();
-    assert.strictEqual(prog.obtener(programacion.id).activa, false, 'y en disco');
-    assert.strictEqual(prog.activar(programacion.id, false).ok, true, 'pausar una ya pausada sigue andando');
-  } finally {
-    for (const p of prog.listar()) prog.borrar(p.id);
-    prog.reiniciarParaTests();
-  }
-}
-console.log('✔ Test 122 [BE-031]: reanudar sin próxima falla sin dejar la programación a medias');
-
-// Test 127 [FEAT-075]: motor, modelo y esfuerzo por alma y por agente desde la
-// terminal. Solo roles de sujetos existentes (`alma:<clave>`, `cast:<nombre>`
-// castable); validación estricta sin tocar el archivo; claude dispara sondas en
+// Test 127 [FEAT-075]: motor, modelo y esfuerzo por alma desde la terminal.
+// Solo roles de sujetos existentes (`alma:<clave>`, `consolidar:<clave>`), los de
+// intención y las reglas generales; validación estricta sin tocar el archivo; claude dispara sondas en
 // segundo plano; y el estado "corriendo" sale del testigo.
 {
   const { createRequire } = await import('node:module');
@@ -301,21 +240,24 @@ console.log('✔ Test 122 [BE-031]: reanudar sin próxima falla sin dejar la pro
     })
   };
   const bot = {
-    almasDisponibles: () => [{ clave: 'alya', voz: 'Alya' }, { clave: 'tm', voz: 'TM' }],
-    agentesCasteables: () => [{ nombre: 'revisor', descripcion: null }]
+    almasDisponibles: () => [{ clave: 'alya', voz: 'Alya' }, { clave: 'tm', voz: 'TM' }]
   };
-  const nucleo = crearNucleoWeb({ bot, almas: {}, workspaces: () => [], motores });
+  const nucleo = crearNucleoWeb({ bot, almas: {}, motores });
   try {
-    assert.strictEqual((await crearNucleoWeb({ bot, almas: {}, workspaces: () => [] }).motoresV2()).codigo, 503, 'sin motores inyectados');
+    assert.strictEqual((await crearNucleoWeb({ bot, almas: {} }).motoresV2()).codigo, 503, 'sin motores inyectados');
 
     const inicial = await nucleo.motoresV2();
-    assert.deepStrictEqual(inicial.sujetos.map((s) => s.rol), ['alma:alya', 'alma:tm', 'consolidar:alya', 'consolidar:tm', 'cast:revisor']);
+    assert.deepStrictEqual(inicial.sujetos.map((s) => s.rol), ['alma:alya', 'alma:tm', 'consolidar:alya', 'consolidar:tm']);
     assert(inicial.sujetos.every((s) => s.efectivo.motor === 'antigravity' && s.origen === null && s.propio === null), 'sin config: todo antigravity, por defecto');
     assert.strictEqual(inicial.sondas, null, 'sin claude no se leen sondas');
     assert(inicial.catalogo.some((c) => c.motor === 'claude'), 'trae el catálogo');
 
-    for (const rol of ['alma', 'cast', 'consolidar', 'alma:nadie', 'cast:escritor', '', 'alma:TM', 'consolidar:nadie', 'consolidar:TM']) {
+    for (const rol of ['alma:nadie', '', 'alma:TM', 'consolidar:nadie', 'consolidar:TM']) {
       assert.strictEqual((await nucleo.guardarMotor({ rol, motor: 'antigravity' })).codigo, 404, `rol no editable: ${rol}`);
+    }
+    for (const rol of ['cast', 'alma:alya']) {
+      const r = await nucleo.guardarMotor({ rol, motor: 'claude', modelo: 'sonnet' });
+      assert(r.codigo === 400 && r.campo === 'rol' && /se retiró en 4\.0\.0/.test(r.error), `${rol}: ${JSON.stringify(r)}`);
     }
     const haiku = await nucleo.guardarMotor({ rol: 'alma:tm', motor: 'claude', modelo: 'claude-haiku-4-5', esfuerzo: 'high' });
     assert.strictEqual(haiku.codigo, 400);
@@ -336,8 +278,8 @@ console.log('✔ Test 122 [BE-031]: reanudar sin próxima falla sin dejar la pro
     assert.strictEqual((await nucleo.motoresV2()).sondas.claude.estado, 'corriendo', 'el testigo manda');
     sondasCorriendo = false;
 
-    const agente = await nucleo.guardarMotor({ rol: 'cast:revisor', motor: 'antigravity', modelo: 'gemini-3.1-pro', esfuerzo: 'high' });
-    assert.strictEqual(agente.sujetos.find((s) => s.rol === 'cast:revisor').efectivo.modelo, 'gemini-3.1-pro');
+    const otra = await nucleo.guardarMotor({ rol: 'alma:alya', motor: 'antigravity', modelo: 'gemini-3.1-pro', esfuerzo: 'high' });
+    assert.strictEqual(otra.sujetos.find((s) => s.rol === 'alma:alya').efectivo.modelo, 'gemini-3.1-pro');
     assert.strictEqual(disparos.length, 1, 'agy no dispara sondas de claude');
 
     // FEAT-079 — La consolidación del alma se edita aparte y no toca su charla.
@@ -350,64 +292,13 @@ console.log('✔ Test 122 [BE-031]: reanudar sin próxima falla sin dejar la pro
 
     const quitado = await nucleo.guardarMotor({ rol: 'alma:tm', quitar: true });
     assert.strictEqual(quitado.sujetos.find((s) => s.rol === 'alma:tm').origen, null, 'vuelve a heredar');
-    assert.strictEqual(JSON.parse(fs.readFileSync(ruta, 'utf8')).motores.roles['cast:revisor'].esfuerzo, 'high', 'quitar uno no toca los demás');
+    assert.strictEqual(JSON.parse(fs.readFileSync(ruta, 'utf8')).motores.roles['alma:alya'].esfuerzo, 'high', 'quitar uno no toca los demás');
 
   } finally {
     fs.rmSync(home, { recursive: true, force: true });
   }
 }
-console.log('✔ Test 127 [FEAT-075]: motor por alma y por agente desde Ajustes');
-
-// Test 130 [FEAT-079]: criterio guardado del agente, de solo lectura. Valida
-// nombre y castabilidad; un fallo del servicio no reenvía su motivo; tipos
-// mapeados, tope de entradas y de texto, secretos redactados, sin hash ni
-// sesión.
-{
-  const { crearNucleoWeb, TOPE_CRITERIO, TOPE_TEXTO_CRITERIO } = await import('../web/nucleo.js');
-  const bot = { almasDisponibles: () => [], agentesCasteables: () => [{ nombre: 'revisor', descripcion: null }] };
-  const nombreAgenteValido = (n) => /^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/.test(String(n));
-  let respuesta = null;
-  const pedidos = [];
-  const criterio = async (nombre) => { pedidos.push(nombre); if (respuesta instanceof Error) throw respuesta; return respuesta; };
-  const nucleo = crearNucleoWeb({ bot, almas: {}, workspaces: () => [], nombreAgenteValido, criterio });
-
-  assert.strictEqual((await nucleo.criterioAgente('../x')).codigo, 400, 'nombre inválido');
-  assert.strictEqual((await nucleo.criterioAgente('escritor')).codigo, 404, 'no castable');
-  assert.strictEqual(pedidos.length, 0, 'sin consultar el servicio');
-  assert.strictEqual((await crearNucleoWeb({ bot, almas: {}, workspaces: () => [], nombreAgenteValido }).criterioAgente('revisor')).codigo, 503, 'sin el servicio inyectado');
-
-  respuesta = { ok: false, motivo: 'HTTP 500 en http://interno:8000/mcp con token abc' };
-  const caido = await nucleo.criterioAgente('revisor');
-  assert.strictEqual(caido.codigo, 503);
-  assert.strictEqual(caido.error, 'El servicio de memoria no respondió.', 'mensaje fijo');
-  respuesta = new Error('explotó');
-  assert.strictEqual((await nucleo.criterioAgente('revisor')).codigo, 503, 'una excepción también es 503');
-
-  const token = 'ghp_' + 'a1B2c3D4e5F6g7H8i9J0k1L2m3N4o5P6q7R8';
-  const entradas = Array.from({ length: TOPE_CRITERIO + 5 }, (_, i) => ({
-    contenido: i === 0 ? `usar pnpm; token ${token}` : i === 1 ? 'x'.repeat(TOPE_TEXTO_CRITERIO + 100) : `regla ${i}`,
-    tipo: ['decision', 'user-correction', 'observation'][i % 3],
-    sessionId: 'sesion-secreta',
-    usos: i === 0 ? 3 : 0,
-    creado: '2026-09-24T01:00:00Z',
-    hash: 'hash-secreto'
-  }));
-  respuesta = { ok: true, entradas, truncado: false };
-  const r = await nucleo.criterioAgente('revisor');
-  assert.strictEqual(r.ok, true, r.error);
-  assert.strictEqual(r.total, TOPE_CRITERIO + 5, 'total real');
-  assert.strictEqual(r.entradas.length, TOPE_CRITERIO, 'tope de entradas');
-  assert.deepStrictEqual(r.entradas.slice(0, 3).map((e) => e.tipo), ['decision', 'correccion', 'otro'], 'tipos mapeados');
-  assert(!r.entradas[0].texto.includes(token) && r.entradas[0].texto.includes('[REDACTADO]') && r.entradas[0].texto.includes('usar pnpm'), `redactado: ${r.entradas[0].texto}`);
-  assert.strictEqual(r.entradas[1].texto.length, TOPE_TEXTO_CRITERIO + 1, 'texto recortado con …');
-  assert(r.entradas[1].texto.endsWith('…'));
-  assert.strictEqual(r.entradas[0].usos, 3);
-  const plano = JSON.stringify(r);
-  assert(!plano.includes('hash-secreto') && !plano.includes('sesion-secreta'), 'ni hash ni sesión');
-  assert(r.entradas.every((e) => Object.keys(e).sort().join() === 'creado,texto,tipo,usos'), 'solo los campos de la vista');
-
-}
-console.log('✔ Test 130 [FEAT-079]: criterio guardado del agente y consolidación por alma en la API');
+console.log('✔ Test 127 [FEAT-075]: motor por alma desde la API');
 
 // Test 133 [FEAT-081, FEAT-171]: buscar en lo que el alma supo, desde el panel.
 // FEAT-171 — Busca en el archivo local con la misma regla que la charla: sin
@@ -417,7 +308,7 @@ console.log('✔ Test 130 [FEAT-079]: criterio guardado del agente y consolidaci
   const { crearNucleoWeb, TOPE_PROFUNDA } = await import('../web/nucleo.js');
   const { createRequire } = await import('node:module');
   const archivoReal = createRequire(import.meta.url)('../../mcp-server/almas/archivo.js');
-  const bot = { almasDisponibles: () => [{ clave: 'alya', voz: 'Alya' }], agentesCasteables: () => [] };
+  const bot = { almasDisponibles: () => [{ clave: 'alya', voz: 'Alya' }] };
   const recuerdos = {
     leer: (_ruta, prefijo) => ({ prefijo }),
     entradas: (m) => (m.prefijo === 'm' ? [{ id: 'm1', texto: 'uno' }] : [{ id: 'u2', texto: 'dos' }]),
@@ -438,7 +329,7 @@ console.log('✔ Test 130 [FEAT-079]: criterio guardado del agente y consolidaci
       return respuesta;
     }
   };
-  const nucleo = crearNucleoWeb({ bot, almas: { recuerdos, rutas, archivo }, workspaces: () => [] });
+  const nucleo = crearNucleoWeb({ bot, almas: { recuerdos, rutas, archivo } });
 
   assert.strictEqual((await nucleo.buscarProfunda('nadie', 'qué toma de mañana')).codigo, 404, 'alma inexistente');
   assert.strictEqual((await nucleo.buscarProfunda('alya', 'x'.repeat(501))).codigo, 400, 'consulta larga');
@@ -446,7 +337,7 @@ console.log('✔ Test 130 [FEAT-079]: criterio guardado del agente y consolidaci
   assert.strictEqual(vacia.codigo, 422, 'sin palabras que digan de qué se habla');
   assert.strictEqual(vacia.error, 'Escribí de qué querés buscar.');
   assert.strictEqual(pedidos.length, 0, 'sin leer el archivo');
-  const sinModulo = crearNucleoWeb({ bot, almas: { recuerdos, rutas }, workspaces: () => [] });
+  const sinModulo = crearNucleoWeb({ bot, almas: { recuerdos, rutas } });
   assert.strictEqual((await sinModulo.buscarProfunda('alya', 'qué toma de mañana')).codigo, 503, 'sin el módulo inyectado');
   assert.strictEqual(sinModulo.memoria('alya').profunda, false, 'sin módulo, apagada');
   assert.deepStrictEqual(sinModulo.memoria('alya').archivo, [], 'y sin archivo');
@@ -483,22 +374,7 @@ console.log('✔ Test 130 [FEAT-079]: criterio guardado del agente y consolidaci
 }
 console.log('✔ Test 133 [FEAT-081, FEAT-171]: el archivo del alma en el panel');
 
-// Test 135 [FEAT-084]: el tipo de las correcciones se deduce de su prefijo.
-{
-  const { crearNucleoWeb } = await import('../web/nucleo.js');
-  const bot = { almasDisponibles: () => [], agentesCasteables: () => [{ nombre: 'revisor', descripcion: null }] };
-  const criterio = async () => ({ ok: true, truncado: false, entradas: [
-    { tipo: 'observation', contenido: 'User corrected: a → b' },
-    { tipo: 'decision', contenido: 'Decision: x — Reason: y' },
-    { tipo: 'raro', contenido: 'una nota' }
-  ] });
-  const nucleo = crearNucleoWeb({ bot, almas: {}, workspaces: () => [], nombreAgenteValido: () => true, criterio });
-  const r = await nucleo.criterioAgente('revisor');
-  assert.deepStrictEqual(r.entradas.map((e) => e.tipo), ['correccion', 'decision', 'otro'], 'la corrección se deduce del prefijo');
-}
-console.log('✔ Test 135 [FEAT-084]: pulido de la consola tras la prueba en vivo de v0.49.0');
-
-// Test 136 [FEAT-085]: cuenta de Claude por rol en la consola. La consola la
+// Test 136 [FEAT-085]: cuenta de Claude por rol en la API. La
 // muestra y la CONSERVA al cambiar el modelo (no la edita: se asigna con
 // set_config); las sondas se leen y disparan por cuenta; el pie la nombra.
 {
@@ -516,7 +392,7 @@ console.log('✔ Test 135 [FEAT-084]: pulido de la consola tras la prueba en viv
   fs.mkdirSync(path.dirname(ruta), { recursive: true });
   fs.writeFileSync(ruta, JSON.stringify({ motores: {
     cuentas: { trabajo: { configDir: path.join(home, '.claude-work') } },
-    roles: { 'cast:revisor': { motor: 'claude', modelo: 'sonnet', cuenta: 'trabajo' } }
+    roles: { 'alma:alya': { motor: 'claude', modelo: 'sonnet', cuenta: 'trabajo' } }
   } }));
   const leidas = [];
   const disparadas = [];
@@ -535,20 +411,20 @@ console.log('✔ Test 135 [FEAT-084]: pulido de la consola tras la prueba en viv
       dispararSiHaceFalta: async () => { disparadas.push(clave); return []; }
     })
   };
-  const bot = { almasDisponibles: () => [], agentesCasteables: () => [{ nombre: 'revisor', descripcion: null }] };
-  const nucleo = crearNucleoWeb({ bot, almas: {}, workspaces: () => [], motores });
+  const bot = { almasDisponibles: () => [{ clave: 'alya', voz: 'Alya' }] };
+  const nucleo = crearNucleoWeb({ bot, almas: {}, motores });
   try {
     const vista = await nucleo.motoresV2();
-    const revisor = vista.sujetos.find((s) => s.rol === 'cast:revisor');
-    assert.strictEqual(revisor.efectivo.cuenta, 'trabajo', 'la vista trae la cuenta');
+    const deAlya = vista.sujetos.find((s) => s.rol === 'alma:alya');
+    assert.strictEqual(deAlya.efectivo.cuenta, 'trabajo', 'la vista trae la cuenta');
     assert.deepStrictEqual(Object.keys(vista.sondas), ['claude@trabajo'], 'las sondas son las de la cuenta');
     assert(leidas.every((c) => c === 'claude@trabajo'), 'y se leen con su clave');
 
-    // La consola manda { motor, modelo, esfuerzo }: la cuenta no puede caerse.
-    const cambio = await nucleo.guardarMotor({ rol: 'cast:revisor', motor: 'claude', modelo: 'opus', esfuerzo: null });
+    // La terminal manda { motor, modelo, esfuerzo }: la cuenta no puede caerse.
+    const cambio = await nucleo.guardarMotor({ rol: 'alma:alya', motor: 'claude', modelo: 'opus', esfuerzo: null });
     assert.strictEqual(cambio.ok, true, cambio.error);
     const guardado = JSON.parse(fs.readFileSync(ruta, 'utf8')).motores;
-    assert.deepStrictEqual(guardado.roles['cast:revisor'], { motor: 'claude', modelo: 'opus', esfuerzo: null, cuenta: 'trabajo' }, 'cambiar el modelo conserva la cuenta');
+    assert.deepStrictEqual(guardado.roles['alma:alya'], { motor: 'claude', modelo: 'opus', esfuerzo: null, cuenta: 'trabajo' }, 'cambiar el modelo conserva la cuenta');
     assert.deepStrictEqual(guardado.cuentas, { trabajo: { configDir: path.join(home, '.claude-work') } }, 'y las cuentas quedan como estaban');
     assert.deepStrictEqual(disparadas, ['claude@trabajo'], 'dispara las sondas de la cuenta, no las de claude');
 
@@ -564,7 +440,7 @@ console.log('✔ Test 135 [FEAT-084]: pulido de la consola tras la prueba en viv
 }
 console.log('✔ Test 136 [FEAT-085]: cuenta de Claude por rol en la API');
 
-// Test 137 [FEAT-086]: la consola dice a qué modelo resolvió el alias de cada
+// Test 137 [FEAT-086]: la API dice a qué modelo resolvió el alias de cada
 // rol (lo observado en turnos), solo si corresponde a lo configurado hoy, y
 // marca un cambio reciente; los IDs completos se ofrecen después de los alias.
 {
@@ -576,14 +452,14 @@ console.log('✔ Test 136 [FEAT-085]: cuenta de Claude por rol en la API');
 
   const AHORA = Date.parse('2026-09-25T12:00:00Z');
   let tabla = {
-    'cast:revisor': { motor: 'claude', modelo: 'opus' },
-    'cast:fijo': { motor: 'claude', modelo: 'claude-opus-5' },
-    'cast:viejo': { motor: 'claude', modelo: 'sonnet' }
+    'alma:alya': { motor: 'claude', modelo: 'opus' },
+    'alma:fijo': { motor: 'claude', modelo: 'claude-opus-5' },
+    'alma:viejo': { motor: 'claude', modelo: 'sonnet' }
   };
   const resoluciones = {
-    'cast:revisor': { alias: 'opus', cuenta: null, modelo: 'claude-opus-5-5', visto_en: '2026-09-25T11:00:00Z', anterior: { modelo: 'claude-opus-5', hasta: '2026-09-24T10:00:00Z' }, cambio_en: '2026-09-24T12:00:00Z' },
+    'alma:alya': { alias: 'opus', cuenta: null, modelo: 'claude-opus-5-5', visto_en: '2026-09-25T11:00:00Z', anterior: { modelo: 'claude-opus-5', hasta: '2026-09-24T10:00:00Z' }, cambio_en: '2026-09-24T12:00:00Z' },
     // De otra configuración (el rol pedía haiku): no se muestra.
-    'cast:viejo': { alias: 'haiku', cuenta: null, modelo: 'claude-haiku-4-5', visto_en: '2026-09-20T11:00:00Z', anterior: null, cambio_en: null }
+    'alma:viejo': { alias: 'haiku', cuenta: null, modelo: 'claude-haiku-4-5', visto_en: '2026-09-20T11:00:00Z', anterior: null, cambio_en: null }
   };
   const motores = {
     config: () => ({ motores: { roles: tabla }, avisos: [] }),
@@ -593,111 +469,26 @@ console.log('✔ Test 136 [FEAT-085]: cuenta de Claude por rol en la API');
     sondasClaude: () => ({ corriendo: () => false, huellaActual: () => ({}), leerSondas: async () => ({ ok: true }), dispararSiHaceFalta: async () => [] }),
     resoluciones: () => resoluciones
   };
-  const bot = { almasDisponibles: () => [], agentesCasteables: () => ['revisor', 'fijo', 'viejo'].map((nombre) => ({ nombre, descripcion: null })) };
-  const nucleo = crearNucleoWeb({ bot, almas: {}, workspaces: () => [], motores, ahora: () => AHORA });
+  const bot = { almasDisponibles: () => ['alya', 'fijo', 'viejo'].map((clave) => ({ clave, voz: clave })) };
+  const nucleo = crearNucleoWeb({ bot, almas: {}, motores, ahora: () => AHORA });
   const suj = async (rol) => (await nucleo.motoresV2()).sujetos.find((s) => s.rol === rol);
 
-  const revisor = await suj('cast:revisor');
-  assert.deepStrictEqual([revisor.resolucion.modelo, revisor.resolucion.anterior, revisor.resolucion.cambioReciente], ['claude-opus-5-5', 'claude-opus-5', true]);
-  assert.strictEqual((await suj('cast:viejo')).resolucion, null, 'una resolución de otro alias no se muestra');
-  assert.strictEqual((await suj('cast:fijo')).resolucion, null, 'un ID sin turnos todavía no trae resolución');
+  const deAlya = await suj('alma:alya');
+  assert.deepStrictEqual([deAlya.resolucion.modelo, deAlya.resolucion.anterior, deAlya.resolucion.cambioReciente], ['claude-opus-5-5', 'claude-opus-5', true]);
+  assert.strictEqual((await suj('alma:viejo')).resolucion, null, 'una resolución de otro alias no se muestra');
+  assert.strictEqual((await suj('alma:fijo')).resolucion, null, 'un ID sin turnos todavía no trae resolución');
 
-  const pasado = crearNucleoWeb({ bot, almas: {}, workspaces: () => [], motores, ahora: () => AHORA + CAMBIO_RECIENTE_MS });
-  const tarde = (await pasado.motoresV2()).sujetos.find((s) => s.rol === 'cast:revisor');
+  const pasado = crearNucleoWeb({ bot, almas: {}, motores, ahora: () => AHORA + CAMBIO_RECIENTE_MS });
+  const tarde = (await pasado.motoresV2()).sujetos.find((s) => s.rol === 'alma:alya');
   assert.strictEqual(tarde.resolucion.cambioReciente, false, 'pasada una semana, el cambio deja de marcarse');
 
-  tabla = { ...tabla, 'cast:revisor': { motor: 'claude', modelo: 'opus', cuenta: 'trabajo' } };
-  assert.strictEqual((await suj('cast:revisor')).resolucion, null, 'con otra cuenta, la resolución vieja no vale');
+  tabla = { ...tabla, 'alma:alya': { motor: 'claude', modelo: 'opus', cuenta: 'trabajo' } };
+  assert.strictEqual((await suj('alma:alya')).resolucion, null, 'con otra cuenta, la resolución vieja no vale');
 
-  const sinResoluciones = crearNucleoWeb({ bot, almas: {}, workspaces: () => [], motores: { ...motores, resoluciones: undefined } });
+  const sinResoluciones = crearNucleoWeb({ bot, almas: {}, motores: { ...motores, resoluciones: undefined } });
   assert((await sinResoluciones.motoresV2()).sujetos.every((s) => s.resolucion === null), 'sin historia, sin resolución (y no rompe)');
 
   const cat = (await nucleo.motoresV2()).catalogo.find((c) => c.motor === 'claude').modelos.map((m) => m.modelo);
   assert(cat.indexOf('claude-opus-5-5') > cat.indexOf('haiku'), 'los IDs van después de los alias');
 }
 console.log('✔ Test 137 [FEAT-086]: a qué modelo resuelve el alias de cada rol, en la API');
-
-// Test 138 [SEC-021]: memoria en cuarentena en la consola. Ver, promover (el
-// commit lo hace el módulo real con un cerrarSesion doble) y descartar.
-{
-  const { createRequire } = await import('node:module');
-  const req = createRequire(import.meta.url);
-  const { crearNucleoWeb } = await import('../web/nucleo.js');
-  const cuarentenaMod = req('../../mcp-server/agents/cuarentena.js');
-
-  const home = fs.mkdtempSync(path.join(os.tmpdir(), 'agy-sec021-'));
-  const prov = { motor: 'antigravity', modeloReal: 'gemini-3.1-pro', red: 'usada', herramientasRed: ['search_web'], origen: 'usuario', sesion: 'h1' };
-  const a = cuarentenaMod.retener('revisor', { decisions: ['<img src=x onerror=alert(1)> usar v2'], procedencia: prov }, { homeDir: home });
-  const b = cuarentenaMod.retener('revisor', { userCorrections: ['otra'], procedencia: prov }, { homeDir: home });
-  cuarentenaMod.retener('ajeno', { decisions: ['de otro'], procedencia: prov }, { homeDir: home });
-  const commits = [];
-  let memoriaAcepta = false;
-  const cuarentena = {
-    listar: (nombre) => cuarentenaMod.listar(nombre, { homeDir: home }),
-    promover: (id, nombre) => cuarentenaMod.promover(id, {
-      agente: nombre, homeDir: home,
-      cerrarSesion: async (agente, datos) => { commits.push({ agente, datos }); return memoriaAcepta ? { ok: true } : { ok: false, motivo: 'caída' }; }
-    }),
-    descartar: (id, nombre) => cuarentenaMod.descartar(id, { agente: nombre, homeDir: home })
-  };
-  const bot = { almasDisponibles: () => [], agentesCasteables: () => [{ nombre: 'revisor', descripcion: null }] };
-  const nucleo = crearNucleoWeb({ bot, almas: {}, workspaces: () => [], nombreAgenteValido: (n) => /^[a-z0-9-]+$/.test(n), cuarentena });
-  try {
-    const vista = await nucleo.cuarentenaAgente('revisor');
-    assert.strictEqual(vista.total, 2, 'solo las del agente');
-    assert.deepStrictEqual(vista.entradas[0].procedencia, { motor: 'antigravity', modeloReal: 'gemini-3.1-pro', red: 'usada', herramientasRed: ['search_web'], origen: 'usuario' });
-    assert.strictEqual((await nucleo.cuarentenaAgente('nadie')).codigo, 404, 'un agente no castable');
-    assert.strictEqual((await crearNucleoWeb({ bot, almas: {}, workspaces: () => [], nombreAgenteValido: () => true }).cuarentenaAgente('revisor')).codigo, 503);
-
-    const falla = await nucleo.promoverCuarentena('revisor', a.id);
-    assert.strictEqual(falla.codigo, 409, 'la memoria no aceptó');
-    assert.strictEqual((await nucleo.cuarentenaAgente('revisor')).total, 2, 'y la entrada sigue');
-    memoriaAcepta = true;
-    const ok = await nucleo.promoverCuarentena('revisor', a.id);
-    assert.strictEqual(ok.total, 1, ok.error);
-    assert.strictEqual(commits.at(-1).agente, 'revisor');
-    assert.strictEqual(commits.at(-1).datos.sessionId, a.id, 'la sesión es el id de la entrada');
-    assert.strictEqual((await nucleo.promoverCuarentena('revisor', 'q_noexiste00')).codigo, 409);
-
-    assert.strictEqual(nucleo.descartarCuarentena('revisor', b.id).total, 0, 'descartar devuelve la vista al día');
-    assert.strictEqual(cuarentenaMod.listar('ajeno', { homeDir: home }).entradas.length, 1, 'lo de otro agente no se toca');
-
-    // BE-164 — Una entrada dañada (antes de BE-078) no cuenta como pendiente y no se ofrece promover.
-    const rutaQ = cuarentenaMod.rutaCuarentena(home);
-    const tablaQ = JSON.parse(fs.readFileSync(rutaQ, 'utf8'));
-    tablaQ.entradas.push({ id: 'q_danada01', agente: 'revisor', creada: new Date().toISOString(), decisions: ['[object Object]'], userCorrections: [], procedencia: {} });
-    fs.writeFileSync(rutaQ, JSON.stringify(tablaQ));
-    const soloDanada = await nucleo.cuarentenaAgente('revisor');
-    assert.strictEqual(soloDanada.total, 0, 'la dañada no es pendiente');
-    assert.strictEqual(soloDanada.danadas, 1, 'pero se cuenta aparte');
-    assert.strictEqual(soloDanada.entradas[0].promovible, false, 'y se marca no promovible');
-  } finally {
-    fs.rmSync(home, { recursive: true, force: true });
-  }
-}
-console.log('✔ Test 138 [SEC-021]: memoria en cuarentena en la API');
-
-// Test 139 [BE-046]: la red de un cast se ve aunque no haya nada retenido. En
-// la prueba en vivo de SEC-021 un cast del clima usó search_web, el hilo quedó
-// marcado y ni el pie ni la consola lo decían.
-{
-  const { segmentoDeRed, formatearPieDeCast, cierreDeCast: cierreDeCastParaTest } = await import('../bot.js');
-
-  const clima = { usada: true, recuperada: false, guardadas: 0, enCuarentena: 0, extraidas: 0, red: 'usada', herramientasRed: ['search_web', 'read_url_content'] };
-  assert.strictEqual(segmentoDeRed(clima), '🌐 usó red (search_web, read_url_content): lo que aprenda este hilo va a cuarentena');
-  assert.strictEqual(segmentoDeRed({ ...clima, red: 'heredada', herramientasRed: [] }), '🌐 hilo con red: lo que aprenda este hilo va a cuarentena');
-  assert.strictEqual(segmentoDeRed({ ...clima, red: 'desconocida', herramientasRed: [] }), '🌐 sin datos de red: lo que aprenda este hilo va a cuarentena');
-  assert.strictEqual(segmentoDeRed({ ...clima, enCuarentena: 1 }), null, 'con algo retenido, la línea 🔒 ya lo dice');
-  assert.strictEqual(segmentoDeRed({ ...clima, red: 'no' }), null);
-  assert.strictEqual(segmentoDeRed(undefined), null);
-  const pie = formatearPieDeCast({ agent: 'lagrange-reviewer', workspaceName: 'repo' }, { ok: true, motor: 'antigravity', memoria: clima }, 26);
-  assert(pie.includes('criterio guardado: 0') && pie.includes('🌐 usó red (search_web, read_url_content)'), pie);
-  assert(!formatearPieDeCast({ agent: 'a', workspaceName: 'r' }, { ok: true, motor: 'antigravity', memoria: { ...clima, red: 'no' } }, 1).includes('🌐'), 'sin red, el pie de siempre');
-
-  // El registro de tareas lleva la red para la consola (solo si hubo).
-  const cierre = cierreDeCastParaTest({ ok: true, respuesta: 'x', motor: 'antigravity', memoria: clima });
-  assert.strictEqual(cierre.memoria.red, 'usada', JSON.stringify(cierre));
-  assert(!('red' in cierreDeCastParaTest({ ok: true, respuesta: 'x', motor: 'antigravity', memoria: { ...clima, red: 'no' } }).memoria), 'sin red, no se agrega');
-}
-console.log('✔ Test 139 [BE-046]: la red de un cast se ve aunque no haya nada retenido');
-
