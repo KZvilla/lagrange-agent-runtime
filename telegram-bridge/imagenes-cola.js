@@ -843,10 +843,13 @@ export function crearColaImagenes({
   }
 
   /** Lo que hace falta para repetir una imagen: lo que guardó el índice (o la entrada, si es de antes de 2.19). */
-  function repetir(e, priv) {
+  function repetir(clave, e, priv) {
     const prompt = e.prompt || priv.prompt || '';
     const de = { ...(priv.baseFija ? { baseFija: true } : {}), ...(priv.fotoOpcional ? { fotoOpcional: true } : {}) };
-    if (!prompt && !priv.instruccion) return de;
+    // BE-194 — Una variación que falló antes de tener su prompt se refina de nuevo: con lo mismo de su base que la primera vez.
+    // También «otra versión» de ella, que guarda el pedido pero no el origen.
+    const esVariar = priv.origen === 'variante' || e.pedido === PEDIDO_VARIAR;
+    if (!prompt && !priv.instruccion) return esVariar && priv.fotoRuta ? { ...de, ...deLaBase(clave, indice.porRuta(clave, priv.fotoRuta, env)) } : de;
     return {
       ...de, ...(priv.cambio ? { cambio: priv.cambio, fuerza: priv.fuerza ?? null } : {}),
       prompt: priv.prompt || prompt, negativo: priv.negativo ?? e.negativo ?? '', proporcion: priv.proporcion || '1:1',
@@ -887,7 +890,7 @@ export function crearColaImagenes({
     if (foto === false) return { ok: false, codigo: 'foto-perdida' };
     return encolar({
       tareaId, clave, hilo: priv.hilo || null, pedido: e.pedido, mensaje: '', desdeFoto: e.desdeFoto, foto, externo: Boolean(priv.externo),
-      ...repetir(e, priv), semilla: undefined, envio, crearEnvio, origen: 'usuario', origenImagen: 'version', deNum: priv.num || null
+      ...repetir(clave, e, priv), semilla: undefined, envio, crearEnvio, origen: 'usuario', origenImagen: 'version', deNum: priv.num || null
     });
   }
 
@@ -929,6 +932,16 @@ export function crearColaImagenes({
     return null;
   }
 
+  /** Lo que una variación toma de su base: el prompt de referencia con sus cambios y, si lo eligió el refinador, el modelo (FEAT-218). */
+  function deLaBase(clave, base) {
+    if (!base) return {};
+    const referencia = referenciaDe(clave, base);
+    return {
+      ...(referencia ? { referencia: referencia.prompt, ...(referencia.cambios.length ? { cambiosDeReferencia: referencia.cambios } : {}) } : {}),
+      ...(base.modeloAuto === true && typeof base.modelo === 'string' && base.modelo ? { modelo: base.modelo } : {})
+    };
+  }
+
   const PEDIDO_VARIAR = 'Otra parecida a esta: la misma escena y el mismo estilo, con pequeñas diferencias.';
   /**
    * FEAT-215 — «Variar esta»: parte de esa imagen. Sin el prompt con que se hizo (el de un retoque describe solo la zona): el refinador
@@ -946,13 +959,10 @@ export function crearColaImagenes({
     const ruta = priv && priv.lista ? indice.archivoDe(clave, priv, env) : null;
     if (!ruta || !fs.existsSync(ruta)) return { ok: false, codigo: 'no-existe' };
     const externo = indice.esExterna(priv);
-    const referencia = externo ? null : referenciaDe(clave, priv);
     return encolar({
-      ...(referencia ? { referencia: referencia.prompt, ...(referencia.cambios.length ? { cambiosDeReferencia: referencia.cambios } : {}) } : {}),
+      ...deLaBase(clave, priv),
       tareaId, clave, hilo: priv.hilo || null, pedido: PEDIDO_VARIAR, mensaje: '', desdeFoto: true, baseFija: true, foto: { ruta, segura: !externo }, externo,
-      origenImagen: 'variante', deNum: priv.num || null, envio, crearEnvio, origen: 'usuario',
-      // FEAT-218 — La base la eligió el refinador: la variación sale con el mismo modelo.
-      ...(priv.modeloAuto === true && typeof priv.modelo === 'string' && priv.modelo ? { modelo: priv.modelo } : {})
+      origenImagen: 'variante', deNum: priv.num || null, envio, crearEnvio, origen: 'usuario'
     });
   }
 
@@ -996,7 +1006,7 @@ export function crearColaImagenes({
     if (foto === false) return { ok: false, codigo: 'foto-perdida' };
     return encolar({
       tareaId, clave, n, intento: (e.intento || 1) + 1, hilo: priv.hilo || null, pedido: e.pedido, mensaje: '', desdeFoto: e.desdeFoto, foto, externo: Boolean(priv.externo),
-      ...repetir(e, priv),
+      ...repetir(clave, e, priv),
       // FEAT-212 §5 — Sin la zona no hay qué retocar: va como variación, con el mismo prompt.
       ...(e.codigo === 'zona-no-encontrada' ? { caso: 'variacion', casoPedido: 'retoque', zona: '' } : {}), envio, origen: 'usuario'
     });

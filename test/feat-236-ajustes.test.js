@@ -265,6 +265,51 @@ async function main() {
     check('un ciclo (#144 → #141 → #144): sin referencia', !(await variar(2)).p.referencia);
     indice.actualizar('alya', 't_ddd3', 1, (p) => ({ ...p, caso: 'edicion', baseNum: undefined }));
     check('una edición sin base (una foto del usuario): sin referencia', !(await variar(2)).p.referencia);
+
+    // BE-194 — Una variación que falló antes de tener su prompt se reintenta con la referencia, los cambios y el modelo de la base.
+    const PONY = 'ponyDiffusionV6XL.safetensors';
+    indice.actualizar('alya', 't_ddd3', 1, (p) => ({ ...p, caso: 'nueva', baseNum: undefined, modelo: PONY, modeloAuto: true }));
+    indice.actualizar('alya', 't_ddd3', 2, (p) => ({ ...p, modelo: PONY, modeloAuto: true }));
+    const logs = [];
+    let falla = true;
+    const generadas = [];
+    const refina2 = { ...refinador, refinar: async (x) => { if (falla) { pedidos.push(x); throw new Error('se cortó'); } return refinador.refinar(x); } };
+    const cola2 = crearColaImagenes({
+      registro, leerConfig: () => cfg, refinador: refina2, clasificador: { clasificar: async () => null }, vision: { llamar: async () => ({ ok: false }) }, catalogoDe: async () => null, dirAdjuntos: () => ADJ, ahora: tic, log: (m) => logs.push(m),
+      proveedor: () => ({ generar: async (gen) => { generadas.push(gen); const r = `${gen.destino}.png`; fs.writeFileSync(r, png()); return { ok: true, ruta: r, tipo: 'image/png', ancho: 1024, alto: 1024, semilla: 1 }; } })
+    });
+    const de = (n) => registros.get('t_ddd3').imagenes.find((i) => i.n === n);
+    // Los casos de arriba dejaron en el índice una #4 con prompt: la de acá empieza de cero.
+    const fallar = async (n) => { reset(); indice.borrar('alya', 't_ddd3', 4, { env: process.env }); falla = true; const r = cola2.variar('t_ddd3', n); await hasta(() => de(r.n).estado === 'error'); falla = false; return { n: r.n, p: pedidos[pedidos.length - 1] }; };
+    const reintentar = async (n) => { const antes = pedidos.length; const r = cola2.reintentar('t_ddd3', n); if (r.ok) await hasta(() => pedidos.length > antes && ['lista', 'error'].includes(de(n).estado)); return { r, p: pedidos[pedidos.length - 1], gen: generadas[generadas.length - 1] }; };
+    const f2 = await fallar(2);
+    check('BE-194: el primer intento la lleva', f2.p.referencia === P141 && f2.p.cambiosDeReferencia.length === 1, String(f2.p.referencia));
+    const r2 = await reintentar(f2.n);
+    check('BE-194: reintentar conserva la referencia', r2.r.ok && r2.p !== f2.p && r2.p.referencia === P141, String(r2.p.referencia));
+    check('BE-194: … y los cambios', JSON.stringify(r2.p.cambiosDeReferencia) === '["Fix the back hand."]', JSON.stringify(r2.p.cambiosDeReferencia));
+    check('BE-194: … y el modelo de la base', r2.gen && r2.gen.modelo === PONY, `${r2.gen && r2.gen.modelo} · ${logs.join(' | ')}`);
+    check('BE-194: sigue siendo una variación de la misma', de(f2.n).origen === 'variante' && de(f2.n).deNum === 144 && de(f2.n).estado === 'lista', JSON.stringify(de(f2.n)));
+    // «Otra versión» de la que falló, que también falla, y su reintento: los tres la llevan.
+    const aparte = (n, x) => entrada('t_ddd4', n, x);
+    aparte(1, { num: 160, caso: 'nueva', prompt: P141, modelo: PONY, modeloAuto: true });
+    registros.set('t_ddd4', { id: 't_ddd4', sujeto: { tipo: 'alma', clave: 'alya' }, imagenes: [tareas.normalizarImagen({ n: 1, estado: 'lista', pedido: 'x', desdeFoto: false })] });
+    const de4 = (n) => (registros.get('t_ddd4').imagenes.find((i) => i.n === n) || {});
+    falla = true;
+    const v4 = cola2.variar('t_ddd4', 1);
+    await hasta(() => de4(v4.n).estado === 'error');
+    let antes4 = pedidos.length;
+    const o4 = cola2.otra('t_ddd4', v4.n);
+    await hasta(() => pedidos.length > antes4 && de4(o4.n).estado === 'error');
+    check('BE-194: «otra versión» de la que falló la lleva', o4.ok && pedidos.length === antes4 + 1 && pedidos[antes4].referencia === P141, JSON.stringify(o4));
+    falla = false;
+    antes4 = pedidos.length;
+    const re4 = cola2.reintentar('t_ddd4', o4.n);
+    await hasta(() => pedidos.length > antes4 && de4(o4.n).estado === 'lista');
+    check('BE-194: … y reintentar esa versión, también, con su modelo', re4.ok && pedidos.length === antes4 + 1 && pedidos[antes4].referencia === P141 && generadas[generadas.length - 1].modelo === PONY, JSON.stringify(re4));
+    indice.actualizar('alya', 't_ddd3', 1, (p) => ({ ...p, externo: true }));
+    const f1 = await fallar(1);
+    const r1 = await reintentar(f1.n);
+    check('BE-194: con la base de afuera, el reintento tampoco la lleva', r1.r.ok && r1.p !== f1.p && !r1.p.referencia, String(r1.p.referencia));
   });
 
   await group('D3 y D4: dónde van en el refinador', async () => {
