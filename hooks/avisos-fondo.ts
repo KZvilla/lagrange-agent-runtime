@@ -1,16 +1,16 @@
-import type { FanoutPanel, CuotaPanel, VentanaCuota, MensajeBanda, InformeBanda } from '../types'
+import type { CuotaPanel, VentanaCuota, MensajeBanda, InformeBanda } from '../types'
 
 /**
  * FEAT-135 / FEAT-194 — Avisos de fondo: lo que termina o cambia mientras se mira otra
- * cosa (un fan-out, una cuota, un mensaje, un informe manual). BE-185: sin lotes (3.0.0). Puro: cada fuente compara
+ * cosa (una cuota, un mensaje, un informe manual). Sin lotes (BE-185) ni fan-out (BE-192). Puro: cada fuente compara
  * su estado anterior con el nuevo y devuelve los avisos y el estado a guardar.
  *
  * Sin estado anterior (`undefined`) la vista es la línea de base: no avisa. Así
  * un reload del mod (las variables del módulo vuelven a cero) no repite nada.
  */
 
-export type TipoAviso = 'fanout' | 'cuota' | 'mensajes' | 'informes'
-export const TIPOS_AVISO: TipoAviso[] = ['fanout', 'cuota', 'mensajes', 'informes']
+export type TipoAviso = 'cuota' | 'mensajes' | 'informes'
+export const TIPOS_AVISO: TipoAviso[] = ['cuota', 'mensajes', 'informes']
 export type Aviso = { tipo: TipoAviso; texto: string; timeoutMs: number }
 export type Resultado<E> = { avisos: Aviso[]; estado: E }
 
@@ -25,35 +25,6 @@ function hora(iso: string | null | undefined): string | null {
   if (!Number.isFinite(t)) return null
   const d = new Date(t)
   return `${dos(d.getHours())}:${dos(d.getMinutes())}`
-}
-
-// ----------------------------------------------------------------- fan-out
-
-export type EstadoFanout = { clave: string | null; terminado: boolean; avisados: string[] }
-
-/** La corrida: el slug y el inicio de su primera tarea (un slug se reusa entre corridas). */
-function claveDeFanout(f: FanoutPanel): string {
-  return `${f.slug ?? '?'}|${f.tareas[0]?.inicio ?? ''}`
-}
-
-/** Un fan-out que pasa a terminado. `propia`: lo lanzó esta sesión y su resultado ya llega por la tool. */
-export function avisosFanout(previo: EstadoFanout | undefined, f: FanoutPanel | null, propia: boolean): Resultado<EstadoFanout> {
-  const clave = f ? claveDeFanout(f) : null
-  const terminado = Boolean(f?.terminado)
-  const avisados = previo?.avisados ?? []
-  const estado: EstadoFanout = { clave, terminado, avisados }
-  if (!f || !terminado || previo === undefined) {
-    if (f && terminado) estado.avisados = [...avisados, clave as string].slice(-TOPE_RECORDADOS)
-    return { avisos: [], estado }
-  }
-  if (avisados.includes(clave as string) || (previo.clave === clave && previo.terminado)) return { avisos: [], estado }
-  estado.avisados = [...avisados, clave as string].slice(-TOPE_RECORDADOS)
-  if (propia) return { avisos: [], estado }
-  const total = f.tareas.length
-  const ok = f.tareas.filter((t) => t.estado === 'ok').length
-  const malas = total - ok
-  const texto = `${malas ? '⚠️' : '✅'} Fan-out «${f.slug ?? '?'}»: ${ok}/${total} ok${malas ? ` · ${malas} con error` : ''}`
-  return { avisos: [{ tipo: 'fanout', texto, timeoutMs: FIN_MS }], estado }
 }
 
 // ----------------------------------------------------------------- cuota

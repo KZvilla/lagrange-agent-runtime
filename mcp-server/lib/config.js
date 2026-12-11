@@ -167,9 +167,22 @@ function aplicarFallbackRoles(config, parsed, { global = true, stderr = process.
 // FEAT-135 / FEAT-194 — `background_toasts`: qué avisos de fondo muestra el mod. "all"
 // (por defecto), "none" o una lista ("fanout,cuota" o ["fanout", "cuota"]).
 // BE-185 — Sin `lotes`: los lotes confinados se retiraron en 3.0.0.
-const TIPOS_AVISOS_FONDO = ['fanout', 'cuota', 'mensajes', 'informes'];
+const TIPOS_AVISOS_FONDO = ['cuota', 'mensajes', 'informes'];
 /** Los tipos que existieron y se retiraron: al leer se quitan sin invalidar la lista. */
-const TIPOS_AVISOS_RETIRADOS = ['lotes'];
+const TIPOS_AVISOS_RETIRADOS = ['lotes', 'fanout'];
+
+/**
+ * Las claves que existieron: al leer se ignoran (un archivo viejo no rompe nada) y al escribir se rechazan con esto, en
+ * `set_config` y en `POST /api/v2/ajustes`. BE-185 y BE-192.
+ */
+const CLAVES_RETIRADAS = Object.freeze({
+  readonly_isolation: 'se retiró en 3.0.0: el contenedor de solo lectura ya no existe y agy corre siempre en el host.',
+  orquestacion_modo: 'se retiró en 4.0.0: ya no se orquesta la consola desde una sesión.',
+  fanout_statusline: 'se retiró en 4.0.0, con fanout.',
+  fanout_control: 'se retiró en 4.0.0, con fanout.',
+  fanout_stop_check_interval_ms: 'se retiró en 4.0.0, con fanout.',
+  fanout_progress_log: 'se retiró en 4.0.0, con fanout.'
+});
 
 /**
  * La lista de tipos, o `null` si el valor no se entiende.
@@ -315,11 +328,7 @@ function loadConfig(cwd = process.cwd()) {
     voiceboxUrl: process.env.VOICEBOX_URL || null,
     voiceboxPort: parseInt(process.env.VOICEBOX_PORT, 10) || null,
     ...vb.CONFIG_POR_DEFECTO,
-    fanoutStatusline: true,
     fanoutStatuslineDelegate: null,
-    fanoutControl: true,
-    fanoutStopCheckIntervalMs: parseInt(process.env.AGY_FANOUT_STOP_INTERVAL_MS, 10) || 2000,
-    fanoutProgressLog: true,
     // FEAT-135 — Los avisos de fondo del mod (toasts).
     backgroundToasts: [...TIPOS_AVISOS_FONDO],
     permissions: {
@@ -372,11 +381,7 @@ function loadConfig(cwd = process.cwd()) {
       aplicarTimeout(config, parsed);
       if (parsed.voicebox_url) config.voiceboxUrl = parsed.voicebox_url;
       if (parsed.voicebox_port) config.voiceboxPort = parsed.voicebox_port;
-      if (parsed.fanout_statusline !== undefined) config.fanoutStatusline = !!parsed.fanout_statusline;
       if (parsed.fanout_statusline_delegate !== undefined) config.fanoutStatuslineDelegate = parsed.fanout_statusline_delegate;
-      if (parsed.fanout_control !== undefined) config.fanoutControl = !!parsed.fanout_control;
-      if (parsed.fanout_stop_check_interval_ms !== undefined) config.fanoutStopCheckIntervalMs = parsed.fanout_stop_check_interval_ms;
-      if (parsed.fanout_progress_log !== undefined) config.fanoutProgressLog = !!parsed.fanout_progress_log;
       // BE-185 — `readonly_isolation` ya no se lee (el contenedor se retiró en 3.0.0); un valor guardado se ignora.
       if (tiposAvisosFondo(parsed.background_toasts, { filtrar: true })) config.backgroundToasts = tiposAvisosFondo(parsed.background_toasts, { filtrar: true });
       if (parsed.permissions) {
@@ -405,11 +410,7 @@ function loadConfig(cwd = process.cwd()) {
       aplicarTimeout(config, parsed);
       if (parsed.voicebox_url) config.voiceboxUrl = parsed.voicebox_url;
       if (parsed.voicebox_port) config.voiceboxPort = parsed.voicebox_port;
-      if (parsed.fanout_statusline !== undefined) config.fanoutStatusline = !!parsed.fanout_statusline;
       if (parsed.fanout_statusline_delegate !== undefined) config.fanoutStatuslineDelegate = parsed.fanout_statusline_delegate;
-      if (parsed.fanout_control !== undefined) config.fanoutControl = !!parsed.fanout_control;
-      if (parsed.fanout_stop_check_interval_ms !== undefined) config.fanoutStopCheckIntervalMs = parsed.fanout_stop_check_interval_ms;
-      if (parsed.fanout_progress_log !== undefined) config.fanoutProgressLog = !!parsed.fanout_progress_log;
       // BE-185 — `readonly_isolation` ya no se lee (el contenedor se retiró en 3.0.0); un valor guardado se ignora.
       if (tiposAvisosFondo(parsed.background_toasts, { filtrar: true })) config.backgroundToasts = tiposAvisosFondo(parsed.background_toasts, { filtrar: true });
       if (parsed.permissions) {
@@ -502,4 +503,4 @@ function aplicarAlmasWeb(config, parsed, { global = true } = {}) {
 
 module.exports = {
   MODOS_SPAWN_CLAUDE, MAX_SESIONES_CLAUDE_TOPE, CUENTA_PRINCIPAL, aplicarSesionesClaude,
-  MODOS_ORQUESTACION, loadConfig, aplicarFallback, aplicarFallbackRoles, aplicarIdentidad, tiposAvisosFondo, TIPOS_AVISOS_FONDO, timeoutValido, TIMEOUT_MAX };
+  MODOS_ORQUESTACION, CLAVES_RETIRADAS, loadConfig, aplicarFallback, aplicarFallbackRoles, aplicarIdentidad, tiposAvisosFondo, TIPOS_AVISOS_FONDO, TIPOS_AVISOS_RETIRADOS, timeoutValido, TIMEOUT_MAX };

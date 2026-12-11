@@ -25,7 +25,7 @@
 const agyModo = require('./antigravity/modo.js');
 
 /** Lanzan agy y no tienen respaldo. */
-const SIN_RESPALDO = Object.freeze(new Set(['agy_run', 'agy_research', 'agy_image', 'agy_fanout']));
+const SIN_RESPALDO = Object.freeze(new Set(['agy_run', 'agy_research', 'agy_image']));
 /** Las de lectura que tienen cola de pedidos (FEAT-192). */
 const CON_COLA = Object.freeze(new Set(['agy_plan', 'agy_review', 'agy_audit']));
 

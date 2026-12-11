@@ -1,4 +1,4 @@
-import type { FotoPanel, VentanaCuota, MetaPanel, RedPanel } from '../types'
+import type { FotoPanel, VentanaCuota, RedPanel } from '../types'
 import type { Guarda } from './guardas.ts'
 import { cabecera, tiras, porTipo, TOPE_FILAS_PANEL } from './turno-texto.ts'
 import type { TurnoCerrado } from './turno-texto.ts'
@@ -139,58 +139,7 @@ function cuando(iso: string): string {
 // Un grupo nuevo sale con su clave tal cual hasta que se lo nombre acá.
 const NOMBRE_GRUPO_AGY: Record<string, string> = { claude_gpt: 'claude/gpt', argon: 'argon' }
 
-type Extra = { guardas?: Guarda[]; metasPermitidos?: readonly string[]; turno?: TurnoCerrado | null }
-
-// ----------------------------------------------------------------- FEAT-126 metas
-
-/** Cuánto va, de 0 a 1: el tiempo transcurrido, el conteo o la condición. */
-export function progresoDeMeta(m: MetaPanel, ahora: number): number {
-  if (m.estado.cumplida) return 1
-  if (m.tipo === 'fecha') {
-    const ini = Date.parse(m.creada), fin = Date.parse(m.fin ?? '')
-    return Number.isFinite(ini) && Number.isFinite(fin) && fin > ini ? Math.max(0, Math.min(1, (ahora - ini) / (fin - ini))) : 0
-  }
-  if (m.tipo === 'conteo' || m.tipo === 'tarjetas') return m.objetivo && m.estado.valor !== null ? Math.max(0, Math.min(1, m.estado.valor / m.objetivo)) : 0
-  return 0
-}
-
-/** «faltan 3 d 4 h», «7/20», «pendiente»; «cumplida» al llegar. */
-export function detalleDeMeta(m: MetaPanel, ahora: number): string {
-  if (m.estado.cumplida) return 'cumplida'
-  if (m.tipo === 'conteo') return `${m.estado.valor ?? '?'}/${m.objetivo}`
-  // FEAT-128 — La foto que deja la consola: tarjetas hechas sobre vinculadas.
-  if (m.tipo === 'tarjetas') return `${m.estado.valor ?? 0}/${m.objetivo ?? 0} tarjetas`
-  if (m.tipo === 'condicion') return 'pendiente'
-  const falta = Date.parse(m.fin ?? '') - ahora
-  if (!Number.isFinite(falta)) return '?'
-  const h = Math.max(0, Math.floor(falta / 3_600_000))
-  return h >= 24 ? `faltan ${Math.floor(h / 24)} d ${h % 24} h` : `faltan ${h} h ${Math.max(0, Math.floor((falta % 3_600_000) / 60_000))} min`
-}
-
-/** Sin aprobar: tiene comandos y alguno no está entre los que aprobó esta cuenta. */
-export function metaSinAprobar(m: MetaPanel, permitidos: readonly string[]): boolean {
-  return m.hashes.some((h) => !permitidos.includes(h))
-}
-
-export function filaDeMeta(m: MetaPanel, ahora: number, permitidos: readonly string[]): Segmento[] {
-  const p = progresoDeMeta(m, ahora)
-  const color = m.estado.cumplida ? 'green' : m.estado.enRiesgo ? 'yellow' : undefined
-  const segs: Segmento[] = [s(`${m.nombre} `, { negrita: true }), s(barra(p * 100), { color: color ?? 'cyan' }), s(` ${detalleDeMeta(m, ahora)}`, { color })]
-  if (m.estado.enRiesgo && !m.estado.cumplida) segs.push(s(' ⚠ en riesgo', { color: 'yellow' }))
-  if (!m.estado.cumplida && metaSinAprobar(m, permitidos)) segs.push(tenue(` · sin aprobar (/meta aprobar ${m.id})`))
-  else if (m.estado.error && !m.estado.cumplida) segs.push(tenue(` · ${m.estado.error}`))
-  return segs
-}
-
-/** Lo que responde `/meta`: cada meta con su id y sus comandos. */
-export function textoDeMetas(metas: readonly MetaPanel[], ahora: number, permitidos: readonly string[]): string {
-  if (!metas.length) return 'No hay metas en este proyecto. Creá una con /meta fecha|conteo|condicion|tarjetas … (ver /meta ayuda).'
-  return metas.map((m) => {
-    const linea = filaDeMeta(m, ahora, permitidos).map((x) => x.texto).join('')
-    const cmds = [m.medir ? `  mide: ${m.medir.join(' ')}` : null, m.riesgo ? `  riesgo: ${m.riesgo.join(' ')}` : null].filter(Boolean)
-    return [`${m.id} · ${linea}`, ...cmds].join('\n')
-  }).join('\n')
-}
+type Extra = { guardas?: Guarda[]; turno?: TurnoCerrado | null }
 
 /**
  * FEAT-121 — La red: este daemon, cada nodo con su estado y su versión (la que
@@ -241,7 +190,7 @@ export function avisosDeRed(r: RedPanel | null | undefined): AvisoRed[] {
 }
 
 /** Las secciones de FEAT-105. Las guardas llegan ya filtradas: solo motivo y vencimiento, nunca la secuencia ni la raíz. */
-function seccionesNuevas(f: FotoPanel | null, ahora: number, { guardas, metasPermitidos, turno }: Extra): Bloque[] {
+function seccionesNuevas(f: FotoPanel | null, ahora: number, { guardas, turno }: Extra): Bloque[] {
   const a = f?.agentes
   const agentes: Segmento[][] = a == null
     ? [filaTenue('sin datos')]
@@ -261,17 +210,11 @@ function seccionesNuevas(f: FotoPanel | null, ahora: number, { guardas, metasPer
   const almas: Segmento[][] = al
     ? [
         [
-          numero(al.pendientes), s(' pendientes de consolidar · '), numero(al.cuarentena), s(' en cuarentena'),
-          // BE-164 — Las dañadas no se promueven: se nombran y se manda a la consola web, que las descarta.
-          ...(al.cuarentenaDanada ? [tenue(` · ${al.cuarentenaDanada} dañada${al.cuarentenaDanada === 1 ? '' : 's'}: descartala${al.cuarentenaDanada === 1 ? '' : 's'} en la consola web`)] : [])
+          numero(al.pendientes), s(' pendientes de consolidar · '), numero(al.cuarentena), s(' en cuarentena')
         ],
         // FEAT-127 — Las activas en las últimas 24 h: solo nombre, superficie y cuándo.
         ...(al.recientes ?? []).map((x) => [s(x.nombre, { negrita: true }), tenue(`${x.superficie ? ` · ${x.superficie}` : ''} · hace ${hace(ahora - x.ts)}`)])
       ]
-    : [filaTenue('sin datos')]
-  const p = f?.programaciones
-  const programaciones: Segmento[][] = p
-    ? [...p.proximas.map((x) => [s(cuando(x.proxima)), s(` · ${x.titulo}`)]), [tenue(`${p.activas} activas · ${p.pausadas} pausadas`)]]
     : [filaTenue('sin datos')]
   // BE-101 — Las idénticas (mismo motivo y mismo vencimiento) en una fila con su cuenta. Campo a campo,
   // sin clave de texto: un motivo puede tener `:`. En el orden de la primera de cada grupo.
@@ -289,10 +232,8 @@ function seccionesNuevas(f: FotoPanel | null, ahora: number, { guardas, metasPer
     { titulo: 'Red', filas: filasDeRed(f?.red, ahora) },
     { titulo: 'Agentes', filas: agentes },
     { titulo: 'Almas', filas: almas },
-    { titulo: 'Programaciones', filas: programaciones },
     { titulo: 'Guardas', filas: filasGuardas }
   ]
-  if (f?.metas?.length) bloques.push({ titulo: 'Metas', filas: f.metas.map((m) => filaDeMeta(m, ahora, metasPermitidos ?? [])) })
   // FEAT-122 — El último turno del loop principal: el detalle completo, con /turno.
   if (turno) bloques.push({ titulo: 'Último turno', filas: [fila(cabecera(turno)), ...tiras(turno, TOPE_FILAS_PANEL).map((x) => [s(x.texto, x.error ? { color: 'red' } : {})]), [tenue(porTipo(turno).join(' · ') || 'sin tools')]] })
   const w = f?.worktrees
@@ -301,11 +242,6 @@ function seccionesNuevas(f: FotoPanel | null, ahora: number, { guardas, metasPer
 }
 
 export function filasDeFoto(f: FotoPanel | null, ahora: number, extra: Extra = {}): Bloque[] {
-  const fan = f?.fanout
-  const fanout: Segmento[][] = fan
-    ? [fila(fan.linea ?? `fan-out ${fan.slug ?? ''}`), ...fan.tareas.map((t) => fila(`  ${t.estado} · ${t.id}`))]
-    : [filaTenue('sin fan-out en curso')]
-
   const c = f?.cuota
   const entradas: Array<{ nombre: string; v: VentanaCuota; vistoEn: string | null | undefined }> = []
   if (c?.antigravity) for (const [g, v] of Object.entries(c.antigravity.grupos)) entradas.push({ nombre: `agy ${NOMBRE_GRUPO_AGY[g] ?? g}`, v, vistoEn: c.antigravity.vistoEn })
@@ -331,7 +267,6 @@ export function filasDeFoto(f: FotoPanel | null, ahora: number, extra: Extra = {
       ]
     : []
   return [
-    { titulo: 'Fan-out', filas: fanout },
     { titulo: 'Cuota', filas: cuota.length ? cuota : [filaTenue('sin datos')] },
     { titulo: 'Versiones', filas: versiones.length ? versiones : [filaTenue('sin datos')] },
     ...seccionesNuevas(f, ahora, extra)

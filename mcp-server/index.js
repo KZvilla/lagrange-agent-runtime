@@ -40,9 +40,8 @@ const recall = require('./recall.js');
 const instalaciones = require('./lib/instalaciones.js');
 const { getSummaryPrompt, recuperarDocumentoEnlazado, validarDocumento, separarDigest, MARCA_DIGEST } = require('./summary-doc.js');
 const { promptDePlan, promptDeConsulta } = require('./lib/prompt-plan.js');
-const { executeAgyStdin, executeAgyStreaming } = require('./agy-stream.js');
+const { executeAgyStdin } = require('./agy-stream.js');
 const { auditarDocumento, renderAuditoria, renderKeyPoints, getStrictReviewPrompt } = require('./summary-audit.js');
-const { lanzarFanout } = require('./fanout.js');
 const { promptAuditoria } = require('./adversarial-review.js');
 const { invokeTelegramBridge } = require('./telegram-cli.js');
 const { manejarSalidaTelegram, notaDeEntregaRemota } = require('./tools/telegram.js');
@@ -50,12 +49,7 @@ const { manejarEstadoBridge } = require('./tools/bridge-status.js');
 const { manejarGestionVoz } = require('./tools/voice-management.js');
 const { manejarNarracion } = require('./tools/narration.js');
 const { manejarVoiceStream, cerrarSesionesVoz } = require('./tools/voice-stream.js');
-const { crearEscritorDeEstado, crearLectorDeControl, rutaProgreso, limpiarProgreso } = require('./fanout-estado.js');
 const registroAgentes = require('./agents/registry.js');
-const estadoAgentes = require('./agents/estado.js');
-const memoriaAgentes = require('./agents/memoria.js');
-const aprendizajeAgentes = require('./agents/aprendizaje.js');
-const castAgentes = require('./agents/cast.js');
 const almas = require('./almas/index.js');
 // FEAT-090 §3.3 — Las almas del conector: acá, o en el servidor si este entorno es un nodo.
 const { crearAlmas } = require('./lib/almas-cliente.js');
@@ -74,7 +68,7 @@ const vb = require('./voicebox-server.js');
 const om = require('./omnivoice.js');
 const vr = require('./voice-resolution.js');
 // FEAT-055 — Configuración y síntesis compartidas con el daemon de Telegram.
-const { loadConfig, tiposAvisosFondo, TIPOS_AVISOS_FONDO, timeoutValido, TIMEOUT_MAX } = require('./lib/config.js');
+const { loadConfig, CLAVES_RETIRADAS, tiposAvisosFondo, TIPOS_AVISOS_FONDO, timeoutValido, TIMEOUT_MAX } = require('./lib/config.js');
 const { validarDefectosAgy } = require('./lib/ajustes-general.js');
 const {
   httpRequest,
@@ -91,9 +85,6 @@ const {
   conModeloEnUso,
   generarAudio
 } = require('./voz-sintesis.js');
-// FEAT-051 — solo la lectura de `agent.md` para el respaldo de migración de
-// `description` en un export de agente (BE-026). No arranca ningún servidor.
-const { descripcionActual } = require('./watch-inventory.js');
 
 // Verdad de campo para la verificacion. Si el directorio no es un repositorio
 // git, se devuelve vacio y los chequeos que dependen de esto simplemente no
@@ -132,7 +123,7 @@ const AGY_BIN = resolveAgyBin();
 // conexión por proceso. Hasta que `initialize` negocie, se asume la vieja.
 const PROTOCOLOS_MCP = Object.freeze(['2024-11-05', '2025-06-18']);
 let protocoloNegociado = '2024-11-05';
-// BE-179 — Tope en proceso para `agy_run`. `agy_fanout` conserva el suyo por lote.
+// BE-179 — Tope en proceso para `agy_run`.
 const limiteAgy = require('./motores/antigravity/limite.js');
 const configuracionLimite = limiteAgy.maxDeEntorno();
 if (configuracionLimite.aviso) process.stderr.write(`[antigravity-mcp] ${configuracionLimite.aviso}\n`);
@@ -375,10 +366,7 @@ function aplicarSaveConfig(existing, updates, { scope, homeDir, targetFile }) {
   if (updates.timeout_minutes !== undefined) existing.timeout_minutes = updates.timeout_minutes;
   if (updates.voicebox_url !== undefined) existing.voicebox_url = updates.voicebox_url;
   if (updates.voicebox_port !== undefined) existing.voicebox_port = updates.voicebox_port;
-  if (updates.fanout_statusline !== undefined) existing.fanout_statusline = updates.fanout_statusline;
   if (updates.fanout_statusline_delegate !== undefined) existing.fanout_statusline_delegate = updates.fanout_statusline_delegate;
-  if (updates.fanout_control !== undefined) existing.fanout_control = updates.fanout_control;
-  if (updates.fanout_progress_log !== undefined) existing.fanout_progress_log = updates.fanout_progress_log;
 
   if (updates.background_toasts !== undefined) existing.background_toasts = updates.background_toasts;
   // FEAT-191 — Solo global: un repositorio clonado no le devuelve a nadie el modo automático.
@@ -396,12 +384,6 @@ function aplicarSaveConfig(existing, updates, { scope, homeDir, targetFile }) {
     }
     if (updates.agy_auto_recoger) existing.agy_auto_recoger = true;
     else delete existing.agy_auto_recoger;
-  }
-  // FEAT-162 — Solo global: un repositorio no decide qué puede hacer una sesión con la consola.
-  if (updates.orquestacion_modo !== undefined) {
-    if (scope === 'project') throw new Error('`orquestacion_modo` solo se guarda con scope "global".');
-    if (!['operar', 'pedir', 'yolo'].includes(updates.orquestacion_modo)) throw new Error('`orquestacion_modo` es operar, pedir o yolo.');
-    existing.orquestacion_modo = updates.orquestacion_modo;
   }
   // FEAT-097 — Solo global: con el fallback, los textos van a otra cuenta.
   if (updates.fallback_agy !== undefined) {
@@ -1006,50 +988,6 @@ const TOOLS = [
     }
   },
   {
-    name: 'agy_fanout',
-    description: 'Run several Antigravity subagents CONCURRENTLY, one per isolated git worktree, for a plan already broken into atomic tasks. Validates that the tasks are disjoint in files BEFORE spending any quota, resolves a safe base branch (never main/master), creates one worktree and branch per task, and executes them in batches with a concurrency cap and quota backoff. Subagents implement only: they are instructed not to write or run tests, not to merge, and not to spawn subagents. Auditing the diffs, running the tests and merging stay with the caller.',
-    inputSchema: {
-      type: 'object',
-      properties: {
-        aprobacion: { type: 'string', description: 'FEAT-162: with an orchestration open in orquestacion_modo "pedir", the approval id (a_…) the user approved in the console. Call again with exactly the same arguments.' },
-        slug: {
-          type: 'string',
-          description: 'Short name for the batch. Names the base branch (if one must be created), the worktrees and their branches.'
-        },
-        tareas: {
-          type: 'array',
-          description: 'The atomic tasks. They must be disjoint in files: worktrees isolate execution, not integration, so overlapping tasks just move the conflict to merge time. The batch is rejected if any two overlap.',
-          items: {
-            type: 'object',
-            properties: {
-              id: { type: 'string', description: 'Unique identifier for the task.' },
-              prompt: { type: 'string', description: 'What this subagent must implement.' },
-              archivos: {
-                type: 'array',
-                items: { type: 'string' },
-                description: 'Repo-relative paths this task is allowed to touch. A trailing "/" marks a whole subtree. Absolute paths and ".." are rejected.'
-              },
-              modelo: { type: 'string', description: 'Per-task model override.' },
-              effort: { type: 'string', enum: ['low', 'medium', 'high', 'xhigh'], description: 'Per-task effort override.' },
-              soloLectura: { type: 'boolean', description: 'Run this task in plan mode (the model is asked not to edit; this is not enforced).' },
-              skill: { type: 'string', description: 'Optional name of an installed SKILL (see cast_agent action:"skills"), e.g. "agency-frontend-developer". Its body is injected into this subagent\'s prompt as guidance, between the subagent rules and the task, and subordinate to those rules: it grants no permissions and is not enforced. Not a cast_agent: no identity, thread or memory. The batch is rejected before spending quota if the SKILL is missing, empty or too large.' }
-            },
-            required: ['id', 'prompt', 'archivos']
-          }
-        },
-        concurrencia: {
-          type: 'number',
-          description: 'Maximum subagents running at once. Defaults to 3. The cap exists for quota, not CPU.'
-        },
-        modelo: { type: 'string', description: 'Default model for the batch. Defaults to the configured one.' },
-        effort: { type: 'string', enum: ['low', 'medium', 'high', 'xhigh'], description: 'Default effort for the batch. If omitted, the configured default applies only to Gemini models without an effort suffix.' },
-        cwd: { type: 'string', description: 'Repository root. Defaults to the current working directory.' },
-        timeout_minutes: { type: 'number', description: 'Per-subagent timeout. Defaults to 15.' }
-      },
-      required: ['slug', 'tareas']
-    }
-  },
-  {
     name: 'agy_plan',
     description: 'Ask Antigravity to analyze the codebase and generate an architectural or implementation plan without executing modifications. With mode "consultation" (FEAT-181) it returns a short second opinion instead of a plan: a recommendation, why, risks, what would change it and a confidence level. It runs on the host (the read-only Docker container was retired in 3.0.0), where it is only asked not to edit (see permissions): it can still run commands and write files, and its output lists what changed in the repository.',
     inputSchema: {
@@ -1282,28 +1220,6 @@ const TOOLS = [
     }
   },
   {
-    name: 'consola',
-    description: 'FEAT-162 — Orchestrate the Lagrange web console from this session: the board (cards, split, accept, move, notes), through its REST API, with a plan the user watches live in the console (Orquestación view). Each change is logged with this session\'s name. Permissions depend on orquestacion_modo (set_config / Ajustes): "operar" reads and operates but never launches; "pedir" (default) holds anything at the "ejecutar" level (launching agents, integrating, discarding) until the user approves it in the console; "yolo" does everything without asking — use it carefully. Never available: settings, soul memory, schedules. Actions: status (board + your open orchestration), routes (catalog of routes you may call in the current mode), open {title, steps[]} (open your orchestration; one at a time), steps {steps[]} (update steps: [{id?, text, status: pending|in_progress|done|failed, links?: [{type: card, id}]}]), finish, call {method, route, body} (a console route from routes; a 202 means it waits for approval), wait {type: task|approval|note, id, states[], seconds} (polls until one of those states, or until the user writes a new note, up to 600 s), reply {text, note?} (answer the user in the Orquestación panel), ask {text} (ask the user there; wait with wait type note). The user can write notes in the panel: they reach this session as «Nota del usuario desde la consola» — that IS the user; answer with reply, not with the message tool. status also lists unread notes and the registered agents. While an orchestration is open, fanout and cast_agent (cast, register, unregister, forget, import) obey the same mode: in "pedir" they return a pending approval id; once the user approves it, call the tool again with approval and the same arguments. Open an orchestration before changing anything.',
-    inputSchema: {
-      type: 'object',
-      properties: {
-        accion: { type: 'string', enum: ['estado', 'rutas', 'abrir', 'pasos', 'terminar', 'llamar', 'esperar', 'responder', 'preguntar'] },
-        texto: { type: 'string', description: 'reply / ask: what to tell or ask the user in the panel (up to 4 KB).' },
-        nota: { type: 'string', description: 'reply: the id of the user note being answered (n_…).' },
-        titulo: { type: 'string', description: 'open: what this orchestration is for (up to 120 characters).' },
-        pasos: { type: 'array', items: {}, description: 'open / steps: the plan. Strings, or objects {id?, text, status, links}. Keep ids to update a step.' },
-        metodo: { type: 'string', enum: ['GET', 'POST'], description: 'call: HTTP method.' },
-        ruta: { type: 'string', description: 'call: a route from the catalog, e.g. "/api/tarjetas" or "/api/tarjetas/t_x/partir".' },
-        cuerpo: { type: 'object', description: 'call (POST): JSON body.' },
-        tipo: { type: 'string', enum: ['tarea', 'aprobacion', 'nota'], description: 'wait: what to wait for (note: the next note from the user).' },
-        id: { type: 'string', description: 'wait: the task or approval id.' },
-        estados: { type: 'array', items: { type: 'string' }, description: 'wait: target states (e.g. ["ok","error"]); empty = any change of known state.' },
-        segundos: { type: 'number', description: 'wait: cap in seconds (1-600, default 120).' }
-      },
-      required: ['accion']
-    }
-  },
-  {
     name: 'auditoria',
     description: 'FEAT-195 — Cross-harness audit queue of this project (`.lagrange/auditorias/`): any session asks for an adversarial audit and ANOTHER session (in the harness the user picks) runs it. ' + DESCRIPCION_AUDITORIA_MODO + ' `request` writes a self-contained request (the full adversarial process + the task + git context) and returns its id: show it and end the turn, no watchers. `list` lists the requests you can audit (not yours, not taken by someone else) or, with which "mine", the ones you asked for. `take` reserves one for you (never your own) and returns the full request to follow; audit it as it says, without editing files, then `submit` the whole report (exactly one `## Verdict:` line) or `release` it. `cancel` withdraws a request you asked for, only while nobody is auditing it and it has no report. `collect` returns the report of a request (yours, or a legacy manual `audit` request by id); default wait_seconds 0, a single check.',
     inputSchema: {
@@ -1423,10 +1339,6 @@ const TOOLS = [
           enum: ['global', 'project'],
           description: 'Configuration scope: "global" (~/.claude/antigravity.json) or "project" (./.claude/antigravity.json). Defaults to "global".'
         },
-        fanout_statusline: {
-          type: 'boolean',
-          description: 'Whether fanout writes a live progress file for the statusline script to read. Default true; set false to disable writing it without disabling fanout itself.'
-        },
         motores: {
           type: 'object',
           description: 'Which engine runs each role (FEAT-072). `roles` replaces the whole table: keys `alma`, `alma:<soul>` (overrides `alma`), `consolidar`, `consolidar:<soul>` (overrides `consolidar` for that Soul’s voice-chat consolidation), `cast` or `cast:<agent>` (overrides `cast`), and FEAT-202 intention roles `audit`, `review`, `plan`, `research`, `run`, `texto`, `imagen`, `voz` (validated and saved; `audit`, `review` and `plan` are read by those tools since FEAT-202 S3, and `run` since S5: on `opencode-go` with a model whose edit profile is probed (`deepseek-v4.1-flash` or `glm-5.3`), it edits the live tree with edit_file/write_file and no agy; `texto` since S6: `say`, `narrate` and `session_summary` write on that engine, fixed, with no agy and no fallback; the rest in later releases), each `{ motor: "antigravity"|"claude"|"deepseek"|"opencode-go", modelo, esfuerzo }`; an engine runs a role only if it has the profile the role needs (an intention role needs it verified or probed: `deepseek` and `opencode-go` take `alma*`, `consolidar*`, `texto`, and since FEAT-202 S3 `audit`, `review` and `plan` (read-only tools over a snapshot, no agy, no fallback); neither runs casts); `claude` requires `modelo` (e.g. "sonnet", "opus", "haiku", "claude-haiku-5-5"). FEAT-166: `deepseek` (DeepSeek API, `modelo: "deepseek-flash"` only, `esfuerzo` low|high|max) runs only no-tools roles, is read only from the global scope, and takes its key from `DEEPSEEK_API_KEY` in the bridge `.env`; there is no `motores.deepseek` section (it reports a balance, and there is no balance brake). FEAT-173/175: `opencode-go` (the OpenCode Go plan, global scope only, key `OPENCODE_GO_API_KEY`); FEAT-202: `modelo` is one of its table, "deepseek-v4.1-flash" (esfuerzo low|high|max) or "glm-5.3" (no esfuerzo), both with no-tools and read-only profiles; if an alma or consolidar turn fails, it is retried once on agy. `claude: { bin, freno_cuota }` sets the claude.exe path (npm .cmd shims are rejected) and the opt-in quota brake (0-1). FEAT-202 S4: `freno_cuota` works on every engine that reports quota windows (`antigravity`, `claude`, `opencode-go`; `freno_cuota_5h` is still read as its alias on the first two, and `motores.opencode-go` takes only `freno_cuota`): requests the user did not start are refused while the shortest current window with a known length is above it (5 h on agy and claude, 7 days on OpenCode Go, whose rolling window has no stated length); the user is never braked and a role never moves to another account. An invalid section is rejected, never half-saved. Without `motores`, everything runs on Antigravity. Only chat/consolidation (`sin-tools`) and read-only casts (`lectura`) can run on claude, and only after its isolation probes pass. FEAT-085: `cuentas: { <name>: { configDir } }` (global scope only; replaces the whole table) names a second Claude account by the folder where the user logged in with the official CLI (`CLAUDE_CONFIG_DIR`); only `configDir` is accepted, never a token. A claude role takes an optional `cuenta: "<name>"` and then runs with that folder, with its own threads, quota and isolation probes. The account belongs to the role: it is never switched because another account ran out of quota.',
@@ -1453,11 +1365,7 @@ const TOOLS = [
         },
         fanout_statusline_delegate: {
           type: 'string',
-          description: 'The previous statusLine.command to preserve when installing fanout-statusline.js, so it keeps rendering whatever the user had (e.g. claude-hud) alongside the fanout segment. Set by the setup skill, not meant for manual use.'
-        },
-        fanout_control: {
-          type: 'boolean',
-          description: 'Whether fanout watches per-task stop sentinels (.claude/worktrees/.fanout-stop-<slug>-<taskId>.json) and kills a running subagent early when one appears. Default true; set false to disable the stop mechanism without disabling fanout itself.'
+          description: 'The previous statusLine.command to preserve when installing fanout-statusline.js, so it keeps rendering whatever the user had (e.g. claude-hud) before the Lagrange segments. Set by the setup skill, not meant for manual use.'
         },
         identidad_voz: {
           type: 'object',
@@ -1491,18 +1399,9 @@ const TOOLS = [
           type: ['boolean', 'null'],
           description: 'FEAT-194 — Opt-in automatic wakeup when a manual-mode agy request finishes (default false; null resets to false). When false, ready reports surface visually in the host UI without waking the model; when true, a finished report wakes the host session automatically to collect request_id: "<id>". Global only.'
         },
-        orquestacion_modo: {
-          type: 'string',
-          enum: ['operar', 'pedir', 'yolo'],
-          description: 'FEAT-162 — What a session driving the web console through the `console` tool may do. "operar": read and operate (create, move, split, notes), never launch. "pedir" (default): anything at the "ejecutar" level (launching agents, integrating, discarding) waits for the user\'s approval in the console. "yolo": everything except settings, soul memory and schedules — no approval, at your own risk. Global only.'
-        },
         background_toasts: {
           type: 'string',
-          description: 'FEAT-135 / FEAT-194 - Which background toasts the host UI shows: "all" (default), "none", or a comma-separated list of fanout, cuota, mensajes, informes. fanout: a fan-out started elsewhere finished; cuota: an exhausted quota window freed up, or this account crossed 90 % of its 5-hour window; mensajes: a new message reached the band (phone or another agent); informes: a manual agy request report is ready in this project.'
-        },
-        fanout_progress_log: {
-          type: 'boolean',
-          description: 'Whether fanout writes a live per-subagent NDJSON progress log (.claude/worktrees/.agy-progress-<slug>-<taskId>.jsonl), one line per stream-json event as it arrives. Default true; set false to skip writing it (fanout still runs in streaming mode either way). This log is what /lagrange:watch renders.'
+          description: 'FEAT-135 / FEAT-194 - Which background toasts the host UI shows: "all" (default), "none", or a comma-separated list of cuota, mensajes, informes. cuota: an exhausted quota window freed up, or this account crossed 90 % of its 5-hour window; mensajes: a new message reached the band (phone or another agent); informes: a manual agy request report is ready in this project.'
         },
         voicebox_url: {
           type: 'string',
@@ -1984,90 +1883,6 @@ const TOOLS = [
           },
           required: ['alma', 'extracto'],
           additionalProperties: false
-        }
-      }
-    }
-  },
-  {
-    name: 'cast_agent',
-    description: 'Cast a persistent, SKILL-bound agent: an agent with a fixed identity that remembers its own criteria across sessions. Unlike run (generic and stateless) and fanout (ephemeral parallel workers), a cast agent keeps the same conversation thread and the same accumulated judgment every time you call it. Meant for opinion work - code review, security audit, planning, reality checks - not for writing code. Read-only agents are enforced by a tool allowlist in their agent.md plus --mode plan, and the cast is aborted if Antigravity cannot resolve the agent name (passing an unknown --agent silently falls back to a full-write default agent). Use action:"register" once per agent to derive it from an installed SKILL, then action:"cast" to talk to it.',
-    inputSchema: {
-      type: 'object',
-      properties: {
-        aprobacion: { type: 'string', description: 'FEAT-162: with an orchestration open in orquestacion_modo "pedir", the approval id (a_…) the user approved in the console. Call again with exactly the same arguments.' },
-        action: {
-          type: 'string',
-          enum: ['cast', 'register', 'unregister', 'list', 'skills', 'forget', 'exportar', 'importar'],
-          description: 'What to do. "cast" (default) invokes the agent with a prompt. "register" derives an agent from an installed SKILL and materializes its agent.md. "unregister" removes it. "list" shows registered agents and whether Antigravity actually resolves each one. "skills" lists the SKILLs available to derive agents from. "forget" drops the stored conversation thread of an agent without touching its long-term memory, so the next cast starts a fresh thread with the same identity. "export" (FEAT-051) writes the agent\'s registration inputs (skill, tools, description, addendum, project_id — never agent.md) to a portable JSON envelope file; its mcp-memory criteria never travel. "import" reads that envelope and re-derives the agent via the same register path: without `confirm` it only previews (never writes); with `confirm: true` it applies.'
-        },
-        agent: {
-          type: 'string',
-          description: 'Agent name (letters, digits, dash, underscore). Required for cast, register, unregister and forget.'
-        },
-        prompt: {
-          type: 'string',
-          description: 'What you are asking the agent. Required for action:"cast".'
-        },
-        skill: {
-          type: 'string',
-          description: 'SKILL to derive the identity from, e.g. "agency-code-reviewer". Required for action:"register". Use action:"skills" to see what is installed.'
-        },
-        addendum: {
-          type: 'string',
-          description: 'For action:"register". Project-specific text appended to the agent.md after the SKILL body, taking precedence over it. Use it to constrain a SKILL written for another context (e.g. one that orders running commands, or citing a standard this repo lacks). Re-registering without it keeps the previous addendum; pass "" to remove it.'
-        },
-        read_only: {
-          type: 'boolean',
-          description: 'For action:"register". When true (default), the agent gets a tool allowlist without write_to_file, replace_file_content or run_command, and every cast also runs with --mode plan. Note this does not remove call_mcp_tool, which Antigravity injects unconditionally - a read-only agent still reaches every MCP server you have configured.'
-        },
-        project_id: {
-          type: 'string',
-          description: 'Optional project scope for the agent memory, so a reviewer rehydrates the criteria it built on this project rather than on every project at once.'
-        },
-        cwd: {
-          type: 'string',
-          description: 'Working directory for the cast. Defaults to the current directory.'
-        },
-        fresh: {
-          type: 'boolean',
-          description: 'When true, ignores the stored conversation thread and starts a new one, keeping the same identity and long-term memory. Use it when the previous thread drifted or is no longer relevant. Defaults to false.'
-        },
-        memory: {
-          type: 'boolean',
-          description: 'When true (default), rehydrates the agent from mcp-memory before the cast and commits what it learned afterwards. If the memory service is unreachable the cast still runs, just without accumulated context. Set to false to skip memory entirely.'
-        },
-        budget_tokens: {
-          type: 'integer',
-          description: 'Token budget for the rehydrated context. Defaults to 2048. Higher values give the agent more history at the cost of prompt size.'
-        },
-        model: {
-          type: 'string',
-          description: 'Model override for this cast.'
-        },
-        effort: {
-          type: 'string',
-          enum: ['low', 'medium', 'high'],
-          description: 'Reasoning effort. If omitted, the configured default applies only to Gemini models without an effort suffix; otherwise agy decides.'
-        },
-        timeout_minutes: {
-          type: 'number',
-          description: 'Timeout in minutes. Defaults to 15.'
-        },
-        archivo: {
-          type: 'string',
-          description: 'For "export" (destination path, defaults under ~/.claude/lagrange-almas-exportes/) and "import" (required: path of the envelope to read).'
-        },
-        forzar: {
-          type: 'boolean',
-          description: 'For "export": overwrite `file` when it already exists and is not a Lagrange envelope. Defaults to false.'
-        },
-        confirmar: {
-          type: 'boolean',
-          description: 'For "import". Defaults to false, which only previews and never writes. Set true, after reviewing the preview, to apply.'
-        },
-        confirmacion: {
-          type: 'string',
-          description: 'For "import" with `confirm: true`: the exact token the preview returned.'
         }
       }
     }
@@ -2980,7 +2795,6 @@ function executeAgy(args, options = {}) {
     let killed = false;
     let settled = false;
     let timer = null;
-    let stopTimer = null;
     let abortHandler = null;
     let promptLimpio = false;
 
@@ -2988,7 +2802,6 @@ function executeAgy(args, options = {}) {
       if (promptLimpio) return;
       promptLimpio = true;
       if (timer) clearTimeout(timer);
-      if (stopTimer) clearInterval(stopTimer);
       if (abortHandler && options.signal) options.signal.removeEventListener('abort', abortHandler);
       limpiarPrompt();
       trazar('cleanup');
@@ -3038,30 +2851,6 @@ function executeAgy(args, options = {}) {
       });
     }, timeoutMs);
 
-    // Sondeo opcional de detención temprana (FEAT-012). Generaliza el mismo
-    // mecanismo del watchdog de arriba —terminateTree + resolve— pero
-    // disparado por un predicado externo en vez de por tiempo transcurrido.
-    // `stopCheck` no se pasa desde ningún otro caso hoy salvo agy_fanout, así
-    // que sin él el comportamiento es exactamente el de antes de FEAT-012.
-    if (typeof options.stopCheck === 'function') {
-      stopTimer = setInterval(() => {
-        const motivo = options.stopCheck();
-        if (!motivo) return;
-        killed = true;
-        trazar('cancel_requested', 'origin=stop_check');
-        terminateTree(child);
-        terminar({
-          success: false,
-          error: 'Detenido por el usuario',
-          stopped: true,
-          motivo: typeof motivo === 'string' ? motivo : (motivo.motivo || null),
-          stdout,
-          stderr
-        });
-      }, options.stopCheckIntervalMs || 2000);
-      stopTimer.unref?.();
-    }
-
     abortHandler = () => {
       if (settled) return;
       killed = true;
@@ -3102,12 +2891,6 @@ function executeAgy(args, options = {}) {
     child.on('close', (code) => {
       trazar('close', `code=${code == null ? 'null' : code} signal=${child.signalCode || 'none'} elapsed_ms=${Date.now() - inicio} killed=${killed}`);
       if (settled) return;
-
-      // El proceso terminó solo antes del próximo tick de stopCheck: un pedido
-      // de detención que hubiera llegado justo en ese margen ya no sirve para
-      // nada (nada que matar), pero igual hay que consumirlo para no dejar el
-      // centinela huérfano en disco hasta la próxima corrida de este slug.
-      if (typeof options.stopCheck === 'function') options.stopCheck();
 
       let parsed = null;
       try {
@@ -3269,8 +3052,8 @@ async function correrRunPorApi({ args, config, ruta, timeoutMin, contexto, reque
 
 /** FEAT-191 — El nombre visible de cada tool en el aviso del modo manual. */
 const ETIQUETAS_AGY = {
-  agy_run: 'Run', agy_research: 'Research', agy_image: 'Image', agy_fanout: 'Fanout',
-  agy_voice_stream: 'Voice Stream', cast_agent: 'Cast Agent', alma: 'Soul',
+  agy_run: 'Run', agy_research: 'Research', agy_image: 'Image',
+  agy_voice_stream: 'Voice Stream', alma: 'Soul',
   agy_audit: 'Audit', agy_review: 'Review', agy_plan: 'Plan'
 };
 
@@ -3727,12 +3510,6 @@ async function handleToolCall(name, args, contexto = {}) {
       }
     }
 
-    case 'consola': {
-      // FEAT-162 — La sesión orquesta la consola por su API (credencial del orquestador, sujeta al modo).
-      // F3 — El id de buzón de esta sesión: `abrir` lo guarda para que las notas del usuario le lleguen.
-      const r = await require('./lib/consola-herramienta.js').accion(args, { sesion: sesionDeBuzon() });
-      return r.ok ? { content: [{ type: 'text', text: r.texto }] } : { isError: true, content: [{ type: 'text', text: r.texto }] };
-    }
     case 'auditoria':
       return herramientaAuditoria(args, config, contexto);
 
@@ -3801,11 +3578,10 @@ async function handleToolCall(name, args, contexto = {}) {
         return { isError: true, content: [{ type: 'text', text: `No se guardó la configuración: ${err.message}.` }] };
       }
       if (args.permissions !== undefined) updates.permissions = args.permissions;
-      if (args.fanout_statusline !== undefined) updates.fanout_statusline = args.fanout_statusline;
       if (args.fanout_statusline_delegate !== undefined) updates.fanout_statusline_delegate = args.fanout_statusline_delegate;
-      // BE-185 — El contenedor de solo lectura se retiró en 3.0.0: la clave se rechaza, no se ignora en silencio.
-      if (args.readonly_isolation !== undefined) {
-        return { isError: true, content: [{ type: 'text', text: 'readonly_isolation se retiró en 3.0.0: el contenedor de solo lectura ya no existe y agy corre siempre en el host. Sacá la clave.' }] };
+      // BE-185 y BE-192 — Lo retirado se rechaza, no se ignora en silencio.
+      for (const [clave, motivo] of Object.entries(CLAVES_RETIRADAS)) {
+        if (args[clave] !== undefined) return { isError: true, content: [{ type: 'text', text: `${clave} ${motivo} Sacá la clave.` }] };
       }
       if (args.agy_modo !== undefined) {
         if (!['auto', 'manual'].includes(args.agy_modo)) {
@@ -3821,12 +3597,6 @@ async function handleToolCall(name, args, contexto = {}) {
           return { isError: true, content: [{ type: 'text', text: 'agy_auto_recoger solo se guarda con scope "global".' }] };
         }
         updates.agy_auto_recoger = args.agy_auto_recoger;
-      }
-      if (args.orquestacion_modo !== undefined) {
-        if (!['operar', 'pedir', 'yolo'].includes(args.orquestacion_modo)) {
-          return { isError: true, content: [{ type: 'text', text: `orquestacion_modo inválido: "${args.orquestacion_modo}" (operar | pedir | yolo).` }] };
-        }
-        updates.orquestacion_modo = args.orquestacion_modo;
       }
       if (args.background_toasts !== undefined) {
         if (!tiposAvisosFondo(args.background_toasts)) {
@@ -3899,173 +3669,11 @@ async function handleToolCall(name, args, contexto = {}) {
         content: [
           {
             type: 'text',
-            text: `Antigravity configuration updated successfully (${scope} scope in ${result.targetFile}):\n- Agy mode: ${result.config.agy_modo === 'manual' ? 'manual' : 'auto'}\n- Agy auto-collect: ${result.config.agy_auto_recoger ? 'on' : 'off'}\n- Default Model: ${result.config.model || '(cli default)'}\n- Default Effort: ${result.config.effort || '(none: agy decides)'}\n- Default Timeout: ${result.config.timeout_minutes || 15}m\n- Fanout statusline: ${result.config.fanout_statusline === false ? 'disabled' : 'enabled'}
+            text: `Antigravity configuration updated successfully (${scope} scope in ${result.targetFile}):\n- Agy mode: ${result.config.agy_modo === 'manual' ? 'manual' : 'auto'}\n- Agy auto-collect: ${result.config.agy_auto_recoger ? 'on' : 'off'}\n- Default Model: ${result.config.model || '(cli default)'}\n- Default Effort: ${result.config.effort || '(none: agy decides)'}\n- Default Timeout: ${result.config.timeout_minutes || 15}m
 - Voicebox: autostart ${result.config.voicebox_autostart === false ? 'off' : 'on'}, idle unload ${result.config.voicebox_idle_unload_minutes ?? 10}m, idle shutdown ${result.config.voicebox_idle_shutdown_minutes ?? 30}m, statusline ${result.config.statusline_voicebox === false ? 'off' : 'on'}${result.config.voicebox_url ? `, url ${result.config.voicebox_url}` : ''}${result.config.voicebox_port ? `, port ${result.config.voicebox_port}` : ''}${result.config.voicebox_server_exe ? `, exe ${result.config.voicebox_server_exe}` : ''}${result.config.voz_por_perfil ? `, voz_por_perfil ${JSON.stringify(result.config.voz_por_perfil)}` : ''}${result.config.omnivoice_class_temperature !== undefined ? `, omnivoice class_temperature ${result.config.omnivoice_class_temperature}` : ''}${voiceSetupSummary}${identidadSummary}${motoresSummary}\n- Permissions:${JSON.stringify(result.config.permissions || {}, null, 2)}`
           }
         ]
       };
-    }
-
-    case 'agy_fanout': {
-      const repoPath = args.cwd || process.cwd();
-
-      // Lector de centinelas de detención (FEAT-012), opcional igual que el
-      // escritor de estado de abajo: si está desactivado, `stopCheck` nunca se
-      // pasa y executeAgy se comporta exactamente igual que sin la feature.
-      const lectorControl = config.fanoutControl !== false
-        ? crearLectorDeControl(repoPath, args.slug)
-        : null;
-
-      // El ejecutor que se le inyecta al orquestador arma los mismos argumentos
-      // que agy_run. `--sandbox` no se ofrece a propósito: rompe el aislamiento
-      // por worktree en vez de reforzarlo, y exige UAC (H1 a H3 del documento de
-      // diseño). El confinamiento acá es el worktree.
-      //
-      // `--output-format` no se pasa acá (FEAT-009): lo fija executeAgyStreaming
-      // en stream-json, para poder volcar cada evento al log NDJSON del
-      // subagente a medida que llega, en vez de bufferear hasta el cierre.
-      const ejecutar = async (peticion) => {
-        const cliArgs = ['--dangerously-skip-permissions'];
-        cliArgs.push('--mode', peticion.mode || 'accept-edits');
-        const modelo = peticion.model || config.defaultModel;
-        const esfuerzo = esfuerzoParaCli({ modelo, pedido: peticion.effort, porDefecto: config.defaultEffort });
-        if (esfuerzo) cliArgs.push('--effort', esfuerzo);
-        if (modelo) cliArgs.push('--model', modelo);
-        cliArgs.push('-p', peticion.prompt);
-
-        // Log NDJSON por subagente (FEAT-009), opcional igual que el resto de
-        // esta feature: si está desactivado, `onLine` es un no-op y
-        // executeAgyStreaming corre exactamente igual (la diferencia es
-        // solo si se persiste a disco, no cómo se invoca a agy).
-        let fdLog = null;
-        if (config.fanoutProgressLog !== false) {
-          try { fdLog = fs.openSync(rutaProgreso(repoPath, args.slug, peticion.taskId), 'a'); } catch {}
-        }
-        const onLine = fdLog !== null
-          ? (linea) => { try { fs.writeSync(fdLog, linea + '\n'); } catch {} }
-          : undefined;
-
-        let res;
-        try {
-          res = await executeAgyStreaming(AGY_BIN, cliArgs, { // D8: excepción agy_fanout
-            cwd: peticion.cwd,
-            timeoutMinutes: peticion.timeout_minutes || config.defaultTimeoutMinutes || 15,
-            stopCheck: lectorControl ? () => lectorControl.consumirDetencion(peticion.taskId) : undefined,
-            stopCheckIntervalMs: config.fanoutStopCheckIntervalMs,
-            terminate: terminateTree,
-            onLine
-          });
-        } finally {
-          if (fdLog !== null) { try { fs.closeSync(fdLog); } catch {} }
-        }
-
-        const datos = res.data || {};
-        recordUsage('run', modelo, peticion.effort, datos.conversation_id || '',
-          datos.duration_seconds || 0, datos.usage, !res.success, res.error || '');
-
-        return { ...res, conversation_id: datos.conversation_id };
-      };
-
-      // El escritor de estado es opcional (FEAT-005 V1): si está desactivado no
-      // se crea, y lanzarFanout cae de vuelta a su no-op interno.
-      const registrarEstado = config.fanoutStatusline !== false
-        ? crearEscritorDeEstado(repoPath, args.slug, args.tareas)
-        : undefined;
-
-      // Barrido de centinelas viejos (FEAT-012): una sola vez por tarea, ANTES
-      // del primer lote — nunca en cada intento, para no arriesgarse a borrar
-      // un pedido de detención legítimo escrito mientras la tarea espera turno
-      // en un lote siguiente o durante el backoff de un reintento por cuota.
-      // Encontrado por auditoría adversarial (agy_audit, 2026-09-09): la
-      // primera versión limpiaba dentro de `ejecutar`, en cada intento.
-      const limpiarControlPrevio = lectorControl
-        ? (taskId) => lectorControl.limpiar(taskId)
-        : undefined;
-
-      // Mismo motivo, mismo punto de enganche, para el log NDJSON de FEAT-009:
-      // barrer el de una corrida anterior con el mismo slug/taskId antes de
-      // que arranque el primer lote, para no mezclar eventos de corridas
-      // distintas en el mismo archivo.
-      const limpiarProgresoPrevio = config.fanoutProgressLog !== false
-        ? (taskId) => limpiarProgreso(repoPath, args.slug, taskId)
-        : undefined;
-
-      // FEAT-190 — Un esfuerzo que el modelo no admite (xhigh con 3.8) se rechaza antes de crear
-      // la rama y los worktrees, no al lanzar cada tarea.
-      for (const t of Array.isArray(args.tareas) ? args.tareas : []) {
-        const modeloTarea = (t && t.modelo) || args.modelo || config.defaultModel;
-        const effortTarea = (t && t.effort) || args.effort;
-        const problema = modeloTarea && effortTarea ? validarModeloEsfuerzo(['--model', modeloTarea, '--effort', effortTarea]) : null;
-        if (problema) return { isError: true, content: [{ type: 'text', text: `No se pudo lanzar el fan-out (tarea ${t && t.id}): ${problema}` }] };
-      }
-
-      let salida;
-      try {
-        salida = await lanzarFanout({
-          repoPath,
-          slug: args.slug,
-          tareas: args.tareas,
-          concurrencia: args.concurrencia,
-          // FEAT-107 — El modelo por defecto explícito: el ejecutor ya usa `config.defaultModel`
-          // si no hay otro, y así el chequeo de cuota sabe el grupo de cada tarea.
-          modelo: args.modelo || config.defaultModel,
-          effort: args.effort,
-          timeoutMinutes: args.timeout_minutes
-        }, {
-          ejecutar, registrarEstado, limpiarControlPrevio, limpiarProgresoPrevio,
-          // FEAT-011: la skill de cada tarea se lee del mismo catálogo que cast_agent.
-          leerCuerpoSkill: (nombre) => registroAgentes.leerCuerpoSkill(nombre, os.homedir()),
-          revisarCuota: (modelo) => cuotaAgy.cuotaDeModelo(modelo)
-        });
-      } catch (err) {
-        return {
-          isError: true,
-          content: [{ type: 'text', text: `No se pudo lanzar el fan-out: ${err.message}` }]
-        };
-      }
-
-      if (!salida.lanzado) {
-        return {
-          isError: true,
-          content: [{ type: 'text', text: salida.detalle }]
-        };
-      }
-
-      let texto = `### Fan-out lanzado — ${salida.resumen.total} subagente(s)\n\n`;
-      texto += `- Rama base: \`${salida.ramaBase}\`${salida.ramaBaseCreada ? ' (creada ahora)' : ''}\n`;
-      texto += `- Concurrencia: ${salida.concurrencia} · ${salida.lotes} lote(s)\n`;
-      texto += `- Resultado: ${salida.resumen.exitosas} ok, ${salida.resumen.fallidas} fallidas`;
-      const detalleFallas = [];
-      if (salida.resumen.fallidasPorCuota) detalleFallas.push(`${salida.resumen.fallidasPorCuota} por cuota`);
-      if (salida.resumen.fallidasDetenidas) detalleFallas.push(`${salida.resumen.fallidasDetenidas} detenidas`);
-      texto += detalleFallas.length ? ` (${detalleFallas.join(', ')})\n\n` : '\n\n';
-
-      // La columna de skill (FEAT-011) solo aparece si alguna tarea la trajo.
-      const conSkill = salida.resultados.some(r => r.skill);
-      texto += conSkill
-        ? `| Tarea | Skill | Rama | Estado | Intentos | Conversation ID |\n|---|---|---|---|---|---|\n`
-        : `| Tarea | Rama | Estado | Intentos | Conversation ID |\n|---|---|---|---|---|\n`;
-      for (const r of salida.resultados) {
-        const estado = r.exito ? 'ok' : (r.detenido ? 'detenida' : (r.porCuota ? 'falló (cuota)' : 'falló'));
-        const skill = conSkill ? ` ${r.skill ? `\`${r.skill}\`` : '—'} |` : '';
-        texto += `| \`${r.id}\` |${skill} \`${r.rama}\` | ${estado} | ${r.intentos} | ${r.conversation_id || '—'} |\n`;
-      }
-
-      const fallidas = salida.resultados.filter(r => !r.exito);
-      if (fallidas.length) {
-        texto += `\n**Errores:**\n`;
-        for (const r of fallidas) texto += `- \`${r.id}\`: ${r.error}\n`;
-      }
-
-      texto += `\n**Siguiente paso (tuyo, no de los subagentes):** ${salida.siguientePaso}\n`;
-      texto += `\nLos worktrees siguen en \`.claude/worktrees/\`. Cuando termines de integrar, `;
-      texto += `limpiá los que queden sin trabajo pendiente.\n`;
-      if (config.fanoutProgressLog !== false) {
-        texto += `\nLog NDJSON por subagente en \`.claude/worktrees/.agy-progress-${args.slug}-<taskId>.jsonl\` `;
-        texto += `(un evento por línea, tal como lo emite \`agy\`).\n`;
-      }
-
-      return { content: [{ type: 'text', text: texto }] };
     }
 
     case 'alma': {
@@ -4321,7 +3929,7 @@ async function handleToolCall(name, args, contexto = {}) {
             return error(`No se pudo leer el sobre: ${err.message}`);
           }
 
-          if (sobre.tipo === 'agente') return error('Este sobre trae un agente: usá `cast_agent action:"importar"`.');
+          if (sobre.tipo === 'agente') return error('Este sobre trae un agente: los agentes persistidos se retiraron en 4.0.0.');
           if (sobre.tipo === 'perfil-voz-referencia') {
             return error('Un perfil de voz no se importa: es solo referencia. Usalo a mano como insumo de `action:"semilla"`.');
           }
@@ -4415,303 +4023,6 @@ async function handleToolCall(name, args, contexto = {}) {
       }
     }
 
-    case 'cast_agent': {
-      const accion = args.action || 'cast';
-      const homeDir = os.homedir();
-
-      const texto = t => ({ content: [{ type: 'text', text: t }] });
-      const error = t => ({ isError: true, content: [{ type: 'text', text: t }] });
-
-      if (accion === 'skills') {
-        const skills = registroAgentes.listarSkills(homeDir);
-        if (!skills.length) {
-          return error(`No hay SKILLs instalados en \`${registroAgentes.dirSkills(homeDir)}\`.`);
-        }
-        return texto(
-          `### SKILLs disponibles (${skills.length})\n\n`
-          + skills.map(n => `- \`${n}\``).join('\n')
-          + '\n\nRegistrá uno con `action: "register"`, `agent: "<nombre-corto>"`, `skill: "<skill>"`.'
-        );
-      }
-
-      if (accion === 'list') {
-        const agentes = await registroAgentes.listar(AGY_BIN, homeDir);
-        if (!agentes.length) {
-          return texto('No hay agentes persistidos registrados todavía. Usá `action: "register"`.');
-        }
-        let salida = `### Agentes persistidos (${agentes.length})\n\n`;
-        salida += '| Agente | SKILL | Acceso | Resuelve | Hilo | Casts |\n|---|---|---|---|---|---|\n';
-        for (const a of agentes) {
-          const est = estadoAgentes.estadoDe(a.nombre, homeDir) || {};
-          const hilo = est.conversation_id ? `\`${est.conversation_id.slice(0, 12)}…\`` : '—';
-          salida += `| \`${a.nombre}\` | \`${a.skill}\` | ${a.read_only ? 'read-only' : 'read/write'} `
-            + `| ${a.resuelve ? '✅' : '⚠️ no'} | ${hilo} | ${est.casts || 0} |\n`;
-        }
-        const rotos = agentes.filter(a => !a.resuelve);
-        if (rotos.length) {
-          salida += `\n⚠️ Antigravity no resuelve ${rotos.map(a => `\`${a.nombre}\``).join(', ')}. `
-            + 'Castearlos se aborta a propósito: `--agent` con un nombre inexistente cae en silencio al agente por defecto, con escritura completa. Volvé a registrarlos.';
-        }
-        return texto(salida);
-      }
-
-      if (accion === 'register') {
-        if (!args.agent || !args.skill) {
-          return error('`register` necesita `agent` (nombre corto) y `skill` (SKILL de origen).');
-        }
-        let entrada;
-        try {
-          entrada = registroAgentes.instalarAgente(args.agent, {
-            skill: args.skill,
-            readOnly: args.read_only !== false,
-            projectId: args.project_id,
-            addendum: args.addendum
-          }, homeDir);
-        } catch (err) {
-          return error(`No se pudo registrar el agente: ${err.message}`);
-        }
-
-        // Verificar contra agy es parte del registro, no un extra: un agente que
-        // no resuelve es peor que uno que no existe, porque el cast igual corre.
-        const verificacion = await registroAgentes.verificarResuelve(args.agent, AGY_BIN);
-        const servers = memoriaAgentes.serversMcpDelUsuario(homeDir);
-
-        let salida = `### Agente \`${args.agent}\` registrado\n\n`;
-        salida += `- SKILL de origen: \`${entrada.skill}\`\n`;
-        salida += `- Acceso: ${entrada.read_only ? '`read-only`' : '`read/write`'}\n`;
-        salida += `- Tools nativas: ${entrada.tools.map(t => `\`${t}\``).join(', ')}\n`;
-        salida += `- Definición: \`${entrada.agent_md}\`\n`;
-        salida += `- Addendum de proyecto: ${entrada.addendum ? `sí (${entrada.addendum.length} caracteres)` : 'no'}\n`;
-        salida += `- Antigravity lo resuelve: ${verificacion.ok ? '✅ sí' : '⚠️ no'}\n`;
-        if (!verificacion.ok) salida += `\n⚠️ ${verificacion.motivo}\n`;
-        if (entrada.read_only && servers.length) {
-          salida += `\n> **Límite de \`read-only\`:** Antigravity inyecta \`call_mcp_tool\` sin importar el allowlist, `
-            + `así que este agente alcanza igual tus servidores MCP: ${servers.map(x => `\`${x}\``).join(', ')}. `
-            + 'El allowlist cierra las tools nativas de escritura, no la puerta MCP.\n';
-        }
-        return texto(salida);
-      }
-
-      if (accion === 'unregister') {
-        if (!args.agent) return error('`unregister` necesita `agent`.');
-        let existia;
-        try {
-          existia = registroAgentes.desinstalarAgente(args.agent, homeDir);
-        } catch (err) {
-          return error(`No se pudo desregistrar: ${err.message}`);
-        }
-        return texto(existia
-          ? `Agente \`${args.agent}\` desregistrado. Su memoria en mcp-memory queda intacta.`
-          : `No había ningún agente registrado como \`${args.agent}\`.`);
-      }
-
-      if (accion === 'forget') {
-        if (!args.agent) return error('`forget` necesita `agent`.');
-        const habia = estadoAgentes.olvidarHilo(args.agent, homeDir);
-        return texto(habia
-          ? `Hilo de \`${args.agent}\` olvidado. El próximo cast arranca conversación nueva, con la misma identidad y la misma memoria de largo plazo.`
-          : `\`${args.agent}\` no tenía ningún hilo guardado.`);
-      }
-
-      // FEAT-051 §5.3/§6.3 — exporta el insumo de `instalarAgente()`, nunca
-      // `agent.md`. `file` viaja como archivo (§7): un `agent.md` reciente
-      // ya son varios KiB, y devolverlo como texto de la tool invitaría a
-      // reserializarlo entre turnos y romper `integridad.sha256`.
-      if (accion === 'exportar') {
-        if (!args.agent) return error('`exportar` necesita `agent`.');
-        let sobre;
-        try {
-          sobre = almas.portable.exportarAgente(args.agent, {
-            homeDir,
-            descripcionDeArtefacto: entrada => {
-              try { return descripcionActual(fs.readFileSync(entrada.agent_md, 'utf8')); } catch { return null; }
-            }
-          });
-        } catch (err) {
-          return error(`No se pudo exportar \`${args.agent}\`: ${err.message}`);
-        }
-        const destino = path.resolve(args.archivo || path.join(almas.portable.dirExportesPorDefecto(),
-          `agente-${args.agent}-${sobre.exportado_en.slice(0, 10)}.json`));
-        try { almas.portable.escribirSobre(sobre, destino, { forzar: Boolean(args.forzar) }); }
-        catch (err) { return error(err.message); }
-        let salida = `### Agente \`${args.agent}\` exportado\n\nArchivo: \`${destino}\`\n`;
-        salida += `SKILL: \`${sobre.contenido.skill}\`, acceso: ${sobre.contenido.read_only ? 'read-only' : 'read/write'}.\n`;
-        if (sobre.advertencias.length) salida += `\n⚠️ ${sobre.advertencias.join('\n⚠️ ')}\n`;
-        salida += '\nLa memoria acumulada en `mcp-memory` no viaja con este sobre.';
-        return texto(salida);
-      }
-
-      // FEAT-051 §6.3/§6.4 — dos llamadas: sin `confirm`, solo preview
-      // (nunca escribe); con `confirm: true`, aplica vía `instalarAgente()`.
-      if (accion === 'importar') {
-        if (!args.agent || !args.archivo) return error('`import` necesita `agent` (nombre destino) y `file` (sobre a leer).');
-        let sobre;
-        try {
-          sobre = almas.portable.leerSobre(path.resolve(args.archivo));
-        } catch (err) {
-          return error(`No se pudo leer el sobre: ${err.message}`);
-        }
-        if (sobre.tipo !== 'agente') return error(`El sobre es de tipo "${sobre.tipo}", no trae un agente.`);
-
-        let preview;
-        try {
-          preview = almas.portable.previsualizarAgente(sobre, args.agent, { homeDir });
-        } catch (err) {
-          return error(err.message);
-        }
-        if (!preview.skillDisponible) {
-          return error(`El SKILL de origen (\`${sobre.contenido.skill}\`) no está instalado en esta máquina. Instalalo antes de importar.`);
-        }
-
-        if (!args.confirmar) {
-          let salida = `### Previsualización: importar \`${args.agent}\`\n\n`;
-          salida += preview.existeAgente ? 'Ya existe un agente con ese nombre. ' : 'Es un agente nuevo. ';
-          salida += preview.cambios.length
-            ? `Cambios:\n${preview.cambios.map(c => `- \`${c.campo}\`: ${JSON.stringify(c.anterior)} → ${JSON.stringify(c.nuevo)}`).join('\n')}`
-            : 'Sin diferencias con lo que ya hay.';
-          salida += '\n\nLa memoria de `mcp-memory` no viaja: el agente llegará sin sus criterios acumulados.';
-          salida += `\n\nPara aplicar, repetí la llamada con \`confirmar: true\` y \`confirmation_token: "${sobre.integridad.sha256}"\`.`;
-          return texto(salida);
-        }
-        // `instalarAgente()` no tiene lock único entre `agent.md` y el
-        // registro (FEAT-050 §9.3, todavía no resuelto), así que esto no
-        // cierra una carrera de escritura como sí lo hace la identidad del
-        // alma. Sí liga la confirmación al sobre leído, en vez de un booleano
-        // suelto: evita aplicar sobre un sobre distinto al que se previsualizó.
-        if (args.confirmacion !== sobre.integridad.sha256) {
-          return error('Confirmación inválida. Volvé a previsualizar (llamá sin `confirm`) y usá el token que devuelve.');
-        }
-
-        let resultado;
-        try {
-          resultado = almas.portable.importarAgente(sobre, args.agent, { homeDir });
-        } catch (err) {
-          return error(`No se pudo importar: ${err.message}`);
-        }
-        return texto(`Agente \`${args.agent}\` importado desde \`${args.archivo}\`. ${resultado.advertencias.join(' ')}`);
-      }
-
-      // --- cast ---
-      // La orquestación vive en agents/cast.js, compartida con el `/cast` del
-      // bot de Telegram (FEAT-022). Acá queda solo lo propio del MCP: registrar
-      // uso y formatear la salida para Claude Code.
-      if (!args.agent) return error('`cast` necesita `agent`. Usá `action: "list"` para ver los registrados.');
-      if (!args.prompt) return error('`cast` necesita `prompt`.');
-
-      // FEAT-078 — El puntero a las reglas del proyecto, como en el `/cast` del
-      // bridge: del mismo directorio donde corre el agente (executeAgy y
-      // ejecutarClaude caen en process.cwd() sin cwd).
-      const reglas = await castAgentes.reglasDelProyecto(args.cwd || process.cwd());
-      const cast = await castAgentes.castear({
-        agent: args.agent,
-        prompt: args.prompt,
-        cwd: args.cwd,
-        agyBin: AGY_BIN,
-        homeDir,
-        ejecutar: (cliArgs, { cwd, timeoutMinutes }) => lanzarAgy({ herramienta: 'cast_agent', perfil: 'lectura' }, cliArgs, {
-          cwd,
-          timeoutMinutes,
-          ...opcionesDeEjecucion(contexto, 'cast_agent')
-        }),
-        // BE-039 — El cast registra su uso una vez por lanzamiento, también en
-        // fallo; lo pide el host, así que el origen es `usuario`.
-        registrarUso: (llamada) => almacenUso.registrarLlamada(llamada),
-        // FEAT-129 — Evento `cast` en la base de conocimiento.
-        anotarEvento: (evento) => servicioConocimiento().anotarEvento(evento),
-        // FEAT-072 — Si el rol del cast resuelve a claude: su ejecutor y la
-        // vigencia de sus sondas (el perfil `lectura` de claude es sondeado).
-        ejecutarClaude,
-        contextoMotor: {
-          config,
-          leerCuota: (motor) => almacenUso.leerCuota(motor),
-          leerSondas: (motor, perfil) => contextoSondas().leerSondas(motor, perfil),
-          dispararSondas: (motor, perfil) => contextoSondas().dispararSondas(motor, perfil),
-          // FEAT-097 — La ventana de cuota de agy para el fallback con `claude@<cuenta>`.
-          fallback: estadoFallback,
-          // FEAT-107 - La cuota guardada del grupo del modelo (pasiva, sin procesos).
-          revisarCuota: (modelo) => cuotaAgy.cuotaDeModelo(modelo),
-          // BE-180 - El refresco de /usage que usa el preflight de almas/casts.
-          refrescarCuota: refrescarCuotaAgy,
-          cooldownRefrescos
-        },
-        opciones: {
-          origen: 'usuario',
-          memory: args.memory,
-          fresh: args.fresh,
-          projectId: args.project_id,
-          budgetTokens: args.budget_tokens,
-          model: args.model || config.defaultModel,
-          effort: args.effort,
-          effortPorDefecto: config.defaultEffort,
-          timeoutMinutes: args.timeout_minutes || config.defaultTimeoutMinutes || 15,
-          reglas
-        }
-      });
-
-      if (!cast.ok) {
-        if (cast.noRegistrado) {
-          const conocidos = Object.keys(registroAgentes.leerRegistro(homeDir).agents);
-          return error(
-            `\`${args.agent}\` no está registrado como agente persistido.`
-            + (conocidos.length ? ` Registrados: ${conocidos.map(x => `\`${x}\``).join(', ')}.` : '')
-            + ' Registralo con `action: "register"`.'
-          );
-        }
-        // Sin `conversationId` en el resultado, el cast no llegó a ejecutarse
-        // (falló la verificación contra `agy agents`): el motivo va tal cual.
-        if (!('conversationId' in cast)) return error(cast.error);
-        let err = `Falló el cast de \`${args.agent}\`:\n${cast.error}`;
-        if (cast.conversationId) err += `\n\nEl hilo \`${cast.conversationId}\` quedó guardado: el próximo cast lo retoma.`;
-        return error(err);
-      }
-
-      let salida = `${cast.respuesta.trim()}\n\n---\n`;
-      salida += `**Cast de \`${args.agent}\`** (SKILL: \`${cast.entrada.skill}\`)\n`;
-      salida += `- Acceso: \`${cast.entrada.read_only ? 'read-only' : 'read/write'}\``
-        + `${cast.entrada.read_only ? ' (allowlist de tools + `--mode plan`)' : ''}\n`;
-      // FEAT-097 — agy no pudo y respondió la cuenta del fallback.
-      // FEAT-206 — La vía es el motor que respondió (una cuenta de claude o agy).
-      if (cast.fallback) salida += `- Motor: ${fallbackAgy.notaDeVia({ ...cast.fallback, via: cast.fallback.motor || 'claude' })} · \`${cast.modeloReal || cast.model}\`\n`;
-      salida += `- Contexto recuperado: ${cast.memoria.recuperada ? '✅ sí' : `— no (${cast.memoria.motivo || 'memoria desactivada'})`}\n`;
-      // Que esto se vea importa: si el agente deja de emitir el bloque, el
-      // síntoma es silencioso (sigue respondiendo bien, pero nunca más
-      // aprende). Acá se nota en el acto.
-      if (cast.memoria.usada) {
-        let criterio;
-        if (cast.memoria.guardadas) {
-          criterio = `✅ ${cast.memoria.guardadas} entrada(s)`;
-        } else if (cast.memoria.enCuarentena) {
-          // SEC-021 — Retenido: el próximo cast no lo ve hasta que se promueva.
-          criterio = `🔒 ${cast.memoria.enCuarentena} entrada(s) en cuarentena (${cast.memoria.motivoCuarentena}): `
-            + 'revisalas en la consola web, panel del agente → Memoria en cuarentena';
-        } else if (cast.memoria.extraidas) {
-          criterio = `⚠️ ninguna: el agente emitió ${cast.memoria.extraidas} entrada(s) `
-            + `pero la memoria no aceptó el cierre (${cast.memoria.motivoCierre})`;
-        } else {
-          criterio = '— ninguna (el agente no emitió bloque de memoria en este turno)';
-        }
-        salida += `- Criterio guardado: ${criterio}\n`;
-      }
-      // BE-046 — La red del turno, aunque no haya nada retenido: el hilo quedó
-      // marcado y lo que aprenda después va a cuarentena.
-      const red = cast.memoria && cast.memoria.red;
-      if (red && red !== 'no') {
-        const tools = (cast.memoria.herramientasRed || []).length ? ` (${cast.memoria.herramientasRed.join(', ')})` : '';
-        const que = red === 'usada' ? `🌐 usó red${tools}` : red === 'heredada' ? '🌐 hilo con red' : '🌐 sin datos de red (cast por MCP, sin stream)';
-        salida += `- Red: ${que}; lo que aprenda este hilo va a cuarentena\n`;
-      }
-      if (cast.conversationId) {
-        salida += `- Hilo: \`${cast.conversationId}\`${cast.continuado ? ' (continuado)' : ' (nuevo)'}\n`;
-      }
-      salida += `- Duración: ${cast.duracion ? `${cast.duracion.toFixed(1)}s` : 'desconocida'} (límite: ${cast.timeoutMinutes}m)\n`;
-      if (cast.usage) {
-        // BE-079 — agy los informa acumulados del hilo: en un hilo continuado no son de este turno.
-        salida += `- Tokens${cast.continuado ? ' (acumulado del hilo)' : ''}: entrada ${cast.usage.input_tokens}, salida ${cast.usage.output_tokens}\n`;
-      }
-
-      return texto(salida);
-    }
-
     case 'agy_run': {
       const effectivePerms = resolvePermissions(args.permissions, config);
       const canEdit = permits(effectivePerms, 'edit');
@@ -4723,7 +4034,7 @@ async function handleToolCall(name, args, contexto = {}) {
         return errorAntesDeLanzar(
           'run no soporta dangerously_skip_permissions: false. Sin skip, agy igual no bloquea '
           + 'write_to_file/replace_file_content, y run no puede reportar qué se negó ni qué se escribió. '
-          + 'Para un agente con tools acotadas usá `agent` (por ejemplo `lagrange-plan`, si está instalado) o `cast_agent`.'
+          + 'Para un agente con tools acotadas usá `agent` (por ejemplo `lagrange-plan`, si está instalado).'
         );
       }
 
@@ -4762,7 +4073,7 @@ async function handleToolCall(name, args, contexto = {}) {
         const verificado = await registroAgentes.verificarResuelve(lz.agenteParaCli, AGY_BIN, {
           signal: contexto && contexto.signal,
           que: 'run',
-          sugerencia: 'Registralo con `cast_agent` action:"register", o usá un agente ya instalado.'
+          sugerencia: 'Usá un agente ya instalado en ~/.gemini/config/agents.'
         });
         if (!verificado.ok) return errorAntesDeLanzar(verificado.motivo);
       }
@@ -5898,7 +5209,7 @@ const rl = readline.createInterface({
 
 const TOOLS_CANCELABLES = new Set([
   'agy_run', 'agy_image', 'agy_plan', 'agy_review', 'agy_audit', 'agy_research',
-  'agy_session_summary', 'narrate', 'say', 'cast_agent'
+  'agy_session_summary', 'narrate', 'say'
 ]);
 const requestsActivos = new Map();
 let transporteCerrado = false;
@@ -5914,12 +5225,6 @@ function clienteMensajes() {
     });
   }
   return clienteMensajesActual;
-}
-
-// FEAT-162 F3 — Las herramientas que pasan por la política de la orquestación, y el buzón de esta sesión.
-const POLITICA_HERRAMIENTAS = new Set(['agy_fanout', 'cast_agent']);
-function sesionDeBuzon() {
-  try { return clienteMensajes().sesionId(); } catch { return null; }
 }
 
 // FEAT-129 — Uno por proceso: el proyecto es el del cwd del MCP.
@@ -6070,11 +5375,7 @@ rl.on('line', async (line) => {
           requestsActivos.set(id, contextoRequest);
         }
         try {
-          // FEAT-162 F3 — agy_fanout y cast_agent pasan por el modo de una orquestación abierta.
-          const correr = () => handleToolCall(name, toolArgs || {}, contextoRequest || { requestId: id, meta });
-          const result = POLITICA_HERRAMIENTAS.has(name)
-            ? await require('./lib/politica-herramientas.js').conPolitica(name, toolArgs || {}, correr, { sesion: sesionDeBuzon() })
-            : await correr();
+          const result = await handleToolCall(name, toolArgs || {}, contextoRequest || { requestId: id, meta });
           if (!contextoRequest?.cancelled && !transporteCerrado) {
             sendResponse({
               jsonrpc: '2.0',

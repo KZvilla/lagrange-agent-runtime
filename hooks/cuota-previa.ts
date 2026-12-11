@@ -1,5 +1,5 @@
 /**
- * FEAT-111 — Antes de lanzar agy (`agy_run`, `agy_fanout`; BE-185: `agy_lote` se retiró en 3.0.0)
+ * FEAT-111 — Antes de lanzar agy (`agy_run`)
  * con la cuota guardada de su grupo por debajo del 20 %, preguntar «Seguir /
  * Cancelar». Sin `$`: qué llamadas mira, sus modelos, el restante y el texto.
  *
@@ -19,7 +19,7 @@ export const VIGENCIA_MS = 30 * 60 * 1000
 
 // Solo las que lanzan trabajo con edición; plan/review/audit/research quedan fuera.
 // FEAT-197 — Nombres públicos, y solo de los servidores de Lagrange (r1 F10).
-const TOOL = /^mcp__(?:plugin_lagrange_lagrange|lagrange|lagrange-dev)__(run|fanout)$/
+const TOOL = /^mcp__(?:plugin_lagrange_lagrange|lagrange|lagrange-dev)__(run)$/
 
 export function grupoDe(modelo: unknown): Grupo | null {
   const m = String(modelo || '').toLowerCase()
@@ -31,16 +31,12 @@ export function grupoDe(modelo: unknown): Grupo | null {
 
 const texto = (v: unknown): string | null => (typeof v === 'string' && v.trim() ? v.trim() : null)
 
-/** Los modelos que usaría el pedido (uno por tarea), o `null` si la llamada no se mira. */
+/** Los modelos que usaría el pedido, o `null` si la llamada no se mira. */
 export function modelosDelPedido(tool: unknown, input: unknown, porDefecto: string | null): { tool: string; modelos: (string | null)[] } | null {
   const m = typeof tool === 'string' ? TOOL.exec(tool) : null
   if (!m) return null
   const i = (input && typeof input === 'object' ? input : {}) as Record<string, unknown>
-  if (m[1] === 'run') return { tool: 'run', modelos: [texto(i.model) ?? porDefecto] }
-  const base = texto(i.model) ?? porDefecto
-  const tareas = Array.isArray(i.tasks) ? i.tasks : []
-  const modelos = tareas.map((t) => texto((t as Record<string, unknown> | null)?.model) ?? base)
-  return { tool: m[1], modelos }
+  return { tool: m[1], modelos: [texto(i.model) ?? porDefecto] }
 }
 
 /** La clave `model` del proyecto, si no la del global, si no `AGY_MODEL` (la precedencia de `loadConfig`). */
