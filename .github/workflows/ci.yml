@@ -1,4 +1,4 @@
-# FEAT-178 — Las ocho puertas de `npm run gates` en un runner limpio, en cada PR
+# FEAT-178 — Las siete puertas de `npm run gates` en un runner limpio, en cada PR
 # y en cada push a main. Sin secretos y con el token en solo lectura.
 name: CI
 

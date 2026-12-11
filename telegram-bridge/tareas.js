@@ -769,8 +769,8 @@ export function registrarPartida(madre, tareaId) {
  * `rechazo` es un motivo corto para el diario y el pie de la respuesta.
  */
 /**
- * FEAT-161 — La sugerencia de un orquestador para el lote (archivos y prueba), con las mismas reglas y topes que
- * `orquestador.sugerenciaDeHija`, o null. Es un dato del modelo: la autoridad sigue siendo la validación al lanzar.
+ * FEAT-161 — La sugerencia de un orquestador para el lote (archivos y prueba),
+ * con sus topes, o null. Es un dato del modelo: la autoridad sigue siendo la validación al lanzar.
  */
 const TOPES_SUGERENCIA = { archivos: 20, ruta: 200, argv: 20, arg: 200, prueba: 1024 };
 /** Una ruta relativa normalizada (`\` → `/`), o null: nada absoluto, ni unidad, ni `..`, ni `\0`. */
