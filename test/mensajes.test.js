@@ -432,7 +432,7 @@ async function main() {
     buzones.escribirPunteros(d, { sesion: 'sesion-p', mcpPid: process.pid, claudePid: process.pid, nombre: 'p' });
     const u = correr('mod-ubicar');
     const r = buzones.rutas(d, 'sesion-p');
-    check('mod-ubicar sin CLAUDECODE ni CLAUDE_PID, por el ppid: las rutas', u.j?.sesion === 'sesion-p' && u.j.jsonl === r.jsonl && u.j.mod === r.mod, u.stdout + u.stderr);
+    check('mod-ubicar sin CLAUDECODE ni CLAUDE_PID, por el ppid: las rutas', u.j?.sesion === 'sesion-p' && u.j.jsonl === r.jsonl && u.j.entregado === r.entregado && u.j.mod === r.mod, u.stdout + u.stderr);
     check('mod-nuevos sin nada: null', correr('mod-nuevos').j?.aviso === null);
     buzones.agregar(d, 'sesion-p', sobre('TEXTO-PARA-LEER', { de: { nodo: 'local', sesion: 'x', nombre: 'gama' } }));
     const n = correr('mod-nuevos');
