@@ -2,7 +2,6 @@ import assert from 'node:assert';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { assertModuloValido, codigoCliente } from './helpers.js';
 import { crearEntorno, FAKE_TOKEN, BOT_ID_PRUEBA, tg, registrarTemporal } from './harness.js';
 
 const { stateFile: TEST_STATE_FILE } = crearEntorno();
@@ -87,37 +86,6 @@ function comandoDe(text, updateId, userId = USUARIO_OK) {
 }
 
 const textosEnviados = (llamadas) => llamadas.filter((c) => c.method === 'sendMessage').map((c) => c.payload.text).join('\n');
-const httpMod = await import('node:http');
-function pedirWeb(puerto, { metodo = 'GET', ruta = '/', headers = {}, cuerpo } = {}) {
-  return new Promise((resolve, reject) => {
-    const req = httpMod.request({ host: '127.0.0.1', port: puerto, method: metodo, path: ruta, headers }, (res) => {
-      let texto = '';
-      res.setEncoding('utf8');
-      res.on('data', (d) => { texto += d; });
-      res.on('end', () => resolve({ status: res.statusCode, headers: res.headers, texto, json: () => JSON.parse(texto) }));
-    });
-    req.on('error', reject);
-    if (cuerpo !== undefined) req.write(cuerpo);
-    req.end();
-  });
-}
-
-/** Abre un SSE y resuelve cuando el texto acumulado cumple `cond`. */
-function esperarSse(puerto, headers, cond, { ruta = '/api/eventos', ms = 3000 } = {}) {
-  return new Promise((resolve, reject) => {
-    let texto = '';
-    const req = httpMod.request({ host: '127.0.0.1', port: puerto, path: ruta, headers }, (res) => {
-      res.setEncoding('utf8');
-      res.on('data', (d) => {
-        texto += d;
-        if (cond(texto)) { clearTimeout(t); req.destroy(); resolve({ status: res.statusCode, headers: res.headers, texto }); }
-      });
-    });
-    const t = setTimeout(() => { req.destroy(); reject(new Error(`SSE sin lo esperado. Llegó: ${texto}`)); }, ms);
-    req.on('error', (err) => { if (!req.destroyed) reject(err); });
-    req.end();
-  });
-}
 const updateDeReaccion = ({
   userId = USUARIO_OK,
   chatId = userId,
@@ -251,188 +219,6 @@ console.log('✔ Test 140 [BE-049]: el bridge avisa cuando agy corta por --print
   assert(p.logs.some(l => /sin exclusión/.test(l)), 'y avisa que escribió sin exclusión');
 }
 console.log('✔ Test 141 [BE-050]: el lock de state.json espera un EPERM transitorio en vez de escribir sin exclusión');
-
-// Test 142 [BE-052]: dos consolas en la misma PC (Windows + WSL mirrored).
-// Puerto por defecto según dónde corre, respaldo solo sin BRIDGE_WEB_PORT,
-// `/web` con el motivo, cookie por el puerto del Host y Origin con puerto.
-{
-  const botMod = await import('../bot.js');
-  const { esWsl } = await import('../paths.js');
-  const { crearServidorWeb, cookieWeb, puertoDelHost, puertoWebPorDefecto } = await import('../web/servidor.js');
-  const { crearCanalWeb } = await import('../web/canal.js');
-  const netMod = await import('node:net');
-
-  // esWsl: solo Linux con el kernel de Microsoft.
-  assert.strictEqual(esWsl({ plataforma: 'linux', leer: () => 'Linux version 5.15.167.4-microsoft-standard-WSL2 (root@host)' }), true, 'WSL2');
-  assert.strictEqual(esWsl({ plataforma: 'linux', leer: () => 'Linux version 6.8.0-45-generic (buildd@lcy02)' }), false, 'Linux nativo');
-  assert.strictEqual(esWsl({ plataforma: 'win32', leer: () => 'microsoft' }), false, 'Windows no es WSL');
-  assert.strictEqual(esWsl({ plataforma: 'linux', leer: () => { throw new Error('ENOENT'); } }), false, 'sin /proc/version');
-  assert.deepStrictEqual([puertoWebPorDefecto({ wsl: true }), puertoWebPorDefecto({ wsl: false }), puertoWebPorDefecto()], [4519, 4518, 4518]);
-
-  // Puerto del Host, no del socket; `URL` entiende IPv6.
-  assert.strictEqual(puertoDelHost({ headers: { host: '127.0.0.1:4519' } }), 4519);
-  assert.strictEqual(puertoDelHost({ headers: { host: '[::1]:4519' } }), 4519, 'IPv6 con puerto');
-  assert.strictEqual(puertoDelHost({ headers: { host: 'localhost' } }), 80, 'sin puerto, el del esquema');
-  assert.strictEqual(puertoDelHost({ headers: { host: '127.0.0.1:99999' } }), null, 'puerto imposible');
-  assert.strictEqual(cookieWeb(4519), 'lg_web_4519');
-
-  const ocupar = (p) => new Promise((res) => {
-    const s = netMod.createServer();
-    s.once('error', () => res(null));
-    s.listen(p, '127.0.0.1', () => res(s));
-  });
-  const cerrar = (s) => new Promise((r) => (s ? s.close(() => r()) : r()));
-  // `n` puertos seguidos, ocupados por el test.
-  async function rangoOcupado(n) {
-    for (let intento = 0; intento < 30; intento++) {
-      const base = 20000 + Math.floor(Math.random() * 30000);
-      const servs = [];
-      for (let i = 0; i < n; i++) {
-        const s = await ocupar(base + i);
-        if (!s) break;
-        servs.push(s);
-      }
-      if (servs.length === n) return { base, servs };
-      await Promise.all(servs.map(cerrar));
-    }
-    throw new Error('no se encontró un rango de puertos libre');
-  }
-  const libre = async (p) => { const s = await ocupar(p); await cerrar(s); return !!s; };
-
-  const raiz = fs.mkdtempSync(path.join(os.tmpdir(), 'agy-be052-'));
-  const tokenFile = path.join(raiz, 'web-token.json');
-  const { bot, llamadas } = botDePrueba();
-  const errorOriginal = console.error;
-  const errores = [];
-  const ocupados = [];
-  let web = null;
-  botMod.resetRuntimeState();
-  try {
-    // Sin BRIDGE_WEB_PORT: 4519 en WSL y 4518 fuera, con `wsl` inyectado. Si
-    // esta máquina ya usa ese puerto (una consola viva), vale el respaldo.
-    for (const [wsl, esperado] of [[true, 4519], [false, 4518]]) {
-      const estaLibre = await libre(esperado);
-      console.error = (m) => errores.push(String(m));
-      web = await botMod.arrancarWeb({ env: { BRIDGE_WEB: '1' }, wsl, tokenFile });
-      console.error = errorOriginal;
-      assert(web, `arranca con wsl=${wsl}`);
-      const tomado = web.servidor.address().port;
-      if (estaLibre) assert.strictEqual(tomado, esperado, `wsl=${wsl} → ${esperado}`);
-      else assert(tomado > esperado && tomado <= esperado + 9, `wsl=${wsl}: ${esperado} ocupado, respaldo en ${tomado}`);
-      await new Promise((r) => web.servidor.close(r));
-      web = null;
-    }
-
-    // Puerto por defecto ocupado: toma el siguiente, lo dice y el link lo lleva.
-    const uno = await rangoOcupado(1);
-    ocupados.push(...uno.servs);
-    errores.length = 0;
-    console.error = (m) => errores.push(String(m));
-    web = await botMod.arrancarWeb({ env: { BRIDGE_WEB: '1', BRIDGE_PERF: '1' }, puertoPorDefecto: uno.base, tokenFile });
-    console.error = errorOriginal;
-    assert(web, 'con el puerto ocupado arranca en otro');
-    const tomado = web.servidor.address().port;
-    assert(tomado > uno.base && tomado <= uno.base + 9, `respaldo dentro de los 9 siguientes: ${tomado}`);
-    assert(errores.some((m) => m.includes(`${uno.base} ocupado`) && m.includes(String(tomado)) && m.includes('BRIDGE_WEB_PORT')), `el log dice dónde quedó: ${errores.join(' | ')}`);
-    assert.strictEqual(new URL(JSON.parse(fs.readFileSync(tokenFile, 'utf8')).url).port, String(tomado), 'web-token.json lleva el puerto real');
-    const perfRespaldo = await pedirWeb(tomado, { ruta: '/api/rendimiento', headers: { 'x-lagrange-token': new URL(web.login).searchParams.get('t') } });
-    assert.strictEqual(perfRespaldo.json().enabled, true, 'FEAT-096: inicia tras EADDRINUSE seguido de listen exitoso');
-    assert.strictEqual(perfRespaldo.json().muestras.length, 1, 'un único arranque, no uno por puerto intentado');
-    await new Promise((r) => web.servidor.close(r));
-    web = null;
-
-    // Con BRIDGE_WEB_PORT ocupado falla sin probar otros: el motivo nombra un
-    // solo puerto, no un rango.
-    errores.length = 0;
-    console.error = (m) => errores.push(String(m));
-    assert.strictEqual(await botMod.arrancarWeb({ env: { BRIDGE_WEB: '1', BRIDGE_WEB_PORT: String(uno.base) }, tokenFile }), null, 'puerto fijado y ocupado: no arranca');
-    console.error = errorOriginal;
-    assert(errores.some((m) => m.includes(`127.0.0.1:${uno.base}:`) && m.includes('sigue solo por Telegram')), `falla con el mensaje de siempre: ${errores.join(' | ')}`);
-    assert(!errores.some((m) => m.includes('ocupado; la consola quedó')), 'no tomó otro puerto');
-    llamadas.length = 0;
-    await bot.handleUpdate(comandoDe('/web', 9301));
-    assert(textosEnviados(llamadas).includes(`no pudo escuchar en ${uno.base}:`), `/web dice el puerto fijado: ${textosEnviados(llamadas)}`);
-
-    // Los 10 ocupados: no arranca y /web da el motivo, no "apagada".
-    const diez = await rangoOcupado(10);
-    ocupados.push(...diez.servs);
-    console.error = () => {};
-    assert.strictEqual(await botMod.arrancarWeb({ env: { BRIDGE_WEB: '1' }, puertoPorDefecto: diez.base, tokenFile }), null, 'sin puerto libre no arranca');
-    console.error = errorOriginal;
-    llamadas.length = 0;
-    await bot.handleUpdate(comandoDe('/web', 9302));
-    const texto = textosEnviados(llamadas);
-    assert(texto.includes(`no pudo escuchar en ${diez.base}-${diez.base + 9}`) && texto.includes('BRIDGE_WEB_PORT'), `/web da el motivo: ${texto}`);
-    assert(!texto.includes('apagada'), '/web no dice que está apagada');
-
-    // Apagada de verdad: vuelve el mensaje de siempre.
-    await botMod.arrancarWeb({ env: {} });
-    llamadas.length = 0;
-    await bot.handleUpdate(comandoDe('/web', 9303));
-    assert(textosEnviados(llamadas).includes('apagada'), 'sin BRIDGE_WEB=1 sí está apagada');
-
-    // Cookie: dos consolas en el mismo host no se cierran la sesión.
-    const vistos = [];
-    const nucleo = () => ({
-      canal: crearCanalWeb(),
-      chatId: 'web',
-      almas: () => ({ ok: true, almas: [] }),
-      mensaje: (clave, t) => { vistos.push(t); return { ok: true }; }
-    });
-    const tokenA = 'a'.repeat(48);
-    const tokenB = 'b'.repeat(48);
-    const a = crearServidorWeb({ nucleo: nucleo(), token: tokenA, latidoMs: 60_000 });
-    const b = crearServidorWeb({ nucleo: nucleo(), token: tokenB, latidoMs: 60_000 });
-    await new Promise((r) => a.listen(0, '127.0.0.1', r));
-    await new Promise((r) => b.listen(0, '127.0.0.1', r));
-    const pA = a.address().port;
-    const pB = b.address().port;
-    try {
-      const loginA = await pedirWeb(pA, { ruta: `/login?t=${tokenA}` });
-      const loginB = await pedirWeb(pB, { ruta: `/login?t=${tokenB}` });
-      for (const [login, p, t] of [[loginA, pA, tokenA], [loginB, pB, tokenB]]) {
-        const sc = String(login.headers['set-cookie']);
-        assert(sc.startsWith(`lg_web_${p}=${t};`) && sc.includes('HttpOnly') && sc.includes('SameSite=Strict') && sc.includes('Path=/'), `Set-Cookie por puerto: ${sc}`);
-      }
-      // El navegador guarda las dos para 127.0.0.1 y manda las dos a cada puerto.
-      const frasco = { cookie: `${cookieWeb(pA)}=${tokenA}; ${cookieWeb(pB)}=${tokenB}` };
-      assert.strictEqual((await pedirWeb(pA, { ruta: '/api/almas', headers: frasco })).status, 200, 'A sigue con sesión tras entrar a B');
-      assert.strictEqual((await pedirWeb(pB, { ruta: '/api/almas', headers: frasco })).status, 200, 'B también');
-      assert.strictEqual((await pedirWeb(pB, { ruta: '/api/almas', headers: { cookie: `${cookieWeb(pB)}=${tokenA}` } })).status, 401, 'el token de A no abre B');
-      assert.strictEqual((await pedirWeb(pA, { ruta: '/api/almas', headers: { cookie: `${cookieWeb(pB)}=${tokenA}` } })).status, 401, 'la cookie de otro puerto no autoriza');
-      assert.strictEqual((await pedirWeb(pA, { ruta: '/api/almas', headers: { cookie: `lg_web=${tokenA}` } })).status, 401, 'la cookie vieja lg_web no autoriza');
-
-      // Detrás de un túnel: el Host dice 9000 aunque el socket sea otro.
-      const tunel = { host: '127.0.0.1:9000' };
-      const loginTunel = await pedirWeb(pA, { ruta: `/login?t=${tokenA}`, headers: tunel });
-      assert(String(loginTunel.headers['set-cookie']).startsWith(`lg_web_9000=${tokenA};`), 'la cookie sale del puerto del Host');
-      assert.strictEqual((await pedirWeb(pA, { ruta: '/api/almas', headers: { ...tunel, cookie: `lg_web_9000=${tokenA}` } })).status, 200, 'y con ese Host autoriza');
-      assert.strictEqual((await pedirWeb(pA, { ruta: '/api/almas', headers: { cookie: `lg_web_9000=${tokenA}` } })).status, 401, 'con el Host del socket, no');
-
-      // Origin con puerto en las mutaciones.
-      const cA = { cookie: `${cookieWeb(pA)}=${tokenA}`, 'content-type': 'application/json' };
-      const mutar = (h) => pedirWeb(pA, { metodo: 'POST', ruta: '/api/almas/alya/mensaje', headers: { ...cA, ...h }, cuerpo: JSON.stringify({ texto: 'hola' }) });
-      assert.strictEqual((await mutar({ origin: `http://127.0.0.1:${pB}` })).status, 403, 'Origin de otro puerto de loopback, sin Sec-Fetch-Site');
-      assert.strictEqual((await mutar({ origin: `http://localhost:${pA}` })).status, 403, 'otro nombre, mismo puerto: otro origen');
-      assert.strictEqual((await mutar({ origin: `https://127.0.0.1:${pA}` })).status, 403, 'otro esquema');
-      assert.strictEqual((await mutar({ origin: `http://127.0.0.1:${pB}`, 'sec-fetch-site': 'same-site' })).status, 403, 'same-site como hoy');
-      assert.strictEqual(vistos.length, 0, 'ningún rechazo llegó al núcleo');
-      assert.strictEqual((await mutar({ origin: `http://127.0.0.1:${pA}` })).status, 200, 'mismo host:puerto pasa');
-      assert.strictEqual((await mutar({})).status, 200, 'sin Origin pasa (cliente sin navegador)');
-      assert.strictEqual(vistos.length, 2);
-    } finally {
-      await new Promise((r) => a.close(r));
-      await new Promise((r) => b.close(r));
-    }
-  } finally {
-    console.error = errorOriginal;
-    if (web) web.servidor.close();
-    await Promise.all(ocupados.map(cerrar));
-    botMod.resetRuntimeState();
-    fs.rmSync(raiz, { recursive: true, force: true });
-  }
-}
-console.log('✔ Test 142 [BE-052]: dos consolas en la misma PC: puerto por lado, respaldo, /web con motivo, cookie y Origin por puerto');
 
 // Test 143 [BE-051]: identidad de bot. Referencia de chat, aislamiento entre
 // dos bots con el mismo chat, migración de chats, convivencia con un notify.js
@@ -666,7 +452,7 @@ console.log('✔ Test 143 [BE-051]: estado de Telegram por (bot, chat), migraci�
   let id = 14410;
   const aAlma = async (texto) => { await almaBot.handleUpdate(comandoDe(texto, id++)); };
   const raiz = fs.mkdtempSync(path.join(os.tmpdir(), 'agy-bots-'));
-  let web = null;
+
   prog.reiniciarParaTests();
   for (const p of prog.listar()) prog.borrar(p.id);
   try {
@@ -749,20 +535,6 @@ console.log('✔ Test 143 [BE-051]: estado de Telegram por (bot, chat), migraci�
     assert(textos(deGeneral).includes('soy alya') && !textos(deAlma).includes('soy alya'), 'sin destino, por el general, como antes');
     prog.borrar(sinDestino.id);
 
-    // 11. La copia al teléfono de una programación de la consola sale por el bot del alma.
-    process.env.TELEGRAM_BOTS = 'alya';
-    process.env.TELEGRAM_BOT_ALYA_TOKEN = ALMA_TOKEN;
-    process.env.TELEGRAM_BOT_ALYA_VINCULO = 'alma:alya';
-    web = await botMod.arrancarWeb({ env: { BRIDGE_WEB: '1', BRIDGE_WEB_PORT: '0' }, tokenFile: path.join(raiz, 'web-token.json') });
-    const deConsola = prog.crear({ titulo: 'guardia', pedido: 'p3', sujeto, horario: 'cada 1h', avisarTelegram: true, ahora: () => f(5) }).programacion;
-    deAlma.length = 0; deGeneral.length = 0;
-    await botMod.pasoDelReloj({ ahora: () => f(6) });
-    await esperarVacio();
-    await esperar(() => textos(deAlma).includes('guardia'));
-    assert(textos(deAlma).includes('guardia') && textos(deAlma).includes('programada en la consola'), `la copia sale por el bot de Alya: ${textos(deAlma)}`);
-    assert(!textos(deGeneral).includes('guardia'), 'y no por el general');
-    prog.borrar(deConsola.id);
-
     // 4.2. Un bot extra que no arranca queda caído y se reintenta.
     let intentos = 0;
     await botMod.arrancarBotExtra({ nombre: 'alya', botId: ALMA_ID }, {
@@ -777,7 +549,6 @@ console.log('✔ Test 143 [BE-051]: estado de Telegram por (bot, chat), migraci�
     await esperar(() => intentos >= 2);
     assert.strictEqual(intentos, 2, 'se reintentó después de caer');
   } finally {
-    if (web) await new Promise((r) => web.servidor.close(r));
     botMod.resetRuntimeState();
     for (const p of prog.listar()) prog.borrar(p.id);
     prog.reiniciarParaTests();
@@ -795,7 +566,6 @@ console.log('✔ Test 144 [FEAT-091]: varios bots en solo: tabla de leerBots, pe
   const botMod = await import('../bot.js');
   const prog = await import('../programaciones.js');
   const tareas = await import('../tareas.js');
-  const { CHAT_WEB_LOCAL } = await import('../web/canal.js');
 
   const almasDir = fs.mkdtempSync(path.join(os.tmpdir(), 'almas-red-'));
   process.env.LAGRANGE_ALMAS_DIR = almasDir;
@@ -808,19 +578,11 @@ console.log('✔ Test 144 [FEAT-091]: varios bots en solo: tabla de leerBots, pe
   for (const p of prog.listar()) prog.borrar(p.id);
   let armado = null;
   try {
-    // 2. armarNucleo sin HTTP publica los cambios en el canal.
+    // armarNucleo conecta la salida del chat de la terminal, sin HTTP, y cerrar la desconecta.
     armado = botMod.armarNucleo({ logFile });
-    const eventos = [];
-    armado.canal.suscribir(CHAT_WEB_LOCAL, (e) => eventos.push(e));
-    const f = (h) => new Date(2026, 8, 26, h, 0, 0, 0);
-    const sujeto = { tipo: 'alma', clave: 'alya', voz: 'Alya' };
-    const p1 = prog.crear({ titulo: 'guardia', pedido: '¿algo?', sujeto, horario: 'cada 1h', avisarTelegram: true, ahora: () => f(1) }).programacion;
-    assert(eventos.some((e) => e.tipo === 'programacion' && e.programacion.id === p1.id), 'armarNucleo publica programacion sin servir HTTP');
-    const tarjeta = tareas.crearTarjeta({ titulo: 'x', pedido: 'y', sujeto });
-    assert(eventos.some((e) => e.tipo === 'tarea' && e.tarea.id === (tarjeta.tarea?.id ?? tarjeta.id)), 'y tarea');
-    if (tarjeta.tarea?.id ?? tarjeta.id) tareas.borrar?.(tarjeta.tarea?.id ?? tarjeta.id);
-
-    prog.borrar(p1.id);
+    assert.strictEqual(botMod.salidaParaTests('web:terminal'), armado.canal);
+    armado.cerrar();
+    assert.strictEqual(botMod.salidaParaTests('web:terminal'), null);
 
     const { bot: general, llamadas } = botDePrueba();
     await general.handleUpdate(comandoDe('/nodo servidor', 14510));
@@ -1005,18 +767,6 @@ console.log('✔ Test 145 [FEAT-089]: núcleo sin HTTP, y los botones viejos de 
 }
 console.log('✔ Test 146 [BE-072]: el plan corre como lagrange-plan sin skip, y ejecutarlo abre un hilo nuevo con el plan');
 
-// Test 147 [BE-081]: a 375 px el selector de nodo cede. Con `flex: 0 0 auto` el
-// encabezado medía 486 px y estado, tema y cancelar quedaban fuera de pantalla.
-{
-  const css = fs.readFileSync(new URL('../web/public/app.css', import.meta.url), 'utf8').replace(/\r\n/g, '\n');
-  const base = css.match(/\n\.selector-nodo \{([^}]*)\}/);
-  assert(base, 'falta la regla base de .selector-nodo');
-  assert(/flex: 0 1 auto/.test(base[1]) && /min-width: 0/.test(base[1]) && /text-overflow: ellipsis/.test(base[1]), `la regla base cede: ${base[1]}`);
-  const iTel = css.indexOf('@media (max-width: 800px) { .selector-nodo { max-width: 110px; } }');
-  assert(iTel > css.indexOf(base[0]), 'el tope del teléfono va DESPUÉS de la regla base (si no, la base lo pisa)');
-}
-console.log('✔ Test 147 [BE-081]: el selector de nodo cede en el teléfono');
-
 // Test 148 [BE-079]: agy informa los tokens acumulados del hilo; al retomar
 // uno, el pie lo dice en vez de presentarlos como de este turno.
 {
@@ -1027,153 +777,10 @@ console.log('✔ Test 147 [BE-081]: el selector de nodo cede en el teléfono');
 }
 console.log('✔ Test 148 [BE-079]: el pie del bridge aclara que los tokens son del hilo');
 
-// Test 149 [BE-105]: una madre con hijas actuales (en Por hacer, en cola o en
-// curso) o partiéndose no se lanza como tarea común, ni por el registro ni por
-// la web; una hija terminada ya no la frena. Al cargar, una hija en Por hacer de
-// una madre cerrada se desvincula (BE-185: sin la excepción del lote). El cliente ofrece «Ver hijas…».
-{
-  const botMod = await import('../bot.js');
-  const tareas = await import('../tareas.js');
-  botMod.resetRuntimeState();
-  tareas.reiniciarParaTests();
-  const ruta = tareas.rutaTareas();
-  try { fs.rmSync(ruta, { force: true }); } catch {}
-  const lector = { tipo: 'agente', nombre: 'lector' };
-  const lanzar = (id) => tareas.lanzarTarjeta(id, { carril: 'cast', sujeto: lector, workspaceId: 'w1' });
-  try {
-    const madre = tareas.crearTarjeta({ titulo: 'Madre', pedido: 'partime', sujeto: lector, workspaceId: 'w1' }).tarea;
-    const orq = tareas.crear({ carril: 'cast', origen: 'web', sujeto: { tipo: 'agente', nombre: 'architect' }, pedido: 'orquestá', motivo: 'orquestar', madre: madre.id });
-    assert.strictEqual(tareas.motivoMadre(madre.id), 'Se está partiendo en hijas.');
-    assert.strictEqual(lanzar(madre.id), null, 'partiéndose no se lanza');
-    tareas.actualizar(orq.id, { estado: 'ok' });
-    assert.strictEqual(tareas.motivoMadre(madre.id), null, 'sin hijas ni orquestación abierta, se puede');
-
-    const hija = tareas.proponerTarjeta({ autor: 'agente:architect', madre: madre.id, titulo: 'Hija', pedido: 'p', sujeto: lector, workspaceId: 'w1' }).tarea;
-    assert(/Es madre de 1 hija/.test(tareas.motivoMadre(madre.id)));
-    assert.strictEqual(lanzar(madre.id), null, 'con la hija en Por hacer, no');
-    // Por la web: 409 con el motivo y nada encolado.
-    const web = await botMod.lanzarTarjetaWeb(madre.id, { chat: { id: 'web:local', type: 'private' }, reply: async () => ({}) });
-    assert.deepStrictEqual([web.ok, web.codigo, /Es madre de 1 hija/.test(web.error)], [false, 409, true], JSON.stringify(web));
-    assert.strictEqual(queue.getQueueLength('cast'), 0, 'nada encolado');
-    assert.strictEqual(tareas.lanzarTarjeta(hija.id, { carril: 'cast', sujeto: lector, workspaceId: 'w1' }).estado, 'en_cola');
-    assert.strictEqual(lanzar(madre.id), null, 'con la hija en cola, tampoco');
-    tareas.actualizar(hija.id, { estado: 'en_curso' });
-    assert.strictEqual(lanzar(madre.id), null, 'con la hija en curso, tampoco');
-    tareas.actualizar(hija.id, { estado: 'ok' });
-    assert(lanzar(madre.id), 'con la única hija terminada, la madre se lanza');
-
-    // Carga: familias que ya quedaron rotas.
-    const ahora = new Date().toISOString();
-    const t = (id, extra) => ({ id, titulo: id, pedido: 'p', estado: 'por_hacer', motivo: 'mensaje', madre: null, loteId: null, sujeto: null, creada: ahora, eventos: [], notas: [], ...extra });
-    const datos = { version: tareas.VERSION, tareas: [
-      t('t_madreok', { estado: 'ok', terminada: ahora }),
-      t('t_huerfana', { motivo: 'hija', madre: 't_madreok' }),
-      t('t_sinmadre', { motivo: 'hija', madre: 't_noexiste' }),
-      t('t_lanzada', { motivo: 'hija', madre: 't_madreok', estado: 'ok', terminada: ahora }),
-      t('t_madrelote', { estado: 'ok', terminada: ahora, loteId: 'l1' }),
-      t('t_delote', { motivo: 'hija', madre: 't_madrelote', loteId: 'l1' }),
-      t('t_madreviva', {}),
-      t('t_viva', { motivo: 'hija', madre: 't_madreviva' })
-    ] };
-    fs.writeFileSync(ruta, JSON.stringify(datos));
-    tareas.reiniciarParaTests();
-    const h = tareas.obtener('t_huerfana');
-    assert.deepStrictEqual([h.madre, h.motivo, h.eventos.at(-1).tipo, h.eventos.at(-1).detalle], [null, 'mensaje', 'madre_cerrada', 't_madreok']);
-    assert.deepStrictEqual([tareas.obtener('t_sinmadre').madre, tareas.obtener('t_sinmadre').motivo], [null, 'mensaje'], 'madre que ya no existe');
-    for (const id of ['t_lanzada', 't_viva']) assert.strictEqual(tareas.obtener(id).motivo, 'hija', `${id} no se toca`);
-    // BE-185 — El `loteId` se ignora al leer (los lotes se retiraron en 3.0.0): una hija en Por hacer de una madre
-    // cerrada se libera como cualquier otra, aunque venga de un lote viejo.
-    assert.deepStrictEqual([tareas.obtener('t_delote').madre, tareas.obtener('t_delote').motivo], [null, 'mensaje'], 't_delote se libera como las demás');
-    assert.strictEqual(JSON.parse(fs.readFileSync(ruta, 'utf8')).tareas.find((x) => x.id === 't_huerfana').madre, null, 'se guardó');
-
-    // Solo lectura: no se escribe.
-    fs.writeFileSync(ruta, JSON.stringify({ ...datos, version: tareas.VERSION + 1 }));
-    tareas.reiniciarParaTests();
-    assert.strictEqual(tareas.obtener('t_huerfana').madre, null, 'en memoria se desvincula');
-    assert.strictEqual(JSON.parse(fs.readFileSync(ruta, 'utf8')).tareas.find((x) => x.id === 't_huerfana').madre, 't_madreok', 'el archivo de solo lectura no cambia');
-
-    // Cliente.
-    const js = codigoCliente();
-    // FEAT-160 F0 — La regla vive en reglas-tablero.js con su `ctx`; el comportamiento lo prueba feat-160-f0-reglas.
-    assert(/function motivoMadre\(id, ctx\)/.test(js) && /const deMadre = motivoMadre\(t\.id, ctx\);/.test(js), 'motivoNoLanzable usa la regla de la madre');
-    // FEAT-136 F3 — La tarjeta es un componente (TarjetaPorHacer): el botón de una madre es una línea.
-    assert(/const madre = motivoMadre\(t\.id\);/.test(js), 'la tarjeta mira si es madre');
-    // BE-185 — Sin lotes (3.0.0): el botón de la madre se llama «Ver hijas…» y sigue siendo navegación.
-    const boton = js.split('\n').find((l) => l.includes('title=${madre}') && l.includes('>Ver hijas…</button>'));
-    assert(boton, 'la tarjeta de una madre ofrece «Ver hijas…»');
-    assert(boton.includes('abrirDetalle(t.id)') && !boton.includes('data-nivel') && !boton.includes('disabled'), `«Ver hijas…» es navegación: ${boton}`);
-    assert(!js.includes('Preparar batch'), 'sin «Preparar batch…»');
-    // FEAT-138 — El detalle de una madre ofrece borrar y reordenar, nunca «Lanzar».
-    assert(/if \(motivoMadre\(t\.id\)\) return html`\$\{borrar\}\$\{mover\}`;/.test(js), 'el detalle de una madre no dibuja «Lanzar»');
-  } finally {
-    botMod.resetRuntimeState();
-    try { fs.rmSync(ruta, { force: true }); } catch {}
-    tareas.reiniciarParaTests();
-  }
-}
-console.log('✔ Test 149 [BE-105]: una madre con hijas no se lanza como tarea común');
-
-// FEAT-096 — La composición real propaga el opt-in explícito, conserva
-// identidad del proceso y mantiene el esquema del acceso sin añadir secretos.
-{
-  const botMod = await import('../bot.js');
-  const { cookieWeb } = await import('../web/servidor.js');
-  const raiz = fs.mkdtempSync(path.join(os.tmpdir(), 'lagrange-rendimiento-web-'));
-  registrarTemporal(raiz);
-  const previoPerf = process.env.BRIDGE_PERF;
-  const previoError = console.error;
-  let web = null;
-  botMod.resetRuntimeState();
-  try {
-    process.env.BRIDGE_PERF = '1';
-    const tokenFile = path.join(raiz, 'web-token.json');
-    web = await botMod.arrancarWeb({ env: { BRIDGE_WEB: '1', BRIDGE_WEB_PORT: '0' }, tokenFile });
-    const viejoLogin = web.login;
-    const get = async (w, headers = null) => pedirWeb(w.servidor.address().port, { ruta: '/api/rendimiento',
-      headers: headers || { 'x-lagrange-token': new URL(w.login).searchParams.get('t') } });
-    const apagado = (await get(web)).json();
-    assert.strictEqual(apagado.enabled, false, 'env literal sin PERF no hereda el opt-in global');
-    assert.deepStrictEqual(apagado.muestras, []);
-    assert.strictEqual(apagado.versiones.lagrange, JSON.parse(fs.readFileSync(new URL('../../package.json', import.meta.url), 'utf8')).version);
-    assert.strictEqual(apagado.rol, 'solo');
-    await new Promise((r) => web.servidor.close(r)); web = null;
-
-    web = await botMod.arrancarWeb({ env: { BRIDGE_WEB: '1', BRIDGE_WEB_PORT: '0', BRIDGE_PERF: ' 1 ' }, tokenFile });
-    const encendido = (await get(web)).json();
-    assert.strictEqual(encendido.enabled, true); assert.strictEqual(encendido.muestras.length, 1);
-    assert.strictEqual(encendido.instanciaId, apagado.instanciaId, 'identidad del proceso estable, no del servidor');
-    assert.strictEqual(encendido.daemon.desde, apagado.daemon.desde);
-    assert.strictEqual(encendido.muestras[0].secuencia, 1, 'anillo nuevo al construir otro servidor');
-    assert.deepStrictEqual(Object.keys(JSON.parse(fs.readFileSync(tokenFile, 'utf8'))).sort(), ['creado', 'login', 'pid', 'url']);
-    assert.strictEqual((await get(web, { cookie: `${cookieWeb(web.servidor.address().port)}=${new URL(viejoLogin).searchParams.get('t')}` })).status, 401, 'cookie anterior rechazada');
-    const estado = await pedirWeb(web.servidor.address().port, { ruta: '/api/estado', headers: { 'x-lagrange-token': new URL(web.login).searchParams.get('t') } });
-    assert.strictEqual(encendido.daemon.desde, estado.json().daemon.desde, 'misma fecha que el estado del núcleo');
-
-    console.error = () => {};
-    assert.strictEqual(await botMod.arrancarWeb({ env: { BRIDGE_WEB: '1', BRIDGE_WEB_PORT: String(web.servidor.address().port), BRIDGE_PERF: '1' }, tokenFile: path.join(raiz, 'fallido.json') }), null);
-    console.error = previoError;
-    assert.strictEqual((await get(web)).status, 200, 'fallo del segundo listen no altera la consola viva');
-    assert(!fs.existsSync(path.join(raiz, 'fallido.json')));
-    await new Promise((r) => web.servidor.close(r)); web = null;
-    assert(!fs.existsSync(tokenFile));
-
-    web = await botMod.arrancarWeb({ env: { BRIDGE_WEB: '1', BRIDGE_WEB_PORT: '0', BRIDGE_PERF: 'true' }, tokenFile });
-    assert.strictEqual((await get(web)).json().enabled, false, 'solo el literal 1 habilita');
-  } finally {
-    console.error = previoError;
-    if (web) await new Promise((r) => web.servidor.close(r));
-    if (previoPerf === undefined) delete process.env.BRIDGE_PERF; else process.env.BRIDGE_PERF = previoPerf;
-    botMod.resetRuntimeState();
-    fs.rmSync(raiz, { recursive: true, force: true });
-  }
-}
-console.log('✔ FEAT-096: opt-in web, identidad, sesiones y cleanup del recolector');
-
 // Limpieza: solo el directorio temporal de test
 try {
   fs.rmSync(path.dirname(TEST_STATE_FILE), { recursive: true, force: true });
 } catch {}
 
 console.log('--- ✅ Todos los tests pasaron exitosamente ---');
-
 

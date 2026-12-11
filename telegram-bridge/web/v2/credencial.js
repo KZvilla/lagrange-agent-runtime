@@ -1,8 +1,7 @@
 /**
  * FEAT-201 F0 S2 — La credencial del contrato v2 (`api-v2.json`).
  *
- * Es distinta del token de la consola (`web-token.json`): la consola congelada
- * no abre v2 y v2 no abre la consola. Se escribe al arrancar, con
+ * Se escribe al arrancar, con
  * `escribirAtomico` y modo 0o600 desde el primer arranque, y lleva
  * `{ url, token, pid, creado, arranque }`. `arranque` es el UUID del proceso
  * (`INSTANCIA_PROCESO`), no una hora.
@@ -14,6 +13,7 @@
  */
 import crypto from 'node:crypto';
 import fs from 'node:fs';
+import path from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { createRequire } from 'node:module';
 
@@ -50,6 +50,21 @@ export function pidVivo(pid) {
   } catch (err) {
     return err.code === 'EPERM';
   }
+}
+
+/**
+ * Dónde está la API y si el daemon que la publicó sigue vivo: `{ url, pid, creado, vivo }`, o `null` sin archivo. Nunca
+ * el token: es para `bridge:daemon:update` y el diagnóstico. Para conectarse, `leerCredencial`. `dirs`: el directorio de
+ * datos y el del bridge (`resolveDataFile` cae ahí si no puede usar el primero).
+ */
+export function estadoDeApi({ dirs, vivo = pidVivo } = {}) {
+  for (const dir of dirs || []) {
+    let c;
+    try { c = JSON.parse(fs.readFileSync(path.join(dir, ARCHIVO_API_V2), 'utf8')); } catch { continue; }
+    if (!c || typeof c.url !== 'string') continue;
+    return { url: c.url, pid: c.pid ?? null, creado: c.creado || null, vivo: Boolean(vivo(c.pid)) };
+  }
+  return null;
 }
 
 /** Hora de inicio de un proceso en ms, o `null` si no se puede saber. */

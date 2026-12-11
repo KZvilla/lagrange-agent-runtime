@@ -4,7 +4,7 @@
  * BE-173 - Segunda rebanada: `telegram_bridge_status`.
  *
  * Diagnostico de solo lectura del bridge de Telegram: servicio, daemon vivo,
- * consola web, copias de codigo, credenciales, estado compartido,
+ * API de Desktop, copias de codigo, credenciales, estado compartido,
  * versiones y bots. Vive fuera de `index.js` para poder probarlo sin
  * arrancar el MCP; el `switch` de `handleToolCall` sigue siendo la tabla de
  * ruteo y delega aca.
@@ -130,12 +130,12 @@ async function manejarEstadoBridge(args, deps = {}) {
     };
   } catch {}
 
-  // FEAT-052 — Solo si está activa y dónde; el link con token no sale acá.
-  let web = null;
+  // BE-192 — La API de Lagrange Desktop: si está arriba y dónde, sin su token.
+  let api = null;
   try {
     const { pathToFileURL } = require('node:url');
-    const { leerAccesoWeb } = await import(pathToFileURL(path.join(bridgeDir, 'web', 'acceso.js')).href);
-    web = leerAccesoWeb({ dataDir });
+    const { estadoDeApi } = await import(pathToFileURL(path.join(bridgeDir, 'web', 'v2', 'credencial.js')).href);
+    api = estadoDeApi({ dirs: [dataDir, bridgeDir] });
   } catch {}
 
   const envCandidatos = rutas.bridgeEnvCandidates(bridgeDir);
@@ -198,18 +198,11 @@ async function manejarEstadoBridge(args, deps = {}) {
 
   // BE-192 — Un BRIDGE_ROL de antes de 4.0.0: ignorado (servidor) o que no deja arrancar (nodo).
   if (informe.errorRol || informe.avisoRol) out += `- ⚠️ ${informe.errorRol || informe.avisoRol}\n`;
-  if (web && web.vivo) {
-    out += `- Consola web: ✅ ${web.url} (link de acceso: \`npm run bridge:web\` o \`/web\` en Telegram)\n`;
-    // FEAT-170 — La del teléfono, por Tailscale Serve. La pista de un 403 por usuario está en /logs.
-    if (web.tailnet?.url) out += `- Teléfono (Tailscale): ✅ ${web.tailnet.url} para ${web.tailnet.usuario} → 127.0.0.1:${web.tailnet.puerto} (link con \`/web\` en Telegram; si da 403, mirá \`/logs\`)\n`;
-    else if (web.tailnet?.apagado) out += `- Teléfono (Tailscale): ⚠️ apagado — ${web.tailnet.apagado}\n`;
-  } else if (arranque) {
-    out += '- Consola web: ⏳ todavía no arrancó: el daemon espera KeePassXC\n';
-  } else if (web) {
-    out += '- Consola web: ⚠️ quedó el archivo de acceso de un daemon que ya no corre\n';
-  } else {
-    out += '- Consola web: _apagada_ (`BRIDGE_WEB=1` en el `.env` para activarla)\n';
-  }
+  if (api && api.vivo) out += `- API de Lagrange Desktop: ✅ ${api.url}\n`;
+  else if (arranque) out += '- API de Lagrange Desktop: ⏳ todavía no arrancó: el daemon espera KeePassXC\n';
+  else if (api) out += '- API de Lagrange Desktop: ⚠️ quedó la credencial de un daemon que ya no corre\n';
+  else if (botVivo) out += '- API de Lagrange Desktop: ⚠️ el daemon corre, pero la API no arrancó (mirá `npm run bridge:daemon:logs`)\n';
+  else out += '- API de Lagrange Desktop: _apagada_ (arranca con el daemon)\n';
 
   out += '\n**Qué código corre cada mitad**\n';
   out += `- Herramientas MCP: \`${bridgeDir}\`${enCopiaGestionada ? ' _(copia gestionada del plugin)_' : ''}\n`;
@@ -313,7 +306,7 @@ async function manejarEstadoBridge(args, deps = {}) {
       const deKeepass = (e) => noVerificables.some((f) => e.includes(`${f.variable} falta`));
       for (const e of errores) if (!deKeepass(e)) out += `- ⚠️ ${e}\n`;
       for (const f of noVerificables) out += `- 🔐 ${f.variable}: token en KeePassXC, no verificable (${f.motivo})\n`;
-      // FEAT-166 — Solo si está; sin el valor y sin red (esta tool es local: el saldo está en la consola).
+      // FEAT-166 — Solo si está; sin el valor y sin red (esta tool es local: el saldo está en Desktop).
       const textoKey = (variable) => {
         const e = secretos.estadoDeVariable(envKeys[variable], variable);
         return e.origen === 'keepassxc' ? 'key en KeePassXC' : 'key configurada';

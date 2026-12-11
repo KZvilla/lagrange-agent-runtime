@@ -1,15 +1,12 @@
 #!/usr/bin/env node
-/** FEAT-096 — Cálculos deterministas y HTTP real, sin daemon ni datos reales. */
+/** FEAT-096 — El recolector de salud: cálculos deterministas, sin daemon ni datos reales. */
 const assert = require('node:assert/strict');
 const { terminar } = require('./lib/cierre');
-const http = require('node:http');
 let grupos = 0;
 async function grupo(nombre, fn) { await fn(); grupos++; console.log(`PASS ${nombre}`); }
 
 async function main() {
   const { crearRecolectorRendimiento } = await import('../telegram-bridge/rendimiento.js');
-  const { crearServidorWeb, cookieWeb, metodosPermitidos, nivelDe } = await import('../telegram-bridge/web/servidor.js');
-  const { crearCanalWeb } = await import('../telegram-bridge/web/canal.js');
 
   function fake(extra = {}) {
     const s = { mono: 0n, utc: '2026-09-30T00:00:00.000Z', cpu: { user: 0, system: 0 },
@@ -167,87 +164,22 @@ async function main() {
     u.c.cerrar(); assert.equal(u.cancelados, 1);
   });
 
-  const token = 'fixture-rendimiento-'.padEnd(48, 'x');
-  const pedir = (puerto, ruta, headers = {}, method = 'GET') => new Promise((resolve, reject) => {
-    const req = http.request({ host: '127.0.0.1', port: puerto, path: ruta, method, headers }, (res) => {
-      let texto = ''; res.setEncoding('utf8'); res.on('data', (d) => { texto += d; });
-      res.on('end', () => resolve({ status: res.statusCode, headers: res.headers, texto, json: () => JSON.parse(texto) }));
-    });
-    req.on('error', reject); req.end();
-  });
-  const escuchar = (servidor) => new Promise((resolve, reject) => { servidor.once('error', reject); servidor.listen(0, '127.0.0.1', resolve); });
-  const cerrar = (servidor) => new Promise((resolve) => servidor.close(resolve));
-  const nucleo = () => ({ canal: crearCanalWeb(), chatId: 'fixture' });
-
-  await grupo('HTTP apagado: sesión/cookie/Host, query, métodos, identidad y sin datos privados', async () => {
-    const servidor = crearServidorWeb({ nucleo: nucleo(), token });
-    await escuchar(servidor);
-    const puerto = servidor.address().port;
-    try {
-      assert.equal((await pedir(puerto, '/api/rendimiento')).status, 401);
-      assert.equal((await pedir(puerto, '/api/rendimiento', { 'x-lagrange-token': 'otra-sesion' })).status, 401);
-      assert.equal((await pedir(puerto, '/api/rendimiento', { cookie: `${cookieWeb(puerto)}=otro-arranque` })).status, 401);
-      assert.equal((await pedir(puerto, '/api/rendimiento', { host: 'evil.example', 'x-lagrange-token': token })).status, 403);
-      const login = await pedir(puerto, `/login?t=${token}`); assert.equal(login.status, 303);
-      const cookie = { cookie: login.headers['set-cookie'][0].split(';')[0] };
-      for (const ruta of ['/rendimiento', '/rendimiento-vista.js']) assert.equal((await pedir(puerto, ruta)).status, 401);
-      assert.equal((await pedir(puerto, '/rendimiento', cookie)).status, 200);
-      assert.equal((await pedir(puerto, '/rendimiento-vista.js', cookie)).headers['content-type'], 'text/javascript; charset=utf-8');
-      for (const ruta of ['/rendimiento/extra', '/rendimiento-vista.js/../rendimiento.js', '/..%2frendimiento.js']) assert.equal((await pedir(puerto, ruta, cookie)).status, 404);
-      const r = await pedir(puerto, '/api/rendimiento?cualquier=1', cookie);
-      assert.equal(r.status, 200); assert.equal(r.headers['cache-control'], 'no-store'); assert.equal(r.json().enabled, false);
-      assert.deepEqual(r.json().muestras, []); assert.equal(r.json().schemaVersion, 1); assert.equal(r.json().pid, process.pid);
-      assert.match(r.json().instanciaId, /^[\da-f]{8}-(?:[\da-f]{4}-){3}[\da-f]{12}$/i);
-      assert.equal((await pedir(puerto, '/api/rendimiento', cookie, 'POST')).status, 405);
-      assert.equal((await pedir(puerto, '/api/rendimiento', { 'x-lagrange-token': token })).json().instanciaId, r.json().instanciaId);
-      assert(!r.texto.includes(token)); assert(!Object.keys(r.json()).some((k) => /ruta|token|hostname|usuario|entorno/.test(k)));
-    } finally { await cerrar(servidor); }
-  });
-
-  await grupo('HTTP activo: un colector sin clientes y sin rutas por nodo', async () => {
-    const s = fake();
-    const servidor = crearServidorWeb({ nucleo: nucleo(), token, rendimiento: s.opciones });
-    await escuchar(servidor); const puerto = servidor.address().port; const auth = { 'x-lagrange-token': token };
-    try {
-      assert.equal(s.timers, 1); s.paso();
-      const lecturas = await Promise.all(Array.from({ length: 8 }, () => pedir(puerto, '/api/rendimiento', auth)));
-      assert(lecturas.every((r) => r.status === 200 && r.json().enabled && r.json().muestras.length === 2));
-      assert.equal(s.timers, 1); assert.equal(lecturas[0].json().muestras.at(-1).cpu.porcentaje, 150);
-      for (const ruta of ['/api/n/local/rendimiento', '/api/n/remoto/rendimiento', '/api/rendimiento/extra']) assert.equal((await pedir(puerto, ruta, auth)).status, 404);
-      assert(!metodosPermitidos().has('rendimiento')); assert.equal(nivelDe('rendimiento'), null);
-    } finally { await cerrar(servidor); }
-    assert.equal(s.cancelados, 1); assert.equal(s.disables, 1); servidor.close(() => {});
-    assert.equal(s.cancelados, 1); assert.equal(s.disables, 1);
-  });
-
-  await grupo('HTTP listen fallido: no inicia y close retira el listener pendiente', async () => {
-    const ocupado = http.createServer(); await escuchar(ocupado);
-    const s = fake(); const servidor = crearServidorWeb({ nucleo: nucleo(), token, rendimiento: s.opciones });
-    try {
-      const error = await new Promise((resolve) => { servidor.once('error', resolve); servidor.listen(ocupado.address().port, '127.0.0.1'); });
-      assert.equal(error.code, 'EADDRINUSE'); assert.equal(s.timers, 0); assert.equal(s.enables, 0);
-      await cerrar(servidor); assert(!servidor.listeners('listening').some((fn) => fn.name === 'iniciar'), 'retira nuestro listener, no los internos de Node');
-      assert.equal(s.timers, 0); assert.equal(s.enables, 0);
-    } finally { await cerrar(ocupado); }
-  });
-
-  await grupo('muestreo real 5 s sin clientes, Node mínimo compatible y salida natural', async () => {
+  await grupo('muestreo real 5 s, Node mínimo compatible y salida natural', async () => {
     let handle; let cancelados = 0;
-    const servidor = crearServidorWeb({ nucleo: nucleo(), token, rendimiento: { enabled: true,
-      programar: (fn, ms) => (handle = setInterval(fn, ms)), cancelar: (h) => { clearInterval(h); cancelados++; } } });
-    await escuchar(servidor); const puerto = servidor.address().port;
+    const c = crearRecolectorRendimiento({ enabled: true,
+      programar: (fn, ms) => (handle = setInterval(fn, ms)), cancelar: (h) => { clearInterval(h); cancelados++; } });
+    c.iniciar();
     try {
       assert.equal(handle.hasRef(), false);
       await new Promise((resolve) => setTimeout(resolve, 5200));
-      const r = await pedir(puerto, '/api/rendimiento', { 'x-lagrange-token': token });
-      const m = r.json().muestras;
-      assert.equal(r.status, 200); assert(m.length >= 2); assert.equal(m[0].cpu.porcentaje, null);
+      const m = c.instantanea().muestras;
+      assert(m.length >= 2); assert.equal(m[0].cpu.porcentaje, null);
       const ultima = m.at(-1); assert(ultima.elapsedMs >= 4900); assert.equal(ultima.cpu.motivo, null);
       assert(ultima.cpu.porcentaje >= 0); assert(ultima.memoria.rss > 0); assert(ultima.eventLoop.count > 0);
       assert(ultima.eventLoop.p95Ms > 0); assert(ultima.eventLoop.maxMs >= ultima.eventLoop.p95Ms);
       assert(ultima.eventLoop.utilizacion >= 0 && ultima.eventLoop.utilizacion <= 1);
       console.log(`  REAL Node ${process.versions.node}: ${m.length} muestras, count=${ultima.eventLoop.count}, p95Ms=${ultima.eventLoop.p95Ms}, elapsedMs=${ultima.elapsedMs}`);
-    } finally { await cerrar(servidor); }
+    } finally { c.cerrar(); }
     assert.equal(cancelados, 1);
   });
   console.log(`${grupos}/${grupos} grupos passed; sin process.exit, cierre natural`);

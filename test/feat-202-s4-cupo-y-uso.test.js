@@ -178,7 +178,7 @@ const pedidoDe = (motor, origen, modelo) => ({ perfil: 'sin-tools', modelo, orig
     const viejo = require('../mcp-server/lib/uso-agy.js');
     const nuevo = require('../mcp-server/lib/uso.js');
     check('uso-agy.js reexporta uso.js', viejo === nuevo);
-    const fuentes = ['mcp-server/index.js', 'telegram-bridge/bot.js', 'hooks/panel.js', 'mcp-server/lib/cuota-agy.js', 'mcp-server/lib/proveedores.js', 'mcp-server/lib/statusline-lagrange.js', 'mcp-server/almas/consolidar.js'];
+    const fuentes = ['mcp-server/index.js', 'telegram-bridge/bot.js', 'hooks/panel.js', 'mcp-server/lib/cuota-agy.js', 'mcp-server/lib/statusline-lagrange.js', 'mcp-server/almas/consolidar.js'];
     check('el plugin ya no carga uso-agy.js', fuentes.every((f) => !/require(Cjs)?\([^)]*uso-agy\.js/.test(fs.readFileSync(path.join(__dirname, '..', f), 'utf8'))));
     check('claveHilo: agy el id solo, los demás con prefijo', nuevo.claveHilo('antigravity', 'c1') === 'c1' && nuevo.claveHilo('claude', 'c1') === 'claude:c1');
 

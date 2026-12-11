@@ -24,16 +24,12 @@
     "bridge:daemon:stop": "npm --prefix telegram-bridge run daemon:stop",
     "bridge:daemon:update": "npm --prefix telegram-bridge run daemon:update --",
     "bridge:daemon:logs": "npm --prefix telegram-bridge run daemon:logs",
-    "bridge:web": "npm --prefix telegram-bridge run web --",
     "gates": "node scripts/gates.mjs",
     "gates:quick": "node scripts/gates.mjs --quick",
     "omnivoice:install": "node scripts/omnivoice-install.mjs",
     "pty:install": "node scripts/pty-install.mjs",
 
     "almas-profunda": "node scripts/almas-profunda.mjs",
-    "vendor:ui": "node scripts/vendor-ui.mjs",
-    "grafo:build": "npm ci --prefix telegram-bridge/web/grafo --no-audit --no-fund && node telegram-bridge/web/grafo/build.mjs",
-    "grafo:check": "node telegram-bridge/web/grafo/build.mjs --check",
     "tools:migrar": "node scripts/tools-migrar.mjs",
     "agy:plugin": "node scripts/agy-plugin.mjs"
   },

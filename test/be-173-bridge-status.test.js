@@ -31,12 +31,12 @@ export function bridgeEnvCandidates(dir) {
 }
 `;
 
-const MODULO_WEB = `import fs from 'node:fs';
+const MODULO_CREDENCIAL = `import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 const aqui = path.dirname(fileURLToPath(import.meta.url));
-export function leerAccesoWeb() {
-  try { return JSON.parse(fs.readFileSync(path.join(aqui, '..', 'fake.json'), 'utf8')).web ?? null; }
+export function estadoDeApi() {
+  try { return JSON.parse(fs.readFileSync(path.join(aqui, '..', '..', 'fake.json'), 'utf8')).api ?? null; }
   catch { return null; }
 }
 `;
@@ -51,12 +51,12 @@ export function describirBot(b) { return b.descripcion || 'bot ' + b.id; }
 `;
 
 function escribir(esc) {
-  fs.mkdirSync(path.join(esc.bridge, 'web'), { recursive: true });
+  fs.mkdirSync(path.join(esc.bridge, 'web', 'v2'), { recursive: true });
   fs.mkdirSync(esc.data, { recursive: true });
   fs.writeFileSync(path.join(esc.raiz, 'package.json'), JSON.stringify({ version: PKG.version }));
   fs.writeFileSync(path.join(esc.bridge, 'package.json'), JSON.stringify({ type: 'module' }));
   fs.writeFileSync(path.join(esc.bridge, 'paths.js'), MODULO_PATHS);
-  fs.writeFileSync(path.join(esc.bridge, 'web', 'acceso.js'), MODULO_WEB);
+  fs.writeFileSync(path.join(esc.bridge, 'web', 'v2', 'credencial.js'), MODULO_CREDENCIAL);
   fs.writeFileSync(path.join(esc.bridge, 'bots.js'), MODULO_BOTS);
   fs.writeFileSync(path.join(esc.data, '.env'), 'TELEGRAM_BOT_TOKEN=123:abc\nDEEPSEEK_API_KEY=x\nOPENCODE_GO_API_KEY=y\n');
   guardar(esc, {});
@@ -85,7 +85,7 @@ function escenario() {
       env: { rol: 'solo' },
       envCandidates: [path.join(data, '.env')],
       otrasEnvCandidates: [],
-      web: null,
+      api: null,
       botsResult: { bots: [], errores: [] }
     }
   };
@@ -257,23 +257,20 @@ async function main() {
 
   });
 
-  await group('BE-173: consola web', async () => {
-    const esc = escenario();
-    guardar(esc, {
-      web: {
-        vivo: true,
-        url: 'http://127.0.0.1:4518',
-        tailnet: { url: 'https://telefono.invalid', usuario: 'alguien', puerto: 4528 }
-      }
-    });
-    const texto = (await ejecutar(esc)).content[0].text;
-    check('muestra la consola web', /http:\/\/127\.0\.0\.1:4518/.test(texto), texto);
-    check('muestra la del teléfono', /telefono\.invalid/.test(texto) && /127\.0\.0\.1:4528/.test(texto), texto);
-
-    const apagada = escenario();
-    guardar(apagada, { web: { vivo: true, url: 'http://127.0.0.1:4518', tailnet: { apagado: 'sin tailscale' } } });
-    const texto2 = (await ejecutar(apagada)).content[0].text;
-    check('teléfono apagado se explica', /apagado .*sin tailscale/.test(texto2), texto2);
+  await group('BE-192: la API de Lagrange Desktop', async () => {
+    const linea = async (cambios) => {
+      const esc = escenario();
+      guardar(esc, cambios);
+      const texto = (await ejecutar(esc)).content[0].text;
+      check('no aconseja la consola web retirada', !/Consola web|bridge:web|BRIDGE_WEB/.test(texto), texto);
+      return texto.split('\n').find((l) => l.startsWith('- API de Lagrange Desktop')) || '';
+    };
+    const vivo = { vivo: true, pid: 4242, startedAt: 'x' };
+    const muerto = { vivo: false, pid: null, startedAt: null };
+    check('arriba: dice dónde', (await linea({ daemon: vivo, api: { vivo: true, url: 'http://127.0.0.1:4518', pid: 1 } })).endsWith('✅ http://127.0.0.1:4518'));
+    check('la credencial de un daemon muerto', /ya no corre/.test(await linea({ daemon: muerto, api: { vivo: false, url: 'http://127.0.0.1:4518', pid: 1 } })));
+    check('el daemon corre sin API: manda a los logs', /la API no arrancó/.test(await linea({ daemon: vivo, api: null })));
+    check('sin daemon: apagada', /_apagada_/.test(await linea({ daemon: muerto, api: null })));
   });
 
   await group('BE-173: versión propia por defecto', async () => {

@@ -233,13 +233,6 @@ async function main() {
     check('F16: ninguna consulta a agy agents (alma)', agentes === '', agentes.slice(0, 300));
   });
 
-  await group('BE-181 (F18): el modo en la barra de la consola', () => {
-    const barra = fuente('telegram-bridge/web/public/ui/barra.js');
-    const bot = fuente('telegram-bridge/bot.js');
-    check('el estado del daemon lleva agyModo', bot.includes('orquestador: orquestadorPorDefecto(), agyModo: modoAgy()'));
-    check('la barra muestra "agy: manual" solo en la rama manual', /const manual = d\.agyModo === 'manual';/.test(barra) && /\$\{manual \? html`[^`]*>agy: manual<\/span>` : null\}/.test(barra) && barra.split('>agy: manual<').length === 2);
-  });
-
   await group('Ajustes → General y set_config', () => {
     const datos = ajustesGeneral.aplicarGeneral({}, { agy_modo: 'manual' });
     check('Ajustes guarda manual', datos.agy_modo === 'manual');
@@ -248,8 +241,6 @@ async function main() {
     try { ajustesGeneral.aplicarGeneral({}, { agy_modo: 'a-medias' }); } catch (e) { err = e; }
     check('un valor inválido se rechaza', err && err.campo === 'general.agy_modo');
     check('leerGeneral lo devuelve', ajustesGeneral.leerGeneral({ agy_modo: 'manual' }).general.agy_modo === 'manual');
-    const web = fuente('telegram-bridge/web/public/ui/ajustes-general.js');
-    check('la consola lo manda al guardar y tiene su tarjeta', /'agy_auto_recoger', 'agy_modo'\]/.test(web) && /function TarjetaModoAgy/.test(web));
     const src = fuente('mcp-server/index.js');
     check('set_config: solo global', /`agy_modo` solo se guarda con scope "global"/.test(src));
   });

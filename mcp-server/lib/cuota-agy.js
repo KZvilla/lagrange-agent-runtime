@@ -28,7 +28,7 @@ const { createRequire } = require('node:module');
 const { execFile, execFileSync } = require('node:child_process');
 const { terminateTree } = require('./process-tree.js');
 const { opcionesDeAgy } = require('../motores/antigravity/opciones.js');
-const { compararVersiones } = require('./proveedores.js');
+const { compararVersiones } = require('./versiones.js');
 
 // BE-138 — Gemini 4 Argon (agy 1.3.6) tiene su propio grupo, solo semanal, y únicamente en planes Pro: en Ultra va
 // dentro del de Gemini. Por eso es opcional; los otros dos se siguen exigiendo con sus dos ventanas.

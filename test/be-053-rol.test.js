@@ -58,25 +58,34 @@ async function main() {
         const T = '1234567890:AAFakeTokenForTestingOnly_DoNotUse';
         console.log('RESULTADO ' + JSON.stringify({
           soloSinToken: planDeArranque({}),
-          soloConToken: planDeArranque({ TELEGRAM_BOT_TOKEN: T, ALLOWED_USER_IDS: '1', BRIDGE_WEB: '1' }),
+          soloConToken: planDeArranque({ TELEGRAM_BOT_TOKEN: T, ALLOWED_USER_IDS: '1', BRIDGE_WEB_PORT: '4600' }),
           soloSinUsuarios: planDeArranque({ TELEGRAM_BOT_TOKEN: T }),
           nodo: planDeArranque({ BRIDGE_ROL: 'nodo', TELEGRAM_BOT_TOKEN: T }),
           // BE-192 — El .env de un servidor de antes de 4.0.0, con todas sus variables.
           viejo: planDeArranque({
             BRIDGE_ROL: 'servidor', BRIDGE_WEB: '1', BRIDGE_PERF: '1', BRIDGE_NODO_PERMITE: 'ejecutar', BRIDGE_NOMBRE_NODO: 'A]b', BRIDGE_WEB_TAILSCALE: 'pc.tail1.ts.net',
+            BRIDGE_WEB_TAILSCALE_USUARIO: 'yo@example.com', BRIDGE_WEB_HOST: '127.0.0.1', LAGRANGE_ALMAS_TABLERO: '0', LAGRANGE_ORQUESTADOR: 'x', BRIDGE_WEB_PORT: '4600',
             TELEGRAM_BOT_TOKEN: T, ALLOWED_USER_IDS: '1', TELEGRAM_BOTS: 'wsl', TELEGRAM_BOT_WSL_TOKEN: '2222222222:BB', TELEGRAM_BOT_WSL_VINCULO: 'nodo:casa-wsl'
           }),
-          viejoSinWeb: planDeArranque({ BRIDGE_ROL: 'servidor', TELEGRAM_BOT_TOKEN: T, ALLOWED_USER_IDS: '1' })
+          vacias: planDeArranque({ TELEGRAM_BOT_TOKEN: T, ALLOWED_USER_IDS: '1', BRIDGE_WEB: '', BRIDGE_PERF: ' ' })
         }));
       `, { dataDir: nuevoDir('plan') });
       check('se ejecuta', !r.error, r.error);
       if (r.error) return;
       check('solo sin token → fatal, como hoy', /TELEGRAM_BOT_TOKEN/.test(r.soloSinToken.fatal || ''), r.soloSinToken.fatal);
       const s = r.soloConToken;
-      check('solo con token → polling, web según BRIDGE_WEB, sin avisos', s.polling && s.web && !s.fatal && s.token && s.avisos.length === 0);
+      check('solo con token → polling, sin avisos (BRIDGE_WEB_PORT sigue valiendo)', s.polling && !s.fatal && s.token && s.avisos.length === 0, JSON.stringify(s));
       check('solo sin ALLOWED_USER_IDS → aviso', r.soloSinUsuarios.avisos.some((a) => /ALLOWED_USER_IDS/.test(a)));
-      check('el .env de un servidor: arranca, con polling, consola y sus avisos', !r.viejo.fatal && r.viejo.polling && r.viejo.web && r.viejo.avisos.length === 2 && /BRIDGE_ROL=servidor se ignora/.test(r.viejo.avisos[0]) && /BRIDGE_NODO_PERMITE, BRIDGE_NOMBRE_NODO: se ignoran/.test(r.viejo.avisos[1]), JSON.stringify(r.viejo));
-      check('y sin BRIDGE_WEB=1 también arranca', !r.viejoSinWeb.fatal && r.viejoSinWeb.polling && r.viejoSinWeb.web === false, JSON.stringify(r.viejoSinWeb));
+      const av = r.viejo.avisos;
+      check('el .env de un servidor: arranca, con polling', !r.viejo.fatal && r.viejo.polling, JSON.stringify(r.viejo));
+      check('BE-192: un aviso por cada cosa retirada, con sus variables', av.length === 6 && /^BRIDGE_ROL=servidor se ignora/.test(av[0])
+        && av[1].startsWith('BRIDGE_NODO_PERMITE, BRIDGE_NOMBRE_NODO: se ignoran, eran de la red de nodos')
+        && av[2].startsWith('BRIDGE_WEB: se ignora, era de la consola web')
+        && av[3].startsWith('BRIDGE_WEB_HOST, BRIDGE_WEB_TAILSCALE, BRIDGE_WEB_TAILSCALE_USUARIO: se ignoran')
+        && av[4].startsWith('BRIDGE_PERF: se ignora')
+        && av[5].startsWith('LAGRANGE_ALMAS_TABLERO, LAGRANGE_ORQUESTADOR: se ignoran'), JSON.stringify(av));
+      check('ningún aviso repite un valor del .env', !/yo@example|tail1/.test(JSON.stringify(av)));
+      check('una variable vacía no avisa', r.vacias.avisos.length === 0, JSON.stringify(r.vacias.avisos));
       check('BRIDGE_ROL=nodo → fatal, sin polling ni token', /se retiró en 4\.0\.0/.test(r.nodo.fatal || '') && !r.nodo.polling && r.nodo.token === null, JSON.stringify(r.nodo));
     });
 

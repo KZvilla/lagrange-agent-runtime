@@ -201,7 +201,7 @@ async function main() {
       check('motores/rol responde con la vista v2, no con lo del núcleo', rol.ok === true && Array.isArray(rol.motores) && !('eco' in rol));
     });
 
-    await group('S5 · fuente de bot.js, canal.js y nucleo.js', () => {
+    await group('S5 · fuente de bot.js y canal.js', () => {
       const bot = fs.readFileSync(path.join(RAIZ, 'telegram-bridge', 'bot.js'), 'utf8').replace(/\r\n/g, '\n');
       const charla = bot.slice(bot.indexOf('export async function dispatchCharla('), bot.indexOf('export async function dispatchCharla(') + 3000);
       const iAl = charla.indexOf('avisarEncolada(alEncolar, task);');
@@ -213,8 +213,6 @@ async function main() {
       check('datosDeTarea: web:terminal → terminal, comparando exacto', /origen: task\.chatId === CHAT_WEB_TERMINAL \? 'terminal' : esChatWeb\(task\.chatId\) \? 'web' : 'telegram'/.test(bot));
       const canal = fs.readFileSync(path.join(RAIZ, 'telegram-bridge', 'web', 'canal.js'), 'utf8');
       check('canal.js exporta CHAT_WEB_TERMINAL = web:terminal', canal.includes('export const CHAT_WEB_TERMINAL = `${PREFIJO_CHAT_WEB}terminal`;'));
-      const nucleo = fs.readFileSync(path.join(RAIZ, 'telegram-bridge', 'web', 'nucleo.js'), 'utf8');
-      check('castear y fotoAlma usan las funciones compartidas', nucleo.includes('const c = api.prepararCast(cuerpo);') && nucleo.includes('const v = api.validarFoto(clave, cuerpo);') && nucleo.includes('const g = api.guardarFoto(v);'));
     });
   } finally {
     fs.rmSync(dir, { recursive: true, force: true });

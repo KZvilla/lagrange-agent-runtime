@@ -2,7 +2,6 @@ import assert from 'node:assert';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { assertModuloValido, codigoCliente } from './helpers.js';
 import { crearEntorno, FAKE_TOKEN, BOT_ID_PRUEBA, tg, registrarTemporal } from './harness.js';
 
 const { stateFile: TEST_STATE_FILE } = crearEntorno();
@@ -50,37 +49,6 @@ function comandoDe(text, updateId, userId = USUARIO_OK) {
 }
 
 const textosEnviados = (llamadas) => llamadas.filter((c) => c.method === 'sendMessage').map((c) => c.payload.text).join('\n');
-const httpMod = await import('node:http');
-function pedirWeb(puerto, { metodo = 'GET', ruta = '/', headers = {}, cuerpo } = {}) {
-  return new Promise((resolve, reject) => {
-    const req = httpMod.request({ host: '127.0.0.1', port: puerto, method: metodo, path: ruta, headers }, (res) => {
-      let texto = '';
-      res.setEncoding('utf8');
-      res.on('data', (d) => { texto += d; });
-      res.on('end', () => resolve({ status: res.statusCode, headers: res.headers, texto, json: () => JSON.parse(texto) }));
-    });
-    req.on('error', reject);
-    if (cuerpo !== undefined) req.write(cuerpo);
-    req.end();
-  });
-}
-
-/** Abre un SSE y resuelve cuando el texto acumulado cumple `cond`. */
-function esperarSse(puerto, headers, cond, { ruta = '/api/eventos', ms = 3000 } = {}) {
-  return new Promise((resolve, reject) => {
-    let texto = '';
-    const req = httpMod.request({ host: '127.0.0.1', port: puerto, path: ruta, headers }, (res) => {
-      res.setEncoding('utf8');
-      res.on('data', (d) => {
-        texto += d;
-        if (cond(texto)) { clearTimeout(t); req.destroy(); resolve({ status: res.statusCode, headers: res.headers, texto }); }
-      });
-    });
-    const t = setTimeout(() => { req.destroy(); reject(new Error(`SSE sin lo esperado. Llegó: ${texto}`)); }, ms);
-    req.on('error', (err) => { if (!req.destroyed) reject(err); });
-    req.end();
-  });
-}
 const updateDeReaccion = ({
   userId = USUARIO_OK,
   chatId = userId,

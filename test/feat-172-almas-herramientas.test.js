@@ -358,41 +358,6 @@ async function main() {
     check('texto no', !esImagenDelMensaje({ text: 'hola' }));
   });
 
-  await group('F2: la ruta de la foto en la consola', async () => {
-    const http = require('node:http');
-    const imp = (r) => import(pathToFileURL(path.join(__dirname, '..', 'telegram-bridge', r)).href);
-    const srv = await imp('web/servidor.js');
-    const { crearCanalWeb, CHAT_WEB_LOCAL } = await imp('web/canal.js');
-    const TOKEN = 'f'.repeat(48);
-    const fotos = [];
-    let mensajes = 0;
-    const nucleo = {
-      canal: crearCanalWeb(), chatId: CHAT_WEB_LOCAL,
-      fotoAlma: async (clave, cuerpo) => { fotos.push({ clave, largo: String(cuerpo.base64 || '').length }); return { ok: true, encolado: true }; },
-      mensaje: async () => { mensajes++; return { ok: true }; }
-    };
-    const web = srv.crearServidorWeb({ nucleo, token: TOKEN });
-    const baseUrl = await new Promise((r) => web.listen(0, '127.0.0.1', () => r(`http://127.0.0.1:${web.address().port}`)));
-    const pedir = (ruta, body) => new Promise((resolve) => {
-      const req = http.request(new URL(ruta, baseUrl), { method: 'POST', headers: { 'x-lagrange-token': TOKEN, 'content-type': 'application/json' } }, (res) => { res.resume(); res.on('end', () => resolve(res.statusCode)); });
-      req.on('error', () => resolve(0));
-      req.end(body);
-    });
-    try {
-      const unMega = JSON.stringify({ base64: 'A'.repeat(1024 * 1024), nombre: 'f.png' });
-      check('la foto de 1 MB entra', (await pedir('/api/almas/alya/foto', unMega)) === 200 && fotos.length === 1 && fotos[0].clave === 'alya');
-      const otra = await pedir('/api/almas/alya/mensaje', unMega);
-      // El servidor corta a los 64 KB y responde mientras el cliente sigue escribiendo: según quién gane, el
-      // cliente ve el 413 o la conexión cortada. Lo que importa es que el núcleo no recibió nada.
-      check('el mismo cuerpo en otra ruta se corta (el tope de 64 KB sigue)', (otra === 413 || otra === 0) && mensajes === 0, String(otra));
-      const enorme = await pedir('/api/almas/alya/foto', JSON.stringify({ base64: 'A'.repeat(15 * 1024 * 1024) }));
-      check('más de 14 MB se corta', (enorme === 413 || enorme === 0) && fotos.length === 1, String(enorme));
-      check('por un nodo no existe', (await pedir('/api/n/otro/almas/alya/foto', '{}')) === 404 && fotos.length === 1);
-    } finally {
-      web.close();
-    }
-  });
-
   await group('F3: los frenos de la consulta y del link', () => {
     check('una consulta normal pasa', web.validarConsulta('clima en Rosario mañana').ok);
     check('site:, comillas, - y OR se quitan', web.validarConsulta('"potus" cuidado site:malo.com -riego OR luz').consulta === 'potus cuidado luz', web.validarConsulta('"potus" cuidado site:malo.com -riego OR luz').consulta);

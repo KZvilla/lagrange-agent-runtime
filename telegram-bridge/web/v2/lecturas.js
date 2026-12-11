@@ -18,7 +18,7 @@ import { leerAjustesV2, perfilesVozV2 } from './ajustes.js';
 const RE_ID = /^[a-z0-9][a-z0-9._-]{0,63}$/;
 const SECCIONES = Object.freeze({
   alma: ['memoria', 'hilo', 'diario', 'cuarentena'],
-  agente: ['contexto', 'criterio', 'cuarentena', 'reglas']
+  agente: ['contexto', 'criterio', 'cuarentena']
 });
 const TOPE_TURNOS = 50;
 const INTERVALO_CLAUDE_MS = 5000;
@@ -169,8 +169,7 @@ export function rutasLecturaV2({ nucleo, estadoDeCarriles, recorte, extras = nul
     contexto: (id) => nucleo.contextoAgente(id),
     criterio: (id) => nucleo.criterioAgente(id),
     // FEAT-237 D7 — La de un alma o la de un agente (SEC-021), según el sujeto.
-    cuarentena: (id, tipo) => (tipo === 'alma' ? nucleo.cuarentenaAlma(id) : nucleo.cuarentenaAgente(id)),
-    reglas: (id) => nucleo.reglasAgente(id)
+    cuarentena: (id, tipo) => (tipo === 'alma' ? nucleo.cuarentenaAlma(id) : nucleo.cuarentenaAgente(id))
   };
 
   return [
@@ -217,9 +216,7 @@ export function rutasLecturaV2({ nucleo, estadoDeCarriles, recorte, extras = nul
       if (!s || s.tipo !== 'alma') return error(404, 'No existe esa alma.');
       return nucleo.buscarProfunda(s.id, url.searchParams.get('q'));
     } },
-    { metodo: 'GET', patron: /^\/api\/v2\/agentes\/([^/]+)\/reglas\/?$/, fn: ({ p }) => nucleo.reglasAgente(p[0]) },
-    { metodo: 'GET', patron: /^\/api\/v2\/agentes\/([^/]+)\/reglas\/([^/]+)\/?$/, fn: ({ p }) => nucleo.reglaAgente(p[0], p[1]) },
-    // F1 S0 — El favorito es el del chat de la terminal, no el de la consola.
+    // F1 S0 — El favorito es el del chat de la terminal.
     { metodo: 'GET', patron: /^\/api\/v2\/workspaces\/?$/, fn: () => {
       const r = nucleo.workspaces({ chat: chatTerminal });
       if (!r || r.ok === false) return r;

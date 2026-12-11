@@ -156,7 +156,6 @@ async function main() {
 
   await group('nucleo.hiloAlma: tamaño, costo y consolidación', async () => {
     const { crearNucleoWeb } = await import(pathToFileURL(path.join(__dirname, '..', 'telegram-bridge', 'web', 'nucleo.js')).href);
-    const { crearCanalWeb } = await import(pathToFileURL(path.join(__dirname, '..', 'telegram-bridge', 'web', 'canal.js')).href);
     const goHilo = id(6);
     const rota = id(7);
     hiloLocal.agregarTurno({ clave: 'alya', hilo: goHilo, user: 'u', assistant: 'a', promptTokens: 48000, costoUsd: 0.0008, cacheTokens: 47520 }, env);
@@ -172,7 +171,6 @@ async function main() {
     diario.anotar('alya', { tipo: 'consolidacion', motor: 'opencode-go', resumen: '3 turnos', costo_usd: 0.0021 }, env);
     diario.anotar('alya', { tipo: 'consolidacion', motivo: 'falló' }, env);
     const crear = (almas) => crearNucleoWeb({
-      canal: crearCanalWeb(),
       bot: { almasDisponibles: () => [{ clave: 'alya', voz: 'Alya' }] },
       almas, workspaces: () => [], ultimoWorkspace: () => null, logs: () => ({}), sesiones: () => ({})
     });

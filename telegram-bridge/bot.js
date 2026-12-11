@@ -7,7 +7,7 @@ import { createRequire } from 'node:module';
 import { fileURLToPath } from 'node:url';
 import { Bot, InlineKeyboard, InputFile } from 'grammy';
 import { autoRetry } from '@grammyjs/auto-retry';
-import { runAgyTask, runAgyArgs, AGY_BIN, AGENTE_PLAN, getAgyStatus, getAgyVersion, resolveWorkspace, resolveExtraDirs, modeloPorDefecto, buildGuardrailedPrompt, loadPolicy } from './executor.js';
+import { runAgyTask, runAgyArgs, AGY_BIN, AGENTE_PLAN, getAgyStatus, resolveWorkspace, resolveExtraDirs, modeloPorDefecto, buildGuardrailedPrompt, loadPolicy } from './executor.js';
 // FEAT-210 — La cola de imágenes de las almas y sus proveedores.
 import { crearColaImagenes } from './imagenes-cola.js';
 import { crearComfyui, probarComfyui } from './imagenes/comfyui.js';
@@ -60,8 +60,6 @@ import { crearRegistro as crearRegistroMensajes } from './mensajes.js';
 import { arrancarEnlaceLocal, resumirRed } from './enlace-local.js';
 import { enqueueTask, dequeueTask, getQueueLength, getQueueSnapshot, clearQueue, quitarDeCola, carrilDe, CARRILES, fotosEnCola, encolarAlFrente, hayEnCola } from './queue.js';
 import * as registroTareas from './tareas.js';
-// FEAT-162 — Lo que una sesión hace con la consola (herramienta MCP `consola`).
-import * as registroOrquestaciones from './orquestaciones.js';
 import { crearAcumuladorParcial, MARCADORES_ALMA, MARCADORES_CAST } from './parcial.js';
 import {
   getKnownWorkspaces,
@@ -76,10 +74,10 @@ import {
   pruneCleanClaudeWorktrees,
   rutaLogDeSesion
 } from './claude-launcher.js';
-import { esChatWeb, crearCanalWeb, crearCtxWeb, CHAT_WEB_LOCAL, CHAT_WEB_TERMINAL } from './web/canal.js';
+import { esChatWeb, crearCanalWeb, crearCtxWeb, CHAT_WEB_TERMINAL } from './web/canal.js';
 import * as programaciones from './programaciones.js';
 import { adjuntoDelMensaje, guardarAdjunto, explicarMotivo, dirAdjuntos, TOPE_ARCHIVO_BYTES } from './adjuntos.js';
-import { crearServidorWeb, puertoWebPorDefecto } from './web/servidor.js';
+import { crearServidorV2, puertoWebPorDefecto } from './web/servidor.js';
 import { crearAlmacenEventos } from './web/v2/almacen-eventos.js';
 import { crearProductoresV2 } from './web/v2/productores.js';
 import { rutasLecturaV2, crearProductoresLectura } from './web/v2/lecturas.js';
@@ -90,7 +88,6 @@ import { crearRecolectorRendimiento } from './rendimiento.js';
 import { ARCHIVO_API_V2, nuevoToken as nuevoTokenV2, escribirCredencial as escribirCredencialV2, borrarCredencial as borrarCredencialV2 } from './web/v2/credencial.js';
 import { crearNucleoWeb } from './web/nucleo.js';
 import { crearSesionesClaudeWeb, inspeccionarParada } from './sesiones-claude-web.js';
-import { crearMetasWeb } from './web/metas-web.js';
 
 
 const __filename = fileURLToPath(import.meta.url);
@@ -105,12 +102,8 @@ const requireCjs = createRequire(import.meta.url);
 // FEAT-198 — Referencias `keepassxc:<entrada>` en el .env (sin efectos al cargarse).
 const secretosKeepass = requireCjs('../mcp-server/lib/secretos.js');
 const castAgentes = requireCjs('../mcp-server/agents/cast.js');
-// BE-181 (F18) — El modo de agy (FEAT-191) en la barra de la consola.
-const { modoAgy } = requireCjs('../mcp-server/motores/antigravity/modo.js');
 const registroAgentes = requireCjs('../mcp-server/agents/registry.js');
 const estadoAgentes = requireCjs('../mcp-server/agents/estado.js');
-// FEAT-069 — Qué versión de agy corre y si hay una nueva. Informa; no actualiza.
-const { crearProveedores } = requireCjs('../mcp-server/lib/proveedores.js');
 // FEAT-043 — Los módulos de las almas: identidad, memoria y el turno de charla.
 const almasRutas = requireCjs('../mcp-server/almas/rutas.js');
 // FEAT-211 — La voz por fragmentos. Se carga al primer pedido: importar bot.js no la necesita.
@@ -132,12 +125,8 @@ const almasArchivo = requireCjs('../mcp-server/almas/archivo.js');
 const almasCuarentenaMod = requireCjs('../mcp-server/almas/cuarentena.js');
 // `promover` aplica con las mismas reglas que un turno (`aplicarOperaciones`), que se le pasa: el módulo no carga `charla.js`.
 const almasCuarentena = { ...almasCuarentenaMod, promover: (clave, id, opciones = {}) => almasCuarentenaMod.promover(clave, id, { ...opciones, aplicar: almasCharla.aplicarOperaciones }) };
-// El bloque del tablero (lo usa la orquestación de la consola) y el diario donde queda lo que hizo el alma.
-const almasBloqueTablero = requireCjs('../mcp-server/almas/bloque-tablero.js');
+// El diario donde queda lo que hizo el alma.
 const almasDiario = requireCjs('../mcp-server/almas/diario.js');
-// FEAT-059 — El pedido que convierte un cast en una orquestación.
-const orquestador = requireCjs('../mcp-server/agents/orquestador.js');
-const fanoutEstado = requireCjs('../mcp-server/fanout-estado.js');
 const { executeAgyStreaming } = requireCjs('../mcp-server/agy-stream.js');
 const { terminateTree } = requireCjs('../mcp-server/lib/process-tree.js');
 const { crearAlmacenUso } = requireCjs('../mcp-server/lib/uso.js');
@@ -364,8 +353,6 @@ const esTurnoDeCharla = (task) => Boolean(task) && !task.programado && task.diar
  */
 export function puedePedirImagen(task, config, general = null) {
   if (!esTurnoDeCharla(task) || general?.almasHerramientasFuera?.includes('pedir_imagen')) return false;
-  // La consola web v1 no muestra imágenes: ahí el alma no las ofrece (sí en Telegram y en la terminal).
-  if (esChatWeb(task.chatId) && task.chatId !== CHAT_WEB_TERMINAL) return false;
   try { return imgDisponible().habilitadaPara(config, task.clave); } catch { return false; }
 }
 /**
@@ -646,12 +633,7 @@ function cargarVozSintesis() {
 const sintetizarConVoz = (opciones) => cargarVozSintesis().sintetizar(opciones);
 const prepararConVoz = (opciones) => cargarVozSintesis().preparar(opciones);
 
-// FEAT-077 — Los archivos de reglas del proyecto del cast, para el puntero de
-// `castear` (ningún motor los carga solo: sonda F). Compartido con el
-// `cast_agent` del MCP (FEAT-078); inyectable para los tests.
-const reglasDelCast = (cwd) => castAgentes.reglasDelProyecto(cwd);
-
-const ejecutoresPorDefecto = Object.freeze({ runAgyTask, castear: castAgentes.castear, charlar: almasCharla.charlar, cerrarHilo: almasCierre.correr, sintetizar: sintetizarConVoz, prepararVoz: prepararConVoz, reglasDelCast });
+const ejecutoresPorDefecto = Object.freeze({ runAgyTask, castear: castAgentes.castear, charlar: almasCharla.charlar, cerrarHilo: almasCierre.correr, sintetizar: sintetizarConVoz, prepararVoz: prepararConVoz });
 let ejecutores = ejecutoresPorDefecto;
 
 /** Solo para los tests. `resetRuntimeState()` siempre vuelve a los reales. */
@@ -679,30 +661,20 @@ function listaDeBots() {
   return leerBots(process.env).bots.map((b) => ({ ...b, caido: bots.get(b.botId)?.caido ?? null }));
 }
 
-// FEAT-052 — Canal de la consola web y su link de acceso. Nulos mientras la
-// web esté apagada.
+// FEAT-052 — La salida del chat de la terminal (`web/canal.js`). Nula mientras
+// la API v2 no esté arriba.
 let canalWeb = null;
-let linkWeb = null;
-// BE-052 — Por qué no hay consola aunque `BRIDGE_WEB=1`, para que `/web` no
-// diga "apagada" cuando en realidad no pudo escuchar.
-let motivoWeb = null;
-// FEAT-170 — La consola del teléfono (Tailscale Serve): `{ url, usuario, puerto, crearCodigo }` mientras escucha, y por
-// qué no, si está configurada y no arrancó. Aparte de `motivoWeb`: la local puede estar arriba igual.
-let tailnetWeb = null;
-let motivoTailnet = null;
 
-/** Conecta (o, con `null`, desconecta) el canal de la consola web. */
+/** Conecta (o, con `null`, desconecta) la salida del chat de la terminal. */
 export function conectarCanalWeb(canal) {
   canalWeb = canal;
 }
 
 // FEAT-092 §9 — Las sesiones registradas, para la vista de sesiones.
 let agentesEnRed = null;
-// FEAT-162 F3 — El registro de mensajes de este daemon, para las notas de una orquestación (lo fija arrancarDaemon).
-let mensajesDeOrquestacion = null;
 /**
  * Hacia dónde sale lo que la cola le dice a un chat. `ref` es la referencia de
- * BE-051. Un chat `web:` NUNCA cae en Telegram: si la web está apagada, el
+ * BE-051. Un chat `web:` NUNCA cae en Telegram: si la API v2 no está, el
  * mensaje se descarta en vez de mandarse con un chat_id que no existe.
  *
  * FEAT-091 — Un chat de Telegram sale por SU bot, el del pedido. Si ese bot ya
@@ -762,10 +734,6 @@ export function resetRuntimeState() {
   castsPendientes.clear();
   ultimaReaccionPorChat.clear();
   canalWeb = null;
-  linkWeb = null;
-  motivoWeb = null;
-  tailnetWeb = null;
-  motivoTailnet = null;
   sintesisEnCurso = false;
   sintesisDe = null;
   // Si un paso del reloj quedó en vuelo, el siguiente `pasoDelReloj` devolvía
@@ -817,8 +785,6 @@ function datosDeTarea(task) {
   else if (task.kind === 'cast') sujeto = { tipo: 'agente', nombre: task.agent };
   else sujeto = { tipo: 'trabajo', modo: task.mode };
   const esReaccion = task.diario?.tipo === 'reaccion';
-  // FEAT-059 — El pedido de una orquestación es interno: se guarda qué se partió.
-  const orquesta = task.orquesta || null;
   return {
     carril,
     // FEAT-201 F0 S5 — El chat de la terminal se compara exacto: cualquier otro web: sigue siendo 'web'.
@@ -827,14 +793,12 @@ function datosDeTarea(task) {
     // El prompt de una reacción es interno: lo que el usuario hizo fue reaccionar.
     pedido: esReaccion
       ? `reaccionó con ${task.diario.reaccion || 'un emoji'}`
-      : orquesta ? `Partir en tarjetas: ${orquesta.titulo}`
-        // FEAT-172 — Una foto a un alma: que se vea que fue una foto, con su pie.
-        : task.imagen ? `🖼️ foto${task.prompt ? `: ${task.prompt}` : ''}` : task.prompt,
-    motivo: esReaccion ? 'reaccion' : orquesta ? 'orquestar' : 'mensaje',
+      // FEAT-172 — Una foto a un alma: que se vea que fue una foto, con su pie.
+      : task.imagen ? `🖼️ foto${task.prompt ? `: ${task.prompt}` : ''}` : task.prompt,
+    motivo: esReaccion ? 'reaccion' : 'mensaje',
     proyecto: task.workspaceName || null,
     workspaceId: task.workspaceId || null,
-    madre: orquesta ? orquesta.madre : null,
-    // FEAT-066 — Para que la consola muestre las corridas de cada programación.
+    // FEAT-066 — De qué programación es la corrida.
     programado: task.programado || null
   };
 }
@@ -940,7 +904,7 @@ export function herramientasDeCharla(task, config = null, configImagenes = null)
 
 /**
  * FEAT-240 D4.4 — El aviso de que Google frenó la búsqueda web por agy: al chat del turno si vino de Telegram; si vino de
- * la consola web, al dueño por el bot principal (R2 F6, R3 F7). Nunca lanza ni espera.
+ * la terminal, al dueño por el bot principal (R2 F6, R3 F7). Nunca lanza ni espera.
  */
 export function avisoWebDelTurno(chatId, ref, { notificar = notifyChat, esWeb = esChatWeb, dueno = chatDelDueno, principal = botPrincipal } = {}) {
   return (texto) => {
@@ -970,7 +934,6 @@ function crearParcialDeTarea(task, marcador) {
   return crearAcumuladorParcial({
     marcador,
     publicar: (texto) => {
-      canalWeb?.publicar(CHAT_WEB_LOCAL, { tipo: 'parcial', tareaId: task.tareaId, texto }, { efimero: true });
       // El texto es el visible acumulado (parcial.js), no el fragmento: la redacción de v2 lo ve entero.
       for (const fn of observadoresParcial) { try { fn(task.tareaId, texto); } catch {} }
     }
@@ -1252,9 +1215,7 @@ export function cierreDeCast(cast) {
       // BE-046 — Para que la consola muestre la red aunque no haya nada retenido.
       ...(cast.memoria?.red && cast.memoria.red !== 'no'
         ? { red: cast.memoria.red, herramientasRed: (cast.memoria.herramientasRed || []).slice(0, 8) }
-        : {}),
-      // FEAT-059
-      ...(cast.tablero ? { tablero: { propuestas: cast.tablero.propuestas, notas: 0, rechazos: cast.tablero.rechazos.length } } : {})
+        : {})
     }
   };
 }
@@ -1496,10 +1457,6 @@ async function processTaskQueue(carril) {
       // bot contestaba que no había nada en curso mientras el cast avanzaba.
       let canceladoAntesDelSpawn = false;
       estado.cancelar = () => { canceladoAntesDelSpawn = true; return true; };
-      let reglas = [];
-      try { reglas = await ejecutores.reglasDelCast(task.cwd); } catch { reglas = []; }
-      // FEAT-077 — Buscar las reglas lleva un momento: un /cancel en ese hueco
-      // no llega a castear.
       const cast = canceladoAntesDelSpawn
         ? { ok: false, cancelled: true, error: 'Cast cancelado antes de lanzar agy.' }
         : await ejecutores.castear({
@@ -1521,29 +1478,14 @@ async function processTaskQueue(carril) {
           ...modeloFijado(task),
           soloLectura: true,
           alcance: task.cwd,
-          reglas,
           onSpawn: (cancel) => { estado.cancelar = cancel; },
-          // FEAT-054 — Stream para ver la actividad en la consola web.
+          // FEAT-054 — Stream para ver la actividad.
           stream: true,
           onActividad: (texto) => registrarActividad(task, texto),
           // FEAT-055 — La respuesta mientras se escribe.
           onTexto: (texto) => parcial?.agregar(texto)
         }
       });
-      // FEAT-059 — Las hijas se crean antes de cerrar, para que el cierre y el
-      // pie lleven los conteos; el resultado queda sin el bloque.
-      if (task.orquesta && cast.ok) {
-        const hijas = orquestador.extraerHijas(cast.respuesta || '');
-        cast.respuesta = hijas.respuesta;
-        cast.tablero = aplicarOrquestacion({
-          agente: task.agent,
-          madre: task.orquesta.madre,
-          workspaceId: task.workspaceId,
-          proyecto: task.workspaceName,
-          operaciones: hijas.operaciones,
-          sobrantes: hijas.sobrantes
-        });
-      }
       parcial?.cerrar();
       clearInterval(typingInterval);
       typingInterval = null;
@@ -1761,7 +1703,7 @@ export async function reintentarTarea(tareaId, ctx, { alEncolar = null } = {}) {
   if (!t) return { ok: false, codigo: 404, error: 'No existe esa tarea.' };
   if (!ESTADOS_REINTENTABLES.includes(t.estado)) return { ok: false, codigo: 409, error: 'Solo se reintenta lo que falló, se canceló o quedó interrumpido.' };
   if (t.motivo === 'reaccion') return { ok: false, codigo: 400, error: 'Una reacción no se reintenta.' };
-  if (t.motivo === 'orquestar') return { ok: false, codigo: 400, error: 'Una orquestación no se reintenta: partí la tarjeta de nuevo.' };
+  if (t.motivo === 'orquestar') return { ok: false, codigo: 400, error: 'Una orquestación no se reintenta: se retiró en 4.0.0.' };
   if (!t.pedido) return { ok: false, codigo: 400, error: 'La tarea no tiene un pedido que repetir.' };
 
   if (t.sujeto?.tipo === 'alma') {
@@ -1780,38 +1722,6 @@ export async function reintentarTarea(tareaId, ctx, { alEncolar = null } = {}) {
     return { ok: true, tareaId: r.tareaId ?? null };
   }
   return { ok: false, codigo: 400, error: 'Solo se reintentan charlas y casts.' };
-}
-
-/**
- * FEAT-057 — Lanza una tarjeta de Por hacer por los mismos caminos que un
- * pedido nuevo. Se valida al lanzar, no al crear: entre una cosa y la otra
- * pueden pasar días. Todo lo de acá es síncrono hasta `encolar`, así que un
- * segundo clic encuentra la tarjeta ya lanzada.
- */
-export async function lanzarTarjetaWeb(tarjetaId, ctx) {
-  const t = registroTareas.obtener(tarjetaId);
-  if (!t) return { ok: false, codigo: 404, error: 'No existe esa tarjeta.' };
-  if (t.estado !== registroTareas.POR_HACER) return { ok: false, codigo: 409, error: 'La tarjeta ya se lanzó.' };
-
-  // BE-105 — Una madre con hijas actuales no se lanza como tarea común: se lanzan sus hijas.
-  const motivoMadre = registroTareas.motivoMadre(t.id);
-  if (motivoMadre) return { ok: false, codigo: 409, error: motivoMadre };
-  let r;
-  if (t.sujeto?.tipo === 'alma') {
-    const alma = almasDisponibles().find((a) => a.clave === t.sujeto.clave);
-    if (!alma) return { ok: false, codigo: 400, error: 'Esa alma ya no existe.' };
-    r = await dispatchCharla(ctx, { clave: alma.clave, voz: alma.voz, texto: t.pedido, tarjetaId });
-  } else if (t.sujeto?.tipo === 'agente') {
-    const validacion = validarCastDesdeChat(t.sujeto.nombre);
-    if (!validacion.ok) return { ok: false, codigo: 400, error: validacion.mensaje };
-    if (!t.workspaceId) return { ok: false, codigo: 400, error: 'Elegí sobre qué proyecto trabaja el agente.' };
-    const ws = resolverWorkspaceDeCast(refDe(ctx), t.workspaceId);
-    if (!ws) return { ok: false, codigo: 400, error: 'Ese proyecto ya no está disponible.' };
-    r = await dispatchCast(ctx, { agent: t.sujeto.nombre, prompt: t.pedido, cwd: ws.path, workspaceName: ws.displayName || ws.name, workspaceId: ws.id, tarjetaId });
-  } else {
-    return { ok: false, codigo: 400, error: 'Asigná la tarjeta a un alma o a un agente antes de lanzarla.' };
-  }
-  return r.ok ? { ok: true } : { ok: false, codigo: 409, error: 'La tarjeta ya se lanzó.' };
 }
 
 // ==============================================================================
@@ -1843,7 +1753,7 @@ function chatDelDueno() {
 /**
  * Un `ctx` para un chat sin mensaje que lo origine. Es lo que le falta al reloj:
  * todo el despacho pide un `ctx`, y acá no hay nadie que haya escrito.
- * `salidaPara` ya sabe si el destino es Telegram o la consola, así que alcanza
+ * `salidaPara` ya sabe si el destino es Telegram o la terminal, así que alcanza
  * con `chat.id` y un `reply` que vaya por ahí.
  */
 /**
@@ -1885,19 +1795,15 @@ export async function dispararProgramacion(p, { ahora = () => new Date() } = {})
     return { ok: false, motivo: permiso.motivo };
   }
 
-  // A dónde va el resultado. Una programación nacida en la consola quiere la
-  // consola, pero si está apagada (`BRIDGE_WEB` sin `1`) el canal no existe y
-  // responder ahí tiraría: se cae a Telegram, que es el canal que el usuario
-  // mira cuando no está en la máquina. Sin ninguno de los dos no se dispara:
-  // un trabajo cuyo resultado nadie va a ver solo gasta cuota.
+  // A dónde va el resultado: a Telegram. Sin un chat no se dispara: un trabajo
+  // cuyo resultado nadie va a ver solo gasta cuota.
   // FEAT-091 — Una nacida en Telegram vuelve por el bot y el chat donde se
   // pidió (`destino`); las de antes no lo tienen y van al general.
   const dueno = chatDelDueno();
   const principal = botPrincipal();
-  const telegramDelDueno = (p.origen === 'telegram' && p.destino) || (dueno && principal ? { bot: principal, chat: dueno } : null);
-  const ref = (p.origen !== 'telegram' && canalWeb) ? CHAT_WEB_LOCAL : telegramDelDueno;
+  const ref = (p.origen === 'telegram' && p.destino) || (dueno && principal ? { bot: principal, chat: dueno } : null);
   if (!ref) {
-    programaciones.posponer(p.id, { ahora, motivo: 'no hay a quién avisarle: ni consola web ni chat de Telegram' });
+    programaciones.posponer(p.id, { ahora, motivo: 'no hay a quién avisarle: falta el chat de Telegram' });
     return { ok: false, motivo: 'sin destino' };
   }
   const ctx = ctxSintetico(ref);
@@ -2598,15 +2504,6 @@ export function formatearPieDeCast(task, cast, segundos) {
   const lineas = [partes.filter(Boolean).join(' · ')];
   const red = segmentoDeRed(cast.memoria);
   if (red) lineas.push(red);
-  // FEAT-059 — Lo que dejó una orquestación.
-  const tb = cast.tablero;
-  if (tb) {
-    const tablero = [tb.propuestas
-      ? `propuso ${tb.propuestas} ${tb.propuestas === 1 ? 'tarjeta hija' : 'tarjetas hijas'} (lanzalas desde el tablero)`
-      : 'no propuso tarjetas hijas'];
-    if (tb.rechazos.length) tablero.push(`el tablero no tomó ${tb.rechazos.length} (${[...new Set(tb.rechazos)].join(', ')})`);
-    lineas.push(`📋 ${tablero.join(' · ')}`);
-  }
   return `\n\n—\n${lineas.join('\n')}`;
 }
 
@@ -2758,123 +2655,6 @@ function almaDeMensajeRespondido(respondido, idDelBot, ref) {
   if (!m) return null;
   const resuelta = resolverAlma(m[1].trim());
   return resuelta.error ? { desconocida: m[1].trim() } : resuelta;
-}
-
-// Las notas que lleva el resumen de una tarjeta en la consola.
-const TOPE_NOTAS_RESUMEN = 3;
-const TOPE_NOTA_RESUMEN = 200;
-
-// Un proyecto conocido por su nombre exacto (sin mayúsculas), o `null` si no
-// hay uno solo.
-function proyectoPorNombre(nombre) {
-  const buscado = String(nombre || '').trim().toLowerCase();
-  if (!buscado) return null;
-  const candidatos = getKnownWorkspaces().filter((w) => [w.displayName, w.name].some((n) => String(n || '').toLowerCase() === buscado));
-  return candidatos.length === 1 ? candidatos[0] : null;
-}
-
-// ==============================================================================
-// FEAT-059 — Orquestador
-// ==============================================================================
-
-/** El agente preseleccionado para partir tarjetas (`LAGRANGE_ORQUESTADOR`), si existe. */
-export function orquestadorPorDefecto(env = process.env) {
-  const nombre = String(env.LAGRANGE_ORQUESTADOR || '').trim();
-  return nombre && registroAgentes.nombreValido(nombre) ? nombre : null;
-}
-
-// `para`: "yo" (el orquestador), un agente castable o un alma (por clave o
-// voz). El proyecto de una hija de agente: el que diga por nombre o el de la
-// madre. Lo que no resuelve queda sin asignar. BE-105 — Sin `para`, la hija
-// hereda el agente de la madre si es casteable (un alma no se hereda).
-function asignacionDeHija(agente, { para, proyecto }, { workspaceId, proyectoMadre, sujetoMadre = null }) {
-  const nada = { sujeto: null, proyecto: null, workspaceId: null };
-  const nombre = String(para || '').trim();
-  let sujeto = null;
-  if (!nombre && sujetoMadre?.tipo === 'agente' && registroAgentes.nombreValido(sujetoMadre.nombre)
-    && validarCastDesdeChat(sujetoMadre.nombre).ok) sujeto = { tipo: 'agente', nombre: sujetoMadre.nombre };
-  else if (/^(yo|vos|m[ií])$/i.test(nombre)) sujeto = { tipo: 'agente', nombre: agente };
-  else if (nombre && registroAgentes.nombreValido(nombre) && validarCastDesdeChat(nombre).ok) sujeto = { tipo: 'agente', nombre };
-  else if (nombre) {
-    const buscado = nombre.toLowerCase();
-    const alma = almasDisponibles().find((a) => a.clave === buscado || String(a.voz).toLowerCase() === buscado);
-    if (alma) return { ...nada, sujeto: { tipo: 'alma', clave: alma.clave, voz: alma.voz } };
-  }
-  if (!sujeto) return nada;
-  const ws = proyectoPorNombre(proyecto);
-  if (ws) return { sujeto, proyecto: ws.displayName || ws.name, workspaceId: String(ws.id) };
-  return { sujeto, proyecto: workspaceId ? proyectoMadre || null : null, workspaceId: workspaceId ? String(workspaceId) : null };
-}
-
-/**
- * Crea las hijas que propuso una orquestación. Nunca encola. Una hija para un
- * alma pasa por el escaneo completo; si no lo pasa, queda sin asignar (plan
- * FEAT-059 §8). Si la madre ya no está en Por hacer, no se crea ninguna.
- */
-export function aplicarOrquestacion({ agente, madre, workspaceId = null, proyecto = null, operaciones = [], sobrantes = 0 }) {
-  const r = { propuestas: 0, rechazos: [] };
-  for (let i = 0; i < sobrantes; i++) r.rechazos.push('tope de hijas');
-  const sujetoMadre = registroTareas.obtener(madre)?.sujeto || null;
-  for (const cruda of operaciones) {
-    if (cruda.tipo !== 'proponer') continue;
-    let asignacion = asignacionDeHija(agente, cruda, { workspaceId, proyectoMadre: proyecto, sujetoMadre });
-    let v = almasBloqueTablero.validarOperacion(cruda, { estricto: asignacion.sujeto?.tipo === 'alma' });
-    if (!v.ok && asignacion.sujeto?.tipo === 'alma') {
-      const sinAlma = almasBloqueTablero.validarOperacion(cruda);
-      if (sinAlma.ok) {
-        r.rechazos.push('una hija para un alma quedó sin asignar');
-        asignacion = { sujeto: null, proyecto: null, workspaceId: null };
-        v = sinAlma;
-      }
-    }
-    if (!v.ok) { r.rechazos.push(v.motivo); continue; }
-    try {
-      // FEAT-161 — Con los archivos y la prueba que sugirió para el lote (los filtra tareas.js).
-      const res = registroTareas.proponerTarjeta({ autor: `agente:${agente}`, madre, titulo: v.op.titulo, pedido: v.op.pedido, sugerencia: cruda.sugerencia || null, ...asignacion });
-      if (res.ok) { r.propuestas++; continue; }
-      r.rechazos.push(res.rechazo || 'no se pudo proponer');
-      if (res.rechazo === 'la madre ya no está en Por hacer') break;
-    } catch (err) {
-      console.error(`[tablero] Orquestación de ${agente}: ${redactSecrets(err.message)}`);
-      r.rechazos.push('error al aplicar');
-    }
-  }
-  console.log(`[tablero] ${agente} partió ${madre}: ${r.propuestas} hija(s)${r.rechazos.length ? `, rechazos: ${[...new Set(r.rechazos)].join(', ')}` : ''}.`);
-  return r;
-}
-
-/**
- * FEAT-059 — "Partir en tarjetas": encola un cast de orquestación sobre una
- * tarjeta de Por hacer. Todo lo de acá es síncrono hasta `dispatchCast`, así
- * que un segundo clic encuentra la orquestación ya abierta.
- */
-export async function partirTarjetaWeb(tarjetaId, { agente, workspaceId = null } = {}, ctx) {
-  const t = registroTareas.obtener(tarjetaId);
-  if (!t) return { ok: false, codigo: 404, error: 'No existe esa tarjeta.' };
-  if (t.estado !== registroTareas.POR_HACER) return { ok: false, codigo: 409, error: 'Solo se parte una tarjeta de Por hacer.' };
-  if (t.propuesta) return { ok: false, codigo: 409, error: 'Es una propuesta: aceptala antes de partirla.' };
-
-  if (typeof agente !== 'string' || !agente) return { ok: false, codigo: 400, error: 'Elegí qué agente la parte.' };
-  const validacion = validarCastDesdeChat(agente);
-  if (!validacion.ok) return { ok: false, codigo: 400, error: validacion.mensaje };
-  const abierta = registroTareas.listar().some((x) => x.motivo === 'orquestar' && x.madre === t.id && registroTareas.ESTADOS_ABIERTOS.includes(x.estado));
-  if (abierta) return { ok: false, codigo: 409, error: 'Esa tarjeta ya se está partiendo.' };
-  const wsId = workspaceId || t.workspaceId;
-  if (!wsId) return { ok: false, codigo: 400, error: 'Elegí sobre qué proyecto trabaja el orquestador.' };
-  const ws = resolverWorkspaceDeCast(refDe(ctx), wsId);
-  if (!ws) return { ok: false, codigo: 400, error: 'Ese proyecto ya no está disponible.' };
-  const nombreWs = ws.displayName || ws.name;
-  const prompt = orquestador.armarPedido({
-    tarjeta: t,
-    agentes: agentesCasteables(),
-    almas: almasDisponibles(),
-    proyecto: nombreWs
-  });
-  const r = await dispatchCast(ctx, {
-    agent: agente, prompt, cwd: ws.path, workspaceName: nombreWs, workspaceId: ws.id,
-    orquesta: { madre: t.id, titulo: t.titulo || String(t.pedido).split('\n')[0].slice(0, 80) }
-  });
-  return r.ok ? { ok: true } : { ok: false, codigo: 409, error: 'No se pudo encolar la orquestación.' };
 }
 
 /**
@@ -3046,11 +2826,11 @@ async function responderCharla(ctx, task, turno) {
  * (agente read-only, workspace de la lista, pendiente del mismo chat) ocurren
  * ANTES, en `/cast` y en el callback `cast_ws:`.
  */
-export async function dispatchCast(ctx, { agent, prompt, cwd, workspaceName, workspaceId = null, tarjetaId = null, orquesta = null, modelo = null, esfuerzo = null, programado = null, silencioso = false, alEncolar = null }) {
+export async function dispatchCast(ctx, { agent, prompt, cwd, workspaceName, workspaceId = null, tarjetaId = null, modelo = null, esfuerzo = null, programado = null, silencioso = false, alEncolar = null }) {
   const chatId = ctx.chat.id;
   const ref = refDe(ctx);
   const task = {
-    ctx, chatId, ref, kind: 'cast', agent, prompt, cwd, workspaceName, workspaceId, tarjetaId, orquesta,
+    ctx, chatId, ref, kind: 'cast', agent, prompt, cwd, workspaceName, workspaceId, tarjetaId,
     mode: 'cast', conversationId: null, statusMessageId: null,
     // FEAT-060 — Vacíos salvo que lo dispare el reloj.
     modelo, esfuerzo, programado, silencioso
@@ -3061,13 +2841,6 @@ export async function dispatchCast(ctx, { agent, prompt, cwd, workspaceName, wor
   const posEnCola = encolar(task);
   if (posEnCola === null) return { ok: false };
   avisarEncolada(alEncolar, task);
-  if (orquesta && task.tareaId) {
-    try {
-      registroTareas.registrarPartida(orquesta.madre, task.tareaId);
-    } catch (err) {
-      console.error(`[tablero] No se pudo anotar la partida: ${redactSecrets(err.message)}`);
-    }
-  }
   // FEAT-060 — Un cast programado no le corta al usuario la charla que tenía
   // abierta: él no pidió nada.
   if (!programado) limpiarModoCharla(ref);
@@ -3544,17 +3317,6 @@ export function textoCuarentenaTelegram(alma, { listar = (clave) => almasCuarent
 }
 
 /**
- * FEAT-090 §6.4 — El resumen de una tarjeta más, si la propuso un alma, sus
- * últimas notas (con su tope).
- *
- */
-export function conNotasRecientes(resumenTarjeta, tarjeta) {
-  if (!/^alma:/.test(tarjeta?.creadaPor || '')) return resumenTarjeta;
-  const notasRecientes = (tarjeta.notas || []).slice(-TOPE_NOTAS_RESUMEN).map((n) => ({ autor: n.autor, texto: String(n.texto ?? '').slice(0, TOPE_NOTA_RESUMEN) }));
-  return { ...resumenTarjeta, notasRecientes };
-}
-
-/**
  * FEAT-091 §5.3 — El perfil de un bot vinculado a un alma. Va después del
  * middleware de acceso y antes de los comandos: el texto libre charla siempre
  * con su alma (sin la ventana de 30 minutos), y solo pasan `/start`, `/help`,
@@ -3774,7 +3536,6 @@ Puente móvil autónomo conectado a tu entorno local.
 • \`/charla [voz] <mensaje>\` — Habla con un alma: responde en personaje y recuerda lo tuyo. Mientras la charla esté fresca (30 min) el texto suelto sigue con ella, y cualquier comando de trabajo vuelve al workspace. Responder a un mensaje suyo también sigue la charla. \`/charla nuevo\` arranca un hilo limpio.
 • \`/alma [voz]\` — Su memoria con ids y lo que sabe de vos. \`/alma olvidar <id>\` borra una entrada. \`/alma aprobar <id>\` o \`/alma descartar <id>\` revisan lo que quedó en cuarentena.
 • \`/cron\` — Programa un trabajo que corre solo: \`/cron nueva cada 2h | alya | ¿algo raro?\`. Sin argumentos lista lo programado. El modelo queda fijo al crearla, y \`/cron pausar <id>\` la frena.
-• \`/web\` — Link a la consola web (tablero, charla, cola y memoria). Con Tailscale configurado, un link de un solo uso para abrirla desde el teléfono.
 
 *Sesión activa:* ${convId ? `\`${convId}\`` : '_Ninguna (el próximo mensaje abrirá una nueva)_'}
 
@@ -3783,27 +3544,8 @@ _El texto suelto se ejecuta en modo \`plan\` sobre la sesión activa: primero ve
     await sendSafeChunk(ctx, helpText);
   });
 
-  // BE-192 — La red de nodos: el comando queda para decirlo, en lugar de «no reconocido».
-  bot.command('nodo', (ctx) => ctx.reply(RETIRADO));
-
-  // FEAT-052 — El link lleva el token de este arranque. Solo abre en la
-  // máquina del daemon: el servidor escucha en loopback.
-  bot.command('web', async (ctx) => {
-    if (!linkWeb && motivoWeb) {
-      return sendSafeChunk(ctx, `🌐 ${motivoWeb}`);
-    }
-    if (!linkWeb) {
-      return sendSafeChunk(ctx, '🌐 La consola web está apagada. Activala con `BRIDGE_WEB=1` en el `.env` y reiniciá el daemon.');
-    }
-    // FEAT-170 — Con el teléfono configurado, solo el link con código: el token de esta PC no queda en el historial.
-    // Sin vista previa: Telegram consumiría el código al armarla.
-    if (tailnetWeb) {
-      return ctx.reply(textoLinkTelefono(tailnetWeb), { link_preview_options: { is_disabled: true } });
-    }
-    await ctx.reply(`🌐 Consola web (abre solo en la máquina del daemon):\n${linkWeb}\n\nSirve hasta que se reinicie el daemon.${motivoTailnet ? `\n\n📱 ${motivoTailnet}` : ''}`, {
-      link_preview_options: { is_disabled: true }
-    });
-  });
+  // BE-192 — La red de nodos y la consola web: los comandos quedan para decirlo, en lugar de «no reconocido».
+  bot.command(['nodo', 'web'], (ctx) => ctx.reply(RETIRADO));
 
   bot.command('claude', async (ctx) => {
     const rawMatch = ctx.match?.trim() || '';
@@ -4802,56 +4544,10 @@ export function arrancarBotExtra(conf, { iniciar = iniciarPolling, reintentoMs =
 }
 
 // ==============================================================================
-// FEAT-052 — Consola web local
+// La API v2 (FEAT-201): lo que necesita el núcleo
 // ==============================================================================
 
-const HOSTS_WEB = Object.freeze(['127.0.0.1', 'localhost', '::1']);
-
-/** Metadatos de solo lectura: qué hilos y sesiones hay, sin transcripciones. */
-// FEAT-069 — Uno por daemon: su caché de red (6 h, o 10 min tras un fallo)
-// vale entre pedidos de la consola. Se crea al primer uso, no al importar.
-let proveedores = null;
-
-function proveedoresWeb() {
-  // FEAT-137 — Claude Code es el segundo: el binario de `motores.claude.bin` (o el del PATH). BE-185: sin la imagen ni
-  // las sondas de lotes (3.0.0).
-  return { lista: () => (proveedores ??= crearProveedores({
-    versionInstalada: getAgyVersion,
-    ...requireCjs('../mcp-server/lib/proveedores-claude.js').depsDeClaude({ cargarConfig: configDelFreno })
-  })).lista() };
-}
-
-/**
- * FEAT-076 — La raíz del proyecto del hilo actual de un agente, SOLO para el
- * visor de reglas del servidor (nunca llega al cliente: por eso no es un campo
- * de `estadoAgenteWeb`, que `contextoAgente` esparce entero en la respuesta).
- * `null` si no hay proyecto o si ya no es un workspace conocido.
- */
-export function raizDeAgente(nombre, { homeDir = os.homedir(), conocidos = () => getKnownWorkspaces() } = {}) {
-  const cwd = estadoAgentes.leerEstado(homeDir).agents?.[nombre]?.ultimo_cwd;
-  if (!cwd) return null;
-  const buscada = path.resolve(cwd);
-  const igual = process.platform === 'win32'
-    ? (w) => path.resolve(w.path).toLowerCase() === buscada.toLowerCase()
-    : (w) => path.resolve(w.path) === buscada;
-  const ws = conocidos().find(igual);
-  return ws ? ws.path : null;
-}
-
-function reglasWeb() {
-  // Perezoso: `web/reglas.js` (y `marked`, dentro) se cargan al primer uso.
-  let mod = null;
-  const cargar = () => (mod ??= import('./web/reglas.js'));
-  return {
-    raizDe: (nombre) => raizDeAgente(nombre),
-    descubrir: async (raiz) => (await cargar()).descubrir(raiz),
-    // El redactor por defecto de `reglas.js` (patrones de escaneo.js), no
-    // `redactSecrets`: ese solo tapa el token de Telegram.
-    leer: async (raiz, id) => (await cargar()).leer(raiz, id)
-  };
-}
-
-// FEAT-075 — Motor/modelo/esfuerzo por alma y por agente desde la consola. La
+// FEAT-075 — Motor/modelo/esfuerzo por alma y por agente desde Ajustes. La
 // configuración se relee en cada pedido, como en cada turno (`configDelFreno`).
 function motoresWeb() {
   const motoresMod = () => requireCjs('../mcp-server/motores/index.js');
@@ -4924,12 +4620,7 @@ function motoresWeb() {
 // FEAT-159 — Las claves de Ajustes > General que un antigravity.json de proyecto puede pisar.
 const CLAVES_GENERALES_DE_PROYECTO = ['model', 'effort', 'timeout_minutes', 'background_toasts'];
 
-/**
- * FEAT-166 — Lo que la consola sabe de DeepSeek: si hay key (síncrono, del
- * mismo `.env` que cargó el daemon, nunca el valor) y el saldo (lo pide el
- * motor, con espera y caché acotadas).
- */
-/** FEAT-173 — Si hay key de OpenCode Go (síncrono, sin el valor). */
+/** FEAT-173 — Si hay key de OpenCode Go (síncrono, del mismo `.env` que cargó el daemon, sin el valor). */
 function opencodeGoWeb() {
   const { parseEnv } = requireCjs('node:util');
   return {
@@ -4942,6 +4633,7 @@ function opencodeGoWeb() {
   };
 }
 
+/** FEAT-166 — Lo mismo, de DeepSeek. */
 function deepseekWeb() {
   const { parseEnv } = requireCjs('node:util');
   return {
@@ -4949,8 +4641,7 @@ function deepseekWeb() {
       const archivo = envSearch.loaded;
       if (!archivo) return false;
       try { return secretosKeepass.estadoDeVariable(parseEnv(fs.readFileSync(archivo, 'utf8')).DEEPSEEK_API_KEY, 'DEEPSEEK_API_KEY'); } catch { return false; }
-    },
-    saldo: () => requireCjs('../mcp-server/motores/deepseek-ejecutar.js').saldoDeepseek()
+    }
   };
 }
 
@@ -5014,6 +4705,7 @@ export function chatsTelegram() {
   return { chats };
 }
 
+/** Metadatos de solo lectura: qué hilos y sesiones hay, sin transcripciones. */
 export function sesionesWeb({ homeDir = os.homedir() } = {}) {
   // FEAT-091 — De qué bot es cada chat, por el prefijo `<bot>:` de BE-051.
   const nombres = new Map(leerBots(process.env).bots.map((b) => [b.botId, b.nombre]));
@@ -5074,7 +4766,7 @@ export function estadoAgenteWeb(nombre, { homeDir = os.homedir() } = {}) {
   };
 }
 
-// Cuándo arrancó este proceso, para la barra superior de la consola.
+// Cuándo arrancó este proceso.
 const ARRANQUE_PROCESO = new Date(Date.now() - process.uptime() * 1000).toISOString();
 const INSTANCIA_PROCESO = crypto.randomUUID();
 const VERSION_LAGRANGE = (() => { try { return requireCjs('../package.json').version; } catch { return null; } })();
@@ -5108,128 +4800,18 @@ function escucharConRespaldo(servidor, host, puerto, respaldo) {
   });
 }
 
-const RE_NOMBRE_TAILNET = /^[a-z0-9-]+(\.[a-z0-9-]+)+$/i;
-
-/** FEAT-170 — El link para el teléfono, con un código nuevo (un solo uso, 10 minutos). */
-function textoLinkTelefono(t, { encabezado = '📱 Consola web para el teléfono' } = {}) {
-  return `${encabezado}:\n${t.url}/login?c=${encodeURIComponent(t.crearCodigo())}\n\nVale 10 minutos y una sola vez, desde un equipo de tu tailnet. Si venció, pedí otro con /web. En esta PC: npm run bridge:web.`;
-}
-
 /**
- * FEAT-170 — Al arrancar, el link del teléfono por Telegram, para no tener que pedirlo después de cada reinicio.
- * `BRIDGE_WEB_TAILSCALE_AVISO=0` lo apaga. Nunca lanza.
- */
-export async function avisarConsolaTelefono({ env = process.env } = {}) {
-  try {
-    if (!tailnetWeb || String(env.BRIDGE_WEB_TAILSCALE_AVISO || '').trim() === '0') return false;
-    const dueno = chatDelDueno();
-    const principal = botPrincipal();
-    if (!dueno || !principal) return false;
-    const r = await notifyChat({ bot: principal, chat: dueno }, textoLinkTelefono(tailnetWeb, { encabezado: '📱 El daemon arrancó. Consola web para el teléfono' }), {
-      link_preview_options: { is_disabled: true }
-    });
-    return Boolean(r);
-  } catch (err) {
-    console.error(`[web] No se pudo mandar el link del teléfono: ${redactSecrets(err?.message || String(err))}`);
-    return false;
-  }
-}
-
-/**
- * FEAT-170 §2.1 — La consola del teléfono desde el `.env`. `puertoLocal` es el configurado o el por defecto (no el
- * tomado tras el respaldo de BE-052): así el destino de `tailscale serve` no cambia los días que el 4518 está ocupado.
- * Devuelve `{ config: { nombre, usuario, puerto } | null, motivo: string | null }`; sin ninguna de las variables,
- * `{ config: null, motivo: null }` (no configurada). Un motivo deja la consola local arriba igual.
- */
-export function configTailnet(env, { puertoLocal, respaldo = 0 } = {}) {
-  const nombre = String(env.BRIDGE_WEB_TAILSCALE || '').trim();
-  const usuario = String(env.BRIDGE_WEB_TAILSCALE_USUARIO || '').trim();
-  const crudoPuerto = String(env.BRIDGE_WEB_TAILSCALE_PORT || '').trim();
-  if (!nombre && !usuario && !crudoPuerto) return { config: null, motivo: null };
-  const apagado = (m) => ({ config: null, motivo: `La consola del teléfono no arrancó: ${m} La de esta PC sigue.` });
-  if (!nombre || !usuario) return apagado('hacen falta `BRIDGE_WEB_TAILSCALE` y `BRIDGE_WEB_TAILSCALE_USUARIO`.');
-  if (!RE_NOMBRE_TAILNET.test(nombre)) return apagado(`\`BRIDGE_WEB_TAILSCALE=${nombre}\` tiene que ser el nombre de la PC en la tailnet (\`pc.tailnet.ts.net\`), sin \`https://\`, puerto ni punto final.`);
-  if (/\s/.test(usuario)) return apagado('`BRIDGE_WEB_TAILSCALE_USUARIO` no puede tener espacios.');
-  const puerto = crudoPuerto ? Number(crudoPuerto) : (puertoLocal === 0 ? 0 : puertoLocal + 10);
-  if (!Number.isInteger(puerto) || puerto < 0 || puerto > 65535) return apagado(`\`BRIDGE_WEB_TAILSCALE_PORT=${crudoPuerto}\` no es un puerto válido.`);
-  if (puerto !== 0 && puerto === puertoLocal) return apagado(`el puerto del teléfono (${puerto}) es el mismo de la consola.`);
-  if (puerto !== 0 && respaldo && puerto > puertoLocal && puerto <= puertoLocal + respaldo) {
-    console.warn(`[web] BRIDGE_WEB_TAILSCALE_PORT=${puerto} cae en el respaldo de la consola (${puertoLocal}-${puertoLocal + respaldo}): si el ${puertoLocal} está ocupado pueden chocar.`);
-  }
-  return { config: { nombre: nombre.toLowerCase(), usuario, puerto }, motivo: null };
-}
-
-/**
- * Levanta la consola web si `BRIDGE_WEB=1`. Nunca tumba el bot: un puerto
- * ocupado o una configuración inválida se registran y el bot sigue por
- * Telegram. Resuelve con `{ servidor, url, login, tokenFile }` o con `null`.
- *
- * BE-052 — Sin `BRIDGE_WEB_PORT`, el puerto es 4518, o 4519 dentro de WSL (con
- * red mirrored comparten loopback), y si está ocupado se prueban los 9
- * siguientes. Con `BRIDGE_WEB_PORT` se usa ese y nada más. `wsl` y
- * `puertoPorDefecto` se inyectan en los tests.
- */
-export function arrancarWeb({
-  env = process.env,
-  logFile = path.join(__dirname, 'daemon.log'),
-  tokenFile = null,
-  wsl = esWsl(),
-  puertoPorDefecto = puertoWebPorDefecto({ wsl })
-} = {}) {
-  motivoWeb = null;
-  tailnetWeb = null;
-  motivoTailnet = null;
-  if (String(env.BRIDGE_WEB || '').trim() !== '1') return Promise.resolve(null);
-
-  const host = String(env.BRIDGE_WEB_HOST || '127.0.0.1').trim();
-  if (!HOSTS_WEB.includes(host)) {
-    console.error(`[web] BRIDGE_WEB_HOST=${host} no es de loopback. En esta versión la consola solo escucha en loopback; no arranca.`);
-    motivoWeb = `La consola no arrancó: \`BRIDGE_WEB_HOST=${host}\` no es de loopback. Corregilo y reiniciá el daemon.`;
-    return Promise.resolve(null);
-  }
-  const crudo = String(env.BRIDGE_WEB_PORT || '').trim();
-  const puerto = crudo ? Number(crudo) : puertoPorDefecto;
-  if (!Number.isInteger(puerto) || puerto < 0 || puerto > 65535) {
-    console.error(`[web] BRIDGE_WEB_PORT=${crudo} no es un puerto válido; la consola no arranca.`);
-    motivoWeb = `La consola no arrancó: \`BRIDGE_WEB_PORT=${crudo}\` no es un puerto válido. Corregilo y reiniciá el daemon.`;
-    return Promise.resolve(null);
-  }
-  // El que fijó un puerto quiere ese puerto; el 0 (uno libre) no necesita respaldo.
-  const respaldo = crudo || puerto === 0 ? 0 : Math.min(PUERTOS_WEB_DE_RESPALDO, 65535 - puerto);
-  // FEAT-170 — Un error acá apaga solo la del teléfono.
-  const tailnet = configTailnet(env, { puertoLocal: puerto, respaldo });
-  if (tailnet.motivo) {
-    motivoTailnet = tailnet.motivo;
-    console.error(`[web] ${tailnet.motivo}`);
-  }
-
-  const armado = armarNucleo({ logFile });
-  return servirWeb({ armado, host, puerto, respaldo, tokenFile, rendimientoActivo: String(env.BRIDGE_PERF || '').trim() === '1', tailnet: tailnet.config, tailnetConfigurado: Boolean(tailnet.config || tailnet.motivo) });
-}
-
-/**
- * FEAT-089 §6.1 — El núcleo de la consola sin HTTP: canal y todo lo que
- * leen las rutas, más el cableado del canal (respuestas de la cola y cambios de
- * tareas y programaciones). `cerrar()` deshace el cableado.
+ * FEAT-089 §6.1 — El núcleo de la API v2, sin HTTP: lo que leen y piden sus
+ * rutas, más la salida del chat de la terminal. `cerrar()` la desconecta.
  */
 export function armarNucleo({ logFile = path.join(__dirname, 'daemon.log') } = {}) {
   const canal = crearCanalWeb();
-  // FEAT-128 — Las metas del tablero: la foto para la terminal sale con rebote, nunca dentro del SSE de tareas.
-  const metasWeb = crearMetasWeb({
-    workspaces: () => getKnownWorkspaces(),
-    tareas: registroTareas,
-    publicar: (evento) => canal.publicar(CHAT_WEB_LOCAL, evento),
-    lib: requireCjs('../mcp-server/lib/metas.js'),
-    rutas: requireCjs('../mcp-server/conocimiento/rutas.js')
-  });
-  metasWeb.vigilar();
   const nucleo = crearNucleoWeb({
-    canal,
-    chatId: CHAT_WEB_LOCAL,
+    chatId: CHAT_WEB_TERMINAL,
     bot: {
-      almasDisponibles, resolverAlma, dispatchCharla, dispatchCast, agentesCasteables, validarCastDesdeChat,
+      almasDisponibles, agentesCasteables, validarCastDesdeChat,
       resolverWorkspaceDeCast, estadoDeCarriles, cancelarCarriles, olvidarRecuerdo, agregarRecuerdo,
-      cancelarTarea, reintentarTarea, escucharTarea, prepararVoz, lanzarTarjetaWeb, partirTarjetaWeb, probarVoz,
+      escucharTarea, prepararVoz, probarVoz,
       perfilDeVozDeAlma, vozFragmentos, escucharFragmento, cancelarImagenes, alGuardarImagenes
     },
     // FEAT-081 — `profunda`: el buscador del panel. FEAT-171 — `archivo`: busca ahí.
@@ -5247,13 +4829,13 @@ export function armarNucleo({ logFile = path.join(__dirname, 'daemon.log') } = {
       return { aviso, encabezado: r.encabezado, contenido: redactSecrets(r.contenido) };
     },
     sesiones: () => sesionesWeb(),
-    // FEAT-201 F3 — daemon.log para v2, con su propio tope (300; el v1 sigue en 100).
+    // FEAT-201 F3 — daemon.log con su propio tope (300; `logs` sigue en 100).
     logDaemon: (n) => {
       const r = logsDelDaemon({ lineas: n, logFile });
       return r.aviso ? { aviso: r.aviso } : { contenido: redactSecrets(r.contenido) };
     },
     chatsTelegram: () => chatsTelegram(),
-    // FEAT-169 F4 — /claude desde la consola: rutas locales, nunca por RPC.
+    // FEAT-169 F4 — /claude desde la terminal.
     claude: crearSesionesClaudeWeb({
       workspaces: () => getKnownWorkspaces(),
       config: configDeLagrange,
@@ -5270,12 +4852,10 @@ export function armarNucleo({ logFile = path.join(__dirname, 'daemon.log') } = {
       pidVivo: isPidAlive,
       redactar: redactSecrets
     }),
-    proveedores: proveedoresWeb(),
     motores: motoresWeb(),
     ajustes: ajustesWeb(),
     deepseek: deepseekWeb(),
     opencodeGo: opencodeGoWeb(),
-    reglas: reglasWeb(),
     // FEAT-079 — El criterio del agente en mcp-memory. `criterioDeAgente` no
     // lanza (regla del módulo); el núcleo igual lo envuelve.
     criterio: (nombre) => requireCjs('../mcp-server/agents/memoria.js').criterioDeAgente(nombre, { timeoutMs: 8000 }),
@@ -5289,58 +4869,14 @@ export function armarNucleo({ logFile = path.join(__dirname, 'daemon.log') } = {
       }),
       descartar: (id, nombre) => requireCjs('../mcp-server/agents/cuarentena.js').descartar(id, { agente: nombre })
     },
-    orquestaciones: registroOrquestaciones,
-    // FEAT-162 F3 — Una nota del usuario al buzón de la sesión que orquesta. Sin registro de mensajes, no se entrega.
-    entregarNota: (sesion, datos) => (mensajesDeOrquestacion ? mensajesDeOrquestacion.entregarDeConsola(sesion, datos) : { ok: false, codigo: 503, error: 'Sin registro de mensajes.' }),
-    metas: metasWeb,
     tareas: registroTareas,
-    estadoDaemon: () => {
-      const { model, effortPorDefecto } = modeloPorDefecto();
-      return { daemon: { pid: process.pid, desde: ARRANQUE_PROCESO }, modelo: model, esfuerzo: effortPorDefecto, orquestador: orquestadorPorDefecto(), agyModo: modoAgy() };
-    },
     estadoAgente: (nombre) => estadoAgenteWeb(nombre),
-    fanout: {
-      leerLotes: (ruta, opciones) => fanoutEstado.detalleLotes(ruta, opciones),
-      // FEAT-057 — El mismo centinela que usa el orquestador; ya reintenta EPERM/EBUSY.
-      detener: (ruta, lote, tarea) => fanoutEstado.marcarDetencion(ruta, lote, tarea, 'detenida desde la consola web')
-    },
-    nombreAgenteValido: (nombre) => registroAgentes.nombreValido(nombre),
-    // FEAT-066 — Programado desde la consola: el mismo registro que `/cron`.
-    programaciones,
-    modeloEfectivo
+    nombreAgenteValido: (nombre) => registroAgentes.nombreValido(nombre)
   });
 
-  // El canal por donde llegan las respuestas parciales de la cola.
+  // El chat de la terminal sale por acá.
   conectarCanalWeb(canal);
-  // FEAT-053 — Cada cambio del registro llega a las pestañas, sin los
-  // textos largos (el cliente los pide cuando los necesita). FEAT-057: la
-  // baja de una tarjeta tiene su propio tipo.
-  const bajaTareas = registroTareas.suscribir((t, info) => {
-    canal.publicar(CHAT_WEB_LOCAL, info?.borrada
-      ? { tipo: 'tarea_borrada', id: t.id }
-      : { tipo: 'tarea', tarea: conNotasRecientes(registroTareas.resumen(t), t) });
-    // FEAT-128 — Solo reprograma el temporizador: la foto se saca después, fuera de este camino.
-    metasWeb.programarFoto();
-  });
-  // FEAT-162 — Cada cambio de una orquestación (paso, acción, aprobación) llega a la vista Orquestación.
-  const bajaOrquestaciones = registroOrquestaciones.suscribir((o) => canal.publicar(CHAT_WEB_LOCAL, { tipo: 'orquestacion', orquestacion: o }));
-  // FEAT-066 — Lo mismo para las programaciones: un disparo corre la
-  // próxima, una autopausa la apaga, y la vista lo ve sin recargar.
-  const bajaProgramaciones = programaciones.suscribir((p, info) => {
-    canal.publicar(CHAT_WEB_LOCAL, info?.borrada
-      ? { tipo: 'programacion_borrada', id: p.id }
-      : { tipo: 'programacion', programacion: p });
-  });
-  let cerrado = false;
-  const cerrar = () => {
-    if (cerrado) return;
-    cerrado = true;
-    metasWeb.cerrar();
-    bajaTareas();
-    bajaOrquestaciones();
-    bajaProgramaciones();
-    if (canalWeb === canal) conectarCanalWeb(null);
-  };
+  const cerrar = () => { if (canalWeb === canal) conectarCanalWeb(null); };
   return { nucleo, canal, cerrar, logFile };
 }
 
@@ -5428,8 +4964,13 @@ export function capacidadesV2({ eventLoop = false, secretos = false, leerConfig 
 }
 
 /**
- * FEAT-201 F0 S2 — La API v2 sin la consola (sin BRIDGE_WEB=1): mismo servidor en loopback, que solo atiende
- * /api/v2. Con BRIDGE_WEB=1 no hace nada: `arrancarWeb` ya monta v2 junto a la consola.
+ * FEAT-201 F0 S2 — Levanta la API v2 (`/api/v2`), la que usa Lagrange Desktop, en loopback. Arranca siempre (BE-192:
+ * `BRIDGE_WEB` ya no decide nada). Nunca tumba el bot: un puerto ocupado o inválido se registra y el bot sigue por
+ * Telegram. Resuelve con `{ servidor, url, archivoV2 }` o con `null`. `archivoV2`: la credencial, `api-v2.json`.
+ *
+ * BE-052 — Sin `BRIDGE_WEB_PORT`, el puerto es 4518, o 4519 dentro de WSL (con red mirrored comparten loopback), y si
+ * está ocupado se prueban los 9 siguientes. Con `BRIDGE_WEB_PORT` se usa ese y nada más. `wsl` y `puertoPorDefecto` se
+ * inyectan en los tests.
  */
 export function arrancarApiV2({
   env = process.env,
@@ -5438,26 +4979,20 @@ export function arrancarApiV2({
   wsl = esWsl(),
   puertoPorDefecto = puertoWebPorDefecto({ wsl })
 } = {}) {
-  if (String(env.BRIDGE_WEB || '').trim() === '1') return Promise.resolve(null);
   const crudo = String(env.BRIDGE_WEB_PORT || '').trim();
   const puerto = crudo ? Number(crudo) : puertoPorDefecto;
   if (!Number.isInteger(puerto) || puerto < 0 || puerto > 65535) {
     console.error(`[web] BRIDGE_WEB_PORT=${crudo} no es un puerto válido; la API v2 no arranca.`);
     return Promise.resolve(null);
   }
+  // El que fijó un puerto quiere ese puerto; el 0 (uno libre) no necesita respaldo.
   const respaldo = crudo || puerto === 0 ? 0 : Math.min(PUERTOS_WEB_DE_RESPALDO, 65535 - puerto);
-  const armado = armarNucleo({ logFile });
-  const archivo = archivoV2 || resolveDataFile(ARCHIVO_API_V2, __dirname);
-  return servirWeb({ armado, host: '127.0.0.1', puerto, respaldo, consola: false, archivoV2: archivo });
+  return servirApiV2({ armado: armarNucleo({ logFile }), puerto, respaldo, archivoV2: archivoV2 || resolveDataFile(ARCHIVO_API_V2, __dirname) });
 }
 
-/**
- * FEAT-089 §6.1 — El HTTP de la consola sobre un núcleo ya armado. Al cerrar,
- * deshace el cableado del núcleo.
- */
-export function servirWeb({ armado, host, puerto, respaldo = 0, tokenFile = null, rendimientoActivo = false, tailnet = null, tailnetConfigurado = Boolean(tailnet), consola = true, archivoV2 = null }) {
-  const token = crypto.randomBytes(24).toString('hex');
-  // FEAT-201 F0 S2 — La credencial v2 (api-v2.json) va siempre; la consola solo con BRIDGE_WEB=1.
+/** FEAT-089 §6.1 — El HTTP de la API v2 sobre un núcleo ya armado. Al cerrar, deshace el cableado del núcleo. */
+function servirApiV2({ armado, puerto, respaldo = 0, archivoV2 }) {
+  const host = '127.0.0.1';
   const tokenV2 = nuevoTokenV2();
   // FEAT-201 F0 S3 — El almacén de eventos v2 y sus productores. La redacción tapa lo que redactSecrets reconoce y,
   // además, los valores exactos de todo secreto que este proceso resolvió (con o sin el intermediario de F0.8).
@@ -5480,7 +5015,8 @@ export function servirWeb({ armado, host, puerto, respaldo = 0, tokenFile = null
   const comfyV2 = comfyuiV2({ alCambiar: () => avisarComfy() });
   // FEAT-201 F0 S5 — La tabla de idempotencia, junto a api-v2.json. Sus extras (tid, idCliente, reintentoDe) viajan
   // en los eventos y en las lecturas de turnos.
-  const dirV2 = path.dirname(archivoV2 || tokenFile || resolveDataFile('web-token.json', __dirname));
+  const dirV2 = path.dirname(archivoV2);
+  const archivoSecretosV2 = path.join(dirV2, ARCHIVO_SECRETOS);
   const idemV2 = crearIdempotencia({ archivo: path.join(dirV2, ARCHIVO_IDEMPOTENCIA), registro: registroTareas });
   idemV2.barrer();
   const relojBarridoV2 = setInterval(() => idemV2.barrer(), 60 * 60 * 1000);
@@ -5493,8 +5029,7 @@ export function servirWeb({ armado, host, puerto, respaldo = 0, tokenFile = null
     // FEAT-201 F3 — log.linea se redacta entera antes del corte de 4000.
     redactar: redactarV2
   });
-  // FEAT-201 F0 S4 — Un recolector propio de v2, encendido sin importar BRIDGE_PERF: se reanuda con el primer
-  // suscriptor a `salud` y se pausa sin suscriptores. El de /api/rendimiento (v1) no cambia.
+  // FEAT-201 F0 S4 — El recolector de salud: se reanuda con el primer suscriptor a `salud` y se pausa sin suscriptores.
   const recolectorV2 = crearRecolectorRendimiento({ enabled: true, instanciaId: INSTANCIA_PROCESO, desde: ARRANQUE_PROCESO, rol: 'solo', version: VERSION_LAGRANGE });
   // FEAT-201 F0.8 (S6) — El intermediario de secretos: encendido salvo LAGRANGE_SECRETOS_INTERMEDIARIO=0. Este proceso
   // es el daemon: nunca se pide a sí mismo. La lista blanca sale del .env (las keys de motor no están en el entorno).
@@ -5538,124 +5073,80 @@ export function servirWeb({ armado, host, puerto, respaldo = 0, tokenFile = null
     productoresV2.cerrar(); productoresLecturaV2.cerrar(); recolectorV2.cerrar(); bajaResueltos(); clearInterval(relojBarridoV2);
     if (secretosV2) { intermediarioV2.olvidarTodo(); borrarCredencialV2(archivoSecretosV2); }
   };
-  // FEAT-162 — Un segundo token para la herramienta MCP `consola`: nunca da el acceso completo, pasa por el modo.
-  // BE-192 — La herramienta y `orquestacion_modo` se retiraron: fijo en `pedir` hasta que se vaya la consola (S5).
-  const tokenOrquestador = crypto.randomBytes(24).toString('hex');
-  const modoOrquestacion = () => 'pedir';
-  const opciones = { nucleo: armado.nucleo, token, v2, consola, rendimiento: {
-    enabled: rendimientoActivo, instanciaId: INSTANCIA_PROCESO, desde: ARRANQUE_PROCESO,
-    rol: 'solo', version: VERSION_LAGRANGE
-  }, orquestador: { token: tokenOrquestador, modo: modoOrquestacion,
-    // F3 — Solo se guarda el buzón de una sesión que este daemon tiene registrada.
-    tieneSesion: (sesion) => Boolean(mensajesDeOrquestacion?.tieneSesion(sesion)) } };
-  // FEAT-170 — El teléfono tiene su propio secreto: el token local nunca cruza Tailscale Serve.
-  let servidor;
-  try {
-    servidor = crearServidorWeb({ ...opciones, tailnet: tailnet && consola ? { nombre: tailnet.nombre, usuario: tailnet.usuario, token: crypto.randomBytes(24).toString('hex') } : null });
-  } catch (err) {
-    if (!tailnet) throw err;
-    motivoTailnet = `La consola del teléfono no arrancó: ${redactSecrets(err.message)} La de esta PC sigue.`;
-    console.error(`[web] ${motivoTailnet}`);
-    servidor = crearServidorWeb(opciones);
-  }
-  const archivo = tokenFile || resolveDataFile('web-token.json', __dirname);
-  const archivoOrquestador = path.join(path.dirname(archivo), 'orquestador-token.json');
-  const archivoApiV2 = archivoV2 || path.join(path.dirname(archivo), ARCHIVO_API_V2);
-  const archivoSecretosV2 = path.join(path.dirname(archivoApiV2), ARCHIVO_SECRETOS);
+  const servidor = crearServidorV2({ v2 });
 
   const rango = respaldo ? `${puerto}-${puerto + respaldo}` : String(puerto);
-  return escucharConRespaldo(servidor, host, puerto, respaldo).then(async (tomado) => {
+  return escucharConRespaldo(servidor, host, puerto, respaldo).then((tomado) => {
     if (tomado !== puerto && puerto !== 0) {
-      console.error(`[web] ${puerto} ocupado; la consola quedó en ${tomado}. Fijá BRIDGE_WEB_PORT para que no cambie.`);
+      console.error(`[web] ${puerto} ocupado; la API v2 quedó en ${tomado}. Fijá BRIDGE_WEB_PORT para que no cambie.`);
     }
-    const base = `http://${host.includes(':') ? `[${host}]` : host}:${servidor.address().port}`;
+    const base = `http://${host}:${servidor.address().port}`;
     try {
-      escribirCredencialV2(archivoApiV2, { url: base, token: tokenV2, arranque: INSTANCIA_PROCESO });
+      escribirCredencialV2(archivoV2, { url: base, token: tokenV2, arranque: INSTANCIA_PROCESO });
       // F0.8 — La credencial de secretos, solo con el intermediario encendido. Mismo formato y validación.
       if (secretosV2) escribirCredencialV2(archivoSecretosV2, { url: base, token: secretosV2.token, arranque: INSTANCIA_PROCESO });
     } catch (err) {
       console.error(`[web] No se pudo guardar la credencial v2: ${redactSecrets(err.message)}. La terminal no va a poder conectarse.`);
     }
-    if (!consola) {
-      servidor.on('close', () => { cerrarV2(); armado.cerrar(); borrarCredencialV2(archivoApiV2); });
-      return { servidor, url: base, login: null, tokenFile: null, archivoV2: archivoApiV2 };
-    }
-    const login = `${base}/login?t=${token}`;
-    // FEAT-170 — Después de la local, y sin respaldo: Serve apunta a un puerto fijo. Si falla, solo se apaga la del teléfono.
-    let arriba = null;
-    if (servidor.tailnet) {
-      try {
-        const puertoTailnet = await servidor.tailnet.escuchar(tailnet.puerto);
-        arriba = { url: `https://${tailnet.nombre}`, usuario: tailnet.usuario, puerto: puertoTailnet, crearCodigo: servidor.tailnet.crearCodigo };
-        tailnetWeb = arriba;
-      } catch (err) {
-        servidor.tailnet.cerrar();
-        motivoTailnet = `La consola del teléfono no pudo escuchar en 127.0.0.1:${tailnet.puerto}: ${redactSecrets(err.message)}. Fijá otro \`BRIDGE_WEB_TAILSCALE_PORT\` (y apuntá ahí \`tailscale serve\`). La de esta PC sigue.`;
-        console.error(`[web] ${motivoTailnet}`);
-      }
-    }
-    const estadoTailnet = arriba
-      ? { url: arriba.url, usuario: arriba.usuario, puerto: arriba.puerto }
-      : (tailnetConfigurado && motivoTailnet ? { apagado: motivoTailnet } : null);
-    try {
-      // Solo el dueño lo lee (en POSIX). En Windows hereda los permisos del
-      // perfil del usuario, igual que state.json. FEAT-170: se escribe una sola vez; nada lo reescribe en caliente.
-      fs.writeFileSync(archivo, JSON.stringify({ url: base, login, pid: process.pid, creado: new Date().toISOString(), ...(estadoTailnet ? { tailnet: estadoTailnet } : {}) }, null, 2), { mode: 0o600 });
-      fs.writeFileSync(archivoOrquestador, JSON.stringify({ url: base, token: tokenOrquestador, pid: process.pid, creado: new Date().toISOString() }, null, 2), { mode: 0o600 });
-    } catch (err) {
-      console.error(`[web] No se pudo guardar el link de acceso: ${redactSecrets(err.message)}. Usá /web en Telegram.`);
-    }
-    linkWeb = login;
-    servidor.on('close', () => {
-      armado.cerrar();
-      cerrarV2();
-      borrarCredencialV2(archivoApiV2);
-      linkWeb = null;
-      tailnetWeb = null;
-      try {
-        const guardado = JSON.parse(fs.readFileSync(archivo, 'utf8'));
-        if (guardado.pid === process.pid) fs.unlinkSync(archivo);
-      } catch {}
-      try {
-        const guardado = JSON.parse(fs.readFileSync(archivoOrquestador, 'utf8'));
-        if (guardado.pid === process.pid) fs.unlinkSync(archivoOrquestador);
-      } catch {}
-    });
-    return { servidor, url: base, login, tokenFile: archivo, archivoV2: archivoApiV2 };
+    servidor.on('close', () => { cerrarV2(); armado.cerrar(); borrarCredencialV2(archivoV2); });
+    return { servidor, url: base, archivoV2 };
   }).catch((err) => {
-    // `catch` y no el segundo argumento de `then`: un fallo al montar la
-    // consola ya escuchando también tiene que dejar el motivo para `/web`.
     servidor.close();
     cerrarV2();
     armado.cerrar();
-    const detalle = redactSecrets(err.message);
-    console.error(`[web] No se pudo escuchar en ${host}:${rango}: ${detalle}. El bot sigue solo por Telegram.`);
-    motivoWeb = `La consola no pudo escuchar en ${rango}: ${detalle}. Fijá otro \`BRIDGE_WEB_PORT\` y reiniciá el daemon.`;
+    console.error(`[web] No se pudo escuchar en ${host}:${rango}: ${redactSecrets(err.message)}. El bot sigue solo por Telegram; Lagrange Desktop no se va a poder conectar.`);
     return null;
   });
 }
 
 /**
+ * BE-192 — Las credenciales de la consola web y de la orquestación, retiradas en 4.0.0: ya no abren nada. Se borran al
+ * arrancar, del directorio de datos y del bridge (`resolveDataFile` cae ahí si no puede usar el de datos).
+ */
+export function borrarCredencialesRetiradas({ dirs = [bridgeDataDirPath(), __dirname] } = {}) {
+  for (const dir of dirs) {
+    for (const nombre of ['web-token.json', 'orquestador-token.json']) {
+      try { fs.unlinkSync(path.join(dir, nombre)); } catch (err) {
+        if (err.code !== 'ENOENT') console.error(`[web] No se pudo borrar ${nombre}: ${err.code || 'error'}.`);
+      }
+    }
+  }
+}
+
+/**
  * Qué arranca el daemon, sin hacer nada. `main()` lo ejecuta.
  *
- * @returns {{ fatal: string|null, avisos: string[], polling: boolean, token: string|null, web: boolean }}
+ * @returns {{ fatal: string|null, avisos: string[], polling: boolean, token: string|null }}
  */
 // BE-097: el fatal de credenciales (main lo reconoce para mostrar dónde buscar el .env).
 const FALTA_TOKEN = 'Falta la variable TELEGRAM_BOT_TOKEN.';
 
+/** BE-192 — Las variables del `.env` que ya no hacen nada, por la cosa retirada: un aviso por cada una. */
+const VARIABLES_RETIRADAS = Object.freeze([
+  [/^BRIDGE_(NODO_PERMITE|NOMBRE_NODO|NODOS_)/, 'la red de nodos'],
+  [/^BRIDGE_WEB$/, 'la consola web (la API de Lagrange Desktop arranca siempre)'],
+  [/^BRIDGE_WEB_(TAILSCALE|HOST)/, 'la consola web y la del teléfono'],
+  [/^BRIDGE_PERF$/, 'la vista de rendimiento de la consola'],
+  [/^LAGRANGE_(ALMAS_TABLERO|ORQUESTADOR)$/, 'el tablero y la orquestación']
+]);
+
 export function planDeArranque(env = process.env) {
-  const plan = { fatal: null, avisos: [], polling: false, token: null, web: false };
+  const plan = { fatal: null, avisos: [], polling: false, token: null };
   const { error, aviso } = leerRol(env);
   if (error) return { ...plan, fatal: error };
   if (aviso) plan.avisos.push(aviso);
-  const deNodos = Object.keys(env).filter((k) => /^BRIDGE_(NODO_PERMITE|NOMBRE_NODO|NODOS_)/.test(k) && String(env[k] || '').trim()).sort();
-  if (deNodos.length) plan.avisos.push(`${deNodos.join(', ')}: se ignora${deNodos.length > 1 ? 'n' : ''}, era${deNodos.length > 1 ? 'n' : ''} de la red de nodos, retirada en 4.0.0.`);
+  for (const [patron, que] of VARIABLES_RETIRADAS) {
+    const puestas = Object.keys(env).filter((k) => patron.test(k) && String(env[k] || '').trim()).sort();
+    if (!puestas.length) continue;
+    const varias = puestas.length > 1;
+    plan.avisos.push(`${puestas.join(', ')}: se ignora${varias ? 'n' : ''}, era${varias ? 'n' : ''} de ${que}; se retiró en 4.0.0. Podés sacarla${varias ? 's' : ''} del .env.`);
+  }
   const token = String(env.TELEGRAM_BOT_TOKEN || '').trim();
   if (!token) return { ...plan, fatal: FALTA_TOKEN };
   if (parseAllowedUserIds(env.ALLOWED_USER_IDS || '').size === 0) {
     plan.avisos.push('No se configuró ALLOWED_USER_IDS en .env. Todas las peticiones serán bloqueadas por seguridad.');
   }
-  return { ...plan, polling: true, token, web: String(env.BRIDGE_WEB || '').trim() === '1' };
+  return { ...plan, polling: true, token };
 }
 
 async function main() {
@@ -5714,7 +5205,6 @@ async function main() {
   let enlaceLocal = null;
   const registroMensajes = crearRegistroMensajes({ dataDir: dirDatos, log: (linea) => console.log(linea) });
   agentesEnRed = () => registroMensajes.lista();
-  mensajesDeOrquestacion = registroMensajes;
   const recuperadas = registroMensajes.reconstruir();
   arrancarEnlaceLocal({
     registro: registroMensajes, dataDir: dirDatos,
@@ -5830,23 +5320,13 @@ async function main() {
     createBot({ token: b.token, allowedUserIds: b.usuarios, vinculo: b.vinculo, nombre: b.nombre });
   }
 
-  let web = null;
-  // FEAT-201 F0 S2 — Sin consola, la API v2 igual: la terminal la necesita siempre.
-  if (!plan.web) {
-    arrancarApiV2().then((r) => { if (r) console.log(`🔌 API v2 en ${r.url} (credencial en ${r.archivoV2})`); });
-  }
-  if (plan.web) {
-    arrancarWeb().then((r) => {
-      web = r;
-      if (r) console.log(`🌐 Consola web en ${r.url} (link de acceso: npm run bridge:web, o /web en Telegram)`);
-      // FEAT-170 — El teléfono: el link por Telegram al arrancar.
-      if (r && tailnetWeb) {
-        console.log(`📱 Consola del teléfono en ${tailnetWeb.url} → 127.0.0.1:${tailnetWeb.puerto} (tailscale serve)`);
-        avisarConsolaTelefono().catch(() => {});
-      }
-    });
-  }
-  process.on('exit', () => { try { web?.servidor.close(); } catch {} });
+  let api = null;
+  borrarCredencialesRetiradas();
+  arrancarApiV2().then((r) => {
+    api = r;
+    if (r) console.log(`🔌 API v2 en ${r.url} (credencial en ${r.archivoV2})`);
+  });
+  process.on('exit', () => { try { api?.servidor.close(); } catch {} });
 
   console.log('------------------------------------------------------------');
   console.log('🤖 Antigravity Telegram Bridge');
