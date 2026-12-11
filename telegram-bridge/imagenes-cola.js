@@ -847,7 +847,9 @@ export function crearColaImagenes({
     const prompt = e.prompt || priv.prompt || '';
     const de = { ...(priv.baseFija ? { baseFija: true } : {}), ...(priv.fotoOpcional ? { fotoOpcional: true } : {}) };
     // BE-194 — Una variación que falló antes de tener su prompt se refina de nuevo: con lo mismo de su base que la primera vez.
-    if (!prompt && !priv.instruccion) return priv.origen === 'variante' && priv.fotoRuta ? { ...de, ...deLaBase(clave, indice.porRuta(clave, priv.fotoRuta, env)) } : de;
+    // También «otra versión» de ella, que guarda el pedido pero no el origen.
+    const esVariar = priv.origen === 'variante' || e.pedido === PEDIDO_VARIAR;
+    if (!prompt && !priv.instruccion) return esVariar && priv.fotoRuta ? { ...de, ...deLaBase(clave, indice.porRuta(clave, priv.fotoRuta, env)) } : de;
     return {
       ...de, ...(priv.cambio ? { cambio: priv.cambio, fuerza: priv.fuerza ?? null } : {}),
       prompt: priv.prompt || prompt, negativo: priv.negativo ?? e.negativo ?? '', proporcion: priv.proporcion || '1:1',
