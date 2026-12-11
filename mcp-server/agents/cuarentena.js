@@ -179,7 +179,7 @@ function quitar(ruta, id) {
  * Hace el commit a mcp-memory con `cerrarSesion(agente, datos)` y, si lo
  * acepta, quita la entrada. `{ ok, entrada }` o `{ ok: false, motivo }`. Si
  * la memoria no acepta, la entrada queda como estaba. `agente` tiene que
- * coincidir (la consola promueve desde el panel de ese agente).
+ * coincidir (se promueve desde el panel de ese agente).
  *
  * El lock es sincrónico y el commit no: no se sostiene el lock durante la red.
  * En cambio, bajo el lock se marca `promoviendo` (una segunda promoción de la

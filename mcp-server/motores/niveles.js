@@ -1,7 +1,7 @@
 /**
  * BE-041 — Qué niveles de esfuerzo admite cada modelo, por motor. La fuente
  * única: la usan `lib/cli-compat.js` (agy), `motores/claude.js` y
- * `motores/roles.js`, y la va a consultar la consola web (FEAT-075) para
+ * `motores/roles.js`, y la consulta la API v2 (FEAT-075) para
  * ofrecer solo combinaciones válidas.
  *
  * Sin dependencias, para que `lib/config.js` la cargue (vía `roles.js`) sin
@@ -165,7 +165,7 @@ function admiteNivel(motor, modelo, esfuerzo) {
 }
 
 /**
- * FEAT-075 — Los modelos que la consola web ofrece por motor, en orden de
+ * FEAT-075 — Los modelos que Desktop ofrece por motor, en orden de
  * recomendación. `null` en agy es "el de agy": sin `--model`, hereda el
  * `/model` global (BE-015). En claude va Sonnet primero: medido en vivo, Haiku
  * rinde claramente por debajo de Gemini para un alma.

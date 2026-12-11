@@ -11,7 +11,6 @@ const { check, group, report } = require('./lib/assert');
 
 const RAIZ = path.join(__dirname, '..');
 const importar = (rel) => import(pathToFileURL(path.join(RAIZ, rel)).href);
-const TOKEN = 'a'.repeat(48);
 const TOKEN_V2 = 'c'.repeat(64);
 const CANARIO = 'CANARIO-secreto-9f3a77';
 const esperar = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -192,7 +191,7 @@ async function main() {
     check('el catch de la cola marca error solo si la tarea sigue abierta',
       /if \(tareaAbierta\(task\)\) marcarTarea\(task, \{ estado: 'error', error: `Error inesperado/.test(bot));
     check('crearParcialDeTarea avisa a los observadores de alParcial', /observadoresParcial\) \{ try \{ fn\(task\.tareaId, texto\)/.test(bot));
-    check('servirWeb arma el almacén con el arranque opaco y la redacción', /crearAlmacenEventos\(\{ arranque: INSTANCIA_PROCESO, redactar: redactarV2 \}\)/.test(bot));
+    check('servirApiV2 arma el almacén con el arranque opaco y la redacción', /crearAlmacenEventos\(\{ arranque: INSTANCIA_PROCESO, redactar: redactarV2 \}\)/.test(bot));
     const tareasFuente = fs.readFileSync(path.join(RAIZ, 'telegram-bridge', 'tareas.js'), 'utf8');
     check('tareas.js avisa el alta, el cambio de estado y la actividad', tareasFuente.includes('avisar(tarea, { alta: true })')
       && tareasFuente.includes('avisar(tarea, { estadoPrevio, cambioEstado: tarea.estado !== estadoPrevio')
@@ -200,11 +199,9 @@ async function main() {
   });
 
   await group('S3 · flujo SSE /api/v2/eventos', async () => {
-    const { crearServidorWeb } = await importar('telegram-bridge/web/servidor.js');
-    const { crearCanalWeb } = await importar('telegram-bridge/web/canal.js');
-    const nucleo = new Proxy({ canal: crearCanalWeb(), chatId: 'web:local' }, { get: (o, k) => (k in o ? o[k] : (typeof k === 'string' && k !== 'then' ? async () => ({ ok: true }) : undefined)) });
+    const { crearServidorV2 } = await importar('telegram-bridge/web/servidor.js');
     const almacen = crearAlmacenEventos({ arranque: 'arr-sse' });
-    const servidor = crearServidorWeb({ nucleo, token: TOKEN, consola: false, v2: { token: TOKEN_V2, capacidades: () => ({ ok: true }), almacen } });
+    const servidor = crearServidorV2({ v2: { token: TOKEN_V2, capacidades: () => ({ ok: true }), almacen } });
     await new Promise((r) => servidor.listen(0, '127.0.0.1', r));
     const p = servidor.address().port;
     const bearer = { authorization: `Bearer ${TOKEN_V2}` };

@@ -209,9 +209,7 @@ async function main() {
     // 4. nucleo.prepararVoz
     let preparada = null;
     const { crearNucleoWeb } = await importar('telegram-bridge/web/nucleo.js');
-    const { crearCanalWeb } = await importar('telegram-bridge/web/canal.js');
     const nucleo = crearNucleoWeb({
-      canal: crearCanalWeb(),
       bot: { almasDisponibles: () => [{ clave: 'alya', voz: 'Alya' }], agentesCasteables: () => [], perfilDeVozDeAlma: bot.perfilDeVozDeAlma, prepararVoz: async ({ voz }) => { preparada = voz; return { ok: true, perfil: voz }; } },
       almas: { rutas: require(path.join(MCP, 'almas', 'rutas.js')) }, workspaces: () => [], ultimoWorkspace: () => null, logs: () => ({}), sesiones: () => ({})
     });
@@ -351,12 +349,10 @@ async function main() {
   await group('API v2: rutas', async () => {
     const home = homeNuevo({ voice_setup: SETUP, identidad_sesion: { principal: { nombre: 'Spica' } } });
     const { crearNucleoWeb } = await importar('telegram-bridge/web/nucleo.js');
-    const { crearCanalWeb } = await importar('telegram-bridge/web/canal.js');
     const vb = voiceboxFalso({ perfiles: [MARIE(), ONO()] });
     let lecturasDePerfiles = 0;
     const probados = [];
     const nucleo = crearNucleoWeb({
-      canal: crearCanalWeb(),
       bot: {
         almasDisponibles: () => ALMAS.map((clave) => ({ clave, voz: clave })), agentesCasteables: () => [],
         probarVoz: async (a) => { probados.push(a); return { ok: true, audio: Buffer.from('RIFFwav'), perfil: 'Marie', proveedor: 'voicebox' }; }

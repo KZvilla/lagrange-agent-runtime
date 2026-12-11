@@ -57,9 +57,7 @@ function motoresFalsos(config, guardados = []) {
 
 async function nucleoCon({ config, home, guardados }) {
   const { crearNucleoWeb } = await importar('telegram-bridge/web/nucleo.js');
-  const { crearCanalWeb } = await importar('telegram-bridge/web/canal.js').catch(() => ({ crearCanalWeb: () => ({}) }));
   return crearNucleoWeb({
-    canal: crearCanalWeb(),
     bot: { almasDisponibles: () => [{ clave: 'ana', voz: 'Ana' }], agentesCasteables: () => [{ nombre: 'lector' }] },
     almas: {}, workspaces: () => [], ultimoWorkspace: () => null, logs: () => ({}), sesiones: () => ({}),
     motores: motoresFalsos(config, guardados),

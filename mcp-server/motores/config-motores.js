@@ -1,6 +1,6 @@
 /**
  * FEAT-075 — Escritura de `motores` en `~/.claude/antigravity.json`, compartida
- * por `set_config` (el MCP) y la consola web (el bridge). Vive fuera de
+ * por `set_config` (el MCP) y la API v2 (el bridge). Vive fuera de
  * `mcp-server/index.js` para que el bridge la use sin cargar el servidor MCP.
  *
  * Valida estricto, igual que `set_config` desde FEAT-072: lo que

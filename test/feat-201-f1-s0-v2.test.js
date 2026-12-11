@@ -133,17 +133,14 @@ async function main() {
     const llamados = [];
     const favoritos = { 'web:local': '2', 'web:terminal': '1' };
     const nucleo = crearNucleoWeb({
-      canal: { publicar() {} }, bot: {}, almas: {},
+      bot: {}, almas: {},
       workspaces: () => [{ id: 1, displayName: 'Lagrange' }, { id: 2, name: 'Desktop' }],
       ultimoWorkspace: (chat) => { llamados.push(chat); return favoritos[chat]; }
     });
-    const v1 = nucleo.workspaces();
     const rutas = lect.rutasLecturaV2({ nucleo, estadoDeCarriles: () => [], recorte: tareasMod.RECORTE, arranque: 'arr', chatTerminal: 'web:terminal' });
     const ruta = rutas.find((r) => r.metodo === 'GET' && r.patron.test('/api/v2/workspaces'));
     const v2 = ruta.fn({ p: [], url: new URL('http://x/api/v2/workspaces') });
-    check('v1 usa web:local y v2 usa web:terminal', llamados.join() === 'web:local,web:terminal');
-    check('mismo conjunto y orden', v1.workspaces.map((w) => w.id).join() === v2.workspaces.map((w) => w.id).join());
-    check('el favorito es el de cada chat', v1.workspaces[1].favorito && !v1.workspaces[0].favorito && v2.workspaces[0].favorito && !v2.workspaces[1].favorito);
+    check('el favorito es el del chat de la terminal', llamados.join() === 'web:terminal' && v2.workspaces[0].favorito && !v2.workspaces[1].favorito);
     check('cada workspace valida', v2.workspaces.every((w) => valida('workspace', w).length === 0));
     check('inválido: workspace sin favorito', valida('workspace', { id: '1', nombre: 'x' }).length > 0);
     check('un chat ausente o que no es texto → 400', nucleo.workspaces({ chat: null }).codigo === 400 && nucleo.workspaces({ chat: 3 }).codigo === 400);

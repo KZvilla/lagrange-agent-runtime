@@ -1,4 +1,4 @@
-# FEAT-178 — Las ocho puertas de `npm run gates` en un runner limpio, en cada PR
+# FEAT-178 — Las siete puertas de `npm run gates` en un runner limpio, en cada PR
 # y en cada push a main. Sin secretos y con el token en solo lectura.
 name: CI
 
@@ -35,9 +35,7 @@ jobs:
         with:
           node-version: "22"
           cache: npm
-          cache-dependency-path: |
-            telegram-bridge/package-lock.json
-            telegram-bridge/web/grafo/package-lock.json
+          cache-dependency-path: telegram-bridge/package-lock.json
 
       # validate y test:mod corren `claude plugin ...`: versión fija, sin auth.
       - name: Instalar el CLI de Claude
@@ -46,11 +44,9 @@ jobs:
           npm install -g @anthropic-ai/claude-code@2.1.310 --no-audit --no-fund
           printf 'claude: %s\n' "$(claude --version)"
 
-      - name: Instalar dependencias del bridge y del grafo
+      - name: Instalar dependencias del bridge
         shell: bash
-        run: |
-          npm ci --prefix telegram-bridge --ignore-scripts --no-audit --no-fund
-          npm ci --prefix telegram-bridge/web/grafo --ignore-scripts --no-audit --no-fund
+        run: npm ci --prefix telegram-bridge --ignore-scripts --no-audit --no-fund
 
       - name: Correr las puertas
         shell: bash

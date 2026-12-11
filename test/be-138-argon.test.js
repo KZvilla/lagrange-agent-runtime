@@ -125,7 +125,6 @@ group('presentación sin una 5 h inventada', () => {
   check('agy_usage nombra Gemini 4 Argon', /argon: 'Gemini 4 Argon'/.test(leerFuente('mcp-server/index.js')));
   check('agy_usage solo escribe 5-hour si hay dato', /if \(Number\.isFinite\(v\.ventana_5h\)\) out \+= `  - 5-hour/.test(leerFuente('mcp-server/index.js')));
   check('getModelSpecs no le da a Argon la ventana de Flash', /m\.includes\('argon'\)[\s\S]{0,80}contextWindow: null/.test(leerFuente('mcp-server/index.js')));
-  check('Proveedores omite la 5 h sin dato', /Number\.isFinite\(v\.ventana5h\) \? ` · \$\{resto\(v\.ventana5h\)\} 5 h` : ''/.test(leerFuente('telegram-bridge/web/public/ui/vista-proveedores.js')));
 });
 
 report();

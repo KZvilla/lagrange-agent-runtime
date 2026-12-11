@@ -31,7 +31,6 @@ function nucleoFalso({ falla = null } = {}) {
     criterioAgente: (n) => anotar('criterio', { ok: true, criterio: n }),
     cuarentenaAgente: (n) => anotar('cuarentena', { ok: true, items: [n] }),
     cuarentenaAlma: (id) => anotar('cuarentena', { ok: true, entradas: [`alma ${id}`] }),
-    reglasAgente: (n) => anotar('reglas', { ok: true, reglas: [n] }),
     reglaAgente: (n, id) => anotar('regla', { ok: true, regla: `${n}/${id}` }),
     buscarProfunda: (id, q) => anotar('profunda', { ok: true, q, de: id }),
     motores: () => anotar('motores', { ok: true, sujetos: [], catalogo: {} }),
@@ -83,8 +82,8 @@ async function main() {
     check('la cuarentena de un alma es la del alma', a.secciones.cuarentena.entradas && a.secciones.cuarentena.entradas[0] === 'alma alya', JSON.stringify(a.secciones.cuarentena));
     const gq = await llamar('GET', '/api/v2/sujetos/lagrange-reviewer/panel?secciones=cuarentena');
     check('la de un agente sigue siendo la del agente', gq.secciones.cuarentena.items && gq.secciones.cuarentena.items[0] === 'lagrange-reviewer', JSON.stringify(gq.secciones.cuarentena));
-    const g = await llamar('GET', '/api/v2/sujetos/lagrange-reviewer/panel?secciones=contexto,reglas');
-    check('agente: las secciones pedidas', Object.keys(g.secciones).sort().join(',') === 'contexto,reglas');
+    const g = await llamar('GET', '/api/v2/sujetos/lagrange-reviewer/panel?secciones=contexto,criterio');
+    check('agente: las secciones pedidas', Object.keys(g.secciones).sort().join(',') === 'contexto,criterio');
     check('una sección que no es del tipo → 400', (await llamar('GET', '/api/v2/sujetos/alya/panel?secciones=contexto')).codigo === 400);
     const roto = lect.rutasLecturaV2({ nucleo: nucleoFalso({ falla: 'hilo' }), estadoDeCarriles: () => [], recorte: tareasMod.RECORTE, arranque: 'arr' });
     const ruta = roto.find((r) => r.patron.test('/api/v2/sujetos/alya/panel'));
@@ -95,8 +94,6 @@ async function main() {
   await group('S4 · las rutas que delegan devuelven lo mismo que v1', async () => {
     const pares = [
       ['/api/v2/sujetos/alya/archivo?q=mar', () => nucleo.buscarProfunda('alya', 'mar')],
-      ['/api/v2/agentes/lagrange-reviewer/reglas', () => nucleo.reglasAgente('lagrange-reviewer')],
-      ['/api/v2/agentes/lagrange-reviewer/reglas/r1', () => nucleo.reglaAgente('lagrange-reviewer', 'r1')],
       ['/api/v2/logs?n=30', () => nucleo.logs('30')]
     ];
     for (const [ruta, v1] of pares) {

@@ -80,7 +80,7 @@ function parteDaemon({ daemon }) {
 
 function parteVersion({ cwd }) {
   const { versiones } = require('../../hooks/panel.js');
-  const { compararVersiones } = require('./proveedores.js');
+  const { compararVersiones } = require('./versiones.js');
   const v = versiones(cwd);
   if (!v || !v.propia) return null;
   let max = null;

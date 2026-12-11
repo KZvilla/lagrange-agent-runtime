@@ -4,8 +4,7 @@
  * Cada charla, cast o trabajo que pasa por la cola deja una entrada con su
  * estado, sus tiempos y (para charlas y casts) el pedido y el resultado. La
  * cola vive en memoria y no sobrevive a un reinicio; este registro es lo que
- * la consola web usa para mostrar historia, estados y, más adelante, el
- * tablero.
+ * la API v2 usa para mostrar historia y estados.
  *
  * Un solo escritor: el daemon (es el único que encola). Por eso alcanza con
  * una copia en memoria y una escritura atómica síncrona en cada cambio. No se
@@ -766,13 +765,12 @@ export function registrarPartida(madre, tareaId) {
 
 /**
  * Una tarjeta que propone un alma: entra en Por hacer marcada como propuesta
- * y nunca corre sola. Los textos llegan ya validados por el bot
- * (`bloque-tablero.validarOperacion`); acá se vuelven a acotar igual.
+ * y nunca corre sola. Los textos se acotan acá.
  * `rechazo` es un motivo corto para el diario y el pie de la respuesta.
  */
 /**
- * FEAT-161 — La sugerencia de un orquestador para el lote (archivos y prueba), con las mismas reglas y topes que
- * `orquestador.sugerenciaDeHija`, o null. Es un dato del modelo: la autoridad sigue siendo la validación al lanzar.
+ * FEAT-161 — La sugerencia de un orquestador para el lote (archivos y prueba),
+ * con sus topes, o null. Es un dato del modelo: la autoridad sigue siendo la validación al lanzar.
  */
 const TOPES_SUGERENCIA = { archivos: 20, ruta: 200, argv: 20, arg: 200, prueba: 1024 };
 /** Una ruta relativa normalizada (`\` → `/`), o null: nada absoluto, ni unidad, ni `..`, ni `\0`. */

@@ -43,7 +43,6 @@ async function main() {
   const web = await importar('telegram-bridge/sesiones-claude-web.js');
   const launcher = await importar('telegram-bridge/claude-launcher.js');
   const { crearNucleoWeb } = await importar('telegram-bridge/web/nucleo.js');
-  const { crearCanalWeb } = await importar('telegram-bridge/web/canal.js');
   const tareasMod = await importar('telegram-bridge/tareas.js');
   const contrato = esq.cargarContrato();
   const valida = (n, v) => esq.validar(contrato, n, v);
@@ -73,7 +72,7 @@ async function main() {
     guardar: (p, o) => ajustesLib.guardarAjustes(p, { ...o, homeDir: home })
   };
   const nucleo = crearNucleoWeb({
-    canal: crearCanalWeb(), bot: { almasDisponibles: () => [], agentesCasteables: () => [] }, almas: {}, tareas: tareasMod.crearRegistroTareas ? tareasMod.crearRegistroTareas() : {},
+    bot: { almasDisponibles: () => [], agentesCasteables: () => [] }, almas: {}, tareas: tareasMod.crearRegistroTareas ? tareasMod.crearRegistroTareas() : {},
     workspaces: () => [], ultimoWorkspace: () => null, logs: () => ({}), sesiones: () => ({}), estadoDaemon: () => ({}),
     estadoAgente: () => ({}), nombreAgenteValido: () => true, claude: sc, ajustes
   });
@@ -233,11 +232,11 @@ async function main() {
   await group('F2 S0 · las rutas nuevas heredan la puerta de v2', async () => {
     const TOKEN = 'a'.repeat(48);
     const atender = crearAtenderV2({ token: TOKEN, tokenCoincide: (a, b) => a === b, capacidades: () => ({ ok: true }), rutasExtra: rutas });
-    const pedir = async (metodo, ruta, headers = {}, { tailnet = false } = {}) => {
+    const pedir = async (metodo, ruta, headers = {}) => {
       const req = Readable.from([]);
       req.method = metodo; req.headers = headers; req.socket = { remotePort: 1 };
       let out;
-      await atender(req, new URL(`http://127.0.0.1${ruta}`), { json: (status, body) => { out = { status, body }; }, esTailnet: tailnet });
+      await atender(req, new URL(`http://127.0.0.1${ruta}`), { json: (status, body) => { out = { status, body }; } });
       return out;
     };
     const bearer = { authorization: `Bearer ${TOKEN}` };
@@ -246,8 +245,6 @@ async function main() {
       check(`${m} ${r}: sin Bearer → 401`, (await pedir(m, r)).status === 401);
       check(`${m} ${r}: con cookie → 403`, (await pedir(m, r, { ...bearer, cookie: 'x=1' })).status === 403);
       check(`${m} ${r}: con Origin → 403`, (await pedir(m, r, { ...bearer, origin: 'http://x' })).status === 403);
-      check(`${m} ${r}: orquestador → 403`, (await pedir(m, r, { ...bearer, 'x-lagrange-orquestador': '1' })).status === 403);
-      check(`${m} ${r}: tailnet → 404`, (await pedir(m, r, bearer, { tailnet: true })).status === 404);
     }
     const ok = await pedir('GET', '/api/v2/claude/sesiones/trabajo%3Abbbbbbbb/log', bearer);
     check('con Bearer y la key codificada → 200', ok.status === 200 && typeof ok.body.contenido === 'string');

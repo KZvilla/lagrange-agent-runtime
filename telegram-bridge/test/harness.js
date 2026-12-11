@@ -108,10 +108,8 @@ export function copiarFixture(destino) {
     if (!f.endsWith('.js') || f === 'test-bridge.js') continue;
     fs.copyFileSync(path.join(BRIDGE_DIR, f), path.join(codigo, f));
   }
-  // FEAT-052: bot.js importa el canal de la consola web.
+  // La API v2 (FEAT-201).
   copiarDir(path.join(BRIDGE_DIR, 'web'), path.join(codigo, 'web'));
-  // FEAT-092: y el endpoint local de los mensajes entre sesiones.
-  copiarDir(path.join(BRIDGE_DIR, 'red'), path.join(codigo, 'red'));
   // FEAT-210: la cola de imágenes y sus proveedores (con las plantillas de ComfyUI).
   copiarDir(path.join(BRIDGE_DIR, 'imagenes'), path.join(codigo, 'imagenes'));
 
@@ -127,10 +125,31 @@ export function copiarFixture(destino) {
   }
 
   // FEAT-034: executor.js carga el lector del stream (BE-192: está en motores/antigravity/eventos.js).
-  for (const f of ['agy-stream.js', 'prompt-offload.js', 'fanout-estado.js', 'adversarial-review.js']) {
+  for (const f of ['agy-stream.js', 'prompt-offload.js', 'adversarial-review.js']) {
     copiarArchivo(path.join(REPO_DIR, 'mcp-server', f), path.join(destino, 'mcp-server', f));
   }
 
   fs.symlinkSync(path.join(BRIDGE_DIR, 'node_modules'), path.join(codigo, 'node_modules'), 'junction');
   return { codigo, datos };
+}
+
+/**
+ * La API v2 de verdad (`arrancarApiV2`) en un puerto libre, con su credencial en
+ * `dir`. `pedir(metodo, ruta, cuerpo?, cabeceras?)` manda el Bearer y devuelve
+ * `{ status, headers, buffer, json() }`; `cabeceras` pisa las que van.
+ */
+export async function apiDePrueba(botMod, dir) {
+  const archivoV2 = path.join(dir, 'api-v2.json');
+  const api = await botMod.arrancarApiV2({ env: { BRIDGE_WEB_PORT: '0' }, logFile: path.join(dir, 'daemon.log'), archivoV2 });
+  const { token } = JSON.parse(fs.readFileSync(archivoV2, 'utf8'));
+  const pedir = async (metodo, ruta, cuerpo, cabeceras = {}) => {
+    const r = await fetch(api.url + ruta, {
+      method: metodo,
+      headers: { authorization: `Bearer ${token}`, 'content-type': 'application/json', ...cabeceras },
+      body: cuerpo === undefined ? undefined : JSON.stringify(cuerpo)
+    });
+    const buffer = Buffer.from(await r.arrayBuffer());
+    return { status: r.status, headers: r.headers, buffer, texto: buffer.toString('utf8'), json: () => JSON.parse(buffer.toString('utf8')) };
+  };
+  return { url: api.url, pedir, cerrar: () => new Promise((r) => { api.servidor.close(r); api.servidor.closeAllConnections?.(); }) };
 }

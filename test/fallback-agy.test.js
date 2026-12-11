@@ -526,17 +526,14 @@ function dobleClaude(respuesta = {}) {
       estado.abrirVentana(Date.now() + 3600_000);
       const v = fb.fallbackVigente(CONFIG, e, estado);
       check('con ventana: cuenta y hasta', v && v.cuenta === 'trabajo' && v.hasta > Date.now());
-      // FEAT-206 — Un rol fijo en agy también anuncia; un rol en claude con destino claude@ no (claude-a-claude), y la
-      // consola v1 solo anuncia roles en agy (nunca culpa a agy por otro motor).
+      // FEAT-206 — Un rol fijo en agy también anuncia; un rol en claude con destino claude@ no (claude-a-claude), y
+      // solo se anuncian los roles en agy (nunca culpa a agy por otro motor).
       check('rol fijo en agy: también anuncia', (fb.fallbackVigente(CONFIG, { ...e, fijo: true }, estado) || {}).cuenta === 'trabajo');
       check('un rol sin respaldo (run, research): null aunque la ventana esté abierta', fb.fallbackVigente(CONFIG, e, estado, Date.now(), 'run') === null && fb.fallbackVigente(CONFIG, e, estado, Date.now(), 'research') === null);
       check('rol en claude con destino claude@: null (claude-a-claude)', fb.fallbackVigente(CONFIG, { ...e, motor: claude, fijo: true }, estado) === null);
-      check('rol en deepseek: null (la v1 solo anuncia roles en agy)', fb.fallbackVigente(CONFIG, { ...e, motor: motores.motorPorId('deepseek'), fijo: true }, estado) === null);
+      check('rol en deepseek: null (solo se anuncian roles en agy)', fb.fallbackVigente(CONFIG, { ...e, motor: motores.motorPorId('deepseek'), fijo: true }, estado) === null);
       const nucleo = fs.readFileSync(path.join(__dirname, '..', 'telegram-bridge', 'web', 'nucleo.js'), 'utf8');
-      // FEAT-136 F4 — El bloque del motor vive en ui/panel.js.
-      const app = fs.readFileSync(path.join(__dirname, '..', 'telegram-bridge', 'web', 'public', 'ui', 'panel.js'), 'utf8');
       check('nucleo manda `fallback` por sujeto y usa claude@<cuenta> como efectivo del alma', /fallback: fallbackDe\(config, s\.rol\)/.test(nucleo) && /fb\.motor === 'claude' \? `claude@\$\{fb\.cuenta\}` : fb\.motor/.test(nucleo));
-      check('la consola dice "agy → Claude · <cuenta>", "agy → DeepSeek" u "agy → OpenCode Go" (fallback)', app.includes("agy → ${suj.fallback.motor === 'deepseek' ? 'DeepSeek' : suj.fallback.motor === 'opencode-go' ? 'OpenCode Go' : `Claude · ${suj.fallback.cuenta}`} (fallback)"));
       check('con la ventana: el motor del destino', v && v.motor === 'claude');
     });
 

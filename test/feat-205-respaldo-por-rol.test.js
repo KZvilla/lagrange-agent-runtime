@@ -105,9 +105,7 @@ function motoresFalsos(config, { home }) {
 
 async function rutasCon(config, home, extra = {}) {
   const { crearNucleoWeb } = await importar('telegram-bridge/web/nucleo.js');
-  const { crearCanalWeb } = await importar('telegram-bridge/web/canal.js').catch(() => ({ crearCanalWeb: () => ({}) }));
   const nucleo = crearNucleoWeb({
-    canal: crearCanalWeb(),
     bot: { almasDisponibles: () => [{ clave: 'ana', voz: 'Ana' }], agentesCasteables: () => [{ nombre: 'lector' }] },
     almas: {}, workspaces: () => [], ultimoWorkspace: () => null, logs: () => ({}), sesiones: () => ({}),
     motores: { ...motoresFalsos(config, { home }), ...extra },
@@ -378,14 +376,14 @@ async function main() {
     removeFixture(home);
   });
 
-  // F5 — La consola v1 anuncia el destino que rige para cada rol con la ventana de cuota abierta.
-  await group('F5 — consola v1: el fallback de cada sujeto sale de su rol', async () => {
+  // F5 — La vista de motores anuncia el destino que rige para cada rol con la ventana de cuota abierta.
+  await group('F5 — el fallback de cada sujeto sale de su rol', async () => {
     const home = homeNuevo({});
     const config = { fallbackAgy: 'deepseek', defaultModel: MODELO, fallbackAgyRoles: { 'alma:ana': 'claude@trabajo', 'cast:lector': null }, motores: { cuentas: CUENTAS, roles: {} } };
     const estado = agotado();
     const fallbackVigente = (c, rol) => respaldo.fallbackVigente(c, motoresMod.elegir(c, rol), estado, Date.now(), rol);
     const { nucleo } = await rutasCon(config, home, { fallbackVigente });
-    const v = await nucleo.motores();
+    const v = await nucleo.motoresV2();
     const s = (rol) => (v.sujetos || []).find((x) => x.rol === rol);
     check('alma:ana: su regla propia (claude@trabajo), no el global', s('alma:ana') && s('alma:ana').fallback && s('alma:ana').fallback.motor === 'claude' && s('alma:ana').fallback.cuenta === 'trabajo', JSON.stringify(s('alma:ana') && s('alma:ana').fallback));
     check('consolidar:ana: sin regla propia, el global (deepseek)', s('consolidar:ana') && s('consolidar:ana').fallback && s('consolidar:ana').fallback.motor === 'deepseek', JSON.stringify(s('consolidar:ana') && s('consolidar:ana').fallback));

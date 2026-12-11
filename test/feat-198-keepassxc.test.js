@@ -387,8 +387,7 @@ async function main() {
     try {
       const bridge = path.join(raiz, 'telegram-bridge');
       const data = path.join(raiz, 'data');
-      fs.mkdirSync(path.join(bridge, 'web'), { recursive: true });
-      fs.mkdirSync(path.join(bridge, 'red'), { recursive: true });
+      fs.mkdirSync(path.join(bridge, 'web', 'v2'), { recursive: true });
       fs.mkdirSync(data, { recursive: true });
       const fake = { bridgeDir: bridge, dataDir: data, daemon: { vivo: false, pid: null, rol: null }, env: { rol: 'solo' }, envCandidates: [path.join(data, '.env')] };
       fs.writeFileSync(path.join(raiz, 'package.json'), JSON.stringify({ version: require('../package.json').version }));
@@ -400,8 +399,7 @@ export function bridgeDataDirPath() { return f().dataDir; }
 export function estadoDaemon() { return f().daemon; }
 export function informeEnv() { return f().env; }
 export function bridgeEnvCandidates(dir) { return dir === f().bridgeDir ? f().envCandidates : []; }\n`);
-      fs.writeFileSync(path.join(bridge, 'web', 'acceso.js'), 'export function leerAccesoWeb() { return null; }\n');
-      fs.writeFileSync(path.join(bridge, 'red', 'admin.js'), 'export function estado() { return { emparejado: false }; }\n');
+      fs.writeFileSync(path.join(bridge, 'web', 'v2', 'credencial.js'), 'export function estadoDeApi() { return null; }\n');
       // El bots.js real.
       fs.writeFileSync(path.join(bridge, 'bots.js'), `export * from ${JSON.stringify(pathToFileURL(path.join(RAIZ, 'telegram-bridge', 'bots.js')).href)};\n`);
       fs.writeFileSync(path.join(data, '.env'), [
@@ -438,8 +436,8 @@ export function bridgeEnvCandidates(dir) { return dir === f().bridgeDir ? f().en
       // #355 — El resto de la sección Daemon no lo contradice.
       check('#355: el bot en ejecución es el PID que espera, no «no hay proceso vivo»',
         texto2.includes(`- Bot en ejecución: ⏳ el daemon (PID ${process.pid})`) && !texto2.includes('no hay proceso vivo'));
-      check('#355: la consola todavía no arrancó (no «ya no corre» ni «apagada»)',
-        texto2.includes('Consola web: ⏳ todavía no arrancó') && !texto2.includes('ya no corre') && !texto2.includes('_apagada_'));
+      check('#355: la API todavía no arrancó (no «ya no corre» ni «apagada»)',
+        texto2.includes('API de Lagrange Desktop: ⏳ todavía no arrancó') && !texto2.includes('ya no corre') && !texto2.includes('_apagada_'));
       fs.writeFileSync(path.join(data, 'arranque.json'), JSON.stringify({ estado: 'esperando-keepassxc', pid: 999999999, motivo: 'x' }));
       check('de un PID muerto se descarta', leerArranque(data) === null);
     } finally {
@@ -509,24 +507,20 @@ export function bridgeEnvCandidates(dir) { return dir === f().bridgeDir ? f().en
     });
   });
 
-  await group('F2 · consola web: el origen de la key llega a Ajustes, sin el valor', () => {
+  await group('F2 · el origen de la key llega a Ajustes, sin el valor', () => {
     const nucleo = fs.readFileSync(path.join(RAIZ, 'telegram-bridge', 'web', 'nucleo.js'), 'utf8');
     check('nucleo pasa { key, origen, lectura } y acepta el booleano de antes',
       nucleo.includes("return { key: Boolean(e.key), origen: e.origen || null, lectura: e.lectura || null };") && nucleo.includes('return { key: Boolean(e) };'));
-    const vista = fs.readFileSync(path.join(RAIZ, 'telegram-bridge', 'web', 'public', 'ui', 'vista-ajustes.js'), 'utf8');
-    check('Ajustes: «Key en KeePassXC» y la lectura fallida', vista.includes("'Key en KeePassXC'") && vista.includes('la última lectura falló'));
     const bot = fs.readFileSync(path.join(RAIZ, 'telegram-bridge', 'bot.js'), 'utf8');
     check('hayKey del daemon usa estadoDeVariable para las dos keys',
       bot.includes("secretosKeepass.estadoDeVariable(parseEnv(fs.readFileSync(archivo, 'utf8')).DEEPSEEK_API_KEY, 'DEEPSEEK_API_KEY')")
       && bot.includes("secretosKeepass.estadoDeVariable(parseEnv(fs.readFileSync(archivo, 'utf8')).OPENCODE_GO_API_KEY, 'OPENCODE_GO_API_KEY')"));
   });
 
-  await group('F2 · consola web en ejecución: nucleo.ajustes() y textoDeKey (audit fc6b4b F5)', async () => {
+  await group('F2 · en ejecución: nucleo.ajustes() (audit fc6b4b F5)', async () => {
     const { crearNucleoWeb } = await import(pathToFileURL(path.join(RAIZ, 'telegram-bridge', 'web', 'nucleo.js')).href);
-    const { crearCanalWeb } = await import(pathToFileURL(path.join(RAIZ, 'telegram-bridge', 'web', 'canal.js')).href);
     const fallo = { estado: 'fallo', motivo: 'la base de KeePassXC está bloqueada' };
     const nucleo = crearNucleoWeb({
-      canal: crearCanalWeb(),
       bot: { almasDisponibles: () => [], agentesCasteables: () => [] },
       almas: {}, workspaces: () => [], ultimoWorkspace: () => null, logs: () => ({}), sesiones: () => ({}),
       ajustes: { leer: () => ({ ok: true }), guardar: () => ({ ok: true }), pisadoPorProyecto: () => [] },
@@ -537,15 +531,6 @@ export function bridgeEnvCandidates(dir) { return dir === f().bridgeDir ? f().en
     check('deepseek: key, origen y lectura; nada más', a.deepseek && a.deepseek.key === true && a.deepseek.origen === 'keepassxc'
       && a.deepseek.lectura.motivo === fallo.motivo && sinRastro(JSON.stringify(a.deepseek)), JSON.stringify(a.deepseek));
     check('opencode-go: el booleano de antes sigue valiendo', a.opencodeGo && a.opencodeGo.key === true && !a.opencodeGo.origen, JSON.stringify(a.opencodeGo));
-
-    const vista = fs.readFileSync(path.join(RAIZ, 'telegram-bridge', 'web', 'public', 'ui', 'vista-ajustes.js'), 'utf8');
-    const m = /function textoDeKey\(estado\) \{[\s\S]*?\n\}/.exec(vista);
-    // eslint-disable-next-line no-new-func
-    const textoDeKey = m ? new Function(`${m[0]}; return textoDeKey;`)() : () => '';
-    check('textoDeKey: literal → «Key configurada»', textoDeKey({ key: true, origen: 'literal' }) === 'Key configurada');
-    check('textoDeKey: en KeePassXC, sin leer', textoDeKey({ key: true, origen: 'keepassxc', lectura: null }).includes('todavía sin leer'));
-    check('textoDeKey: lectura ok → «Key en KeePassXC»', textoDeKey({ key: true, origen: 'keepassxc', lectura: { estado: 'ok' } }) === 'Key en KeePassXC');
-    check('textoDeKey: lectura fallida, con el motivo', textoDeKey({ key: true, origen: 'keepassxc', lectura: fallo }) === `Key en KeePassXC: la última lectura falló (${fallo.motivo})`);
   });
 
   process.exit(report() ? 0 : 1);

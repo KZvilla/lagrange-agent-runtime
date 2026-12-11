@@ -795,10 +795,8 @@ async function main() {
     check('/otra con otra versión apagada lo dice', c4.r[0] === '🖼️ Otra versión está apagada (Ajustes → Imágenes).');
     bot.usarColaImagenesParaTests(null);
 
-    // La consola web v1 no muestra imágenes: ahí no se ofrecen.
-    const { CHAT_WEB_LOCAL, CHAT_WEB_TERMINAL } = await importar('telegram-bridge/web/canal.js');
+    const { CHAT_WEB_TERMINAL } = await importar('telegram-bridge/web/canal.js');
     const cfgUno = config({ orden: ['comfyui'] });
-    check('puedePedirImagen: la consola v1 → no', bot.puedePedirImagen({ clave: 'alya', chatId: CHAT_WEB_LOCAL }, cfgUno) === false);
     check('puedePedirImagen: la terminal → sí', bot.puedePedirImagen({ clave: 'alya', chatId: CHAT_WEB_TERMINAL }, cfgUno) === true);
     check('puedePedirImagen: Telegram → sí', bot.puedePedirImagen({ clave: 'alya', chatId: 5 }, cfgUno) === true);
 
@@ -903,7 +901,7 @@ async function main() {
     {
       const { crearNucleoWeb: crearN } = await importar('telegram-bridge/web/nucleo.js');
       const { crearIdempotencia } = await importar('telegram-bridge/web/v2/idempotencia.js');
-      const real = crearN({ canal: {}, bot: { almasDisponibles: () => [{ clave: 'alya', voz: 'Alya' }] } });
+      const real = crearN({ bot: { almasDisponibles: () => [{ clave: 'alya', voz: 'Alya' }] } });
       const despachos = [];
       const nucleoFoto = {
         sujetos: async () => ({ almas: [{ clave: 'alya', voz: 'Alya' }], agentes: [] }),
@@ -939,26 +937,11 @@ async function main() {
     check('la ruta de fotos pasa segura a la charla', mut.includes('imagen: { ruta, segura: v.segura === true }'));
     const { crearNucleoWeb } = await importar('telegram-bridge/web/nucleo.js');
     let cortes = 0;
-    const nucleo = crearNucleoWeb({ canal: {}, bot: { cancelarCarriles: () => ({ cancelados: [] }), cancelarImagenes: () => { cortes++; return 1; } } });
+    const nucleo = crearNucleoWeb({ bot: { cancelarCarriles: () => ({ cancelados: [] }), cancelarImagenes: () => { cortes++; return 1; } } });
     check('Frenar todo corta las imágenes', nucleo.cancelar().imagenes === 1 && cortes === 1);
     check('Frenar las charlas corta las imágenes', nucleo.cancelar('alma').imagenes === 1 && cortes === 2);
     check('Frenar los casts no las toca', !('imagenes' in nucleo.cancelar('cast')) && cortes === 2);
     check('guardar Ajustes con imagenes llama al gancho', nucleoFuente.includes('bot.alGuardarImagenes()'));
-  });
-
-  await group('La consola web v1: la pestaña Imágenes', async () => {
-    const vista = await importar('telegram-bridge/web/public/ui/vista-ajustes.js');
-    const d = { versiones: { imagenes: 'v-img' }, almas: [{ clave: 'alya', voz: 'Alya' }], identidades: {}, voz: {}, motores: {}, general: {}, imagenes: { ...config(), por_alma: {} } };
-    vista.datos.value = d;
-    vista.borrador.value = { identidades: {}, voz: {}, motores: {}, general: {}, imagenes: { activas: true, orden: [...d.imagenes.orden], por_alma: {} } };
-    check('sin cambios, nada que guardar', vista.cambiadas.value.length === 0);
-    vista.borrador.value = { ...vista.borrador.value, imagenes: { activas: false, orden: ['antigravity'], por_alma: { alya: false } } };
-    const pedido = vista.cuerpoDeGuardado();
-    check('guardar manda imagenes con su versión, activas, orden y por_alma', JSON.stringify(pedido.imagenes) === JSON.stringify({ versionSeccion: 'v-img', activas: false, orden: ['antigravity'], por_alma: { alya: false } }), JSON.stringify(pedido));
-    check('solo esa sección', Object.keys(pedido).length === 1);
-    const fuente = fs.readFileSync(path.join(RAIZ, 'telegram-bridge', 'web', 'public', 'ui', 'vista-ajustes.js'), 'utf8');
-    check('la pestaña está en SECCIONES y EDITABLES', fuente.includes("['imagenes', 'Imágenes']") && fuente.includes("const EDITABLES = ['identidades', 'voz', 'motores', 'imagenes', 'general'];"));
-    check('se puede quitar y agregar un proveedor', fuente.includes('aria-label=${`Quitar ') && fuente.includes('+ Agregar ${NOMBRE_PROVEEDOR_IMAGEN[p] || p}'));
   });
 
   report();

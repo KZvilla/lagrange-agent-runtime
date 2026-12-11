@@ -103,7 +103,7 @@ Every launch repeats `--safe-mode --strict-mcp-config --permission-mode default`
 the prompt on stdin and strips the parent environment. Five short probes must pass for the installed Claude Code and
 Lagrange versions before the role runs; until then it is refused, never silently moved. `motores.claude.bin` wins
 over `PATH`; an npm `.cmd` shim is rejected. The quota brake (`freno_cuota`, see [Quota and the brake](#quota-and-the-brake))
-refuses scheduled/background work above the configured utilization; your own requests are never braked. The console
+refuses scheduled/background work above the configured utilization; your own requests are never braked. Desktop
 shows each role's engine and lets you change it per subject.
 
 #### Quota and the brake
@@ -123,8 +123,8 @@ Since 2.12.0 each role (and each soul, consolidation and cast) also says which e
 is never listed (a role without a rule already runs on agy). The role table has the intent roles plus `consolidar`,
 which can now be saved through the API too, and the view carries the global fallback destination
 (`respaldo.destino`). `/api/v2/ajustes` reads and saves two sections of Settings, `motores` (the fallback destination)
-and `general` (agy defaults, isolation, background toasts, orchestrator mode and the brakes), with the same per-section
-versions and conflict answer as the console; identities, voice and roles are not exposed there, nor any path or
+and `general` (agy defaults, background toasts and the brakes), with per-section
+versions and a conflict answer; identities, voice and roles are not exposed there, nor any path or
 `configDir`. Saving a brake from Settings now writes `freno_cuota`.
 
 - **The brake** is opt-in: `motores.<engine>.freno_cuota` (0-1) on `antigravity`, `claude` or `opencode-go`. Work you

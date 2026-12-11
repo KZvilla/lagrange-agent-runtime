@@ -27,7 +27,6 @@ async function main() {
   const prod = await importar('telegram-bridge/web/v2/productores.js');
   const { crearAlmacenEventos } = await importar('telegram-bridge/web/v2/almacen-eventos.js');
   const { crearNucleoWeb } = await importar('telegram-bridge/web/nucleo.js');
-  const { crearCanalWeb } = await importar('telegram-bridge/web/canal.js');
   const contrato = esq.cargarContrato();
   const valida = (n, v) => { const e = esq.validar(contrato, n, v); return { ok: e.length === 0, e }; };
   const redactar = (t) => String(t).split(SECRETO).join('[REDACTED]');
@@ -43,7 +42,7 @@ async function main() {
   let chats = { chats: [] };
   const pedidos = [];
   const nucleo = crearNucleoWeb({
-    canal: crearCanalWeb(), bot: { almasDisponibles: () => [], agentesCasteables: () => [] }, almas: {}, tareas: {},
+    bot: { almasDisponibles: () => [], agentesCasteables: () => [] }, almas: {}, tareas: {},
     workspaces: () => [], ultimoWorkspace: () => null,
     logs: () => logV1, sesiones: () => ({ chats: [{ canal: 'web', conversationId: 'c', actualizado: null }] }),
     logDaemon: (n) => { pedidos.push(n); return logV2; }, chatsTelegram: () => chats,
@@ -166,7 +165,7 @@ async function main() {
 
   await group('F3 S0 · sin las dependencias nuevas, 503', async () => {
     const viejo = crearNucleoWeb({
-      canal: crearCanalWeb(), bot: { almasDisponibles: () => [], agentesCasteables: () => [] }, almas: {}, tareas: {},
+      bot: { almasDisponibles: () => [], agentesCasteables: () => [] }, almas: {}, tareas: {},
       workspaces: () => [], ultimoWorkspace: () => null, logs: () => ({}), sesiones: () => ({}),
       estadoDaemon: () => ({}), estadoAgente: () => ({}), nombreAgenteValido: () => true
     });

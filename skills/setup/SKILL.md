@@ -165,8 +165,8 @@ Without a `voice_setup` (and without an identity voice for
 the session, below), `say` and `narrate` with no `voice` return the text
 without audio (`setup_required`) and never start Voicebox: that is deliberate. Offer to write one with `set_config
 voice_setup` after checking the real profiles with `narrate_voices` (it never
-starts anything). With the web console on (`BRIDGE_WEB=1`), its **Settings** tab
-(`/ajustes`) edits the same things without JSON and can test a voice. **A voice per Claude account** (optional): if
+starts anything). In Lagrange Desktop, **Ajustes → Voz** edits the same things
+without JSON and can test a voice. **A voice per Claude account** (optional): if
 `identidad_sesion` names their accounts (the status-line identity), each one can
 have its own voice with `set_config identidad_voz: { cuenta, es, en, idioma }`
 (global only; it writes only the `voz` block). The account must already have a
@@ -463,10 +463,10 @@ its own API key:
    `node <plugin-root>/scripts/secretos.mjs migrar` moves a pasted key there.
    Then `telegram_bridge_status` says *key en KeePassXC*.
 2. **Restart the daemon** (the user runs `npm run bridge:daemon:update`) so the
-   console sees it.
+   engine sees it.
 3. **Choose the role**, in the **global** config only (a project file cannot do
-   it), with `set_config` and `scope: "global"`, or from the Soul's panel in the
-   web console. `motores.roles` replaces the whole table, so read the current one
+   it), with `set_config` and `scope: "global"`, or from Desktop, in
+   Ajustes → Motores. `motores.roles` replaces the whole table, so read the current one
    and write it complete (Track F, step 7).
    - DeepSeek for one Soul:
      `motores: { roles: { "alma:<soul>": { motor: "deepseek", modelo: "deepseek-flash" } } }`
@@ -477,7 +477,7 @@ its own API key:
      engine the role runs on (since 2.15.0); a role already on Go keeps no fallback
      from it (same engine). `"antigravity"` is also a destination.
 4. **Verify by effect:** `telegram_bridge_status` says *key configurada* for that
-   provider; the console shows the DeepSeek balance under Ajustes → Motores, or
+   provider; Desktop shows the DeepSeek balance under Ajustes → Motores, or
    the OpenCode Go quota windows in the Soul panel; one `/charla` with that Soul
    answers, and the footer names the engine (`deepseek` or `opencode-go`).
 5. **Say the limits:**
@@ -597,8 +597,8 @@ through it:
    says «🖼️ va a hacer una imagen», and the image arrives by itself when it is
    ready (Telegram sends it as a photo; the terminal shows it under the reply).
    The first one, cold, pays the model load.
-7. **Say the switches:** Ajustes → Imágenes in Desktop (or in the phone console:
-   on/off, provider order, per Soul); `/cancel imagen` cuts what is queued;
+7. **Say the switches:** Ajustes → Imágenes in Desktop (on/off,
+   provider order, per Soul); `/cancel imagen` cuts what is queued;
    `/otra` replying to an image makes another version, `/variar` a variation of it. Turning images off stops
    the queue at once.
 

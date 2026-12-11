@@ -7,15 +7,11 @@
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
-const { pathToFileURL } = require('url');
 const { check, group, report } = require('./lib/assert');
 const { startServer, removeFixture } = require('./lib/mcp-client');
 
 const ajustes = require('../mcp-server/lib/ajustes.js');
 const { loadConfig } = require('../mcp-server/lib/config.js');
-
-const UI = path.join(__dirname, '..', 'telegram-bridge', 'web', 'public', 'ui');
-const fuente = (f) => fs.readFileSync(path.join(UI, f), 'utf8');
 
 function homeNuevo(contenido) {
   const home = fs.mkdtempSync(path.join(os.tmpdir(), 'feat159-'));
@@ -166,19 +162,6 @@ async function main() {
       await server.stop();
       removeFixture(home);
     }
-  });
-
-  await group('UI', async () => {
-    const gen = fuente('ajustes-general.js');
-    const vista = fuente('vista-ajustes.js');
-    check('ajustes-general.js ≤ 210 líneas', gen.split('\n').length <= 210, String(gen.split('\n').length));
-    check('sin listas propias (llegan de limites)', !/\['fanout', 'lotes'/.test(gen) && !/\['auto', 'container'/.test(gen) && !/\['low', 'medium', 'high'\]/.test(gen) && /limites\.avisosFondo/.test(gen) && !/limites\.aislamientos/.test(gen));
-    check('pestaña y sección editable', /\['general', 'General'\]/.test(vista) && /EDITABLES = \[[^\]]*'general'/.test(vista));
-    check('el aviso de pisado por pestaña es positivo', /PISADO_DE_PESTANA/.test(vista) && !/c !== 'motores\.roles'/.test(vista));
-    const { cambiosGenerales } = await import(pathToFileURL(path.join(UI, 'ajustes-general.js')).href);
-    const base = { model: null, effort: null, timeout_minutes: null, background_toasts: null, frenos: { claude: null, antigravity: 0.9 } };
-    const c = cambiosGenerales(base, { ...base, timeout_minutes: 30, readonly_isolation: 'host', frenos: { claude: null, antigravity: null } });
-    check('solo viajan las claves cambiadas (readonly_isolation ya no viaja)', JSON.stringify(c) === JSON.stringify({ timeout_minutes: 30, frenos: { antigravity: null } }), JSON.stringify(c));
   });
 
   await group('bot.js: lo que pisa el proyecto y el entorno', () => {

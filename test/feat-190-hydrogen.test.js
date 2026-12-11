@@ -126,17 +126,6 @@ async function main() {
   });
 
 
-  await group('consola web: los editores de roles no ofrecen xhigh en agy', () => {
-    const nucleo = fuente('telegram-bridge/web/public/ui/nucleo.js');
-    const m = /export const SOLO_A_PEDIDO_AGY = Object\.freeze\(\[([^\]]*)\]\)/.exec(nucleo);
-    const web = m ? m[1].split(',').map((x) => x.trim().replace(/'/g, '')) : [];
-    check('la lista de la web coincide con la del servidor', web.join(',') === niveles.SOLO_A_PEDIDO.join(','), web);
-    for (const f of ['panel.js', 'vista-ajustes.js']) {
-      const src = fuente(`telegram-bridge/web/public/ui/${f}`);
-      check(`${f} filtra los niveles con SOLO_A_PEDIDO_AGY`, /niveles\.filter\(\(n\) => [^)]*'antigravity' \|\| !SOLO_A_PEDIDO_AGY\.includes\(n\)\)/.test(src));
-    }
-  });
-
   await group('xhigh con un modelo que no lo admite se rechaza antes de lanzar', () => {
     check('3.8 + xhigh: validarModeloEsfuerzo lo rechaza', /no admite effort "xhigh"/.test(compat.validarModeloEsfuerzo(['--model', 'gemini-3.8-flash', '--effort', 'xhigh']) || ''));
     const src = fuente('mcp-server/index.js');

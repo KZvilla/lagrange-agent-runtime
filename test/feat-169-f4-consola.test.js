@@ -1,7 +1,7 @@
 /**
- * FEAT-169 F4 — Las sesiones /claude desde la consola: el módulo de la web
- * (lanzar, detener, purgar, log) con dependencias falsas, la sección
- * `sesiones` de Ajustes, y que las rutas sean locales y vedadas al orquestador.
+ * FEAT-169 F4 — Las sesiones /claude desde la terminal: el módulo (lanzar,
+ * detener, purgar, log) con dependencias falsas, la sección `sesiones` de
+ * Ajustes y el núcleo que las expone a la API v2.
  */
 const fs = require('node:fs');
 const os = require('node:os');
@@ -14,8 +14,6 @@ const TEMPORALES = [dir];
 process.once('exit', () => { for (const d of TEMPORALES) { try { fs.rmSync(d, { recursive: true, force: true }); } catch {} } });
 process.env.TELEGRAM_BRIDGE_STATE_FILE = path.join(dir, 'state.json');
 process.env.TELEGRAM_BRIDGE_DATA_DIR = path.join(dir, 'datos');
-const TOKEN = 'a'.repeat(48);
-const TOKEN_ORQ = 'b'.repeat(48);
 
 const ajustes = require('../mcp-server/lib/ajustes.js');
 
@@ -167,53 +165,16 @@ const CUENTAS = [{ account: 'principal', label: 'Spica' }, { account: 'trabajo',
     check('lo que el daemon ignora sale como aviso', er.avisos.sesiones.length === 2, JSON.stringify(er.avisos.sesiones));
   });
 
-  await group('Servidor: rutas locales y vedadas al orquestador', async () => {
-    const srv = await import('../telegram-bridge/web/servidor.js');
-    const { crearCanalWeb } = await import('../telegram-bridge/web/canal.js');
+  await group('El núcleo de la API', async () => {
     const { crearNucleoWeb } = await import('../telegram-bridge/web/nucleo.js');
-    const tareas = await import('../telegram-bridge/tareas.js');
-    check('ningún método de /claude se ejecuta por RPC en un nodo', ![...srv.metodosPermitidos()].some((m) => /claude/i.test(m)) && ![...srv.metodosDeMutacion()].some((m) => /claude/i.test(m)));
     const { sc } = armar();
-    const sinClaude = crearNucleoWeb({ canal: crearCanalWeb(), bot: {}, almas: {}, tareas, workspaces: () => [], ultimoWorkspace: () => null, logs: () => ({}), sesiones: () => ({}), estadoDaemon: () => ({}), estadoAgente: () => ({}), nombreAgenteValido: () => true });
-    check('sin la dep: 503', (await sinClaude.claude()).codigo === 503);
-    const nucleo = crearNucleoWeb({ canal: crearCanalWeb(), bot: {}, almas: {}, tareas, workspaces: () => [], ultimoWorkspace: () => null, logs: () => ({}), sesiones: () => ({}), estadoDaemon: () => ({}), estadoAgente: () => ({}), nombreAgenteValido: () => true, claude: sc });
-    const servidor = srv.crearServidorWeb({ nucleo, token: TOKEN, orquestador: { token: TOKEN_ORQ, modo: () => 'yolo' } });
-    await new Promise((r) => servidor.listen(0, '127.0.0.1', r));
-    const base = `http://127.0.0.1:${servidor.address().port}`;
-    try {
-      const conToken = async (metodo, ruta, cuerpo) => {
-        const r = await fetch(base + ruta, { method: metodo, headers: { 'x-lagrange-token': TOKEN, origin: base, 'content-type': 'application/json' }, body: cuerpo ? JSON.stringify(cuerpo) : undefined });
-        return { status: r.status, datos: await r.json() };
-      };
-      const v = await conToken('GET', '/api/claude');
-      check('GET /api/claude con la sesión del usuario', v.status === 200 && v.datos.proyectos.length === 3);
-      const l = await conToken('POST', '/api/claude/lanzar', { wsId: 'aaaaaaaa' });
-      check('POST /api/claude/lanzar', l.status === 200 && l.datos.sesion.pid === 42, JSON.stringify(l));
-      check('un error del módulo sale con su código', (await conToken('POST', '/api/claude/detener', {})).status === 400);
-      check('GET /api/claude/log', (await conToken('GET', '/api/claude/log?key=principal:aaaaaaaa&n=30')).status === 200);
-      for (const [metodo, ruta] of [['GET', '/api/claude'], ['POST', '/api/claude/lanzar'], ['POST', '/api/claude/detener']]) {
-        const r = await fetch(base + ruta, { method: metodo, headers: { 'x-lagrange-orquestador': TOKEN_ORQ, 'x-lagrange-quien': 'Spica', 'content-type': 'application/json' }, body: metodo === 'POST' ? '{}' : undefined });
-        check(`orquestador: ${metodo} ${ruta} → 403`, r.status === 403);
-      }
-      check('las demás rutas locales también se atienden (el saldo de DeepSeek daba 404)', (await conToken('GET', '/api/deepseek/saldo')).status === 503);
-      check('en un nodo remoto no existe (/api/n/<nodo>/claude)', (await conToken('GET', '/api/n/otro/claude')).status >= 400);
-    } finally {
-      await new Promise((r) => servidor.close(r));
-    }
-  });
-
-  await group('UI', () => {
-    const ui = (f) => fs.readFileSync(path.join(__dirname, '..', 'telegram-bridge', 'web', 'public', 'ui', f), 'utf8');
-    check('/api/claude es local en el cliente (nunca a un nodo)', /RUTAS_LOCALES = \/\^\\\/api\\\/\(ajustes\|claude\)/.test(ui('nucleo.js')));
-    check('la vista Sesiones usa el componente, con los agentes en la red adentro del panel En vivo',
-      /<\$\{SesionesClaude\}>\s*<\$\{Tabla\} titulo="Agentes en la red"/.test(ui('vista-sesiones.js')));
-    check('el historial va en pestañas, y la elegida se recuerda por dispositivo', ui('vista-sesiones.js').includes("persistente('sesiones.historial'") && ui('vista-sesiones.js').includes('role="tablist"'));
-    check('los UUID se ven cortos (8) y se copian', ui('vista-sesiones.js').includes('v.slice(0, 8)') && ui('vista-sesiones.js').includes('clipboard'));
-    check('la configuración abre en un diálogo (no desplegada en la página)', ui('sesiones-claude-config.js').includes('<${Dialogo}') && !ui('sesiones-claude-config.js').includes('<details'));
-    check('el panel En vivo la abre con «Configurar»', ui('sesiones-claude.js').includes("setDialogo({ tipo: 'config' })"));
-    for (const f of ['sesiones-claude.js', 'sesiones-claude-config.js', 'vista-sesiones.js']) {
-      check(`${f} bajo el tope de 210 líneas`, ui(f).split('\n').length <= 210);
-    }
+    const base = { bot: {}, almas: {}, tareas: {}, workspaces: () => [], ultimoWorkspace: () => null, logs: () => ({}), sesiones: () => ({}) };
+    check('sin la dep: 503', (await crearNucleoWeb(base).claude()).codigo === 503);
+    const nucleo = crearNucleoWeb({ ...base, claude: sc });
+    check('claude(): la vista con sus proyectos', (await nucleo.claude()).proyectos.length === 3);
+    check('un error del módulo sale con su código', (await nucleo.detenerClaude({})).codigo === 400);
+    const roto = crearNucleoWeb({ ...base, claude: { vista: () => { throw new Error('git roto'); } } });
+    check('lo que tira el módulo sale 500, sin tumbar', (await roto.claude()).codigo === 500);
   });
 
   report();

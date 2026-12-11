@@ -109,11 +109,9 @@ async function main() {
     check('cuenta los fallos', i.estado().entradas[0].fallos === 3);
   });
 
-  const { crearServidorWeb } = await importar('telegram-bridge/web/servidor.js');
-  const { crearCanalWeb } = await importar('telegram-bridge/web/canal.js');
-  const nucleo = new Proxy({ canal: crearCanalWeb(), chatId: 'web:local' }, { get: (o, k) => (k in o ? o[k] : (typeof k === 'string' && k !== 'then' ? async () => ({ ok: true }) : undefined)) });
+  const { crearServidorV2 } = await importar('telegram-bridge/web/servidor.js');
   const intermediario = sec.crearIntermediario({ env: ENV, secretos: secretosFalso(), reEntrada: RE_ENTRADA });
-  const servidor = crearServidorWeb({ nucleo, token: TOKEN, consola: false, v2: { token: TOKEN_V2, capacidades: () => ({ ok: true }), secretos: { token: TOKEN_SEC, leer: intermediario.leer, olvidarTodo: intermediario.olvidarTodo } } });
+  const servidor = crearServidorV2({ v2: { token: TOKEN_V2, capacidades: () => ({ ok: true }), secretos: { token: TOKEN_SEC, leer: intermediario.leer, olvidarTodo: intermediario.olvidarTodo } } });
   await new Promise((r) => servidor.listen(0, '127.0.0.1', r));
   const p = servidor.address().port;
   const ruta = '/api/v2/secretos/deepseek:leer';
@@ -122,16 +120,16 @@ async function main() {
     const ok = await pedir(p, ruta, { headers: { authorization: `Bearer ${TOKEN_SEC}` }, cuerpo: { dominio: 'motores' } });
     check('con la credencial de secretos → 200 y el valor', ok.status === 200 && ok.json.valor === CANARIO);
     check('con el Bearer de la interfaz → 403', (await pedir(p, ruta, { headers: { authorization: `Bearer ${TOKEN_V2}` }, cuerpo: { dominio: 'motores' } })).status === 403);
-    check('con el token de la consola → 403', (await pedir(p, ruta, { headers: { authorization: `Bearer ${TOKEN}` }, cuerpo: { dominio: 'motores' } })).status === 403);
+    check('con cualquier otro token → 403', (await pedir(p, ruta, { headers: { authorization: `Bearer ${TOKEN}` }, cuerpo: { dominio: 'motores' } })).status === 403);
     check('sin credencial → 401', (await pedir(p, ruta, { cuerpo: { dominio: 'motores' } })).status === 401);
     check('con Origin (navegador) → 403', (await pedir(p, ruta, { headers: { authorization: `Bearer ${TOKEN_SEC}`, origin: 'http://127.0.0.1' }, cuerpo: { dominio: 'motores' } })).status === 403);
     check('olvidar con el Bearer de la interfaz → 200', (await pedir(p, '/api/v2/secretos:olvidar', { headers: { authorization: `Bearer ${TOKEN_V2}` } })).status === 200);
-    const sinSec = crearServidorWeb({ nucleo, token: TOKEN, consola: false, v2: { token: TOKEN_V2, capacidades: () => ({ ok: true }) } });
+    const sinSec = crearServidorV2({ v2: { token: TOKEN_V2, capacidades: () => ({ ok: true }) } });
     await new Promise((r) => sinSec.listen(0, '127.0.0.1', r));
     check('con el intermediario apagado → 404', (await pedir(sinSec.address().port, ruta, { headers: { authorization: `Bearer ${TOKEN_SEC}` }, cuerpo: { dominio: 'motores' } })).status === 404);
     await new Promise((r) => sinSec.close(r));
     let lanzo = false;
-    try { crearServidorWeb({ nucleo, token: TOKEN, v2: { token: TOKEN_V2, capacidades: () => ({}), secretos: { token: TOKEN_V2, leer: () => ({}) } } }); } catch { lanzo = true; }
+    try { crearServidorV2({ v2: { token: TOKEN_V2, capacidades: () => ({}), secretos: { token: TOKEN_V2, leer: () => ({}) } } }); } catch { lanzo = true; }
     check('el token de secretos no puede ser el de v2', lanzo);
   });
 
@@ -164,7 +162,7 @@ async function main() {
 
   await group('S6 · fuente', () => {
     const bot = fs.readFileSync(path.join(RAIZ, 'telegram-bridge', 'bot.js'), 'utf8').replace(/\r\n/g, '\n');
-    check('servirWeb marca este proceso como daemon', bot.includes('secretosKeepass.configurarComoDaemon();'));
+    check('servirApiV2 marca este proceso como daemon', bot.includes('secretosKeepass.configurarComoDaemon();'));
     check('el intermediario se crea solo con el interruptor', /intermediarioEncendido\(\{ \.\.\.envDelArchivo\(\), \.\.\.process\.env \}\) \? crearIntermediario\(/.test(bot));
     check('secretos.json se escribe solo con el intermediario encendido', bot.includes('if (secretosV2) escribirCredencialV2(archivoSecretosV2,'));
     check('al cerrar: olvida la caché y borra secretos.json', bot.includes('if (secretosV2) { intermediarioV2.olvidarTodo(); borrarCredencialV2(archivoSecretosV2); }'));

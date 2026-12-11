@@ -261,10 +261,8 @@ async function main() {
   await group('API v2: perfiles y efectos', async () => {
     const vb = voiceboxFalso({ perfiles: [MARIE({ effects_chain: RADIO }), ONO()] });
     const { crearNucleoWeb } = await importar('telegram-bridge/web/nucleo.js');
-    const { crearCanalWeb } = await importar('telegram-bridge/web/canal.js');
     let lecturasDePerfiles = 0;
     const nucleo = crearNucleoWeb({
-      canal: crearCanalWeb(),
       bot: { almasDisponibles: () => [], agentesCasteables: () => [] },
       almas: {}, workspaces: () => [], ultimoWorkspace: () => null, logs: () => ({}), sesiones: () => ({}),
       ajustes: {

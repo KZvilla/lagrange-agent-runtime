@@ -64,9 +64,7 @@ For known technical debt and deliberately deferred work, see [[Technical Debt]].
 ## Voice and Telegram
 
 - **The statusline is Claude Code-only.** It relies on Claude Code's `statusLine` contract.
-- **`/run` and `/plan` are launched from Telegram only.** The web console shows them but cannot launch, cancel or
-  retry them.
-- **The console cannot answer `telegram_ask`.** Those questions still go to Telegram.
+- **`/run` and `/plan` are launched from Telegram only**, and `telegram_ask` is answered there.
 - **Voice needs a declared, available provider.** Without Voicebox, OmniVoice or a configured route, narration
   degrades to text with a reason (`setup_required`, `sample_missing`, `model_not_downloaded`,
   `provider_unavailable`). See [[Voice]].

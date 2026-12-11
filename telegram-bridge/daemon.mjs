@@ -12,7 +12,7 @@
  *   macOS    ->  no soportado, con un mensaje que dice que hacer
  *
  * `update` no es de ninguna plataforma: es `stop` + `start` + esperar a que el
- * daemon nuevo publique el link de la consola.
+ * daemon nuevo publique su API (`api-v2.json`).
  * Se arma acá (actualizar.js), con los mismos verbos, para no duplicarlo en
  * daemon.ps1 y daemon.sh.
  *
@@ -25,7 +25,8 @@
 import { spawn } from 'node:child_process';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { leerAccesoWeb } from './web/acceso.js';
+import { estadoDeApi } from './web/v2/credencial.js';
+import { bridgeDataDirPath } from './paths.js';
 import { actualizarDaemon } from './actualizar.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
@@ -107,11 +108,9 @@ function correr({ exe, args }) {
 
 if (comando === 'update') {
   process.exit(await actualizarDaemon({
-    // Los argumentos extra (`--open`) son de link.mjs: daemon.ps1 valida sus
-    // parámetros y cortaría con uno que no conoce.
+    // Sin los argumentos extra: daemon.ps1 valida sus parámetros y cortaría con uno que no conoce.
     correrVerbo: (verbo) => correr(resolver(verbo, [])),
-    mostrarLink: () => correr({ exe: process.execPath, args: [path.join(__dirname, 'web', 'link.mjs'), ...extra] }),
-    leerAccesoWeb: () => leerAccesoWeb()
+    leerApi: () => estadoDeApi({ dirs: [bridgeDataDirPath(), __dirname] })
   }));
 }
 

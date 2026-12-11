@@ -96,32 +96,20 @@ Code:
 | `/otra` | Replying to a Soul's image: another version of it |
 | `/variar` | Replying to a Soul's image: a variation that starts from it |
 | `/reset` | Clear the conversation context |
-| `/web` | Link to the web console |
 | `/charla`, `/alma` | Talk to a Soul, inspect or prune its memory |
 | `/cron` | Schedule work that runs on its own |
 
-## Web console
+## Lagrange Desktop's API
 
-`BRIDGE_WEB=1` serves a browser console on `http://127.0.0.1:4518` (`4519` inside WSL). It runs inside the bot
-process, so a cast started in the browser also appears in Telegram's `/queue`, and the reverse. Nothing in it uses
-the main model: Soul chat and casts run through `agy`, *listen* uses local voice servers, and the rest reads local
-files.
+The daemon always listens on `http://127.0.0.1:4518` (`4519` inside WSL; `BRIDGE_WEB_PORT` fixes another) for
+Lagrange Desktop. Each start writes a new credential to `api-v2.json` in the data directory, and only that Bearer
+opens it: a request with a cookie, an `Origin` or a `Sec-Fetch-Site` header (a browser) is refused, the `Host` must be
+loopback and there is no CORS. The turns come from `tareas.json`, written only by the daemon; only Telegram tokens
+are redacted, so treat it like the conversations `agy` already stores.
 
-The console has three columns: Souls and read-only agents on the left; the conversation with the selected Soul or
-agent in the center; memory, context and project rules on the right. Around them: live activity, live reply,
-*listen*, *prepare voice*, auto-read, settings (`/ajustes`), the board (`/tablero`), schedules (`/cron`),
-attachments, search and filters, split-into-cards, and the command palette (`Ctrl+K`). The history comes from
-`tareas.json`, written only by the daemon; only Telegram tokens are redacted, so treat it like the conversations
-`agy` already stores.
-
-To enable it, add `BRIDGE_WEB=1` to the bridge `.env` and restart the daemon. Get the access link with
-`npm run bridge:web` or `/web`; the link carries a random token that changes on every start. From your phone, set
-`BRIDGE_WEB_TAILSCALE` and `BRIDGE_WEB_TAILSCALE_USUARIO`, use `tailscale serve` on HTTPS and open the one-time
-link `/web` sends. The phone gets its own session; never use `tailscale funnel` for that port.
-
-What it will not do: listen off loopback; run `/run`, `/plan`, `/resume` or `/claude` (Telegram only); answer
-`telegram_ask`; take paths from the browser. It uses a loopback `Host` check, `Origin`/`Sec-Fetch-Site` on writes,
-no CORS, 64 KB JSON bodies, a CSP with nothing inline and allowlisted model output.
+> Retired in 4.0.0: the browser console, its phone access through Tailscale, the board's split-into-cards and goals.
+> An old `.env` with `BRIDGE_WEB`, `BRIDGE_WEB_HOST`, `BRIDGE_WEB_TAILSCALE*`, `BRIDGE_PERF` or `LAGRANGE_ORQUESTADOR`
+> still starts, with a warning per variable.
 
 ## Remote control security
 

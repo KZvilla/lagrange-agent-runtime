@@ -10,7 +10,7 @@
 
 const fs = require('node:fs');
 const path = require('node:path');
-const { compararVersiones } = require('./proveedores.js');
+const { compararVersiones } = require('./versiones.js');
 
 /** El plugin de este repo: `<plugin>@<marketplace>`. */
 const PLUGIN_EXACTO = 'lagrange@kzvilla-lagrange';

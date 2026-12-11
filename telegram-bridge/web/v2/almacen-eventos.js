@@ -1,7 +1,7 @@
 /**
  * FEAT-201 F0 S3 — El almacén de eventos del contrato v2.
  *
- * Separado del canal de la consola (`web/canal.js`), que es por chat. Acá hay
+ * Separado de la salida de la terminal (`web/canal.js`), que no guarda nada. Acá hay
  * una secuencia global por arranque y un ring buffer por tema. Cada evento
  * lleva el id `<arranque>:<seq>`: `arranque` es un UUID sin «:», así que el id
  * se parte por el último «:».

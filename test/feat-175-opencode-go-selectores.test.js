@@ -132,11 +132,6 @@ async function main() {
   // BE-155 — Lo que la auditoría de Go encontró en FEAT-175.
   await group('BE-155: textos, statusline y destinoDeFallback', () => {
     check('destinoDeFallback con Go', JSON.stringify(fb.destinoDeFallback(CONFIG_GO)) === JSON.stringify({ motor: 'opencode-go', cuenta: null }));
-    const raiz = path.join(__dirname, '..');
-    const va = fs.readFileSync(path.join(raiz, 'telegram-bridge', 'web', 'public', 'ui', 'vista-ajustes.js'), 'utf8');
-    check('Ajustes ofrece OpenCode Go en "Si agy no puede"', va.includes('<option value="opencode-go">OpenCode Go</option>'));
-    check('la tarjeta de Go ya no dice "solo para los turnos"', !/solo para los turnos de las almas/.test(va) && /turnos y consolidación de las almas/.test(va));
-    check('la nota del fallback nombra la consolidación', /las charlas y la consolidación van a esa cuenta/.test(va));
     const idx = fs.readFileSync(path.join(MCP, 'tools', 'bridge-status.js'), 'utf8');
     // FEAT-206 — Sin key, los roles en Go caen a su respaldo (no siempre a agy), y Go también cuenta como respaldo por rol.
     check('telegram_bridge_status mira fallback_agy y fallback_agy_roles', /cfgGo\.fallbackAgy === 'opencode-go'/.test(idx) && /cfgGo\.fallbackAgyRoles/.test(idx) && /los roles en Go caen a su respaldo/.test(idx));

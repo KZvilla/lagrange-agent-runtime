@@ -6,7 +6,7 @@
  *
  * Nació de una auditoría que, el 2026-09-17, escribió tarjetas de prueba en el
  * registro real del usuario y después corrió `kill -Name node -Force`: se llevó
- * el daemon del bot, su consola web y los servidores MCP. Las guardas son texto
+ * el daemon del bot, su API y los servidores MCP. Las guardas son texto
  * en el prompt, no un control; por eso dicen qué HACER —cerrar lo propio por su
  * PID, probar contra un directorio temporal— en vez de solo qué no hacer, que
  * al modelo le cuesta más seguir. La lista de comandos es un complemento.

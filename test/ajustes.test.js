@@ -1,13 +1,11 @@
 /**
  * FEAT-134 — Ajustes: el escritor validado de la configuración global
  * (`mcp-server/lib/ajustes.js`), `saveConfig`/`guardarRol` bajo el mismo lock
- * y sin pisar un JSON roto, y las rutas locales de la consola (sesión, origen,
- * tope de cuerpo, nunca por nodo, sin nivel de RPC).
+ * y sin pisar un JSON roto, y probar voz y los perfiles del núcleo de la API.
  */
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
-const http = require('http');
 const { pathToFileURL } = require('url');
 const { check, group, report } = require('./lib/assert');
 const { startServer, removeFixture } = require('./lib/mcp-client');
@@ -195,42 +193,6 @@ async function main() {
     removeFixture(vacio);
   });
 
-  await group('cliente: la vista de Ajustes (FEAT-136: componente en ui/vista-ajustes.js)', () => {
-    const vista = fs.readFileSync(path.join(BRIDGE, 'web', 'public', 'ui', 'vista-ajustes.js'), 'utf8');
-    const js = fs.readFileSync(path.join(BRIDGE, 'web', 'public', 'app.js'), 'utf8');
-    check('la vista de Ajustes existe', /export function VistaAjustes\(/.test(vista) && vista.length > 1000);
-    check('sin atributos style en texto (style-src self): solo objetos por CSSOM', !/style=\$\{[`'"]/.test(vista) && !/style="/.test(vista));
-    check('sin innerHTML', !/innerHTML|insertAdjacentHTML|dangerouslySetInnerHTML/.test(vista));
-    check('Probar en una ruta manda el motor de la fila', vista.includes('probar({ perfil: ruta.profile, idioma, proveedor: ruta.provider })'));
-    // Prueba en vivo (2026-10-07): un `const proveedor` en el cuerpo tapaba el
-    // parámetro y daba "Cannot access 'proveedor' before initialization".
-    // FEAT-136 F4 — «Probar voz» vive con el resto de la voz (ui/voz.js).
-    const vozJs = fs.readFileSync(path.join(BRIDGE, 'web', 'public', 'ui', 'voz.js'), 'utf8').replace(/\r\n/g, '\n');
-    const probar = vozJs.slice(vozJs.indexOf('async function probarVozAjustes('), vozJs.indexOf('\n}\n', vozJs.indexOf('async function probarVozAjustes(')));
-    const params = ((/async function probarVozAjustes\(\{([^}]*)\}\)/.exec(probar) || [, ''])[1]).split(',').map((p) => p.split('=')[0].trim()).filter(Boolean);
-    check('probarVozAjustes no redeclara sus parámetros', params.length === 4 && params.every((p) => !new RegExp(`\b(const|let)\s+${p}\b`).test(probar)), params.join(','));
-    // Y un parámetro `voz` tapaba el estado del reproductor: "Cannot create property 'tareaId' on string".
-    check('ningún parámetro tapa el estado compartido (voz, ajustes)', params.every((p) => !['voz', 'ajustes'].includes(p)), params.join(','));
-  });
-
-  await group('cliente: el foco sobrevive (BE-116, ahora sin parches: inputs controlados)', () => {
-    const vista = fs.readFileSync(path.join(BRIDGE, 'web', 'public', 'ui', 'vista-ajustes.js'), 'utf8');
-    const js = fs.readFileSync(path.join(BRIDGE, 'web', 'public', 'app.js'), 'utf8');
-    check('sin recordarFoco/devolverFoco: Preact conserva los nodos', !/(recordarFoco|devolverFoco)\(/.test(vista + js));
-    check('el campo con error se enfoca una sola vez', /enfocarError = false; n\.focus/.test(vista));
-    check('un error de guardado pide el foco', /enfocarError = Boolean\(info\.campo\)/.test(vista));
-    const texto = vista.split('\n').filter((l) => /campo\(c\('(nombre|emblema|color)'\)/.test(l) && /<input /.test(l));
-    check('nombre, emblema y hex se editan en el borrador al escribir', texto.length === 3 && texto.every((l) => /onInput=\$\{/.test(l) && /editar\(/.test(l)), String(texto.length));
-  });
-
-  await group('cliente: BE-117 sin constantes de validación propias', () => {
-    const vista = fs.readFileSync(path.join(BRIDGE, 'web', 'public', 'ui', 'vista-ajustes.js'), 'utf8');
-    check('sin lista propia de modelos', !/MODELOS_MOTOR/.test(vista) && /modelosDeMotor\(r\.motor\)/.test(vista));
-    check('sin esfuerzos fijos', !/'low', 'medium', 'high'/.test(vista));
-    check('topes de nombre y emblema del servidor', !/maxlength="(24|4)"/.test(vista) && /maxlength=\$\{String\(lim\.nombre\)\}/.test(vista) && !/hasta 2 caracteres/.test(vista));
-    check('idiomas y motores de voz del servidor', !/\['omnivoice', 'OmniVoice'\]/.test(vista) && !/=== 'es' \? 'Español' : 'Inglés'/.test(vista) && /limites\(\)\.proveedores/.test(vista));
-  });
-
   await group('lock: sin anidar y con espera', () => {
     const home = homeNuevo(BASE);
     // El lock tomado por otro: guardar espera y, al vencer, 503 sin escribir.
@@ -272,64 +234,10 @@ async function main() {
     }
   });
 
-  // ── Rutas web ─────────────────────────────────────────────────────────
-  const srv = await imp('web/servidor.js');
-  const { crearCanalWeb, CHAT_WEB_LOCAL } = await imp('web/canal.js');
-  await group('rutas: fuera del RPC de nodos', () => {
-    const metodos = ['ajustes', 'guardarAjustes', 'perfilesAjustes', 'probarVoz'];
-    check('ningún método de Ajustes tiene nivel (un nodo nunca lo ejecuta)', metodos.every((m) => srv.nivelDe(m) === null));
-    check('ninguno está en metodosPermitidos', metodos.every((m) => !srv.metodosPermitidos().has(m)));
-    check('ni en NIVEL_DE_MUTACION', metodos.every((m) => !Object.hasOwn(srv.NIVEL_DE_MUTACION, m)));
-  });
-
-  await group('rutas: sesión, origen, tope y nodo', async () => {
-    const TOKEN = 'a'.repeat(48);
-    const llamadas = [];
-    const nucleo = {
-      canal: crearCanalWeb(), chatId: CHAT_WEB_LOCAL,
-      ajustes: async () => ({ ok: true, versiones: {} }),
-      perfilesAjustes: async () => ({ ok: true, perfiles: [] }),
-      guardarAjustes: async (c) => { llamadas.push(c); return { ok: true }; },
-      probarVoz: async () => ({ binario: Buffer.from('RIFFxxxx'), tipo: 'audio/wav', cabeceras: { 'x-lagrange-perfil': 'Spica', 'x-lagrange-proveedor': 'omnivoice', 'x-otra': 'no' } })
-    };
-    const web = srv.crearServidorWeb({ nucleo, token: TOKEN });
-    const base = await new Promise((r) => web.listen(0, '127.0.0.1', () => r(`http://127.0.0.1:${web.address().port}`)));
-    const pedir = (ruta, { method = 'GET', headers = {}, body = null } = {}) => new Promise((resolve) => {
-      const req = http.request(new URL(ruta, base), { method, headers }, (res) => {
-        const partes = [];
-        res.on('data', (d) => partes.push(d));
-        res.on('end', () => { const buf = Buffer.concat(partes); let json = null; try { json = JSON.parse(buf.toString('utf8')); } catch {} resolve({ status: res.statusCode, json, buf, h: res.headers }); });
-      });
-      req.on('error', (e) => resolve({ status: 0, error: e.message }));
-      req.end(body || undefined);
-    });
-    const conSesion = { 'x-lagrange-token': TOKEN };
-    const json = { ...conSesion, 'content-type': 'application/json' };
-    try {
-      check('GET sin sesión → 401', (await pedir('/api/ajustes')).status === 401);
-      check('GET con sesión → 200', (await pedir('/api/ajustes', { headers: conSesion })).status === 200);
-      check('POST sin sesión → 401', (await pedir('/api/ajustes', { method: 'POST', headers: { 'content-type': 'application/json' }, body: '{}' })).status === 401);
-      check('POST con Origin ajeno → 403', (await pedir('/api/ajustes', { method: 'POST', headers: { ...json, origin: 'https://malo.example' }, body: '{}' })).status === 403);
-      check('POST cross-site → 403', (await pedir('/api/ajustes', { method: 'POST', headers: { ...json, 'sec-fetch-site': 'cross-site' }, body: '{}' })).status === 403);
-      check('POST con cuerpo enorme → 413', (await pedir('/api/ajustes', { method: 'POST', headers: json, body: JSON.stringify({ x: 'y'.repeat(70 * 1024) }) })).status === 413);
-      check('POST válido llega al núcleo', (await pedir('/api/ajustes', { method: 'POST', headers: json, body: '{"voz":{}}' })).status === 200 && llamadas.length === 1);
-      check('/api/n/<nodo>/ajustes → 404', (await pedir('/api/n/otro/ajustes', { headers: conSesion })).status === 404);
-      check('/api/n/local/ajustes → 404', (await pedir('/api/n/local/ajustes', { headers: conSesion })).status === 404);
-      check('/api/n/x/ajustes/probar-voz → 404', (await pedir('/api/n/x/ajustes/probar-voz', { method: 'POST', headers: json, body: '{}' })).status === 404);
-      const p = await pedir('/api/ajustes/probar-voz', { method: 'POST', headers: json, body: '{"voz":"Spica"}' });
-      check('probar-voz devuelve audio/wav con sus cabeceras x-lagrange-*', p.status === 200 && /audio\/wav/.test(p.h['content-type']) && p.h['x-lagrange-perfil'] === 'Spica' && p.h['x-lagrange-proveedor'] === 'omnivoice', JSON.stringify(p.h));
-      check('… y solo cabeceras x-lagrange-*', p.h['x-otra'] === undefined);
-      check('/ajustes es una ruta de la consola', (await pedir('/ajustes', { headers: conSesion })).status === 200);
-    } finally {
-      await new Promise((r) => web.close(r));
-    }
-  });
-
   await group('núcleo: probar-voz y perfiles', async () => {
     const { crearNucleoWeb } = await imp('web/nucleo.js');
     let pruebas = 0;
     const nucleo = crearNucleoWeb({
-      canal: crearCanalWeb(),
       bot: { probarVoz: async () => { pruebas++; return { ok: true, audio: Buffer.from('x'), perfil: 'Spica', proveedor: 'omnivoice', preferencia: { proveedor: 'voicebox', cumplida: false, motivo: 'model_not_downloaded' } }; }, almasDisponibles: () => [] },
       almas: {}, workspaces: () => [], ultimoWorkspace: () => null, logs: () => ({}), sesiones: () => ({}),
       ajustes: { leer: () => ({ ok: true }), guardar: () => ({ ok: true }), perfiles: async () => ({ ok: true, perfiles: [{ nombre: 'Spica' }] }), validarVozPorPerfil: ajustes.validarVozPorPerfil, pisadoPorProyecto: () => [] }

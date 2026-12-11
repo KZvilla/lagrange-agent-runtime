@@ -103,7 +103,7 @@ with a warning:
 | `motores.cuentas` | Which Claude logins exist |
 | Roles on `deepseek` / `opencode-go` in `motores.roles` | Sends a Soul's memory to a third party with your key |
 | `identidad_sesion` | Which voice each Claude account speaks with |
-| `sesiones_claude` | Remote Claude Code sessions launched from the console |
+| `sesiones_claude` | Remote Claude Code sessions launched from Desktop or Telegram |
 | `agy_modo` | Whether Lagrange may launch agy at all; a cloned repository must not turn it back on |
 | `guardas` / `guardas_efecto` | Which commands ask or deny for every account; a cloned repository must not choose that |
 | `almas_web` / `almas_web_tope` | Whether a Soul's web search launches agy on its own (the only exception to `agy_modo: "manual"`), and how often |
@@ -193,7 +193,7 @@ browser-integration protocol. The browser extension is not needed. Use a separat
   than 2 seconds, the daemon tells you on Telegram.
 - **Status:** `telegram_bridge_status` marks the tokens kept in KeePassXC and lists any it could not read as
   *no verificable*. It also shows a daemon that is waiting for KeePassXC, and warns about credentials still in plain
-  text. *Ajustes* in the web console says *Key en KeePassXC* and shows a failed last read.
+  text. *Ajustes* in Lagrange Desktop says *Key en KeePassXC* and shows a failed last read.
 - **What it protects:** the `.env` no longer holds credentials, so a process that copies it gets nothing. A process
   running as you that reads the association (`keepassxc.json` in the data directory) can still ask KeePassXC on
   Lagrange's behalf. What limits that is KeePassXC: auto-lock on inactivity, *Remember* left off for the keys with

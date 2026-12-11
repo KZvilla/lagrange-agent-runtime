@@ -131,7 +131,7 @@ const limiteRun = limiteAgy.crearLimite({ max: configuracionLimite.max });
 const sondasAntigravity = require('./motores/sondas-antigravity.js');
 const motores = require('./motores/index.js');
 const { prepararAislamiento } = require('./motores/aislamiento.js');
-// FEAT-075 — Compartida con la consola web.
+// FEAT-075 — Compartida con la API v2 del bridge.
 const { fusionarMotores, homeDeConfig, rutaConfigGlobal, leerParaModificar } = require('./motores/config-motores.js');
 const { conLock } = require('./almas/archivos.js');
 const { guardarJson } = require('./agents/almacen.js');
