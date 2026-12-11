@@ -2515,13 +2515,17 @@ function respuestaDeDeepseek({ deepseek: ds, pie }, titulo, timeoutMin, { herram
   const m = deepseekLectura.motorDeLectura(ds.motor || 'deepseek');
   const tituloMotor = titulo.replace('DeepSeek', m.nombre);
   // FEAT-202 S2/S3 — El modelo que corrió (Go tiene varios), y el aviso si el esfuerzo se ajustó.
-  const datos = `${ds.origen}\nEffort: \`${ds.esfuerzo || 'none'}\` | Model: \`${ds.modelo || m.modelo}\` | Steps: ${ds.pasos || 0}, tool calls: ${ds.herramientas || 0} | Timeout: \`${timeoutMin}m\`${ds.aviso ? `\nNote: ${ds.aviso}` : ''}`;
+  const datos = `${ds.origen}\nEffort: \`${ds.esfuerzo || 'none'}\` | Model: \`${ds.modelo || m.modelo}\` | Steps: ${ds.pasos || 0}, tool calls: ${ds.herramientas || 0}${typeof ds.lecturas === 'number' ? ` (reads: ${ds.lecturas})` : ''} | Timeout: \`${timeoutMin}m\`${ds.aviso ? `\nNote: ${ds.aviso}` : ''}`;
   if (!ds.ok) {
     return { isError: true, content: [{ type: 'text', text: `Error with ${m.nombre}${ds.cancelado ? ' (cancelled)' : ''}:\n${ds.error}\n\n${datos}\n\n${pie}` }] };
   }
-  // BE-195 — Una auditoría o una review sin ninguna lectura del repo es inventada: se anula, sin mostrar el texto.
+  // BE-195 — Una auditoría que no leyó código del repo es inventada: se anula, sin mostrar el texto.
   const sinLecturas = motivoSinLecturas(ds, herramienta, m.nombre);
-  if (sinLecturas) return { isError: true, content: [{ type: 'text', text: `Annulled ${m.nombre} report:\n${sinLecturas}\n\n${datos}\n\n${pie}` }] };
+  if (sinLecturas) {
+    // R1 F4 — Rastro: el uso ya quedó registrado como una corrida que anduvo.
+    process.stderr.write(`[antigravity-mcp] BE-195 — informe de ${m.nombre} anulado: ${ds.herramientas || 0} tool calls, ${ds.lecturas || 0} lecturas\n`);
+    return { isError: true, content: [{ type: 'text', text: `Annulled ${m.nombre} report:\n${sinLecturas}\n\n${datos}\n\n${pie}` }] };
+  }
   return { content: [{ type: 'text', text: `${tituloMotor}\n\n${ds.texto.trim()}\n\n---\n${datos}\nNo conversation ID: ${m.nombre} runs are one-shot.\n\n${pie}` }] };
 }
 
@@ -4628,7 +4632,7 @@ Provide specific findings with file paths, line numbers, issue descriptions, and
         lz, timeoutMin, contexto
       });
       // FEAT-167 — Corrió DeepSeek: su uso ya quedó registrado con su motor.
-      if (lectura.deepseek) return respuestaDeDeepseek(lectura, '### DeepSeek Code Review', timeoutMin, { herramienta: 'agy_review' });
+      if (lectura.deepseek) return respuestaDeDeepseek(lectura, '### DeepSeek Code Review', timeoutMin);
       const { result, pie, modoTexto, aviso } = lectura;
 
       const resData = result.data || {};

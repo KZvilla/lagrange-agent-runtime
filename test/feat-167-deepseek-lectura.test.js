@@ -162,6 +162,8 @@ function guion(respuestas) {
       const r = await dl.revisarConLectura({ raiz, prompt: 'PROMPT-AUDITORIA', esfuerzo: 'max', ejecutar: ej });
       check('ok con el informe', r.ok && r.texto === '## Verdict: PASS\nTodo bien.', JSON.stringify(r).slice(0, 300));
       check('3 pasos, 3 tools', r.pasos === 3 && r.herramientas === 3);
+      // BE-195 — Las lecturas: read_file y grep con contenido; list_files no lee código.
+      check('BE-195: 2 lecturas (read_file y grep), list_files no cuenta', r.lecturas === 2, String(r.lecturas));
       const c0 = ej.specs[0].spec.cuerpo;
       check('el prefijo de solo lectura va antes del prompt', c0.messages.length === 1 && c0.messages[0].role === 'user' && c0.messages[0].content.startsWith('[ENTORNO DE SOLO LECTURA]') && c0.messages[0].content.endsWith('PROMPT-AUDITORIA'));
       check('cuerpo: solo claves de la lista blanca', ej.specs.every(({ spec }) => Object.keys(spec.cuerpo).every((k) => dl.CLAVES_DEL_CUERPO.includes(k))));
@@ -174,6 +176,15 @@ function guion(respuestas) {
       check('vuelta 3: R1 y R2 siguen en el historial', m2.filter((m) => m.role === 'assistant').map((m) => m.reasoning_content).join() === 'R1,R2');
       check('uso sumado de las tres vueltas', r.uso && r.uso.input_tokens === 600 && r.uso.cache_read_tokens === 2400 && r.uso.output_tokens === 150, JSON.stringify(r.uso));
       check('la key y el fetch no viajan en el spec', ej.specs.every(({ spec }) => !JSON.stringify(spec).includes('Bearer')));
+    });
+
+    await group('BE-195 — una lectura rechazada no cuenta', async () => {
+      const ej = guion([
+        ok({ content: '', tool_calls: [llamada('c1', 'read_file', { path: 'no-existe.js' }), llamada('c2', 'list_files', {})] }),
+        ok({ content: '## Verdict: FAIL\nInventado.' })
+      ]);
+      const r = await dl.revisarConLectura({ raiz, prompt: 'p', ejecutar: ej });
+      check('2 tool calls, 0 lecturas', r.ok && r.herramientas === 2 && r.lecturas === 0, `${r.herramientas} / ${r.lecturas}`);
     });
 
     await group('FEAT-167 — topes: pasos, contexto, plazo, errores', async () => {
