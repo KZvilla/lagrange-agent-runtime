@@ -383,10 +383,9 @@ async function iniciarVoz($: EngineInterface): Promise<void> {
 // ----------------------------------------------------------------- FEAT-121
 
 /**
- * Avisos de la red con toasts: un nodo que se cae, el daemon que deja de
- * responder, un nodo con otra versión. Cada aviso sale una vez cuando aparece
- * y, si se arregla solo (un nodo que vuelve), otra al irse. Los datos son los
- * de la sección «Red» del panel (`panel.js red`); un error al leer no decide.
+ * El toast del daemon que deja de responder: sale una vez cuando aparece y otra
+ * cuando vuelve. Los datos son los de la sección «Daemon» del panel
+ * (`panel.js red`); un error al leer no decide.
  */
 const PRIMERA_RED_MS = 20_000
 const TICK_RED_MS = 5 * 60_000

@@ -65,4 +65,11 @@ function origenAceptable(req, { origenes = [] } = {}) {
   }
 }
 
-module.exports = { HOSTS_LOOPBACK, tokenCoincide, hostEsLoopback, origenAceptable };
+/** ¿Es una IP de loopback? Todo 127.0.0.0/8, o ::1. */
+function esLoopback(ip) {
+  const m = /^(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})$/.exec(String(ip));
+  if (m && m.slice(1).every((x) => Number(x) <= 255)) return Number(m[1]) === 127;
+  return String(ip).toLowerCase() === '::1';
+}
+
+module.exports = { HOSTS_LOOPBACK, tokenCoincide, hostEsLoopback, origenAceptable, esLoopback };

@@ -12,7 +12,7 @@
  *   macOS    ->  no soportado, con un mensaje que dice que hacer
  *
  * `update` no es de ninguna plataforma: es `stop` + `start` + esperar a que el
- * daemon nuevo publique el link de la consola (o, en un nodo, tome el lock).
+ * daemon nuevo publique el link de la consola.
  * Se arma acá (actualizar.js), con los mismos verbos, para no duplicarlo en
  * daemon.ps1 y daemon.sh.
  *
@@ -26,7 +26,6 @@ import { spawn } from 'node:child_process';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { leerAccesoWeb } from './web/acceso.js';
-import { estadoDaemon, informeEnv } from './paths.js';
 import { actualizarDaemon } from './actualizar.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
@@ -112,9 +111,7 @@ if (comando === 'update') {
     // parámetros y cortaría con uno que no conoce.
     correrVerbo: (verbo) => correr(resolver(verbo, [])),
     mostrarLink: () => correr({ exe: process.execPath, args: [path.join(__dirname, 'web', 'link.mjs'), ...extra] }),
-    leerAccesoWeb: () => leerAccesoWeb(),
-    estadoDaemon: () => estadoDaemon(),
-    rolSinDaemon: () => informeEnv(__dirname).rol
+    leerAccesoWeb: () => leerAccesoWeb()
   }));
 }
 

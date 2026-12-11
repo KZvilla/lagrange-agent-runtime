@@ -4,20 +4,20 @@
  * `TELEGRAM_BOT_TOKEN` es el bot general (vínculo `servidor`) y el principal de
  * BE-051. Los demás se declaran por nombre en el mismo `.env`:
  *
- *   TELEGRAM_BOTS=alya,wsl
+ *   TELEGRAM_BOTS=alya
  *   TELEGRAM_BOT_ALYA_TOKEN=333:CCC
  *   TELEGRAM_BOT_ALYA_VINCULO=alma:alya
  *   TELEGRAM_BOT_ALYA_USUARIOS=12345      (opcional; por defecto ALLOWED_USER_IDS)
  *
- * Cada bot extra se vincula a UNA cosa: un `alma` o un `nodo`. `agente` está
- * reservado. Sin red: lo usan `bot.js`, `notify.js` (proceso corto) y el MCP.
+ * Cada bot extra se vincula a un `alma` (los de un `nodo` se retiraron en 4.0.0,
+ * BE-192). `agente` está reservado. Sin red: lo usan `bot.js`, `notify.js` (proceso corto) y el MCP.
  * El secreto de un token no aparece nunca en `errores`: solo nombres y el ID.
  */
 
 import { botIdDeToken } from './state.js';
 
 const FORMA_NOMBRE = /^[a-z0-9][a-z0-9-]{0,19}$/;
-// La clave de un alma y el nombre de un nodo: sin `:` ni espacios.
+// La clave de un alma: sin `:` ni espacios.
 const FORMA_VINCULO = /^(servidor|alma|nodo|agente):([a-z0-9][a-z0-9_-]{0,63})$/;
 
 // FEAT-198 — Una referencia a KeePassXC no es un token: la resuelve quien llama
@@ -42,16 +42,10 @@ export function prefijoDeBot(nombre) {
  *
  * @returns {{ bots: Array<{ nombre: string, botId: string, token: string, vinculo: { tipo: string, ref: string|null }, usuarios: Set<string>, general: boolean }>, errores: string[] }}
  */
-export function leerBots(env = process.env, { rol = 'solo' } = {}) {
+export function leerBots(env = process.env) {
   const errores = [];
   const bots = [];
   const extras = listaDeIds(env.TELEGRAM_BOTS);
-
-  // BE-053 — Un nodo no lee tokens: sus bots los corre el servidor.
-  if (rol === 'nodo') {
-    if (extras.length) errores.push('TELEGRAM_BOTS se ignora en rol nodo: los bots los corre el servidor.');
-    return { bots, errores };
-  }
 
   const permitidos = new Set(listaDeIds(env.ALLOWED_USER_IDS));
   const idGeneral = botIdDeToken(env.TELEGRAM_BOT_TOKEN);
@@ -84,11 +78,11 @@ export function leerBots(env = process.env, { rol = 'solo' } = {}) {
     if (!botId) { descartar(`${prefijo}TOKEN falta o no tiene la forma <id>:<secreto>`); continue; }
 
     const m = FORMA_VINCULO.exec(String(env[`${prefijo}VINCULO`] ?? '').trim());
-    if (!m) { descartar(`${prefijo}VINCULO tiene que ser alma:<clave> o nodo:<nombre>`); continue; }
+    if (!m) { descartar(`${prefijo}VINCULO tiene que ser alma:<clave>`); continue; }
     const vinculo = { tipo: m[1], ref: m[2] };
     if (vinculo.tipo === 'servidor') { descartar('el vínculo servidor es solo del bot general (TELEGRAM_BOT_TOKEN)'); continue; }
     if (vinculo.tipo === 'agente') { descartar('vínculo agente reservado, sin implementar'); continue; }
-    if (vinculo.tipo === 'nodo' && rol !== 'servidor') { descartar('los vínculos de nodo necesitan rol servidor'); continue; }
+    if (vinculo.tipo === 'nodo') { descartar('los vínculos de nodo se retiraron en 4.0.0, con la red de nodos'); continue; }
 
     const repetido = bots.find((b) => b.botId === botId);
     if (repetido) { descartar(`usa el mismo bot (${botId}) que ${repetido.nombre}: dos getUpdates con un token dan 409`); continue; }
@@ -112,13 +106,13 @@ export function leerBots(env = process.env, { rol = 'solo' } = {}) {
 
 /**
  * Por qué bot sale algo que no responde a un pedido: con `alma`, el bot de esa
- * alma; si no hay, el del nodo (con `nodo`); si no, el general. Un bot marcado
+ * alma; si no hay, el general. Un bot marcado
  * `caido` se salta: el aviso no se pierde porque un bot extra no arrancó.
  */
-export function botParaSalida(bots, { alma = null, nodo = null } = {}) {
+export function botParaSalida(bots, { alma = null } = {}) {
   const vivos = bots.filter((b) => !b.caido);
-  const de = (tipo, ref) => (ref ? vivos.find((b) => b.vinculo.tipo === tipo && b.vinculo.ref === ref) : null);
-  return de('alma', alma) || de('nodo', nodo) || bots.find((b) => b.general) || null;
+  const deAlma = alma ? vivos.find((b) => b.vinculo.tipo === 'alma' && b.vinculo.ref === alma) : null;
+  return deAlma || bots.find((b) => b.general) || null;
 }
 
 /**

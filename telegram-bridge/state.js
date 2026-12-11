@@ -99,8 +99,6 @@ export function botPrincipal(env = process.env) {
 }
 
 const PREFIJO_CHAT_WEB = 'web:';
-// FEAT-089 §5.5 — El chat centinela de un nodo: el real lo decide el servidor.
-export const CHAT_NODO = 'nodo:servidor';
 
 /**
  * Clave de una referencia de chat: la cadena de un chat web tal cual, o
@@ -109,7 +107,7 @@ export const CHAT_NODO = 'nodo:servidor';
  * usando la clave de antes sin que nadie lo note.
  */
 function claveDeChat(ref) {
-  if (typeof ref === 'string' && (ref.startsWith(PREFIJO_CHAT_WEB) || ref === CHAT_NODO)) return ref;
+  if (typeof ref === 'string' && ref.startsWith(PREFIJO_CHAT_WEB)) return ref;
   if (ref && typeof ref === 'object' && /^\d+$/.test(String(ref.bot ?? '')) && /^-?\d+$/.test(String(ref.chat ?? ''))) {
     return `${ref.bot}:${ref.chat}`;
   }
@@ -633,28 +631,6 @@ export function setUltimoWorkspaceCast(ref, wsId) {
   return true;
 }
 
-/**
- * FEAT-091 §5.2 — El nodo que atiende este chat del bot general (`/nodo`). Va
- * dentro de la entrada del chat, no en la raíz: un `notify.js` viejo copia
- * `chats` entero y no lo borra (BE-051 §3.3.1). `null` es el servidor.
- */
-export function getNodoDeChat(ref) {
-  const id = loadState().chats?.[claveDeChat(ref)]?.nodo;
-  return typeof id === 'string' && /^[0-9a-f-]{36}$/.test(id) ? id : null;
-}
-
-export function setNodoDeChat(ref, nodoId) {
-  const idStr = claveDeChat(ref);
-  if (nodoId !== null && !(typeof nodoId === 'string' && /^[0-9a-f-]{36}$/.test(nodoId))) return false;
-  mutateState((state) => {
-    const entrada = { ...(state.chats[idStr] || {}), updatedAt: new Date().toISOString() };
-    if (nodoId) entrada.nodo = nodoId;
-    else delete entrada.nodo;
-    state.chats[idStr] = entrada;
-  });
-  return true;
-}
-
 // ==============================================================================
 // Human-in-the-loop
 // ==============================================================================
@@ -662,7 +638,7 @@ export function setNodoDeChat(ref, nodoId) {
 /**
  * Registra una pregunta pendiente de aprobación (Human-in-the-loop)
  */
-export function registerPendingAsk(askId, { question, options, chatId, messageId, timeoutSeconds = 300, botId = botPrincipal(), nodo = null }) {
+export function registerPendingAsk(askId, { question, options, chatId, messageId, timeoutSeconds = 300, botId = botPrincipal() }) {
   const createdAt = Date.now();
   mutateState((state) => {
     state.pendingAsks[askId] = {
@@ -674,8 +650,6 @@ export function registerPendingAsk(askId, { question, options, chatId, messageId
       // BE-051 — Qué bot la mandó. Uno registrado sin `botId` (un `notify.js`
       // anterior) es del bot principal.
       botId: botId || null,
-      // FEAT-089 §5.3 — En el servidor, el nodo que la pidió: la respuesta se le reenvía.
-      ...(nodo ? { nodo } : {}),
       createdAt: new Date(createdAt).toISOString(),
       // Vencimiento explícito: es lo que permite al recolector distinguir un
       // ask huérfano de uno que todavía tiene un proceso esperándolo.

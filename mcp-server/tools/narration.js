@@ -84,7 +84,7 @@ function formatNarrationOutput({ spokenText, profile, language, personality, loc
     out += `- **Voicebox Generation ID**: \`${emision.speakRes.id}\`\n`;
   }
   if (emision.telegramDelivered) {
-    out += `- **Telegram Móvil**: ✅ Nota de voz entregada a tu teléfono${emision.telegramNota ? ` (${emision.telegramNota})` : ''}\n`;
+    out += `- **Telegram Móvil**: ✅ Nota de voz entregada a tu teléfono\n`;
   } else if (emision.telegramError) {
     out += `- **Telegram Móvil**: ⚠️ Falló el envío — ${emision.telegramError}\n`;
   }
@@ -105,28 +105,9 @@ function formatTextOnlyOutput({ spokenText, destino, emision, personality, perso
   // FEAT-097 — Si el guion en persona lo escribió el fallback de agy, se dice.
   if (escritoPor !== 'agy') out += `- **Escrito por**: ${escritoPor}\n`;
   if (emision.localPlaybackOmitted) out += '- **Reproducción local**: omitida porque no hubo audio (`playback_omitted_text_only`)\n';
-  if (emision.telegramDelivered) out += `- **Telegram**: texto entregado${emision.telegramNota ? ` (${emision.telegramNota})` : ''}${emision.vozServidorError ? `; la voz del servidor falló: ${emision.vozServidorError}` : ''}\n`;
+  if (emision.telegramDelivered) out += `- **Telegram**: texto entregado\n`;
   else if (emision.telegramError) out += `- **Telegram**: falló el envío de texto — ${emision.telegramError}\n`;
   else out += '- **Telegram**: no solicitado\n';
-  return out;
-}
-
-/**
- * BE-061 — Este nodo no pudo sintetizar y el servidor sí: hubo audio, entregado
- * por el servidor. No es texto solo.
- */
-function formatVozServidorOutput({ spokenText, destino, emision, personality, personaAplicada, alma, escritoPor = 'agy' }) {
-  const lengua = emision.vozServidorIdioma === 'en' ? 'Inglés' : emision.vozServidorIdioma === 'es' ? 'Español' : null;
-  let out = `**Texto narrado:**\n> "${spokenText}"\n\n`;
-  out += `**Estado de entrega:** \`audio-servidor\`\n`;
-  out += `- **Voz**: sintetizada por el servidor${emision.vozServidorPerfil ? ` con \`${emision.vozServidorPerfil}\`` : ''}${lengua ? ` (${lengua})` : ''}\n`;
-  out += `- **Por qué no acá**: \`${destino.reason || 'provider_unavailable'}\`${destino.reasons && destino.reasons.length > 1 ? ` (${destino.reasons.join(', ')})` : ''}\n`;
-  if (destino.decision?.identity?.mode === 'soul') out += `- **Identidad**: Soul \`${destino.decision.identity.soul}\`\n`;
-  else if (personality && personaAplicada) out += '- **Identidad**: personalidad de perfil aplicada\n';
-  else if (alma && alma.aviso) out += `- **Identidad**: neutral (${alma.aviso})\n`;
-  // FEAT-097 — Si el guion en persona lo escribió el fallback de agy, se dice.
-  if (escritoPor !== 'agy') out += `- **Escrito por**: ${escritoPor}\n`;
-  out += '- **Telegram Móvil**: ✅ Nota de voz entregada por el servidor\n';
   return out;
 }
 
@@ -300,10 +281,7 @@ async function narrar(args, deps) {
       localPlayback: playLocally,
       sendTelegram: args.send_telegram !== false,
       alma: personaAplicada ? almaUsada : null,
-      reason: destino.reason,
-      voz: typeof args.voice === 'string' ? args.voice : null,
-      modo: typeof args.modo === 'string' ? args.modo : null,
-      idioma: destino.language || null
+      reason: destino.reason
     });
 
   if (!emision.ok) {
@@ -335,12 +313,7 @@ async function narrar(args, deps) {
       alma: infoAlma(alma, almaConAgente, almaMotivo),
       escritoPor: escritoPorNarrate
     })}`
-    : emision.vozServidor
-      ? `### 🗣️ Narración — voz del servidor\n\n${formatVozServidorOutput({
-        spokenText, destino, emision, personality: enablePersonality, personaAplicada,
-        alma: infoAlma(alma, almaConAgente, almaMotivo), escritoPor: escritoPorNarrate
-      })}`
-      : `### 📝 Narración en modo texto\n\n${formatTextOnlyOutput({
+    : `### 📝 Narración en modo texto\n\n${formatTextOnlyOutput({
         spokenText, destino, emision, personality: enablePersonality, personaAplicada,
         alma: infoAlma(alma, almaConAgente, almaMotivo), escritoPor: escritoPorNarrate
       })}`;
@@ -496,10 +469,7 @@ async function decir(args, deps) {
       localPlayback: playLocally,
       sendTelegram: args.send_telegram !== false,
       alma: personaAplicada ? almaUsada : null,
-      reason: destino.reason,
-      voz: typeof args.voice === 'string' ? args.voice : null,
-      modo: typeof args.modo === 'string' ? args.modo : null,
-      idioma: destino.language || null
+      reason: destino.reason
     });
 
   if (!emision.ok) {
@@ -529,12 +499,7 @@ async function decir(args, deps) {
       alma: infoAlma(alma, almaConAgente, almaMotivo),
       escritoPor: escritoPorSay
     })}`
-    : emision.vozServidor
-      ? `### 🗣️ Texto Narrado — voz del servidor\n\n${formatVozServidorOutput({
-        spokenText, destino, emision, personality: enablePersonality, personaAplicada,
-        alma: infoAlma(alma, almaConAgente, almaMotivo), escritoPor: escritoPorSay
-      })}`
-      : `### 📝 Texto conservado sin audio\n\n${formatTextOnlyOutput({
+    : `### 📝 Texto conservado sin audio\n\n${formatTextOnlyOutput({
         spokenText, destino, emision, personality: enablePersonality, personaAplicada,
         alma: infoAlma(alma, almaConAgente, almaMotivo), escritoPor: escritoPorSay
       })}`;
