@@ -137,6 +137,10 @@
               "type": "boolean",
               "description": "FEAT-214 — true si este daemon tiene el taller (POST /taller:abrir y lo demás)."
             },
+            "tallerAmpliar": {
+              "type": "boolean",
+              "description": "FEAT-243 — true si el taller tiene la plantilla «Ampliar» (plugin:ampliar): saca al doble una imagen que ya existe."
+            },
             "tallerBiblioteca": {
               "type": "boolean",
               "description": "FEAT-219 — true si el taller tiene su biblioteca: GET /taller/workflows, la forma workflow de :abrir, las propias con workflow, renombrar, duplicar, carpetas y exportar a ComfyUI."

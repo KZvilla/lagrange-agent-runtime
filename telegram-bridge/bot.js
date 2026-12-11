@@ -216,7 +216,7 @@ let tallerInst = null;
 export function tallerImagenes() {
   return (tallerInst ||= crearTaller({
     leerConfig: leerConfigImagenes, proceso: procesoComfy(), dirAdjuntos: () => dirAdjuntos(),
-    cola: { podar: (clave, actual) => colaImagenes().podar(clave, actual), invalidarMapas: () => colaImagenes().invalidarMapas() },
+    cola: { podar: (clave, actual) => colaImagenes().podar(clave, actual), invalidarMapas: () => colaImagenes().invalidarMapas(), referenciaDe: (clave, e) => colaImagenes().referenciaDe(clave, e) },
     alCambiar: avisarImagenes, publicar: (tema, tipo, datos) => { try { if (publicarTaller) publicarTaller(tema, tipo, datos); } catch {} },
     // 2.25.1 — Sin el catálogo en la caché (nadie generó ni probó en 5 minutos), el taller lo pide.
     pedirCatalogo: (url) => imgCatalogo().catalogoDe(url),
@@ -4116,6 +4116,8 @@ export function capacidadesV2({ eventLoop = false, secretos = false, leerConfig 
       mostrarImagen: plataforma === 'win32',
       // FEAT-214 — El taller. FEAT-219 — Su biblioteca: plantillas y workflows de ComfyUI, exportar e importar.
       taller: true, tallerBiblioteca: true,
+      // FEAT-243 S3 — La plantilla «Ampliar» (`plugin:ampliar`).
+      tallerAmpliar: true,
       // FEAT-237 D7 — La cuarentena de un alma en su panel (sección y aprobar o descartar).
       cuarentenaAlma: true },
     limites: { borrador: 8192, texto: registroTareas.TOPE_TEXTO, fotoBytes: TOPE_ARCHIVO_BYTES }

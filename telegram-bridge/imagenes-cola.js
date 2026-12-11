@@ -910,6 +910,8 @@ export function crearColaImagenes({
    * la #144, una edición de la #141). Hasta 4 saltos, en la misma alma, sin ciclos y nunca de afuera (R2-F4). `null` si no hay.
    * FEAT-242 S2 (H3) — `{ prompt, cambios }`: con los cambios que se le hicieron después, del más viejo al más nuevo. Sin
    * ellos, variar una guerrera a la que se le sacaron las alas volvía a pedirlas.
+   * FEAT-243 S3 — Y `num` y `negativo`, los de la imagen que aportó el prompt (los usa el taller). Una ampliada en el taller guarda
+   * en `referencia` lo que esto daba para su base: vale en otra alma y aunque la base se haya borrado.
    */
   function referenciaDe(clave, priv) {
     const vistos = new Set();
@@ -917,9 +919,13 @@ export function crearColaImagenes({
     let e = priv;
     for (let saltos = 0; e && saltos <= 4; saltos++) {
       if (indice.esExterna(e)) return null;
+      const r = e.referencia;
+      if (r && typeof r === 'object' && typeof r.prompt === 'string' && r.prompt) {
+        return { prompt: r.prompt, cambios: [...(Array.isArray(r.cambios) ? r.cambios : []), ...cambios], num: Number.isInteger(r.num) ? r.num : null, negativo: String(r.negativo || '') };
+      }
       if (e.caso === 'nueva' || e.caso === 'variacion') {
         const prompt = String(e.prompt || '').trim();
-        return prompt ? { prompt, cambios } : null;
+        return prompt ? { prompt, cambios, num: Number.isInteger(e.num) ? e.num : null, negativo: String(e.negativo || '').trim() } : null;
       }
       if (e.caso !== 'edicion' && e.caso !== 'retoque') return null;
       const que = String((e.caso === 'edicion' && e.instruccion) || e.prompt || e.instruccion || '').trim();
@@ -1038,7 +1044,7 @@ export function crearColaImagenes({
 
   const estadoDeImagenes = () => ({ pendientes: pendientes.length + esperando.size, enCurso: enCurso ? 1 : 0 });
 
-  return { encolar, podar, cancelarImagenes, lasDeComfy, cortarLasDeComfy, avisarAfuera, tieneAbiertas, otra, variar, partir, reintentar, bytesDe, bytesDelIndice, borrarImagen, enUso, reconocer, reconocerTelegram, invalidarMapas, transicionImagen, estadoDeImagenes, alArrancar, _pendientes: pendientes, _esperando: esperando, _primeroComfy: primeroComfy };
+  return { encolar, podar, referenciaDe, cancelarImagenes, lasDeComfy, cortarLasDeComfy, avisarAfuera, tieneAbiertas, otra, variar, partir, reintentar, bytesDe, bytesDelIndice, borrarImagen, enUso, reconocer, reconocerTelegram, invalidarMapas, transicionImagen, estadoDeImagenes, alArrancar, _pendientes: pendientes, _esperando: esperando, _primeroComfy: primeroComfy };
 }
 
 /**

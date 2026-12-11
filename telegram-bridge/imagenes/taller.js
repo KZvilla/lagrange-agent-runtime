@@ -45,10 +45,20 @@ const RE_PROPIA = /^[a-z0-9]{16}$/;
 const RE_CLIENTE = /^[A-Za-z0-9-]{1,64}$/;
 const RE_ID_CLIENTE = /^[A-Za-z0-9-]{8,64}$/;
 const RE_LOCAL = /^(img|input)-[a-z0-9]{16}\.(png|jpg|webp)$/;
-const RE_PLANTILLA = /^(plugin:(nueva|variacion|retoque|edicion|retoque-a-mano)|propia:[a-z0-9]{16})$/;
+const RE_PLANTILLA = /^(plugin:(nueva|variacion|retoque|edicion|retoque-a-mano|ampliar)|propia:[a-z0-9]{16})$/;
 const CONTROLES = /[\u0000-\u001f\u007f-\u009f]/;
 const CASOS = ['nueva', 'variacion', 'retoque', 'edicion'];
 const NOMBRE_CASO = { nueva: 'imagen nueva', variacion: 'variación', retoque: 'retoque', edicion: 'edición' };
+/**
+ * FEAT-243 S3 — «Ampliar» sale al doble, hasta 12,6 MP: a 1,55 bytes por píxel (el 90 % de las medidas) son 19,5 MB, y lo que pesa
+ * más de 20 no se trae. Por debajo de 1,25 de escala no vale la pena.
+ */
+export const TOPE_AREA_AMPLIAR = 12_600_000;
+const ESCALA_AMPLIAR = 2;
+const ESCALA_AMPLIAR_MINIMA = 1.25;
+const TOPE_LADO = 16384; // lo que acepta ComfyUI en un lado, y lo que lee `medidasDe`
+/** Los cambios que se muestran en el aviso de «Variación». */
+const TOPE_CAMBIOS = 300;
 export const TOPE_SESIONES = 4;
 export const TOPE_PLANTILLAS = 200;
 export const TOPE_VISTOS = 500;
@@ -109,6 +119,13 @@ const cargadoresDe = (grafo) => nodosLib.cargadoresDe(grafo);
 const cargadoresDeNivelSuperior = (grafo) => cargadoresDe(grafo).filter(([id]) => !String(id).includes(':'));
 
 const semillaDe = (grafo) => nodosLib.semillaDe(grafo);
+
+/** FEAT-243 S3 — La medida de una ampliación: al doble, o lo que entre en el tope. `null` si no vale la pena. */
+export function medidaAmpliada(ancho, alto) {
+  const escala = Math.min(ESCALA_AMPLIAR, Math.sqrt(TOPE_AREA_AMPLIAR / (ancho * alto)), TOPE_LADO / Math.max(ancho, alto));
+  if (!(escala >= ESCALA_AMPLIAR_MINIMA)) return null;
+  return { ancho: Math.floor(ancho * escala), alto: Math.floor(alto * escala) };
+}
 
 /** El prompt si el grafo tiene un solo `CLIPTextEncode` positivo (lo que entra al `positive` de un sampler). */
 function promptDe(grafo) {
@@ -186,7 +203,7 @@ function leerJsonSeguro(ruta) {
 
 /**
  * Crea el taller. Se inyecta: `leerConfig()` (la sección `imagenes`), `proceso` (el de ComfyUI: `comprobar`, `levantar`, `estado`,
- * `anotarUso`), `dirAdjuntos()`, `cola` (`podar`, `invalidarMapas`), `alCambiar(clave)` (imágenes de un alma), `publicar(tema,
+ * `anotarUso`), `dirAdjuntos()`, `cola` (`podar`, `invalidarMapas`, `referenciaDe`), `alCambiar(clave)` (imágenes de un alma), `publicar(tema,
  * tipo, datos)` (los eventos de la v2), `fetchImpl`, `log`, `env`, `ahora`, `dir` y los tiempos en los tests.
  *
  * El catálogo de ComfyUI: `catalogoDe(url)` lo mira en la caché (sin pedir nada) y `pedirCatalogo(url)` lo pide si no está
@@ -425,12 +442,23 @@ export function crearTaller({
     return { ok: true, armado: p.armado, datos: p.datos, mascara: (p.resuelto && p.resuelto.salidaMascara) || null, base: baseRuta, externoBase, origen, caso, etiqueta, aviso: null, clave: disposicionLib.claveDeResuelto(p.resuelto), modelo };
   }
 
+  /** FEAT-243 S3 — La escena de una imagen (`{ prompt, cambios, num, negativo }`), con la regla de la cola; o `null`. */
+  const referenciaDe = (alma, e) => { try { return (cola && cola.referenciaDe && cola.referenciaDe(alma, e)) || null; } catch { return null; } };
+  /** FEAT-243 S3 (D18) — El alma de la base, para el `origen`: los números son por alma. */
+  const almaDe = (b) => (b.alma ? { alma: b.alma } : {});
+  /** Lo que se le cambió a la base después del prompt con que abre: son instrucciones, no van al prompt. Sin el número si es de otra alma. */
+  function avisoDeCambios(ref, mismaAlma) {
+    if (!ref || !ref.cambios.length) return null;
+    const que = ref.cambios.join('; ');
+    return `El prompt es el de ${ref.num && mismaAlma ? `la #${ref.num}` : 'la original'}. Después se le cambió: ${que.length > TOPE_CAMBIOS ? `${que.slice(0, TOPE_CAMBIOS).replace(/\s+\S*$/, '').replace(/[,;:.\s]+$/, '')}…` : que.replace(/[.\s]+$/, '')}. Ajustalo.`;
+  }
+
   function armarPlantilla(c, config, catalogo) {
     const id = String(c.plantilla);
     const conBase = () => {
       if (c.base === undefined) return no(400, 'base', 'Esta plantilla parte de una imagen: falta base.');
       const im = imagenDe(c.base);
-      return im.ok ? { ok: true, ruta: im.ruta, externo: indice.esExterna(im.e), num: Number.isInteger(im.e.num) ? im.e.num : null, e: im.e } : im;
+      return im.ok ? { ok: true, ruta: im.ruta, externo: indice.esExterna(im.e), num: Number.isInteger(im.e.num) ? im.e.num : null, alma: c.base.alma, e: im.e } : im;
     };
     let m = /^plugin:(nueva|variacion|retoque|edicion)$/.exec(id);
     if (m) {
@@ -441,9 +469,11 @@ export function crearTaller({
       const b = caso === 'nueva' ? { ok: true, ruta: null, externo: false, num: null } : conBase();
       if (!b.ok) return b;
       const [ancho, alto] = caso === 'nueva' ? est.perfil.medidas['1:1'] : medidasParaBase(est.perfil, b.e);
-      const p = armarPedido({ seccion: config, caso, modelo: est.modelo, perfil: est.perfil, catalogo, log, loras: casosLib.lorasDe(config, est.perfil.plantillas, est.modelo), pedido: { prompt: '', negativo: '', ancho, alto, zona: '', instruccion: '' } });
+      // FEAT-243 S3 (D17) — «Variación» abre con el prompt de la escena de la base, como «Variar esta».
+      const ref = caso === 'variacion' ? referenciaDe(c.base.alma, b.e) : null;
+      const p = armarPedido({ seccion: config, caso, modelo: est.modelo, perfil: est.perfil, catalogo, log, loras: casosLib.lorasDe(config, est.perfil.plantillas, est.modelo), pedido: { prompt: ref ? ref.prompt : '', negativo: ref ? ref.negativo : '', ancho, alto, zona: '', instruccion: '' } });
       if (!p.ok) return no(409, 'no-disponible', 'No se pudo armar la plantilla.');
-      return { ok: true, armado: p.armado, datos: p.datos, mascara: (p.resuelto && p.resuelto.salidaMascara) || null, base: b.ruta, externoBase: b.externo, origen: { tipo: 'plantilla', plantilla: id, num: b.num }, caso, etiqueta: NOMBRE_CASO[caso], aviso: null, clave: disposicionLib.claveDeResuelto(p.resuelto), modelo: est.modelo };
+      return { ok: true, armado: p.armado, datos: p.datos, mascara: (p.resuelto && p.resuelto.salidaMascara) || null, base: b.ruta, externoBase: b.externo, origen: { tipo: 'plantilla', plantilla: id, num: b.num, ...almaDe(b) }, caso, etiqueta: NOMBRE_CASO[caso], aviso: avisoDeCambios(ref, b.alma === c.alma), clave: disposicionLib.claveDeResuelto(p.resuelto), modelo: est.modelo };
     }
     if (id === 'plugin:retoque-a-mano') {
       if (!catalogo) return no(409, 'no-disponible', 'ComfyUI no respondió: probá de nuevo en un momento.');
@@ -455,7 +485,25 @@ export function crearTaller({
       const [ancho, alto] = medidasParaBase(est.perfil, b.e);
       const p = armarPedido({ seccion: config, plantilla: 'retoque-a-mano', modelo: est.modelo, perfil: est.perfil, catalogo, log, pedido: { prompt: '', negativo: '', ancho, alto, fuerza: est.perfil.muestreo.fuerzaRetoque } });
       if (!p.ok) return no(409, 'no-disponible', 'No se pudo armar la plantilla.');
-      return { ok: true, armado: p.armado, datos: p.datos, mascara: (p.resuelto && p.resuelto.salidaMascara) || null, base: b.ruta, externoBase: b.externo, origen: { tipo: 'plantilla', plantilla: id, num: b.num }, caso: 'retoque', etiqueta: 'retoque a mano', aviso: null, clave: disposicionLib.claveDeResuelto(p.resuelto), modelo: est.modelo };
+      return { ok: true, armado: p.armado, datos: p.datos, mascara: (p.resuelto && p.resuelto.salidaMascara) || null, base: b.ruta, externoBase: b.externo, origen: { tipo: 'plantilla', plantilla: id, num: b.num, ...almaDe(b) }, caso: 'retoque', etiqueta: 'retoque a mano', aviso: null, clave: disposicionLib.claveDeResuelto(p.resuelto), modelo: est.modelo };
+    }
+    // FEAT-243 S3 (D16) — «Ampliar»: sin perfil y sin prompt. Al quedársela, lleva lo que dice la escena de su base.
+    if (id === 'plugin:ampliar') {
+      if (!catalogo) return no(409, 'no-disponible', 'ComfyUI no respondió: probá de nuevo en un momento.');
+      const b = conBase();
+      if (!b.ok) return b;
+      const est = estadoAmpliar(config, catalogo, b.e);
+      if (est.motivo) return no(409, 'no-disponible', `No se puede: ${est.motivo}.`);
+      let real = Number.isInteger(b.e.ancho) && Number.isInteger(b.e.alto) && b.e.ancho > 0 && b.e.alto > 0 ? b.e : null;
+      if (!real) { try { real = medidasDe(fs.readFileSync(b.ruta)); } catch { return no(404, 'no-existe', 'Esa imagen ya no está.'); } }
+      if (!real) return no(409, 'no-disponible', 'No se puede: no se sabe el tamaño de esa imagen.');
+      const m2 = medidaAmpliada(real.ancho, real.alto);
+      if (!m2) return no(409, 'grande', 'No se puede: ya es grande. Ampliada, no llega a 1,25 veces sin pasar los 12,6 MP que entran en los 20 MB que se pueden guardar.');
+      return {
+        ok: true, armado: flujosLib.plantillaAmpliar(), datos: { hires_modelo: est.modelo, hires_ancho: m2.ancho, hires_alto: m2.alto }, mascara: null, base: b.ruta, externoBase: b.externo,
+        origen: { tipo: 'plantilla', plantilla: id, num: b.num, ...almaDe(b) }, caso: null, etiqueta: 'ampliar', aviso: null, clave: disposicionLib.validarClave(`plugin:${flujosLib.NOMBRE_AMPLIAR}`), modelo: null,
+        ampliada: { prompt: String(b.e.prompt || ''), negativo: String(b.e.negativo || ''), referencia: referenciaDe(c.base.alma, b.e) }
+      };
     }
     m = /^propia:([a-z0-9]{16})$/.exec(id);
     if (m) {
@@ -471,7 +519,7 @@ export function crearTaller({
       if (c.base !== undefined) b = conBase();
       if (!b.ok) return b;
       // Una plantilla propia puede cargar cualquier cosa: lo que sale de ella cuenta como de afuera.
-      return { ok: true, grafo: o.grafo, baseEnPropia: b.ruta, baseNivelSuperior: conWf, workflow: conWf ? o.workflow : null, externoBase: true, origen: { tipo: 'plantilla', plantilla: id, num: b.num }, caso: null, etiqueta: String(o.nombre || 'plantilla').slice(0, 80), aviso, clave: `propia:${m[1]}` };
+      return { ok: true, grafo: o.grafo, baseEnPropia: b.ruta, baseNivelSuperior: conWf, workflow: conWf ? o.workflow : null, externoBase: true, origen: { tipo: 'plantilla', plantilla: id, num: b.num, ...almaDe(b) }, caso: null, etiqueta: String(o.nombre || 'plantilla').slice(0, 80), aviso, clave: `propia:${m[1]}` };
     }
     return no(400, 'plantilla', 'No es una plantilla.');
   }
@@ -678,7 +726,9 @@ export function crearTaller({
       grafo, subidos, nodosBase, externoBase: Boolean(a.externoBase), baseRuta: a.base || a.baseEnPropia || null, imagenes: {}, entradas: {}, salidas: [], enCurso: [],
       // FEAT-219 — La fila de la biblioteca de la que salió (`plugin:<caso>`, `propia:<id>` o `comfyui:<ruta>`), y su workflow.
       biblioteca: a.biblioteca !== undefined ? a.biblioteca : c.plantilla !== undefined ? String(c.plantilla) : null,
-      conWorkflow: Boolean(a.workflowUI || a.workflow), sinGuardar: a.sinGuardar === true
+      conWorkflow: Boolean(a.workflowUI || a.workflow), sinGuardar: a.sinGuardar === true,
+      // FEAT-243 S3 — Lo que se guarda con una ampliada (privado: no sale por la API).
+      ...(a.ampliada ? { ampliada: a.ampliada } : {})
     };
     if (a.workflowUI || a.workflow) escribirWorkflow(id, a.workflowUI || a.workflow);
     sesiones.set(id, s);
@@ -1033,16 +1083,24 @@ export function crearTaller({
       try { num = indice.tomarNumero(alma, env, { esperaMs: 0 }); } catch { await dormir(100); }
     }
     const m = medidasDe(datos);
+    // FEAT-243 S3 (D18) — «Partió de la #N» solo en la misma alma (una sesión de antes no dice de cuál era: queda como estaba).
+    const mismaAlma = !s.origen || s.origen.alma === undefined || s.origen.alma === alma;
+    // D16 — Una ampliada es la misma escena: lleva el prompt de su base. Si tiene uno propio, o salió de otra imagen que cargó el
+    // usuario, en esa ventana se hizo otra cosa.
+    const deLaBase = grafo ? cargadoresDe(grafo) : [];
+    const amp = esObjeto(s.ampliada) && !img.prompt && deLaBase.length && deLaBase.every(([, nombre]) => (s.subidos || []).includes(sinMarca(nombre))) ? s.ampliada : null;
+    const refAmp = amp && esObjeto(amp.referencia) ? { ...amp.referencia, num: mismaAlma ? amp.referencia.num : null } : null;
     indice.actualizar(alma, tareaId, 1, () => ({
       ...camposDeImagen({
-        archivo: final, tipo, foto: null, hilo: null, externo: img.externo !== false, sha256: indice.sha256(datos), prompt: img.prompt || '', negativo: '', proporcion: null,
+        archivo: final, tipo, foto: null, hilo: null, externo: img.externo !== false, sha256: indice.sha256(datos), prompt: amp ? amp.prompt : img.prompt || '', negativo: amp ? amp.negativo : '', proporcion: null,
         semilla: img.semilla, perfil: null, proveedor: 'comfyui', modelo: s.modelo || null, ancho: m ? m.ancho : img.ancho, alto: m ? m.alto : img.alto, bytes: datos.length,
         cambio: null, fuerza: null, lorasUsadas: [], vistaEstado: null, ahora: ahora(), intento: 1, num,
         // FEAT-218 — El modelo con que se armó la sesión; elegido por el refinador solo en un preparado que lo trae.
         modeloAuto: s.modeloAuto === true && Boolean(s.modelo)
       }),
       caso: s.caso && CASOS.includes(s.caso) ? s.caso : null, casoPedido: null, zona: '', instruccion: '', loras: [], origen: 'taller', deNum: null,
-      baseNum: s.origen && Number.isInteger(s.origen.num) ? s.origen.num : null, elegida: null, baseFija: false, fotoOpcional: false,
+      ...(refAmp ? { referencia: refAmp } : {}),
+      baseNum: mismaAlma && s.origen && Number.isInteger(s.origen.num) ? s.origen.num : null, elegida: null, baseFija: false, fotoOpcional: false,
       telegram: { sha256: null, envio: null }, flujo, incompleto
     }), env);
     try { cola && cola.podar(alma, { tareaId, n: 1 }); } catch (err) { log(`[taller] no se pudo podar ${alma}: ${err.message}`); }
@@ -1253,6 +1311,26 @@ export function crearTaller({
     return { ...fila, disponible: true };
   }
 
+  /**
+   * FEAT-243 S3 — Si «Ampliar» se puede y con qué modelo: el de la segunda pasada del perfil que hizo la base (`e`), si sigue
+   * instalado; si no, el primero que tiene ComfyUI. `{ modelo, motivo }`.
+   */
+  function estadoAmpliar(config, catalogo, e = null) {
+    if (!catalogo) return { modelo: null, motivo: 'ComfyUI no respondió' };
+    let grafo = null;
+    try { grafo = flujosLib.plantillaAmpliar(); } catch { return { modelo: null, motivo: 'no se pudo leer la plantilla' }; }
+    if (!esObjeto(grafo) || !flujosLib.formaDeGrafo(grafo).ok) return { modelo: null, motivo: 'no se pudo leer la plantilla' };
+    if (Object.values(grafo).some((n) => !catalogo.nodos.has(n.class_type))) return { modelo: null, motivo: 'faltan nodos de ComfyUI' };
+    const hay = Array.isArray(catalogo.upscalers) ? catalogo.upscalers : [];
+    if (!hay.length) return { modelo: null, motivo: 'falta un modelo de ampliado (carpeta upscale_models)' };
+    const perfil = e && typeof e.perfil === 'string' ? perfilesLib.perfil(config, e.perfil) : null;
+    return { modelo: perfilesLib.enLista(hay, perfilesLib.hiresModeloDe(config, perfil)) || hay[0].valor, motivo: null };
+  }
+  function filaAmpliar(config, catalogo) {
+    const est = estadoAmpliar(config, catalogo);
+    return { id: 'plugin:ampliar', nombre: 'Ampliar', caso: null, perfil: null, modelo: est.modelo, conBase: true, disponible: !est.motivo, motivo: est.motivo, ...marcasDeFila(disposicionLib.validarClave(`plugin:${flujosLib.NOMBRE_AMPLIAR}`), config) };
+  }
+
   /** Los modelos que nombra un grafo en los loaders conocidos: `[[lista del catálogo, archivo]]`. */
   function cargasDe(grafo) {
     const de = { CheckpointLoaderSimple: [['ckpt_name', 'checkpoints']], UNETLoader: [['unet_name', 'unets']], DualCLIPLoader: [['clip_name1', 'clips'], ['clip_name2', 'clips']], VAELoader: [['vae_name', 'vaes']] };
@@ -1319,6 +1397,7 @@ export function crearTaller({
       };
     });
     lista.push({ ...filaRetoqueAMano(config, catalogo), baseImagen: 'requerida', ...biblio.datosDe(b, 'plugin:retoque-a-mano') });
+    lista.push({ ...filaAmpliar(config, catalogo), baseImagen: 'requerida', ...biblio.datosDe(b, 'plugin:ampliar') });
     let nombres = [];
     try { nombres = fs.readdirSync(dirPlantillas); } catch {}
     const vistas = new Set();
