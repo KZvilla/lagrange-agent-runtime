@@ -14,7 +14,7 @@
 const fs = require('node:fs');
 const path = require('node:path');
 const os = require('node:os');
-const { execFileSync } = require('node:child_process');
+const { execFileSync, spawnSync } = require('node:child_process');
 const { check, group, report } = require('./lib/assert');
 const { resolverBash } = require('../mcp-server/lib/bash');
 
@@ -56,6 +56,9 @@ async function main() {
   try {
     await group('sin corrida activa y sin delegado', () => {
       check('no imprime nada', correr(cwd) === '');
+      // BE-192 — Es la barra de las dos cuentas: con un módulo de menos se rompería entera.
+      const r = spawnSync(process.execPath, [SCRIPT], { input: JSON.stringify({ cwd }), encoding: 'utf8', env: { ...process.env, HOME: cwd, USERPROFILE: cwd, TELEGRAM_BRIDGE_DATA_DIR: cwd } });
+      check('sale en 0 y sin nada en stderr', r.status === 0 && r.stderr === '', `${r.status} ${r.stderr}`);
     });
   } finally { borrar(cwd); }
 
