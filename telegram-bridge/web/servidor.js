@@ -26,12 +26,11 @@ import { redactSecrets } from '../policy.js';
 import { crearRecolectorRendimiento } from '../rendimiento.js';
 import { cargarModulosUI } from './modulos-ui.js';
 import * as registroOrquestaciones from '../orquestaciones.js';
-import { esLoopback } from '../red/direcciones.js';
 import { nuevoCodigo, normalizarCodigo } from '../red/identidad.js';
 import { RE_FUERA_DE_V2, crearAtenderV2 } from './v2/rutas.js';
 
 const require = createRequire(import.meta.url);
-const { tokenCoincide, hostEsLoopback, origenAceptable } = require('../../mcp-server/lib/seguridad-http.js');
+const { tokenCoincide, hostEsLoopback, origenAceptable, esLoopback } = require('../../mcp-server/lib/seguridad-http.js');
 
 export const PUERTO_WEB_POR_DEFECTO = 4518;
 // BE-052 — Con WSL mirrored, Windows y WSL comparten el loopback. Cada lado
@@ -41,7 +40,6 @@ export const PUERTO_WEB_WSL = 4519;
 export const COOKIE_WEB = 'lg_web';
 // FEAT-170 — La del teléfono: el `Host` de Tailscale no trae puerto y `cookieWeb` daría `lg_web_80`.
 export const COOKIE_TAILNET = 'lg_web_ts';
-// La misma vigencia que las invitaciones de nodo (`red/admin.js`), sin importarla: cerraría un ciclo con `red/cliente-nodo.js`.
 export const VIGENCIA_CODIGO_TAILNET_MS = 10 * 60_000;
 export const MAX_CODIGOS_TAILNET = 5;
 const LOG_RECHAZO_TAILNET_MS = 60_000;
@@ -169,8 +167,7 @@ function cabecerasBase(extra = {}) {
 /**
  * FEAT-134 — Rutas de Ajustes: SIEMPRE de este proceso. No están en
  * `rutasApi`, así que no entran en `metodosPermitidos` ni en
- * `NIVEL_DE_MUTACION`: un nodo remoto nunca las ejecuta por RPC, y
- * `/api/n/<nodo>/ajustes` da 404. Pasan por el mismo bloque que las demás
+ * `NIVEL_DE_MUTACION`: la sesión que orquesta no las alcanza. Pasan por el mismo bloque que las demás
  * (sesión, `mutacion` → origen aceptable y cuerpo JSON con tope).
  */
 function rutasLocales(nucleo) {
@@ -179,18 +176,18 @@ function rutasLocales(nucleo) {
     { metodo: 'GET', patron: /^\/api\/ajustes\/perfiles$/, fn: () => nucleo.perfilesAjustes() },
     { metodo: 'POST', patron: /^\/api\/ajustes$/, mutacion: true, fn: ({ cuerpo }) => nucleo.guardarAjustes(cuerpo) },
     { metodo: 'POST', patron: /^\/api\/ajustes\/probar-voz$/, mutacion: true, fn: ({ cuerpo }) => nucleo.probarVoz(cuerpo) },
-    // FEAT-166 — Sale a la red con la key de este proceso: nunca por un nodo.
+    // FEAT-166 — Sale a la red con la key de este proceso: solo local.
     { metodo: 'GET', patron: /^\/api\/deepseek\/saldo$/, fn: () => nucleo.saldoDeepseek() },
     // FEAT-173 — Igual: el cupo sale a la red con la key de este proceso.
     { metodo: 'GET', patron: /^\/api\/motores\/cupo$/, fn: ({ url }) => nucleo.cupoMotor(url.searchParams.get('motor')) },
-    // FEAT-169 F4 — /claude desde la consola: lanzan y matan procesos en esta PC, nunca por un nodo.
+    // FEAT-169 F4 — /claude desde la consola: lanzan y matan procesos en esta PC, solo local.
     { metodo: 'GET', patron: /^\/api\/claude$/, fn: () => nucleo.claude() },
     { metodo: 'GET', patron: /^\/api\/claude\/log$/, fn: ({ url }) => nucleo.logClaude(url.searchParams.get('key'), url.searchParams.get('n')) },
     { metodo: 'POST', patron: /^\/api\/claude\/lanzar$/, mutacion: true, fn: ({ cuerpo }) => nucleo.lanzarClaude(cuerpo) },
     { metodo: 'POST', patron: /^\/api\/claude\/detener$/, mutacion: true, fn: ({ cuerpo }) => nucleo.detenerClaude(cuerpo) },
     { metodo: 'POST', patron: /^\/api\/claude\/limpiar$/, mutacion: true, fn: ({ cuerpo }) => nucleo.limpiarClaude(cuerpo) },
     // FEAT-172 — Una foto para un alma: las almas corren acá (FEAT-090), y 14 MB no viajan por el RPC
-    // de un nodo ni los pide una sesión que orquesta. Es la única ruta con tope propio.
+    // de otra máquina ni los pide una sesión que orquesta. Es la única ruta con tope propio.
     { metodo: 'POST', patron: /^\/api\/almas\/([^/]+)\/foto$/, mutacion: true, topeCuerpo: TOPE_FOTO_BYTES, fn: ({ p, cuerpo }) => nucleo.fotoAlma(p[0], cuerpo) }
   ];
 }
@@ -434,14 +431,7 @@ export const NIVEL_DE_MUTACION = Object.freeze({
 });
 
 /**
- * FEAT-090 §6.4, §6.6 — Métodos que solo pide el servidor por RPC (no tienen
- * ruta): la foto del tablero para la réplica, y lo que un alma propone o anota
- * en el tablero de un nodo. Con nivel, como las mutaciones.
- */
-export const NIVEL_RPC = Object.freeze({ replicaTablero: 'lectura', proponerTarjetaDeAlma: 'operar', anotarDeAlma: 'operar' });
-
-/**
- * Nivel que pide un método remoto: `lectura` para los de las rutas GET, el
+ * Nivel que pide un método de la sesión que orquesta: `lectura` para los de las rutas GET, el
  * de la tabla para las mutaciones, `null` para lo que no está en ninguna
  * (se rechaza). `crearTarjeta` es el único que mira sus argumentos: con
  * `lanzar: true` lanza un agente.
@@ -449,16 +439,8 @@ export const NIVEL_RPC = Object.freeze({ replicaTablero: 'lectura', proponerTarj
 export function nivelDe(metodo, args = [], permitidosLectura = metodosPermitidos()) {
   if (metodo === 'crearTarjeta' && args?.[0] && typeof args[0] === 'object' && args[0].lanzar === true) return 'ejecutar';
   if (Object.hasOwn(NIVEL_DE_MUTACION, metodo)) return NIVEL_DE_MUTACION[metodo];
-  if (Object.hasOwn(NIVEL_RPC, metodo)) return NIVEL_RPC[metodo];
   if (permitidosLectura.has(metodo)) return 'lectura';
   return null;
-}
-
-/** ¿`permite` alcanza para `nivel`? Un nivel desconocido no alcanza para nada. */
-export function nivelAlcanza(permite, nivel) {
-  const p = NIVELES.indexOf(permite);
-  const n = NIVELES.indexOf(nivel);
-  return p >= 0 && n >= 0 && n <= p;
 }
 
 /** Los métodos que usan las rutas `mutacion`, para el test de cobertura de la tabla. */
@@ -473,7 +455,7 @@ export function metodosDeMutacion() {
 }
 
 /**
- * FEAT-089 §4.4 — Los métodos del núcleo que un nodo acepta ejecutar por RPC:
+ * FEAT-162 — Los métodos del núcleo que son de lectura para la sesión que orquesta:
  * los que usan las rutas `GET` de la consola, y nada más. Se derivan de la
  * tabla de rutas ejecutándolas contra un núcleo que solo anota qué se pidió,
  * así una ruta `GET` nueva entra sola y una mutación no puede colarse.
@@ -512,13 +494,12 @@ const paraLog = (s) => redactSecrets(String(s ?? '')).replace(/[\u0000-\u001f\u0
  * @param {object} opciones
  * @param {object} opciones.nucleo  operaciones de la consola (ver web/nucleo.js)
  * @param {string} opciones.token   secreto de este arranque
- * @param {object} [opciones.red]   FEAT-089, solo en `rol = servidor`: `{ servidorNodos, nucleoRemoto(id), nombreLocal }`
  * @param {object} [opciones.orquestador]  FEAT-162: `{ token, modo: () => 'operar' | 'pedir' | 'yolo', registro? }`.
  *   Sin él, la credencial del orquestador no existe.
  * @param {object} [opciones.tailnet]  FEAT-170: `{ nombre, usuario, token, ahora?, log? }`. Con él se crea el
  *   segundo server (el del teléfono), expuesto como `servidor.tailnet`.
  */
-export function crearServidorWeb({ nucleo, token, latidoMs = LATIDO_MS, red = null, nombreLocal = 'local', rendimiento = {}, orquestador = null, tailnet = null, v2 = null, consola = true } = {}) {
+export function crearServidorWeb({ nucleo, token, latidoMs = LATIDO_MS, rendimiento = {}, orquestador = null, tailnet = null, v2 = null, consola = true } = {}) {
   if (typeof token !== 'string' || token.length < 32) throw new Error('crearServidorWeb necesita un token de al menos 32 caracteres.');
   if (!nucleo) throw new Error('crearServidorWeb necesita un núcleo.');
   if (tailnet && (typeof tailnet.token !== 'string' || tailnet.token.length < 32 || tailnet.token === token)) {
@@ -539,18 +520,12 @@ export function crearServidorWeb({ nucleo, token, latidoMs = LATIDO_MS, red = nu
   // FEAT-136 — `/vendor/*` verificados por sha256 y `/ui/*`: el mapa se arma una vez, acá.
   const modulosUI = cargarModulosUI({ dirPublico: DIR_PUBLICO, log: (l) => console.error(l) }).rutas;
 
-  /**
-   * SEC-022 §3.2 — El núcleo remoto de un nodo, con el anticipo del servidor:
-   * lo que pide más de lo que el nodo permite (lo declaró en el apretón de
-   * manos) se rechaza sin RPC. El nodo es la autoridad y vuelve a chequear.
-   * Cada acción remota queda en el log (§3.4).
-   */
   const lecturaPermitida = metodosPermitidos();
 
   /**
    * FEAT-162 — El núcleo como lo ve una sesión que orquesta: cada método pasa por su nivel, las listas, el estado
    * de su orquestación y el modo. `pedir` guarda el pedido entero (método y argumentos) para que el usuario lo
-   * apruebe; aprobar lo ejecuta el núcleo real (`aprobarOrquestacion`), sin HTTP. Mismo patrón que `nucleoConPermiso`.
+   * apruebe; aprobar lo ejecuta el núcleo real (`aprobarOrquestacion`), sin HTTP.
    */
   const registroOrq = orquestador?.registro || registroOrquestaciones;
   function nucleoOrquestador(quien, camino) {
@@ -624,38 +599,6 @@ export function crearServidorWeb({ nucleo, token, latidoMs = LATIDO_MS, red = nu
     const { codigo = 200, ...datos } = resultado || {};
     return json(codigo, datos);
   }
-  function nucleoConPermiso(nodo) {
-    const remoto = red.nucleoRemoto(nodo);
-    return new Proxy({}, {
-      get(_, metodo) {
-        if (typeof metodo !== 'string' || metodo === 'then') return undefined;
-        return async (...args) => {
-          const nivel = nivelDe(metodo, args, lecturaPermitida);
-          const permite = red.servidorNodos.permiteDe(nodo);
-          if (!nivel || !nivelAlcanza(permite, nivel)) {
-            if (nivel !== 'lectura') console.log(`[remoto] ${nodo} ${metodo} → 403 (el nodo permite ${permite})`);
-            return { codigo: 403, ok: false, error: nivel ? `Este nodo permite solo ${permite}: ${metodo} pide ${nivel}.` : 'Método no permitido para un nodo.' };
-          }
-          const r = await remoto[metodo](...args);
-          // BE-064 — El nodo no tiene voz: el servidor lee el resultado con la suya.
-          if (metodo === 'escucharTarea' && r?.sinVoz === true && typeof red.escucharPrestado === 'function') {
-            const p = await red.escucharPrestado(nodo, args[0]);
-            console.log(`[remoto] ${nodo} escucharTarea → sin voz en el nodo (${String(r.error || '').slice(0, 120)}), voz del servidor: ${p?.ok ? 'ok' : p?.codigo || 'error'}`);
-            return p?.ok ? { binario: p.audio, tipo: 'audio/wav' } : { codigo: p?.codigo || 503, ok: false, error: p?.error || 'La voz del servidor falló.' };
-          }
-          if (nivel !== 'lectura') console.log(`[remoto] ${nodo} ${metodo} → ${r?.ok === false || (r?.codigo && r.codigo >= 400) ? r.codigo || 'error' : 'ok'}`);
-          return r;
-        };
-      }
-    });
-  }
-
-  /** FEAT-089 §6.3 — Los nodos para el selector. El servidor es `local`. */
-  const listaNodos = () => [
-    { id: 'local', nombre: red?.nombreLocal || nombreLocal, conectado: true },
-    ...(red ? red.servidorNodos.listaNodos() : [])
-  ];
-
   // BE-052 — Solo la cookie del puerto del `Host`; la vieja `lg_web` ya no vale.
   const cookieDe = (req) => {
     const puerto = puertoDelHost(req);
@@ -676,7 +619,7 @@ export function crearServidorWeb({ nucleo, token, latidoMs = LATIDO_MS, red = nu
 
   /**
    * FEAT-170 §2.2 — Lo propio del canal tailnet, antes de las ramas comunes. Devuelve `true` si ya respondió.
-   * Solo entra un navegador: ni el orquestador, ni los nodos, ni el login con el token local.
+   * Solo entra un navegador: ni el orquestador, ni el login con el token local.
    */
   function atenderTailnet(req, url, responder, json) {
     const rechazo = admitirTailnet(req, tailnet);
@@ -690,7 +633,6 @@ export function crearServidorWeb({ nucleo, token, latidoMs = LATIDO_MS, red = nu
       return true;
     }
     if (req.headers['x-lagrange-orquestador'] !== undefined) { json(403, { ok: false, error: 'No disponible desde el teléfono.' }); return true; }
-    if (url.pathname.startsWith('/nodo/')) { json(404, { ok: false, error: 'No existe.' }); return true; }
     if (req.method === 'GET' && url.pathname === '/login') {
       const codigo = url.searchParams.get('c');
       const clave = codigo ? normalizarCodigo(codigo) : '';
@@ -753,13 +695,6 @@ export function crearServidorWeb({ nucleo, token, latidoMs = LATIDO_MS, red = nu
     // FEAT-162 — La credencial del orquestador tiene su propia rama: nunca cae a la cookie ni a la tabla general.
     if (req.headers['x-lagrange-orquestador'] !== undefined) return atenderOrquestador(req, res, url, json);
 
-    // FEAT-089 §3 — Los nodos entran antes de la cookie: se autentican con su
-    // propio apretón de manos. Sin rol servidor, esto no existe.
-    if (url.pathname.startsWith('/nodo/')) {
-      if (!red) return json(404, { ok: false, error: 'Este daemon no acepta nodos (BRIDGE_ROL no es servidor).' });
-      return red.servidorNodos.atender(req, res, url);
-    }
-
     if (req.method === 'GET' && url.pathname === '/login') {
       if (!tokenCoincide(token, url.searchParams.get('t'))) {
         return responder(403, 'Token inválido o de un arranque anterior.\n\nPedí el link de nuevo con `npm run bridge:web` o con /web en Telegram.');
@@ -812,7 +747,7 @@ export function crearServidorWeb({ nucleo, token, latidoMs = LATIDO_MS, red = nu
     }
 
     if (req.method === 'GET' && url.pathname === '/api/nodos') {
-      return json(200, { ok: true, nodos: listaNodos() });
+      return json(200, { ok: true, nodos: [{ id: 'local', nombre: 'local', conectado: true }] });
     }
 
     // FEAT-096 — Siempre este proceso; nunca una ruta del núcleo/RPC remoto.
@@ -823,30 +758,20 @@ export function crearServidorWeb({ nucleo, token, latidoMs = LATIDO_MS, red = nu
     if (/^\/api\/n\/[^/]+\/rendimiento$/.test(url.pathname)) {
       return json(404, { ok: false, error: 'No existe.' });
     }
-    // FEAT-134 — Ajustes es de esta máquina: nunca por nodo.
     if (/^\/api\/n\/[^/]+\/ajustes(\/|$)/.test(url.pathname)) {
       return json(404, { ok: false, error: 'No existe.' });
     }
 
-    // FEAT-090 §6.5 — La vista conjunta: lo local más la réplica de cada nodo.
-    if (req.method === 'GET' && (url.pathname === '/api/red/tablero' || url.pathname === '/api/red/programaciones')) {
-      if (!red?.vistaRed) return json(404, { ok: false, error: 'Este daemon no es servidor de una red de nodos.' });
-      return json(200, { ok: true, ...(await red.vistaRed(url.pathname.endsWith('tablero') ? 'tablero' : 'programaciones')) });
-    }
-
-    // FEAT-089 §6.3 — `/api/n/<nodo>/<resto>` es `/api/<resto>` sobre ese nodo.
+    // FEAT-089 §6.3 — `/api/n/local/<resto>` es `/api/<resto>`: la usa la consola. Otros nodos no hay (BE-192).
     // F4 — Toda ruta local (Ajustes, saldo de DeepSeek, /claude), no solo `/api/ajustes`: antes el saldo daba 404.
-    let tabla = locales.some((r) => r.patron.test(url.pathname)) ? locales : rutas;
+    const tabla = locales.some((r) => r.patron.test(url.pathname)) ? locales : rutas;
     let camino = url.pathname;
     const deNodo = /^\/api\/n\/([^/]+)(\/.*)$/.exec(url.pathname);
     if (deNodo) {
       let nodo;
       try { nodo = decodeURIComponent(deNodo[1]); } catch { return json(400, { ok: false, error: 'Ruta mal codificada.' }); }
       camino = `/api${deNodo[2]}`;
-      if (nodo !== 'local') {
-        if (!red || !red.servidorNodos.existeNodo(nodo)) return json(404, { ok: false, error: 'No existe ese nodo.' });
-        tabla = rutasApi(nucleoConPermiso(nodo));
-      }
+      if (nodo !== 'local') return json(404, { ok: false, error: 'No existe ese nodo.' });
     }
 
     const ruta = tabla.find((r) => r.metodo === req.method && r.patron.test(camino));
@@ -929,7 +854,6 @@ export function crearServidorWeb({ nucleo, token, latidoMs = LATIDO_MS, red = nu
     servidor.off('listening', recolector.iniciar);
     recolector.cerrar();
     cortarFlujos(() => true);
-    red?.servidorNodos.cerrar();
     // FEAT-170 — `cb` una sola vez, cuando cerraron los dos. El del teléfono solo si escucha (si no, ERR_SERVER_NOT_RUNNING).
     if (!servidorTailnet?.listening) return cerrarOriginal(cb);
     let faltan = 2;
@@ -954,7 +878,7 @@ export function crearServidorWeb({ nucleo, token, latidoMs = LATIDO_MS, red = nu
           servidorTailnet.listen(puerto, '127.0.0.1');
         });
       },
-      /** Solo el del teléfono, sin tocar la consola local ni la red de nodos. */
+      /** Solo el del teléfono, sin tocar la consola local. */
       cerrar(cb) {
         cortarFlujos((f) => f.tailnet);
         if (!servidorTailnet.listening) { if (cb) process.nextTick(cb); return; }

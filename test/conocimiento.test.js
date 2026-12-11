@@ -241,7 +241,7 @@ async function main() {
 
     // Mensajes de punta a punta con un daemon de fixture: el texto nunca llega a disco.
     const { crearRegistro } = await import(pathToFileURL(path.join(RAIZ, 'telegram-bridge', 'mensajes.js')).href);
-    const { arrancarEnlaceLocal } = await import(pathToFileURL(path.join(RAIZ, 'telegram-bridge', 'red', 'enlace-local.js')).href);
+    const { arrancarEnlaceLocal } = await import(pathToFileURL(path.join(RAIZ, 'telegram-bridge', 'enlace-local.js')).href);
     const { crearCliente } = require('../mcp-server/lib/mensajes-cliente.js');
     const d = tmp('kb-enlace-');
     const enlace = await arrancarEnlaceLocal({ registro: crearRegistro({ dataDir: d }), dataDir: d });

@@ -211,8 +211,7 @@ function crearCliente({
           return `- ${s.nodo}/${s.nombre} · ${s.proyecto || '?'} · ${s.host || '?'} · desde ${s.desde} · ${estado}${yo}`;
         });
         const texto = filas.length ? filas.join('\n') : 'No hay sesiones registradas.';
-        // FEAT-092 §5.1 — Si el servidor no respondió, son solo las de este nodo.
-        return { ok: true, texto: r.aviso ? `${texto}\n⚠️ ${r.aviso}` : texto };
+        return { ok: true, texto };
       }
       case 'enviar': {
         if (!args.para || !args.texto) return { ok: false, texto: 'Hacen falta `para` y `texto`.' };

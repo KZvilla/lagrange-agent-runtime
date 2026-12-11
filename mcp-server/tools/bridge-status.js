@@ -4,8 +4,8 @@
  * BE-173 - Segunda rebanada: `telegram_bridge_status`.
  *
  * Diagnostico de solo lectura del bridge de Telegram: servicio, daemon vivo,
- * rol, consola web, copias de codigo, credenciales, estado compartido,
- * versiones, bots y red. Vive fuera de `index.js` para poder probarlo sin
+ * consola web, copias de codigo, credenciales, estado compartido,
+ * versiones y bots. Vive fuera de `index.js` para poder probarlo sin
  * arrancar el MCP; el `switch` de `handleToolCall` sigue siendo la tabla de
  * ruteo y delega aca.
  *
@@ -113,8 +113,7 @@ async function manejarEstadoBridge(args, deps = {}) {
   const daemon = rutas.estadoDaemon({ dataDir });
   const botVivo = daemon.vivo;
   const lock = daemon.pid !== null ? { pid: daemon.pid, startedAt: daemon.startedAt } : null;
-  // BE-053 — El rol del daemon vivo (del lock); sin daemon, el del `.env`.
-  const rolDaemon = (botVivo && daemon.rol) || rutas.informeEnv(bridgeDir).rol || 'solo';
+  const informe = rutas.informeEnv(bridgeDir);
 
   let stateInfo = null;
   try {
@@ -197,23 +196,9 @@ async function manejarEstadoBridge(args, deps = {}) {
     out += `- Bot en ejecución: ${lineaBot()}\n`;
   }
 
-  out += `- Rol: \`${rolDaemon}\`${botVivo ? '' : arranque ? ' _(del `.env`; el daemon todavía espera KeePassXC)_' : ' _(del `.env`; no hay daemon vivo)_'}\n`;
-  if (rolDaemon === 'nodo') {
-    out += '- Consola web: _no aplica_ — los nodos no sirven consola (se ve desde la del servidor)\n';
-    // FEAT-089 — Emparejamiento y conexión, de `nodo.json` y `enlace.json`.
-    let red = null;
-    try {
-      const { pathToFileURL } = require('node:url');
-      red = (await import(pathToFileURL(path.join(bridgeDir, 'red', 'admin.js')).href)).estado(dataDir);
-    } catch {}
-    if (!red || !red.emparejado) {
-      out += '- Telegram: ⚠️ este nodo no está emparejado (`npm run bridge:nodo -- unirse <url> <código>`)\n';
-    } else {
-      const conexion = red.conectado ? '✅ conectado' : `❌ desconectado${red.estado ? ` (${red.estado})` : ''}`;
-      out += `- Servidor de la red: ${red.servidor} — ${conexion}; este nodo es \`${red.nombre}\`\n`;
-      out += '- Telegram: sale por el bot del servidor, con el prefijo del nodo\n';
-    }
-  } else if (web && web.vivo) {
+  // BE-192 — Un BRIDGE_ROL de antes de 4.0.0: ignorado (servidor) o que no deja arrancar (nodo).
+  if (informe.errorRol || informe.avisoRol) out += `- ⚠️ ${informe.errorRol || informe.avisoRol}\n`;
+  if (web && web.vivo) {
     out += `- Consola web: ✅ ${web.url} (link de acceso: \`npm run bridge:web\` o \`/web\` en Telegram)\n`;
     // FEAT-170 — La del teléfono, por Tailscale Serve. La pista de un 403 por usuario está en /logs.
     if (web.tailnet?.url) out += `- Teléfono (Tailscale): ✅ ${web.tailnet.url} para ${web.tailnet.usuario} → 127.0.0.1:${web.tailnet.puerto} (link con \`/web\` en Telegram; si da 403, mirá \`/logs\`)\n`;
@@ -321,11 +306,8 @@ async function manejarEstadoBridge(args, deps = {}) {
       // FEAT-198 D9 — Los tokens en KeePassXC se resuelven con un timeout corto, sin avisos: esta tool no espera
       // un diálogo. El que no se pudo leer sale como «no verificable», no como token con forma inválida.
       const secretos = deps.secretos || require('../lib/secretos.js');
-      const { env: envResuelto, noVerificables } = rolDaemon === 'nodo'
-        ? { env: envKeys, noVerificables: [] }
-        : await secretos.resolverTokensDeBots(envKeys, { timeoutMs: TIMEOUT_KEEPASSXC_MS });
-      // BE-065 — Con el rol del daemon: sin él, los bots de nodo salen como descartados.
-      const { bots, errores } = leerBots(envResuelto, { rol: rolDaemon });
+      const { env: envResuelto, noVerificables } = await secretos.resolverTokensDeBots(envKeys, { timeoutMs: TIMEOUT_KEEPASSXC_MS });
+      const { bots, errores } = leerBots(envResuelto);
       out += '\n**Bots de Telegram**\n';
       for (const b of bots) out += `- ${describirBot(b)}${secretos.esReferencia(envKeys[variableDeToken(b)]) ? ' (token en KeePassXC)' : ''}\n`;
       const deKeepass = (e) => noVerificables.some((f) => e.includes(`${f.variable} falta`));

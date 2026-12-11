@@ -118,21 +118,17 @@ function Test-Prerequisites {
         if ($partes[0] -eq 'IGNORA') { $ignorados += $partes[1] } else { $informe[$partes[0]] = $partes[1] }
     }
     if ($informe.ContainsKey('ERROR')) { Fail $informe['ERROR'] }
-    $rol = if ($informe.ContainsKey('ROL')) { $informe['ROL'] } else { 'solo' }
     $envFile = $informe['USA']
 
     if (-not $envFile) {
         Warn "No se encontró ningún .env. Colócalo en $($informe['DURADERO']) (sobrevive a claude plugin update)."
-        Warn "Para un nodo alcanza con BRIDGE_ROL=nodo en $($informe['DURADERO'])."
-        Fail 'Sin .env el rol es solo, y solo necesita TELEGRAM_BOT_TOKEN y ALLOWED_USER_IDS.'
+        Fail 'Sin .env no arranca: necesita TELEGRAM_BOT_TOKEN y ALLOWED_USER_IDS.'
     }
     foreach ($f in $ignorados) { Warn "Hay otro .env que NO se usa (menor precedencia): $f" }
-    if ($rol -ne 'nodo') {
-        foreach ($par in @(@('TOKEN', 'TELEGRAM_BOT_TOKEN'), @('USUARIOS', 'ALLOWED_USER_IDS'))) {
-            if ($informe[$par[0]] -ne '1') { Fail "Falta $($par[1]) en $envFile. El bot no arrancaría." }
-        }
+    foreach ($par in @(@('TOKEN', 'TELEGRAM_BOT_TOKEN'), @('USUARIOS', 'ALLOWED_USER_IDS'))) {
+        if ($informe[$par[0]] -ne '1') { Fail "Falta $($par[1]) en $envFile. El bot no arrancaría." }
     }
-    Ok "Configuración en $envFile (rol $rol)"
+    Ok "Configuración en $envFile"
 
     # Las dependencias NO se instalan aqui: Test-Prerequisites corre en install
     # antes de parar el bot, y npm ci con el bot vivo choca contra los archivos

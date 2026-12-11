@@ -44,7 +44,7 @@ function hookEspera(d, claudePid) {
 
 async function main() {
   const { crearRegistro } = await import(pathToFileURL(path.join(RAIZ, 'telegram-bridge', 'mensajes.js')).href);
-  const { arrancarEnlaceLocal } = await import(pathToFileURL(path.join(RAIZ, 'telegram-bridge', 'red', 'enlace-local.js')).href);
+  const { arrancarEnlaceLocal } = await import(pathToFileURL(path.join(RAIZ, 'telegram-bridge', 'enlace-local.js')).href);
 
   // ------------------------------------------------------------------ BE-057
   await group('BE-057 — la marca de respuesta esperada', () => {
@@ -175,61 +175,6 @@ async function main() {
     const fallo = await voz.generarAudio({ ...base, deps: deps(null, null) });
     check('si la descarga no llega, error claro', !fallo.ok && /no se pudo bajar el audio/.test(fallo.error));
     check('esperar la carpeta sin carpeta conocida no revienta', (await voz.waitForGenerationFile(null, 'x', [], 100)) === null);
-  });
-
-  // ------------------------------------------------------------------ BE-059
-  await group('BE-059 — la voz por defecto de la voz prestada', async () => {
-    const destinoAudio = (nombre, lengua) => ({ status: 'audio', voiceboxUrl: 'http://127.0.0.1:1', profile: { id: 'p', name: nombre }, language: lengua, motor: { engine: 'qwen', modelSize: '1.7B' }, proveedor: 'voicebox' });
-    const armar = () => {
-      const pedidos = [];
-      const preparar = async (args) => {
-        pedidos.push(args);
-        return args.voice ? destinoAudio(args.voice, args.language || 'es') : { status: 'text-only', reason: 'setup_required' };
-      };
-      const wav = path.join(tmp, `s-${Math.random()}.wav`);
-      fs.writeFileSync(wav, 'x');
-      const generar = async () => ({ ok: true, generatedWavPath: wav });
-      return { pedidos, preparar, generar };
-    };
-    let a = armar();
-    const es = await voz.sintetizar({ texto: 'hola', config: {}, vozPorDefecto: true, preparar: a.preparar, generar: a.generar });
-    check('sin voz ni voiceSetup, sintetiza con Diego Alvarez', es.ok && es.perfil === 'Diego Alvarez' && a.pedidos.length === 2, JSON.stringify(a.pedidos));
-    a = armar();
-    const en = await voz.sintetizar({ texto: 'hello', idioma: 'en', config: {}, vozPorDefecto: true, preparar: a.preparar, generar: a.generar });
-    check('con idioma en, con Emily (y el idioma llega a preparar)', en.ok && en.perfil === 'Emily' && a.pedidos[0].language === 'en' && a.pedidos[1].language === 'en');
-    a = armar();
-    const sinDefecto = await voz.sintetizar({ texto: 'hola', config: {}, preparar: a.preparar, generar: a.generar });
-    check('sin vozPorDefecto (escuchar en la consola), sigue setup_required', !sinDefecto.ok && sinDefecto.motivo === 'setup_required' && a.pedidos.length === 1);
-    a = armar();
-    const explicita = await voz.sintetizar({ texto: 'hola', voz: 'Alya', config: {}, vozPorDefecto: true, preparar: a.preparar, generar: a.generar });
-    check('con voz explícita no hay reintento', explicita.perfil === 'Alya' && a.pedidos.length === 1);
-    a = armar();
-    await voz.sintetizar({ texto: 'hola', idioma: 'fr', config: {}, vozPorDefecto: true, preparar: a.preparar, generar: a.generar });
-    check('un idioma que no es es/en se ignora (Diego, sin language)', a.pedidos[1].voice === 'Diego Alvarez' && !('language' in a.pedidos[0]));
-    const otroMotivo = armar();
-    otroMotivo.preparar = async (args) => { otroMotivo.pedidos.push(args); return { status: 'text-only', reason: 'provider_unavailable' }; };
-    const caido = await voz.sintetizar({ texto: 'hola', config: {}, vozPorDefecto: true, preparar: otroMotivo.preparar, generar: otroMotivo.generar });
-    check('si el motivo no es setup_required (Voicebox caído), no insiste', !caido.ok && otroMotivo.pedidos.length === 1);
-    check('los defaults son los documentados', voz.VOZ_POR_DEFECTO.es === 'Diego Alvarez' && voz.VOZ_POR_DEFECTO.en === 'Emily');
-    const fuente = fs.readFileSync(path.join(RAIZ, 'mcp-server', 'index.js'), 'utf8')
-      + '\n' + fs.readFileSync(path.join(RAIZ, 'mcp-server', 'tools', 'narration.js'), 'utf8');
-    check('las tres narraciones sin audio pasan el idioma', (fuente.match(/idioma: destino\.language \|\| null/g) || []).length === 3);
-  });
-
-  // ------------------------------------------------------------------ BE-061
-  await group('BE-061 — la salida dice que el servidor entregó el audio', () => {
-    const idx = fs.readFileSync(path.join(RAIZ, 'mcp-server', 'index.js'), 'utf8').replace(/\r\n/g, '\n');
-    const narracion = fs.readFileSync(path.join(RAIZ, 'mcp-server', 'tools', 'narration.js'), 'utf8').replace(/\r\n/g, '\n');
-    const ini = narracion.indexOf('function formatVozServidorOutput(');
-    const fin = narracion.indexOf('\nfunction infoAlma(', ini);
-    const formatear = new Function(`${narracion.slice(ini, fin)}; return formatVozServidorOutput;`)();
-    const out = formatear({ spokenText: 'Listo.', destino: { reason: 'setup_required' }, emision: { vozServidor: true, vozServidorPerfil: 'Diego Alvarez', vozServidorIdioma: 'es' }, personality: false, personaAplicada: false, alma: null });
-    check('estado audio-servidor, con el perfil y el idioma', /`audio-servidor`/.test(out) && /con `Diego Alvarez` \(Español\)/.test(out) && /entregada por el servidor/.test(out), out);
-    check('y sin "sin audio" ni text-only', !/sin audio|text-only|no tiene Voicebox/.test(out));
-    check('say y narrate usan esa salida con vozServidor', (narracion.match(/emision\.vozServidor\n\s+\? `### 🗣️ [^`\n]*voz del servidor/g) || []).length === 2);
-    check('el resumen de sesión dice que la emitió el servidor', /Narracion: emitida por el servidor/.test(idx));
-    const textoSolo = narracion.slice(narracion.indexOf('function formatTextOnlyOutput('), narracion.indexOf('function formatVozServidorOutput('));
-    check('formatTextOnlyOutput ya no habla de la voz del servidor', !/emision\.vozServidor\)/.test(textoSolo) && !/no tiene Voicebox/.test(textoSolo));
   });
 
   fs.rmSync(tmp, { recursive: true, force: true });

@@ -68,7 +68,6 @@ async function almaParaCharla(nombre) {
   const clave = rutas.claveDeVoz(nombre);
   if (!clave) return { aviso: 'el nombre no sirve de alma' };
   try {
-    // FEAT-090 §3.3 — En un nodo, el contexto lo arma el servidor.
     if (!(await almasClienteActual.existe(clave))) return { aviso: `la Soul ${clave} no existe` };
     const texto = await almasClienteActual.contexto(clave);
     if (!texto) return { aviso: 'alma.md está vacía' };
@@ -340,10 +339,6 @@ function cerrarConAlma(session) {
     // FEAT-237 D6b — Con tramos ya volcados, el consolidador corre igual: los anteriores están esperando.
     const { lanzar, archivo } = consolidar.volcarAlCerrar({ clave: session.alma.clave, streamId: session.id, transcripcion: session.transcripcion, tramos: session.tramos || 0 });
     if (!lanzar) return false;
-    // FEAT-090 §3.4 — En un nodo el pendiente queda en su disco y lo sube el
-    // daemon del nodo al servidor, que es quien consolida. BE-074: `'nodo'`, y
-    // no `true`, para que `stop` no diga que la consolidación ya arrancó.
-    if (almasClienteActual.enNodo()) return 'nodo';
     const hijo = spawn(process.execPath, [path.join(__dirname, '..', 'almas', 'consolidar.js'), ...(archivo ? [archivo] : [])], {
       detached: true,
       // BE-033 — Como voicebox-server y omnivoice. No alcanza solo: consolidar
@@ -649,9 +644,7 @@ async function manejarVoiceStream(args, deps = {}) {
     return {
       content: [{
         type: 'text',
-        text: `Voice stream session \`${session.id}\` stopped.${consolidando === 'nodo'
-          ? ' Pendiente de consolidación guardado: el daemon de este nodo lo sube al servidor (si no hay conexión, reintenta cada 10 min).'
-          : consolidando ? ' Consolidación de memoria lanzada en segundo plano.' : ''}`
+        text: `Voice stream session \`${session.id}\` stopped.${consolidando ? ' Consolidación de memoria lanzada en segundo plano.' : ''}`
       }]
     };
   }

@@ -1,7 +1,7 @@
 # Commands and Tools
 
-> Retired in 4.0.0: `fanout` and its `watch` command, `cast_agent` (persistent agents), `console` and `/meta`. Calling one of the
-> tools says so. The confined `batch` went away in 3.0.0.
+> Retired in 4.0.0: `fanout` and its `watch` command, `cast_agent` (persistent agents), `console`, `/meta` and the node
+> network. Calling one of the tools says so. The confined `batch` went away in 3.0.0.
 
 Lagrange exposes two surfaces: **slash commands** (`/lagrange:*`, Claude Code only) that you type, and **MCP
 tools** that Claude (or Codex) calls on its own when you ask in plain language. Most commands are thin wrappers
@@ -66,7 +66,7 @@ See [[Voice]] for setup, identities, Voicebox, OmniVoice and real-time voice.
 |---|---|
 | `telegram_notify`, `telegram_ask`, `telegram_send_voice` | Reach your phone; `telegram_ask` blocks until you tap an answer — see [[Telegram Bridge]] |
 | `telegram_bridge_status` (`/lagrange:bridge`) | Diagnoses the daemon and shows which Lagrange version each part runs |
-| `message` | Messages between Claude Code sessions, on this machine or on other nodes — see [[Sessions and Messages]] |
+| `message` | Messages between the agent sessions of this machine — see [[Sessions and Messages]] |
 | `knowledge` | A knowledge base shared by every session and account on the machine |
 | `recall` | Reads this project's memory from another Claude account, read-only — see [[Sessions and Messages]] |
 

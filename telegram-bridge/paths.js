@@ -37,22 +37,23 @@ import { identidadDeArranque, exeDePid, mismoArranque } from './boot.js';
 // BE-053 — Rol del daemon
 // ==============================================================================
 
-export const ROLES = Object.freeze(['solo', 'nodo', 'servidor']);
-// FEAT-089 — Los tres disponibles: `servidor` acepta nodos.
-export const ROLES_DISPONIBLES = ROLES;
-
 /**
- * `BRIDGE_ROL` del entorno. Vacío o ausente es `solo`, que es lo de siempre.
+ * `BRIDGE_ROL` del entorno. La red de nodos se retiró en 4.0.0 (BE-192): el único
+ * rol que queda es `solo`. Un `.env` de un servidor sigue arrancando, con un
+ * aviso; el de un nodo no, porque no tiene token y parecería que anda.
  *
- * @returns {{ rol: string|null, error: string|null }}
+ * @returns {{ rol: string|null, error: string|null, aviso: string|null }}
  */
 export function leerRol(env = process.env) {
   const crudo = String(env.BRIDGE_ROL ?? '').trim().toLowerCase();
-  if (!crudo) return { rol: 'solo', error: null };
-  if (!ROLES.includes(crudo)) {
-    return { rol: null, error: `BRIDGE_ROL=${crudo} no es un rol válido (valores: ${ROLES_DISPONIBLES.join(', ')})` };
+  if (!crudo || crudo === 'solo') return { rol: 'solo', error: null, aviso: null };
+  if (crudo === 'servidor') {
+    return { rol: 'solo', error: null, aviso: 'BRIDGE_ROL=servidor se ignora: la red de nodos se retiró en 4.0.0. Podés sacar la variable del .env.' };
   }
-  return { rol: crudo, error: null };
+  if (crudo === 'nodo') {
+    return { rol: null, error: 'BRIDGE_ROL=nodo se retiró en 4.0.0, con la red de nodos. Para usar este daemon solo, sacá BRIDGE_ROL del .env y poné TELEGRAM_BOT_TOKEN y ALLOWED_USER_IDS; si no, desinstalalo (npm run bridge:daemon:uninstall).', aviso: null };
+  }
+  return { rol: null, error: `BRIDGE_ROL=${crudo} no es un rol válido. Sacá la variable del .env.`, aviso: null };
 }
 
 /**
@@ -293,7 +294,7 @@ export function describeEnvSearch(searched, { cargado = null } = {}) {
  * Como `process.loadEnvFile`, una variable ya presente en el entorno gana a la
  * del archivo. No expone ningún valor, solo si está.
  *
- * @returns {{ usa: string|null, ignora: string[], rol: string|null, errorRol: string|null, token: boolean, usuarios: boolean, duradero: string }}
+ * @returns {{ usa: string|null, ignora: string[], rol: string|null, errorRol: string|null, avisoRol: string|null, token: boolean, usuarios: boolean, duradero: string }}
  */
 export function informeEnv(moduleDir, { env = process.env, leer = (f) => fs.readFileSync(f, 'utf8') } = {}) {
   const existen = bridgeEnvCandidates(moduleDir).filter((f) => fs.existsSync(f));
@@ -302,13 +303,14 @@ export function informeEnv(moduleDir, { env = process.env, leer = (f) => fs.read
     try { delArchivo = parseEnv(leer(existen[0])); } catch {}
   }
   const efectivo = { ...delArchivo, ...env };
-  const { rol, error } = leerRol(efectivo);
+  const { rol, error, aviso } = leerRol(efectivo);
   const presente = (clave) => String(efectivo[clave] ?? '').trim() !== '';
   return {
     usa: existen[0] || null,
     ignora: existen.slice(1),
     rol,
     errorRol: error,
+    avisoRol: aviso,
     token: presente('TELEGRAM_BOT_TOKEN'),
     usuarios: presente('ALLOWED_USER_IDS'),
     duradero: path.join(bridgeDataDirPath(), '.env')

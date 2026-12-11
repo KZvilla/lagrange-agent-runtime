@@ -1,5 +1,6 @@
 /**
- * BE-053 — El daemon arranca sin token en `rol = nodo`.
+ * BE-053 — El rol del daemon, el lock y los instaladores. BE-192 — La red de nodos se retiró en 4.0.0: el único rol es
+ * `solo`; un `.env` de servidor arranca con un aviso y uno de nodo no arranca, y dice por qué.
  *
  * Todo lo que importa `bot.js`, `paths.js` o `notify.js` corre en un proceso
  * hijo con `TELEGRAM_BRIDGE_DATA_DIR` temporal: los tres cargan el `.env` al
@@ -45,11 +46,10 @@ async function main() {
       `, { dataDir: nuevoDir('rol') });
       check('se ejecuta', !r.error, r.error);
       if (r.error) return;
-      check('vacío → solo', r.vacio.rol === 'solo' && r.vacio.error === null);
-      check('" NODO " → nodo', r.espacios.rol === 'nodo');
-      check('solo → solo', r.solo.rol === 'solo');
-      check('servidor → servidor (FEAT-089)', r.servidor.rol === 'servidor' && r.servidor.error === null, r.servidor.error);
-      check('foo → error con la lista', r.foo.rol === null && /solo, nodo, servidor/.test(r.foo.error), r.foo.error);
+      check('vacío y solo → solo, sin aviso', [r.vacio, r.solo].every((x) => x.rol === 'solo' && x.error === null && x.aviso === null), JSON.stringify(r));
+      check('" Servidor " → solo, con aviso', r.servidor.rol === 'solo' && r.servidor.error === null && /se retiró en 4\.0\.0/.test(r.servidor.aviso || ''), JSON.stringify(r.servidor));
+      check('" NODO " → error: se retiró, y qué poner', r.espacios.rol === null && /se retiró en 4\.0\.0/.test(r.espacios.error || '') && /TELEGRAM_BOT_TOKEN/.test(r.espacios.error || ''), r.espacios.error);
+      check('foo → error', r.foo.rol === null && /no es un rol válido/.test(r.foo.error || ''), r.foo.error);
     });
 
     await group('planDeArranque', () => {
@@ -60,29 +60,27 @@ async function main() {
           soloSinToken: planDeArranque({}),
           soloConToken: planDeArranque({ TELEGRAM_BOT_TOKEN: T, ALLOWED_USER_IDS: '1', BRIDGE_WEB: '1' }),
           soloSinUsuarios: planDeArranque({ TELEGRAM_BOT_TOKEN: T }),
-          nodoSinToken: planDeArranque({ BRIDGE_ROL: 'nodo' }),
-          nodoConToken: planDeArranque({ BRIDGE_ROL: 'nodo', TELEGRAM_BOT_TOKEN: T }),
-          nodoConWeb: planDeArranque({ BRIDGE_ROL: 'nodo', BRIDGE_WEB: '1' }),
-          servidor: planDeArranque({ BRIDGE_ROL: 'servidor', TELEGRAM_BOT_TOKEN: T, ALLOWED_USER_IDS: '1' })
+          nodo: planDeArranque({ BRIDGE_ROL: 'nodo', TELEGRAM_BOT_TOKEN: T }),
+          // BE-192 — El .env de un servidor de antes de 4.0.0, con todas sus variables.
+          viejo: planDeArranque({
+            BRIDGE_ROL: 'servidor', BRIDGE_WEB: '1', BRIDGE_PERF: '1', BRIDGE_NODO_PERMITE: 'ejecutar', BRIDGE_NOMBRE_NODO: 'A]b', BRIDGE_WEB_TAILSCALE: 'pc.tail1.ts.net',
+            TELEGRAM_BOT_TOKEN: T, ALLOWED_USER_IDS: '1', TELEGRAM_BOTS: 'wsl', TELEGRAM_BOT_WSL_TOKEN: '2222222222:BB', TELEGRAM_BOT_WSL_VINCULO: 'nodo:casa-wsl'
+          }),
+          viejoSinWeb: planDeArranque({ BRIDGE_ROL: 'servidor', TELEGRAM_BOT_TOKEN: T, ALLOWED_USER_IDS: '1' })
         }));
       `, { dataDir: nuevoDir('plan') });
       check('se ejecuta', !r.error, r.error);
       if (r.error) return;
       check('solo sin token → fatal, como hoy', /TELEGRAM_BOT_TOKEN/.test(r.soloSinToken.fatal || ''), r.soloSinToken.fatal);
       const s = r.soloConToken;
-      check('solo con token → polling, web según BRIDGE_WEB, sin mantenerVivo', s.polling && s.web && !s.mantenerVivo && !s.fatal && s.token);
+      check('solo con token → polling, web según BRIDGE_WEB, sin avisos', s.polling && s.web && !s.fatal && s.token && s.avisos.length === 0);
       check('solo sin ALLOWED_USER_IDS → aviso', r.soloSinUsuarios.avisos.some((a) => /ALLOWED_USER_IDS/.test(a)));
-      const n = r.nodoSinToken;
-      check('nodo sin token → sin fatal, sin polling ni web, mantenerVivo', !n.fatal && !n.polling && !n.web && n.mantenerVivo && n.rol === 'nodo');
-      check('nodo sin token no avisa de ALLOWED_USER_IDS', n.avisos.length === 0, n.avisos.join(' | '));
-      const nt = r.nodoConToken;
-      check('nodo con token → aviso de token ignorado, token null, sin polling',
-        nt.avisos.some((a) => /se ignora/.test(a)) && nt.token === null && !nt.polling);
-      check('nodo con BRIDGE_WEB=1 → aviso, web false', r.nodoConWeb.avisos.some((a) => /consola/.test(a)) && r.nodoConWeb.web === false);
-      check('servidor sin BRIDGE_WEB=1 → fatal (FEAT-089)', /BRIDGE_WEB=1/.test(r.servidor.fatal || ''), r.servidor.fatal);
+      check('el .env de un servidor: arranca, con polling, consola y sus avisos', !r.viejo.fatal && r.viejo.polling && r.viejo.web && r.viejo.avisos.length === 2 && /BRIDGE_ROL=servidor se ignora/.test(r.viejo.avisos[0]) && /BRIDGE_NODO_PERMITE, BRIDGE_NOMBRE_NODO: se ignoran/.test(r.viejo.avisos[1]), JSON.stringify(r.viejo));
+      check('y sin BRIDGE_WEB=1 también arranca', !r.viejoSinWeb.fatal && r.viejoSinWeb.polling && r.viejoSinWeb.web === false, JSON.stringify(r.viejoSinWeb));
+      check('BRIDGE_ROL=nodo → fatal, sin polling ni token', /se retiró en 4\.0\.0/.test(r.nodo.fatal || '') && !r.nodo.polling && r.nodo.token === null, JSON.stringify(r.nodo));
     });
 
-    await group('Lock con rol', () => {
+    await group('Lock', () => {
       const dir = nuevoDir('lock');
       const r = enHijo(`
         import fs from 'node:fs';
@@ -90,9 +88,12 @@ async function main() {
         const { datosDeLock, mensajeLockOcupado } = await import(${url('bot.js')});
         const { estadoDaemon } = await import(${url('paths.js')});
         const dir = process.env.TELEGRAM_BRIDGE_DATA_DIR;
-        const escrito = datosDeLock('nodo');
+        const escrito = datosDeLock();
         fs.writeFileSync(path.join(dir, 'bridge.lock'), JSON.stringify(escrito));
         const conRol = estadoDaemon({ dataDir: dir });
+        // El lock de un daemon anterior a 4.0.0, todavía vivo.
+        fs.writeFileSync(path.join(dir, 'bridge.lock'), JSON.stringify({ ...escrito, rol: 'servidor' }));
+        const deServidor = estadoDaemon({ dataDir: dir });
         const { rol, ...sinRol } = escrito;
         fs.writeFileSync(path.join(dir, 'bridge.lock'), JSON.stringify(sinRol));
         const viejo = estadoDaemon({ dataDir: dir });
@@ -100,30 +101,26 @@ async function main() {
         const legado = estadoDaemon({ dataDir: dir });
         fs.unlinkSync(path.join(dir, 'bridge.lock'));
         const sinLock = estadoDaemon({ dataDir: dir });
-        const tardio = datosDeLock('solo', { ahora: Date.parse('2026-11-28T19:00:11.000Z'), uptime: 208.7 });
-        const ahoraMismo = Date.parse(datosDeLock('solo').startedAt) - (Date.now() - process.uptime() * 1000);
+        const tardio = datosDeLock({ ahora: Date.parse('2026-11-28T19:00:11.000Z'), uptime: 208.7 });
+        const ahoraMismo = Date.parse(datosDeLock().startedAt) - (Date.now() - process.uptime() * 1000);
         const lock = { pid: 42, startedAt: 'ayer' };
         console.log('RESULTADO ' + JSON.stringify({
           tardio: tardio.startedAt, ahoraMismo,
-          escrito, conRol: conRol.rol, viejo: viejo.rol, legado: legado.rol, sinLock: sinLock.rol,
-          soloSolo: mensajeLockOcupado({ lock: { ...lock, rol: 'solo' }, file: 'f', rolActual: 'solo', dataDir: dir }),
-          nodoNodo: mensajeLockOcupado({ lock: { ...lock, rol: 'nodo' }, file: 'f', rolActual: 'nodo', dataDir: dir }),
-          viejoNodo: mensajeLockOcupado({ lock, file: 'f', rolActual: 'nodo', dataDir: dir })
+          escrito, conRol: conRol.rol, deServidor: deServidor.vivo, viejo: viejo.rol, legado: legado.rol, sinLock: sinLock.rol,
+          ocupado: mensajeLockOcupado({ lock: { ...lock, rol: 'servidor' }, file: 'f' })
         }));
       `, { dataDir: dir });
       check('se ejecuta', !r.error, r.error);
       if (r.error) return;
       check('startedAt es la hora en que nació el proceso, no la del lock (3,5 min esperando a KeePassXC)', r.tardio === '2026-11-28T18:56:42.300Z', r.tardio);
       check('startedAt del proceso real: a menos de 1 s de su inicio', Math.abs(r.ahoraMismo) < 1000, String(r.ahoraMismo));
-      check('el JSON del lock lleva rol', r.escrito.rol === 'nodo' && Number.isInteger(r.escrito.pid));
-      check('estadoDaemon devuelve el rol del lock', r.conRol === 'nodo', r.conRol);
+      check('el JSON del lock lleva rol', r.escrito.rol === 'solo' && Number.isInteger(r.escrito.pid));
+      check('estadoDaemon devuelve el rol del lock', r.conRol === 'solo', r.conRol);
+      check('el lock de un daemon servidor anterior cuenta como vivo', r.deServidor === true);
       check('un lock JSON sin rol se lee solo', r.viejo === 'solo', r.viejo);
       check('un lock legado (solo el PID) se lee solo', r.legado === 'solo', r.legado);
       check('sin lock, rol null', r.sinLock === null);
-      check('solo contra solo: el texto de 409 de siempre', r.soloSolo.some((l) => /409/.test(l)));
-      check('nodo contra nodo: habla del directorio de datos y nombra el rol',
-        r.nodoNodo.some((l) => /directorio de datos/.test(l) && /rol nodo/.test(l)) && !r.nodoNodo.some((l) => /409/.test(l)));
-      check('lock de otro rol: lo nombra', r.viejoNodo.some((l) => /rol solo/.test(l)) && r.viejoNodo.some((l) => /Este arranque es rol nodo/.test(l)), r.viejoNodo.join(' | '));
+      check('lock ocupado: el PID y el 409', r.ocupado.some((l) => /PID: 42/.test(l)) && r.ocupado.some((l) => /409/.test(l)), r.ocupado.join(' | '));
     });
 
     await group('BE-164: identidad de arranque (boot_id en WSL2, exe en locks viejos)', () => {
@@ -173,7 +170,7 @@ async function main() {
       check('lock sin datos de arranque → vivo, como antes', r.legado === 'vivo', r.legado);
     });
 
-    await group('Programaciones en un nodo: se posponen sin contar fallo', () => {
+    await group('Programaciones sin destino: se posponen sin contar fallo', () => {
       const r = enHijo(`
         const botMod = await import(${url('bot.js')});
         const prog = await import(${url('programaciones.js')});
@@ -194,7 +191,7 @@ async function main() {
     await group('Consulta de los instaladores (paths.js --informe-env)', () => {
       const datos = nuevoDir('informe');
       const envNodo = path.join(datos, '.env');
-      fs.writeFileSync(envNodo, 'BRIDGE_ROL=nodo\n');
+      fs.writeFileSync(envNodo, 'BRIDGE_ROL=servidor\n');
       const limpio = { ...process.env };
       for (const k of ['TELEGRAM_BOT_TOKEN', 'ALLOWED_USER_IDS', 'BRIDGE_ROL', 'TELEGRAM_BRIDGE_ENV_FILE']) delete limpio[k];
       // Un directorio del bridge sin .env propio: gana el del directorio de datos.
@@ -204,7 +201,7 @@ async function main() {
       });
       const salida = correr();
       check('encuentra el .env que solo está en el directorio de datos', salida.includes(`USA\t${envNodo}`), salida);
-      check('devuelve el rol del .env', /^ROL\tnodo$/m.test(salida), salida);
+      check('un .env de servidor es rol solo, sin ERROR', /^ROL\tsolo$/m.test(salida) && !/^ERROR/m.test(salida), salida);
       check('informa que no hay token (sin revelar nada)', /^TOKEN\t0$/m.test(salida));
       fs.writeFileSync(path.join(falso, '.env'), 'TELEGRAM_BOT_TOKEN=1:x\nALLOWED_USER_IDS=1\n');
       const dos = correr();
@@ -214,6 +211,8 @@ async function main() {
       fs.unlinkSync(path.join(falso, '.env'));
       const malo = correr({ BRIDGE_ROL: 'foo' });
       check('un rol inválido sale como ERROR', /^ERROR\tBRIDGE_ROL=foo no es un rol válido/m.test(malo), malo);
+      const nodo = correr({ BRIDGE_ROL: 'nodo' });
+      check('el de un nodo, también (retirado en 4.0.0)', /^ERROR\tBRIDGE_ROL=nodo se retiró en 4\.0\.0/m.test(nodo), nodo);
       fs.unlinkSync(envNodo);
       const nada = correr();
       check('sin .env: NINGUNO y la ruta duradera', /^NINGUNO\t-$/m.test(nada) && nada.includes(`DURADERO\t${envNodo}`), nada);
@@ -224,10 +223,9 @@ async function main() {
       const sh = fs.readFileSync(path.join(BRIDGE, 'daemon.sh'), 'utf8');
       check('daemon.ps1 usa la consulta de paths.js', /paths\.js'\)\s+'--informe-env'/.test(ps1));
       check('daemon.ps1 ya no arma su propia lista de .env', !/\$envRoot/.test(ps1) && !/\$envLocal/.test(ps1));
-      check('daemon.ps1 condiciona el token al rol', /if \(\$rol -ne 'nodo'\)/.test(ps1));
       check('daemon.ps1 sigue guardado en UTF-8 con BOM', fs.readFileSync(path.join(BRIDGE, 'daemon.ps1'))[0] === 0xEF);
       check('daemon.sh usa la consulta de paths.js', /paths\.js" --informe-env/.test(sh));
-      check('los dos dicen cómo instalar un nodo sin .env', /BRIDGE_ROL=nodo en/.test(ps1) && /BRIDGE_ROL=nodo en/.test(sh));
+      check('ninguno ofrece instalar un nodo (BE-192)', !/BRIDGE_ROL=nodo/.test(ps1) && !/BRIDGE_ROL=nodo/.test(sh));
       check('daemon.sh tiene el mensaje de WSL', /systemd=true/.test(sh) && /wsl --shutdown/.test(sh));
     });
 
@@ -258,7 +256,7 @@ async function main() {
       check('fuera de WSL sigue sugiriendo linger', /enable-linger/.test(linux.stderr) && !/wsl\.conf/.test(linux.stderr), linux.stderr);
     });
 
-    await group('daemon.ps1: Test-Prerequisites con un nodo', () => {
+    await group('daemon.ps1: Test-Prerequisites', () => {
       const ps = ['powershell', 'pwsh'].find((exe) => spawnSync(exe, ['-NoProfile', '-Command', 'exit 0']).status === 0);
       if (!ps) { check('omitido, sin PowerShell', true); return; }
       const datos = nuevoDir('ps-datos');
@@ -287,83 +285,17 @@ async function main() {
         check('omitido: hay un .env junto al código que taparía al del directorio de datos', true);
         return;
       }
+      const completo = probar('BRIDGE_ROL=servidor\nTELEGRAM_BOT_TOKEN=1:x\nALLOWED_USER_IDS=1\n');
+      const salidaCompleta = `${completo.stdout}${completo.stderr}`;
+      check('encuentra el .env del directorio de datos y pasa, también con el de un servidor', completo.status === 0 && /PASO/.test(salidaCompleta) && /Configuraci.*\.env/.test(salidaCompleta), salidaCompleta.slice(-600));
       const nodo = probar('BRIDGE_ROL=nodo\n');
       const salidaNodo = `${nodo.stdout}${nodo.stderr}`;
-      check('encuentra el .env del directorio de datos y no exige token con rol nodo', nodo.status === 0 && /PASO/.test(salidaNodo) && /rol nodo/.test(salidaNodo), salidaNodo.slice(-600));
+      check('el de un nodo corta, y dice que se retiró', nodo.status !== 0 && /4\.0\.0/.test(salidaNodo), salidaNodo.slice(-600));
       const solo = probar('ALLOWED_USER_IDS=1\n');
-      check('en solo sigue exigiendo el token', solo.status !== 0 && /Falta TELEGRAM_BOT_TOKEN/.test(`${solo.stdout}${solo.stderr}`), `${solo.stdout}${solo.stderr}`.slice(-400));
+      check('sin token, corta', solo.status !== 0 && /Falta TELEGRAM_BOT_TOKEN/.test(`${solo.stdout}${solo.stderr}`), `${solo.stdout}${solo.stderr}`.slice(-400));
       const nada = probar(null);
       const salidaNada = `${nada.stdout}${nada.stderr}`;
-      check('sin .env falla y nombra la ruta duradera y cómo instalar un nodo', nada.status !== 0 && /BRIDGE_ROL=nodo en/.test(salidaNada), salidaNada.slice(-400));
-    });
-
-    await group('actualizarDaemon con rol nodo', async () => {
-      const { actualizarDaemon } = await import(pathToFileURL(path.join(BRIDGE, 'actualizar.js')).href);
-      let t = 0;
-      const verbos = [];
-      const lineas = [];
-      let estado = { vivo: true, pid: 100, rol: 'nodo' };
-      let web = 0;
-      const codigo = await actualizarDaemon({
-        correrVerbo: async (v) => { verbos.push(v); if (v === 'stop') estado = { vivo: false, pid: null, rol: null }; return 0; },
-        mostrarLink: async () => { web++; return 0; },
-        leerAccesoWeb: () => { web++; return null; },
-        estadoDaemon: () => { if (verbos.includes('start') && t >= 1000) estado = { vivo: true, pid: 200, rol: 'nodo' }; return estado; },
-        rolSinDaemon: () => 'solo',
-        log: (l) => lineas.push(l),
-        ahora: () => t,
-        dormir: async (ms) => { t += ms; }
-      });
-      check('termina bien', codigo === 0);
-      check('stop y start', verbos.join(',') === 'stop,start');
-      check('termina al ver otro PID en el lock, con rol nodo', lineas.some((l) => /PID 200/.test(l) && /rol nodo/.test(l)), lineas.join(' | '));
-      check('no espera la consola ni muestra un link', web === 0);
-      check('no sugiere BRIDGE_WEB', !lineas.some((l) => /BRIDGE_WEB/.test(l)));
-
-      // Sin daemon vivo, el rol sale del .env.
-      t = 0; verbos.length = 0; lineas.length = 0;
-      estado = { vivo: false, pid: null, rol: null };
-      const sinDaemon = await actualizarDaemon({
-        correrVerbo: async (v) => { verbos.push(v); return 0; },
-        mostrarLink: async () => 0,
-        leerAccesoWeb: () => null,
-        estadoDaemon: () => (verbos.includes('start') ? { vivo: true, pid: 300, rol: 'nodo' } : estado),
-        rolSinDaemon: () => 'nodo',
-        log: (l) => lineas.push(l),
-        ahora: () => t,
-        dormir: async (ms) => { t += ms; }
-      });
-      check('sin daemon previo usa el rol del .env', sinDaemon === 0 && lineas.some((l) => /PID 300/.test(l)), lineas.join(' | '));
-
-      // Si nunca aparece, falla en vez de quedarse esperando.
-      t = 0; lineas.length = 0;
-      const nunca = await actualizarDaemon({
-        correrVerbo: async () => 0,
-        mostrarLink: async () => 0,
-        leerAccesoWeb: () => null,
-        estadoDaemon: () => ({ vivo: false, pid: null, rol: null }),
-        rolSinDaemon: () => 'nodo',
-        log: (l) => lineas.push(l),
-        ahora: () => t,
-        dormir: async (ms) => { t += ms; }
-      });
-      check('sin lock nuevo, sale con error y manda a los logs', nunca === 1 && lineas.some((l) => /bridge:daemon:logs/.test(l)));
-    });
-
-    await group('notify.js en un nodo', () => {
-      const dir = nuevoDir('notify');
-      fs.writeFileSync(path.join(dir, '.env'), 'BRIDGE_ROL=nodo\n');
-      const r = enHijo(`
-        const n = await import(${url('notify.js')});
-        let texto = null;
-        try { await n.sendTelegramNotification({ message: 'hola' }); } catch (e) { texto = e.message; }
-        console.log('RESULTADO ' + JSON.stringify({ texto, solo: n.errorSinCredenciales('x', {}) }));
-      `, { dataDir: dir });
-      check('se ejecuta', !r.error, r.error);
-      if (r.error) return;
-      check('el error dice que es un nodo y que Telegram llega por el servidor', /nodo/.test(r.texto || '') && /FEAT-089/.test(r.texto || ''), r.texto);
-      check('no manda a configurar un .env', !/Para que las credenciales sobrevivan/.test(r.texto || ''));
-      check('en solo no cambia nada', r.solo === null);
+      check('sin .env falla y nombra la ruta duradera', nada.status !== 0 && salidaNada.replace(/\s+/g, '').includes(path.join(datos, '.env').replace(/\s+/g, '')), salidaNada.slice(-400));
     });
 
     // BE-097 — Con un .env cargado al que le falta algo, el error nombra ese archivo.

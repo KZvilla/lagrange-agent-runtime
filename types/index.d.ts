@@ -21,15 +21,12 @@ export type AlmasPanel = { pendientes: number; cuarentena: number; recientes?: A
 
 export type WorktreePanel = { nombre: string; vacia: boolean }
 
-// FEAT-121 — La red, del `GET /red` del enlace local: este daemon, los nodos que conoce y las colas.
-export type NodoRed = { nombre: string; conectado: boolean; version: string | null; ultimaConexion: string | null }
+// FEAT-121 — El daemon de esta máquina, del `GET /red` del enlace local. BE-192 — Sin la red de nodos.
 export type RedPanel =
   | { estado: 'sin-enlace' }
   | {
       estado: 'ok'
       local: { nombre: string; rol: string; version: string | null; desde: string | null }
-      servidor: { conectado: boolean; estado: string | null } | null
-      nodos: NodoRed[]
       carriles: Array<{ carril: string; enCurso: boolean; enCola: number }>
     }
 

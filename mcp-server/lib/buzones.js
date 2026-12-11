@@ -469,7 +469,7 @@ function limpiarViejos(dataDir, vivas, ahora = Date.now()) {
 function encuadrar(m) {
   const de = m.de || {};
   // FEAT-162 F3 — Una nota del usuario escrita en la consola. `origen` lo pone solo el daemon
-  // (`entregarDeConsola`): ni `enviar` ni `recibir` de otro nodo lo copian.
+  // (`entregarDeConsola`): `enviar` no lo copia.
   if (m.origen === 'consola') {
     const corto = (v, n) => String(v ?? '').replace(/[\u0000-\u001f\u007f]/g, ' ').slice(0, n);
     return [
@@ -490,7 +490,7 @@ function encuadrar(m) {
 
 /** El aviso de los hooks: cuántos y de quién. Nunca el texto (sonda S1). */
 function textoAviso(mensajes) {
-  // FEAT-100 — El aviso del mod entra como prompt: lo que diga otro nodo no llega crudo.
+  // FEAT-100 — El aviso del mod entra como prompt: lo que diga otra sesión no llega crudo.
   const limpio = (v) => String(v ?? '').replace(/[^A-Za-z0-9._-]/g, '').slice(0, 40);
   // FEAT-162 F3 — Las notas del usuario desde la consola se cuentan aparte: no son de otro agente.
   const notas = mensajes.filter((m) => m.origen === 'consola').length;

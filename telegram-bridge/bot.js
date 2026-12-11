@@ -51,26 +51,13 @@ import {
   botPrincipal,
   botIdDeToken,
   migrarChats,
-  registerPendingAsk,
-  expirePendingAsk,
-  CHAT_NODO,
-  getNodoDeChat,
-  setNodoDeChat,
   registrarPlan,
   getPlan,
   esHiloDePlan
 } from './state.js';
-import { crearOrigenes } from './red/origenes.js';
-import { crearReplicas } from './red/replicas.js';
 import { leerBots, botParaSalida, chatPorDefecto, describirBot } from './bots.js';
-import { crearRegistro as crearRegistroMensajes, FORMA_NOMBRE as FORMA_NOMBRE_SESION } from './mensajes.js';
-import { arrancarEnlaceLocal, resumirRed } from './red/enlace-local.js';
-import { crearServidorNodos } from './red/servidor-nodos.js';
-import { crearNucleoRemoto } from './red/nucleo-remoto.js';
-import { crearClienteNodo } from './red/cliente-nodo.js';
-import { arrancarListenerNodos } from './red/listener-nodos.js';
-import { nombrePorDefecto, nombreValido } from './red/identidad.js';
-import { splitMessage, markdownToTelegramHtml } from './formatter.js';
+import { crearRegistro as crearRegistroMensajes } from './mensajes.js';
+import { arrancarEnlaceLocal, resumirRed } from './enlace-local.js';
 import { enqueueTask, dequeueTask, getQueueLength, getQueueSnapshot, clearQueue, quitarDeCola, carrilDe, CARRILES, fotosEnCola, encolarAlFrente, hayEnCola } from './queue.js';
 import * as registroTareas from './tareas.js';
 // FEAT-162 — Lo que una sesión hace con la consola (herramienta MCP `consola`).
@@ -92,7 +79,7 @@ import {
 import { esChatWeb, crearCanalWeb, crearCtxWeb, CHAT_WEB_LOCAL, CHAT_WEB_TERMINAL } from './web/canal.js';
 import * as programaciones from './programaciones.js';
 import { adjuntoDelMensaje, guardarAdjunto, explicarMotivo, dirAdjuntos, TOPE_ARCHIVO_BYTES } from './adjuntos.js';
-import { crearServidorWeb, puertoWebPorDefecto, metodosPermitidos } from './web/servidor.js';
+import { crearServidorWeb, puertoWebPorDefecto } from './web/servidor.js';
 import { crearAlmacenEventos } from './web/v2/almacen-eventos.js';
 import { crearProductoresV2 } from './web/v2/productores.js';
 import { rutasLecturaV2, crearProductoresLectura } from './web/v2/lecturas.js';
@@ -226,7 +213,7 @@ export function avisarImagenes(clave) { try { if (publicarImagenes) publicarImag
 function fotosDeTurnosAbiertos() {
   // FEAT-214 — Y las bases del taller: las de las sesiones vivas y las de los preparados.
   let delTaller = [];
-  try { if (rolDaemon !== 'nodo' && tallerInst) delTaller = tallerInst.fotosEnUso(); } catch {}
+  try { if (tallerInst) delTaller = tallerInst.fotosEnUso(); } catch {}
   return [...fotosEnCola(), ...Object.values(carriles).map((c) => c.enCurso && c.enCurso.imagen && c.enCurso.imagen.ruta).filter(Boolean), ...delTaller];
 }
 
@@ -301,10 +288,10 @@ export function colaImagenes() {
     },
     dirAdjuntos: () => dirAdjuntos(), fotosEnUso: fotosDeTurnosAbiertos, alCambiar: avisarImagenes,
     // FEAT-214 — «Que lo prepare el alma».
-    // FEAT-221 — Y las propias que el refinador puede elegir; un nodo no tiene taller (el guardia va acá: el taller no sabe el rol).
+    // FEAT-221 — Y las propias que el refinador puede elegir.
     taller: {
       preparar: (datos) => tallerImagenes().preparar(datos), fallo: (x) => tallerImagenes().fallo(x),
-      flujosElegibles: () => (rolDaemon === 'nodo' ? [] : tallerImagenes().flujosElegibles())
+      flujosElegibles: () => tallerImagenes().flujosElegibles()
     }
   }));
 }
@@ -536,26 +523,16 @@ function arranqueActual() {
   return identidadDeArranque();
 }
 
-/**
- * BE-053 — Qué decir al encontrar otra instancia viva. Entre dos `solo` el
- * motivo es Telegram (409); con un nodo de por medio, que dos daemons sobre el
- * mismo estado se pisan. Si el lock es de otro rol se nombra, para que se
- * entienda por qué no arranca tras cambiar el `.env`.
- */
-export function mensajeLockOcupado({ lock, file, rolActual, dataDir }) {
-  const rolLock = lock.rol || 'solo';
-  const lineas = [`[LOCK ERROR] Ya existe otra instancia del bot en ejecución (PID: ${lock.pid}, desde ${lock.startedAt || 'desconocido'}).`];
-  if (rolLock === 'solo' && rolActual === 'solo') {
-    lineas.push(`[LOCK ERROR] Lock encontrado en ${file}.`);
-    lineas.push('Telegram rechaza múltiples peticiones getUpdates concurrentes (HTTP 409 Conflict).');
-    return lineas;
-  }
-  lineas.push(`[LOCK ERROR] Ya hay un daemon sobre este directorio de datos (${dataDir}, PID ${lock.pid}, rol ${rolLock}). Dos daemons sobre el mismo estado se pisan.`);
-  if (rolLock !== rolActual) lineas.push(`[LOCK ERROR] Este arranque es rol ${rolActual}: pará el daemon de rol ${rolLock} antes de cambiar de rol.`);
-  return lineas;
+/** Qué decir al encontrar otra instancia viva. */
+export function mensajeLockOcupado({ lock, file }) {
+  return [
+    `[LOCK ERROR] Ya existe otra instancia del bot en ejecución (PID: ${lock.pid}, desde ${lock.startedAt || 'desconocido'}).`,
+    `[LOCK ERROR] Lock encontrado en ${file}.`,
+    'Telegram rechaza múltiples peticiones getUpdates concurrentes (HTTP 409 Conflict).'
+  ];
 }
 
-function acquireLock({ rol = 'solo' } = {}) {
+function acquireLock() {
   ensureLockPaths();
   const candidatos = [{ file: LOCK_FILE, lock: readLockFrom(LOCK_FILE) }];
   if (LEGACY_LOCK_FILE !== LOCK_FILE) {
@@ -574,7 +551,7 @@ function acquireLock({ rol = 'solo' } = {}) {
     const sameBoot = mismoArranque(lock, arranqueActual(), { pidVivo: alive, exeVivo: alive && lock.exe ? exeDePid(lock.pid) : null }) === true;
 
     if (alive && sameBoot) {
-      for (const linea of mensajeLockOcupado({ lock, file, rolActual: rol, dataDir: path.dirname(LOCK_FILE) })) console.error(linea);
+      for (const linea of mensajeLockOcupado({ lock, file })) console.error(linea);
       process.exit(1);
     }
 
@@ -590,23 +567,23 @@ function acquireLock({ rol = 'solo' } = {}) {
     }
   }
 
-  fs.writeFileSync(LOCK_FILE, JSON.stringify(datosDeLock(rol)), 'utf8');
+  fs.writeFileSync(LOCK_FILE, JSON.stringify(datosDeLock()), 'utf8');
 }
 
 /**
- * Lo que guarda `bridge.lock`. BE-053: con el rol, que leen `estadoDaemon` y el MCP.
+ * Lo que guarda `bridge.lock`. `rol` es siempre `solo` (BE-192); sigue para quien lea el lock con una versión anterior.
  *
  * `startedAt` es la hora en que nació el proceso, no la del lock: Desktop y la terminal la comparan con la hora de inicio
  * del PID (hasta 2 minutos de diferencia) para saber que el lock es de ese proceso. El lock se toma después de esperar a
  * KeePassXC, que puede tardar minutos; con la hora del lock, lo veían «detenido» con el daemon vivo.
  */
-export function datosDeLock(rol = 'solo', { ahora = Date.now(), uptime = process.uptime() } = {}) {
+export function datosDeLock({ ahora = Date.now(), uptime = process.uptime() } = {}) {
   return {
     pid: process.pid,
     startedAt: new Date(ahora - Math.round(uptime * 1000)).toISOString(),
     ...arranqueActual(),
     exe: process.execPath,
-    rol
+    rol: 'solo'
   };
 }
 
@@ -699,8 +676,7 @@ const bots = new Map();
 
 /** Los bots del `.env` con su estado en este proceso, para `botParaSalida`. */
 function listaDeBots() {
-  // BE-065 — Con el rol del daemon: sin él (`solo`), leerBots descarta los bots de nodo.
-  return leerBots(process.env, { rol: rolDaemon }).bots.map((b) => ({ ...b, caido: bots.get(b.botId)?.caido ?? null }));
+  return leerBots(process.env).bots.map((b) => ({ ...b, caido: bots.get(b.botId)?.caido ?? null }));
 }
 
 // FEAT-052 — Canal de la consola web y su link de acceso. Nulos mientras la
@@ -720,47 +696,10 @@ export function conectarCanalWeb(canal) {
   canalWeb = canal;
 }
 
-// FEAT-089 — El rol del daemon y su pieza de red: el cliente en un nodo, los
-// endpoints de nodos en un servidor. `main()` los fija; los tests también.
-let rolDaemon = 'solo';
-let clienteRed = null;
-let servidorRed = null;
-// FEAT-092 §9 — La lista de agentes de la red para la vista de sesiones.
+// FEAT-092 §9 — Las sesiones registradas, para la vista de sesiones.
 let agentesEnRed = null;
 // FEAT-162 F3 — El registro de mensajes de este daemon, para las notas de una orquestación (lo fija arrancarDaemon).
 let mensajesDeOrquestacion = null;
-// FEAT-091 §6.4 — En el servidor, de qué nodo es cada mensaje que un nodo mandó.
-let origenesRed = null;
-// FEAT-090 §6.4 — En el servidor, la réplica de lectura del tablero de cada nodo.
-let replicasRed = null;
-
-/** Solo para los tests: rol y piezas de red sin pasar por `main()`. */
-export function usarRedParaTests({ rol = 'solo', cliente = null, servidorNodos = null, origenes = null, replicas = null } = {}) {
-  rolDaemon = rol;
-  clienteRed = cliente;
-  servidorRed = servidorNodos;
-  origenesRed = origenes;
-  replicasRed = replicas;
-}
-
-/**
- * FEAT-089 §5.5 — La salida de un nodo hacia "Telegram": el chat centinela
- * `nodo:servidor`, con la forma de `bot.api` que usa la cola. `sendMessage`
- * va por la operación `mensaje` (con la cola de §5.4 si no hay conexión); el
- * progreso en vivo no cruza, el resultado final sí.
- */
-const salidaRemota = {
-  async sendMessage(chatId, text, extra = {}) {
-    const ignorados = Object.keys(extra).filter((k) => k !== 'parse_mode' && extra[k] !== undefined);
-    if (ignorados.length) console.warn(`[red] sendMessage: se ignoran ${ignorados.join(', ')} hacia el servidor.`);
-    if (!clienteRed) return null;
-    await clienteRed.mensaje({ texto: String(text ?? ''), html: extra.parse_mode === 'HTML' });
-    return { message_id: 0, chat: { id: chatId }, text: String(text ?? '') };
-  },
-  async editMessageText() { return true; },
-  async sendChatAction() { return true; }
-};
-
 /**
  * Hacia dónde sale lo que la cola le dice a un chat. `ref` es la referencia de
  * BE-051. Un chat `web:` NUNCA cae en Telegram: si la web está apagada, el
@@ -775,7 +714,6 @@ export function salidaParaTests(ref) {
 }
 
 function salidaPara(ref) {
-  if (ref === CHAT_NODO) return rolDaemon === 'nodo' ? salidaRemota : null;
   if (typeof ref === 'string') return esChatWeb(ref) ? canalWeb : null;
   return bots.get(String(ref?.bot))?.bot.api ?? null;
 }
@@ -834,12 +772,6 @@ export function resetRuntimeState() {
   // `{ disparadas: 0, solapado: true }` y el test lo tomaba como un fallo. El
   // reset es solo para tests: partir de un reloj libre es parte del estado limpio.
   pasoEnCurso = false;
-  rolDaemon = 'solo';
-  clienteRed = null;
-  servidorRed = null;
-  origenesRed = null;
-  replicasRed = null;
-  botsRemotos.clear();
 }
 
 /**
@@ -1160,7 +1092,6 @@ export function imagenDelMensaje(botId, chatId, messageId) {
 
 /** FEAT-213 — `{ clave, entrada }` de la imagen de ese mensaje de ese bot en ese chat, o `null`. */
 function imagenPorMensaje(botId, chatId, messageId) {
-  if (rolDaemon === 'nodo') return null;
   try { return imgIndice().porMensaje({ bot: botId, chat: chatId, id: messageId }); } catch { return null; }
 }
 
@@ -1749,16 +1680,15 @@ function avisarCorridaPorTelegram(task, cerrada, salioBien) {
   const p = programaciones.obtener(task.programado);
   if (!p?.avisarTelegram) return;
   // FEAT-091 — El de un alma sale por su bot, si tiene; si no, por el general.
-  // FEAT-089 §5.5 — En un nodo, por el servidor.
-  const bot = rolDaemon === 'nodo' ? null : botParaSalida(listaDeBots(), { alma: p.sujeto?.tipo === 'alma' ? p.sujeto.clave : null });
+  const bot = botParaSalida(listaDeBots(), { alma: p.sujeto?.tipo === 'alma' ? p.sujeto.clave : null });
   const chat = bot ? chatPorDefecto(bot) : null;
-  if (rolDaemon !== 'nodo' && (!bot || !chat)) return;
+  if (!bot || !chat) return;
   const resultado = typeof cerrada?.resultado === 'string' ? cerrada.resultado.trim() : '';
   if (salioBien && task.silencioso && pidioSilencio(resultado)) return;
   const texto = salioBien
     ? `🕒 *${p.titulo}* (programada en la consola)\n\n${resultado || 'terminó sin texto.'}`
     : `🕒 *${p.titulo}* falló: ${cerrada?.error || cerrada?.estado || 'sin resultado'}`;
-  const destino = rolDaemon === 'nodo' ? CHAT_NODO : { bot: bot.botId, chat: Number(chat) };
+  const destino = { bot: bot.botId, chat: Number(chat) };
   replyWithSmartChunks(ctxSintetico(destino), texto).catch((err) => {
     console.error(`[cron] ${p.id}: no se pudo avisar por Telegram: ${redactSecrets(err?.message || String(err))}`);
   });
@@ -1835,7 +1765,6 @@ export async function reintentarTarea(tareaId, ctx, { alEncolar = null } = {}) {
   if (!t.pedido) return { ok: false, codigo: 400, error: 'La tarea no tiene un pedido que repetir.' };
 
   if (t.sujeto?.tipo === 'alma') {
-    if (rolDaemon === 'nodo') return { ok: false, codigo: 409, error: ALMAS_EN_SERVIDOR };
     const alma = almasDisponibles().find((a) => a.clave === t.sujeto.clave);
     if (!alma) return { ok: false, codigo: 404, error: 'Esa alma ya no existe.' };
     const r = await dispatchCharla(ctx, { clave: alma.clave, voz: alma.voz, texto: t.pedido, alEncolar });
@@ -1869,7 +1798,6 @@ export async function lanzarTarjetaWeb(tarjetaId, ctx) {
   if (motivoMadre) return { ok: false, codigo: 409, error: motivoMadre };
   let r;
   if (t.sujeto?.tipo === 'alma') {
-    if (rolDaemon === 'nodo') return { ok: false, codigo: 409, error: ALMAS_EN_SERVIDOR };
     const alma = almasDisponibles().find((a) => a.clave === t.sujeto.clave);
     if (!alma) return { ok: false, codigo: 400, error: 'Esa alma ya no existe.' };
     r = await dispatchCharla(ctx, { clave: alma.clave, voz: alma.voz, texto: t.pedido, tarjetaId });
@@ -1927,19 +1855,11 @@ function chatDelDueno() {
  */
 export function refDe(ctx) {
   const chat = ctx.chat.id;
-  if (esChatWeb(chat) || chat === CHAT_NODO) return chat;
+  if (esChatWeb(chat)) return chat;
   return { bot: String(ctx.me?.id ?? botPrincipal()), chat };
 }
 
 function ctxSintetico(ref) {
-  // FEAT-089 §5.5 — El centinela del nodo responde por la salida remota.
-  if (ref === CHAT_NODO) {
-    return {
-      chat: { id: CHAT_NODO, type: 'private' },
-      from: { id: CHAT_NODO, is_bot: false, first_name: 'reloj' },
-      reply: (text, extra = {}) => notifyChat(ref, text, extra)
-    };
-  }
   if (typeof ref === 'string') return crearCtxWeb(canalWeb, ref);
   // FEAT-091 — `me` lleva el bot, así `refDe` da la misma referencia y la
   // respuesta sale por ese bot.
@@ -1974,11 +1894,7 @@ export async function dispararProgramacion(p, { ahora = () => new Date() } = {})
   // pidió (`destino`); las de antes no lo tienen y van al general.
   const dueno = chatDelDueno();
   const principal = botPrincipal();
-  // FEAT-089 §5.5 — En un nodo, lo nacido en Telegram vuelve por el servidor,
-  // que decide el chat; lo de la consola va al canal, que llega al servidor.
-  const telegramDelDueno = rolDaemon === 'nodo'
-    ? CHAT_NODO
-    : (p.origen === 'telegram' && p.destino) || (dueno && principal ? { bot: principal, chat: dueno } : null);
+  const telegramDelDueno = (p.origen === 'telegram' && p.destino) || (dueno && principal ? { bot: principal, chat: dueno } : null);
   const ref = (p.origen !== 'telegram' && canalWeb) ? CHAT_WEB_LOCAL : telegramDelDueno;
   if (!ref) {
     programaciones.posponer(p.id, { ahora, motivo: 'no hay a quién avisarle: ni consola web ni chat de Telegram' });
@@ -1992,11 +1908,6 @@ export async function dispararProgramacion(p, { ahora = () => new Date() } = {})
 
   try {
     if (p.sujeto.tipo === 'alma') {
-      // FEAT-090 §3.6 — En un nodo se pospone (no es un fallo): las almas corren en el servidor.
-      if (rolDaemon === 'nodo') {
-        programaciones.posponer(p.id, { ahora, motivo: 'las almas viven en el servidor: npm run bridge:nodo -- migrar-almas' });
-        return { ok: false, motivo: 'alma en el servidor' };
-      }
       const alma = almasDisponibles().find((a) => a.clave === p.sujeto.clave);
       if (!alma) {
         programaciones.marcarDisparo(p.id, { ahora });
@@ -2218,19 +2129,17 @@ export async function escucharFragmento(tareaId, { n, huella, version } = {}, { 
 
 /**
  * BE-064 — Acá no se pudo resolver una voz (sin voiceSetup, sin proveedor o sin
- * ese perfil: un alma pide la suya y en un nodo sin Voicebox da
- * profile_missing). El servidor de la red puede leerlo con la suya. Un fallo al
- * generar (generacion, carga, sin_archivo, vram_blocked) no se presta.
+ * ese perfil). Un fallo al generar (generacion, carga, sin_archivo,
+ * vram_blocked) no es esto.
  */
 const MOTIVOS_SIN_VOZ = new Set(['setup_required', 'provider_unavailable', 'profile_missing', 'model_not_downloaded', 'compatibility_unknown', 'sample_missing', 'invalid_setup']);
 
 /**
  * FEAT-055 / BE-064 — Sintetiza un texto para "escuchar", con el cerrojo y el
  * límite de la web. `sinVoz` marca que acá no hay voz (y no un fallo de la
- * voz): el servidor de la red lo lee entonces con la suya. `vozPorDefecto` es
- * para esa voz prestada (BE-059).
+ * voz).
  */
-export async function escucharTexto({ texto, voz = null, etiqueta = 'texto', limiteMs = LIMITE_SINTESIS_MS, vozPorDefecto = false, idioma = null, proveedor = null, vozPorPerfil = null, sinTope = false, dueno = 'texto', alListo = null } = {}) {
+export async function escucharTexto({ texto, voz = null, etiqueta = 'texto', limiteMs = LIMITE_SINTESIS_MS, idioma = null, proveedor = null, vozPorPerfil = null, sinTope = false, dueno = 'texto', alListo = null } = {}) {
   if (sintesisEnCurso) return { ok: false, codigo: 409, error: 'Ya hay un audio preparándose.' };
 
   tomarCerrojo(dueno);
@@ -2240,7 +2149,7 @@ export async function escucharTexto({ texto, voz = null, etiqueta = 'texto', lim
       const inicio = Date.now();
       // FEAT-134 — `idioma`, `proveedor` y un `vozPorPerfil` en borrador vienen de Probar voz (Ajustes).
       const r = await ejecutores.sintetizar({
-        texto, voz, ...(vozPorDefecto ? { vozPorDefecto: true } : {}),
+        texto, voz,
         ...(idioma ? { idioma } : {}), ...(proveedor ? { proveedor } : {}), ...(vozPorPerfil ? { vozPorPerfil } : {}),
         ...(sinTope ? { sinTope: true } : {})
       });
@@ -2289,33 +2198,6 @@ export function probarVoz({ voz, idioma = 'es', proveedor = null, vozPorPerfil =
   }
   const lengua = idioma === 'en' ? 'en' : 'es';
   return escucharTexto({ texto: FRASES_DE_PRUEBA[lengua], voz, idioma: lengua, proveedor, vozPorPerfil, etiqueta: 'ajustes' });
-}
-
-/**
- * BE-064 — "Escuchar" una tarea de un nodo sin voz: el servidor trae la tarea
- * por RPC (lectura), valida lo mismo que `escucharTarea` y la lee con su voz.
- * Devuelve lo mismo que `escucharTexto`.
- */
-export function escucharPrestado({ rpc, escuchar = escucharTexto, perfilDeAlma = perfilDeVozDeAlma } = {}) {
-  return async (nodo, tareaId) => {
-    const r = await rpc(nodo, 'tarea', [tareaId]);
-    if (!r || r.ok === false || !r.tarea) return { ok: false, codigo: r?.codigo || 502, error: r?.error || 'El nodo no devolvió la tarea.' };
-    const t = r.tarea;
-    const tipo = t.sujeto?.tipo;
-    if (tipo !== 'alma' && tipo !== 'agente') return { ok: false, codigo: 400, error: 'Solo se escuchan charlas y casts.' };
-    if (t.estado !== 'ok' || typeof t.resultado !== 'string' || !t.resultado.trim()) {
-      return { ok: false, codigo: 400, error: 'Esa tarea no tiene una respuesta para escuchar.' };
-    }
-    // FEAT-204 — Corre en el servidor, que es donde viven las almas y la config: resuelve el perfil con la clave de la
-    // tarea del nodo. El nodo no resuelve nada.
-    const voz = tipo === 'alma' ? perfilDeAlma(t.sujeto.clave, { nombre: t.sujeto.voz || null }) : null;
-    const etiqueta = `${nodo}/${tareaId}`;
-    const r1 = await escuchar({ texto: t.resultado, voz, etiqueta, vozPorDefecto: true });
-    // La voz del alma tampoco está en el servidor: la suya, antes que nada.
-    // Solo con profile_missing: otro motivo fallaría igual sin voz.
-    if (!r1.ok && r1.motivo === 'profile_missing' && voz) return escuchar({ texto: t.resultado, voz: null, etiqueta, vozPorDefecto: true });
-    return r1;
-  };
 }
 
 /**
@@ -2763,13 +2645,8 @@ export function perfilDeVozDeAlma(clave, { nombre = null, leer = () => requireCj
 }
 
 export function almasDisponibles() {
-  // FEAT-090 §3.6 — Un nodo no ejecuta almas ni lee su directorio: viven en el servidor.
-  if (rolDaemon === 'nodo') return [];
   return almasRutas.listarClaves().map((clave) => ({ clave, voz: nombreDeAlma(clave) }));
 }
-
-/** FEAT-090 §3.6 — Lo que dice un nodo cuando le piden algo de un alma. */
-export const ALMAS_EN_SERVIDOR = 'Las almas viven en el servidor: lanzala desde ahí.';
 
 /**
  * Resuelve la voz pedida contra las almas que existen: clave exacta o prefijo de
@@ -2777,8 +2654,6 @@ export const ALMAS_EN_SERVIDOR = 'Las almas viven en el servidor: lanzala desde 
  * "anabel"). Sin voz, la de `LAGRANGE_ALMA_POR_DEFECTO` o la única que haya.
  */
 export function resolverAlma(voz) {
-  // FEAT-090 §3.6 — En un nodo no se llega (lo atiende el servidor); si llegara, no es que no haya almas.
-  if (rolDaemon === 'nodo') return { error: ALMAS_EN_SERVIDOR };
   const disponibles = almasDisponibles();
   if (!disponibles.length) {
     return { error: 'Todavía no hay ninguna alma. Sembrala desde Claude Code: `alma action:"semilla" voz:"<nombre>"`.' };
@@ -3668,308 +3543,6 @@ export function textoCuarentenaTelegram(alma, { listar = (clave) => almasCuarent
   ].join('\n');
 }
 
-// ==============================================================================
-// FEAT-091 paso 5 — Bots de nodo
-// ==============================================================================
-
-/**
- * §5.1 — En un servidor, quién atiende un update. `null` es el servidor (lo
- * que sigue en la cadena de grammY); si no, `{ id }` del nodo, o un motivo
- * para contestar sin reenviar. El primero que aplica gana:
- *   1. callbacks `ask:` y `nodo:` → servidor;
- *   2. `/nodo` y `/web` → servidor;
- *   3. un botón con el prefijo de un nodo, o una reacción o respuesta a un
- *      mensaje que mandó un nodo → ese nodo;
- *   4. un bot vinculado a un nodo → ese nodo;
- *   5. el chat del bot general con un nodo fijado (`/nodo`) → ese nodo;
- *   6-7. alma y lo demás → servidor.
- */
-export function destinoDelUpdate(ctx, { vinculo = { tipo: 'servidor' }, red = servidorRed, origenes = origenesRed } = {}) {
-  if (!red) return null;
-  const data = ctx.callbackQuery?.data;
-  if (typeof data === 'string') {
-    if (data.startsWith('ask:') || data.startsWith('nodo:')) return null;
-    if (data.startsWith('@')) {
-      const fin = data.indexOf(':');
-      const n = red.nodoPorAlias(data.slice(1, fin > 0 ? fin : undefined));
-      return n ? { id: n.id } : { perdido: true };
-    }
-  }
-  const texto = typeof ctx.message?.text === 'string' ? ctx.message.text.trim() : '';
-  if (/^\/(nodo|web)(@\w+)?(\s|$)/i.test(texto)) return null;
-  const botId = String(ctx.me?.id ?? '');
-  const chat = ctx.chat?.id;
-  // FEAT-090 §5.1 — Lo de un alma lo atiende el servidor, que es donde corren:
-  // /charla, /alma y /cancel alma; una reacción o respuesta a un reaccionable
-  // del servidor; y el texto libre con una charla fresca en el servidor.
-  if (/^\/(charla|alma)(@\w+)?(\s|$)/i.test(texto) || /^\/cancel(@\w+)?\s+alma\b/i.test(texto)) return null;
-  if (chat !== undefined) {
-    const ref = { bot: botId, chat };
-    const referido = ctx.messageReaction?.message_id ?? ctx.message?.reply_to_message?.message_id;
-    try {
-      if (referido !== undefined && getReaccionable(referido, ref)) return null;
-      if (texto && !texto.startsWith('/') && getModoCharla(ref)) return null;
-    } catch {}
-  }
-  const mensajeReferido = ctx.messageReaction?.message_id ?? ctx.message?.reply_to_message?.message_id;
-  if (mensajeReferido !== undefined && origenes) {
-    const n = origenes.de(botId, chat, mensajeReferido);
-    if (n && red.existeNodo(n)) return { id: n };
-  }
-  if (vinculo?.tipo === 'nodo') {
-    const n = red.nodoPorNombre(vinculo.ref);
-    return n ? { id: n.id } : { sinEmparejar: vinculo.ref };
-  }
-  if (vinculo?.tipo === 'servidor' && chat !== undefined && ctx.chat?.type === 'private') {
-    const ref = { bot: botId, chat };
-    const fijado = getNodoDeChat(ref);
-    if (fijado) {
-      if (red.existeNodo(fijado)) return { id: fijado };
-      setNodoDeChat(ref, null);
-      return { revocado: true };
-    }
-  }
-  return null;
-}
-
-/**
- * §6.2, §6.5 — Le pasa el update al nodo por el flujo (pedido
- * `telegram-update`). No se encola: un `/run` que corre horas después
- * sorprende más de lo que ayuda.
- */
-async function reenviarANodo(ctx, destino, usuarios, red = servidorRed) {
-  const responder = async (texto) => {
-    if (ctx.callbackQuery) { try { await ctx.answerCallbackQuery({ text: texto.slice(0, 190) }); } catch {} return; }
-    if (ctx.chat && ctx.message) { try { await ctx.reply(texto); } catch {} }
-  };
-  if (destino.perdido) return responder('Ese botón es de un nodo que ya no está.');
-  if (destino.sinEmparejar) {
-    console.warn(`[red] El bot ${ctx.me?.username || ctx.me?.id} está vinculado a ${destino.sinEmparejar}, que no está emparejado.`);
-    return responder(`Este bot está vinculado a ${destino.sinEmparejar}, que no está emparejado.`);
-  }
-  if (destino.revocado) return responder('El nodo que tenías fijado con /nodo ya no está: volvés al servidor. Mandá el mensaje de nuevo.');
-  const nombre = red.nombreDe(destino.id) || destino.id;
-  if (!red.conectado(destino.id)) return responder(`${nombre} está desconectado.`);
-  if (!red.aceptaTelegram(destino.id)) {
-    return responder(`${nombre} no acepta pedidos por Telegram (BRIDGE_NODO_PERMITE=${red.permiteDe(destino.id)}; hace falta ejecutar).`);
-  }
-  const update = structuredClone(ctx.update);
-  // El prefijo del nodo se saca antes de reenviarle su botón.
-  const cq = update.callback_query;
-  if (cq && typeof cq.data === 'string' && cq.data.startsWith('@')) cq.data = cq.data.slice(cq.data.indexOf(':') + 1);
-  const r = await red.rpc(destino.id, 'telegram-update', [{ bot: ctx.me, usuarios: [...usuarios], update }]);
-  if (r?.codigo === 504) return responder(`${nombre} no respondió.`);
-  if (r?.codigo === 503) return responder(`${nombre} está desconectado.`);
-  if (r?.ok === false) return responder(r.error || `${nombre} no aceptó el pedido.`);
-  return undefined;
-}
-
-/** El campo `InputFile` de un pedido a la API (la voz o el audio de una respuesta). */
-function campoInputFile(payload) {
-  for (const [campo, valor] of Object.entries(payload || {})) {
-    if (valor instanceof InputFile) return { campo, inputFile: valor };
-  }
-  return null;
-}
-
-async function bytesDe(inputFile) {
-  const crudo = await inputFile.toRaw();
-  if (crudo instanceof Uint8Array) return Buffer.from(crudo);
-  const partes = [];
-  for await (const trozo of crudo) partes.push(Buffer.from(trozo));
-  return Buffer.concat(partes);
-}
-
-/**
- * §6.2 — El transformador de API de un bot sin token: nunca llama a `prev`.
- * Manda cada pedido por la API acotada del servidor y devuelve la respuesta de
- * Telegram tal cual, así grammY lanza los mismos errores que hoy.
- */
-function transformadorRemoto(botId, cliente) {
-  return async (_prev, metodo, payload) => {
-    const archivo = campoInputFile(payload);
-    if (archivo) {
-      const { [archivo.campo]: _omitido, ...resto } = payload;
-      return cliente.telegramApiArchivo({ bot: botId, metodo, campo: archivo.campo, payload: resto, buffer: await bytesDe(archivo.inputFile), filename: archivo.inputFile.filename || 'archivo' });
-    }
-    return cliente.telegramApi({ bot: botId, metodo, payload });
-  };
-}
-
-const botsRemotos = new Map();
-
-/** Solo para los tests: el bot sin token que el nodo armó para un bot del servidor. */
-export function botRemotoParaTests(botId) {
-  return botsRemotos.get(String(botId))?.bot ?? null;
-}
-
-/**
- * §6.2 — En un nodo: atiende un update de un bot vinculado a este nodo con el
- * mismo `createBot` de siempre. Contesta apenas lo acepta; `handleUpdate`
- * sigue solo (un `/run` dura más que el RPC).
- */
-export async function atenderUpdateRemoto(datos, { cliente = clienteRed } = {}) {
-  if (rolDaemon !== 'nodo' || !cliente) throw new Error('Este daemon no es un nodo.');
-  const info = datos?.bot;
-  const update = datos?.update;
-  if (!info || !Number.isInteger(info.id) || !update || typeof update !== 'object') throw new Error('Update inválido.');
-  const botId = String(info.id);
-  let entrada = botsRemotos.get(botId);
-  if (!entrada) {
-    const usuarios = new Set();
-    const bot = createBot({
-      // Un marcador con la forma de un token: no sale del proceso.
-      token: `${botId}:remoto-${crypto.randomBytes(8).toString('hex')}`,
-      allowedUserIds: usuarios,
-      botInfo: info,
-      nombre: `remoto-${info.username || botId}`,
-      bajarArchivo: (fileId) => cliente.descargar({ bot: botId, fileId })
-    });
-    bot.api.config.use(transformadorRemoto(botId, cliente));
-    entrada = { bot, usuarios };
-    botsRemotos.set(botId, entrada);
-  }
-  // Segunda barrera: los usuarios que el servidor dice que atiende ese bot.
-  entrada.usuarios.clear();
-  for (const u of Array.isArray(datos.usuarios) ? datos.usuarios : []) entrada.usuarios.add(String(u));
-  entrada.bot.handleUpdate(update).catch((err) => console.error(`[red] Update remoto falló: ${redactSecrets(err?.message || String(err))}`));
-  return { aceptado: true };
-}
-
-
-// ==============================================================================
-// FEAT-090 — Almas en el servidor
-// ==============================================================================
-
-/**
- * §3.6 — Los métodos del núcleo que un nodo no atiende por RPC: las almas
- * viven en el servidor y la consola las pide siempre ahí.
- */
-export const METODOS_DE_ALMAS = Object.freeze(['almas', 'memoria', 'buscarProfunda', 'hiloAlma', 'diarioAlma', 'recordar', 'olvidar', 'hiloNuevo', 'mensaje']);
-/** FEAT-128 fase 1 — Las metas son de la consola local: un nodo no las atiende por RPC. */
-export const METODOS_DE_METAS = Object.freeze(['metas', 'crearMeta', 'editarMeta', 'borrarMeta', 'asignarMetaTarea']);
-
-/** Lanza el consolidador como proceso aparte, igual que el MCP al cerrar una charla de voz. */
-function lanzarConsolidacion(archivo) {
-  const { spawn } = requireCjs('node:child_process');
-  const hijo = spawn(process.execPath, [requireCjs('../mcp-server/almas/operaciones.js').SCRIPT_CONSOLIDAR, archivo], {
-    detached: true, windowsHide: true, stdio: 'ignore', env: process.env
-  });
-  hijo.unref();
-}
-
-/**
- * §3.3 — Lo que el servidor ejecuta cuando un nodo pide una operación de
- * almas. El nivel lo fija el servidor por nodo (`lectura` por defecto): una
- * memoria que se inyecta en cada charla no se deja escribir a un nodo que no
- * se eligió. Lo que viene de un nodo queda en el diario con su nombre.
- */
-export function almasParaNodos({ lanzar = lanzarConsolidacion } = {}) {
-  const ops = requireCjs('../mcp-server/almas/operaciones.js');
-  const cliente = requireCjs('../mcp-server/lib/almas-cliente.js');
-  const OPCIONES_EN = { anotarDiario: 2, olvidar: 2, sembrar: 1, importar: 2, migrarAlma: 2 };
-  return async ({ nombre, nivel, op, args }) => {
-    // §4 — Tarjetas y programaciones de alma que un nodo migra: se recrean acá.
-    if (op === 'migrarTarjeta' || op === 'migrarProgramacion') {
-      if (nivel !== 'escritura') return { codigo: 403, error: `${nombre} no tiene permiso para escribir almas` };
-      return migrarDeNodo(op, args[0], nombre);
-    }
-    const requerido = ops.NIVEL[op];
-    if (!requerido) return { codigo: 400, error: `Operación de almas desconocida: ${op}.` };
-    if (requerido === 'escritura' && nivel !== 'escritura') return { codigo: 403, error: `${nombre} no tiene permiso para escribir almas` };
-    try {
-      if (op === 'consolidar') return { resultado: ops.recibirPendiente(args[0], { lanzar }) };
-      const lista = [...args];
-      const i = OPCIONES_EN[op];
-      if (i !== undefined) lista[i] = { ...(lista[i] && typeof lista[i] === 'object' ? lista[i] : {}), nodo: nombre };
-      const resultado = op === 'migrarAlma' ? ops.migrarAlma(...lista) : await cliente.ejecutarLocal(op, lista);
-      return { resultado: resultado ?? null };
-    } catch (err) {
-      const codigo = Number.isInteger(err.codigo) && err.codigo >= 400 && err.codigo < 600 ? err.codigo : (err.name === 'ErrorPortable' ? 400 : 500);
-      return { codigo, error: redactSecrets(err.message) };
-    }
-  };
-}
-
-/** §4 — Recrea en el servidor una tarjeta en Por hacer o una programación de alma de un nodo. */
-function migrarDeNodo(op, dato, nombre) {
-  if (!dato || typeof dato !== 'object' || dato.sujeto?.tipo !== 'alma') return { codigo: 400, error: 'Solo se migra lo que es de un alma.' };
-  if (!almasRutas.listarClaves().includes(dato.sujeto.clave)) return { codigo: 400, error: `El servidor no tiene el alma ${dato.sujeto.clave}: migrá las almas primero.` };
-  try {
-    if (op === 'migrarTarjeta') {
-      const r = registroTareas.crearTarjeta({ titulo: dato.titulo, pedido: dato.pedido, sujeto: dato.sujeto, origen: 'web' });
-      const id = r?.tarea?.id ?? r?.id;
-      if (!id) return { codigo: 400, error: r?.error || 'No se pudo crear la tarjeta.' };
-      return { resultado: { id } };
-    }
-    const r = programaciones.crear({
-      titulo: dato.titulo, pedido: dato.pedido, sujeto: dato.sujeto, horario: dato.horarioTexto || dato.horario,
-      modelo: dato.modelo || null, esfuerzo: dato.esfuerzo || null, silencioso: Boolean(dato.silencioso), avisarTelegram: Boolean(dato.avisarTelegram)
-    });
-    if (!r?.programacion) return { codigo: 400, error: r?.error || 'No se pudo crear la programación.' };
-    console.log(`[red] Programación de alma migrada desde ${nombre}: ${r.programacion.id}.`);
-    return { resultado: { id: r.programacion.id } };
-  } catch (err) {
-    return { codigo: 400, error: redactSecrets(err.message) };
-  }
-}
-
-/**
- * §3.4 — En un nodo, sube los pendientes de consolidación (del más viejo al
- * más nuevo). Uno se borra recién cuando el servidor confirma; uno inválido
- * queda en `rechazados/` y no se reintenta; sin permiso o sin servidor, queda
- * donde está.
- */
-// BE-074 — El servidor no deduplica (`operaciones.recibirPendiente` vuelca y
-// lanza otra vez): si la subida al conectar y la del intervalo se pisaran,
-// leerían los mismos archivos y el alma consolidaría dos veces.
-let subiendoPendientes = false;
-
-export async function subirPendientes(opciones = {}) {
-  if (subiendoPendientes) return { subidos: 0, enCurso: true };
-  subiendoPendientes = true;
-  try {
-    return await subirPendientesSinCandado(opciones);
-  } finally {
-    subiendoPendientes = false;
-  }
-}
-
-async function subirPendientesSinCandado({ cliente = clienteRed, dir = null, log = (l) => console.log(l) } = {}) {
-  if (!cliente?.conectado?.()) return { subidos: 0 };
-  const carpeta = dir || requireCjs('../mcp-server/almas/consolidar.js').dirPendientes();
-  let archivos = [];
-  try {
-    archivos = fs.readdirSync(carpeta).filter((f) => f.endsWith('.json'))
-      .map((f) => ({ f, t: fs.statSync(path.join(carpeta, f)).mtimeMs }))
-      // FEAT-237 R1 N3 — Con el mismo mtime, el nombre: los tramos (`-t001`, `-t002`) suben en orden.
-      .sort((a, b) => a.t - b.t || a.f.localeCompare(b.f));
-  } catch { return { subidos: 0 }; }
-  const apartar = (f, motivo) => {
-    try {
-      fs.mkdirSync(path.join(carpeta, 'rechazados'), { recursive: true });
-      fs.renameSync(path.join(carpeta, f), path.join(carpeta, 'rechazados', f));
-      log(`[red] Pendiente ${f} apartado en rechazados/: ${motivo}`);
-    } catch {}
-  };
-  let subidos = 0;
-  for (const { f } of archivos) {
-    let pendiente;
-    try { pendiente = JSON.parse(fs.readFileSync(path.join(carpeta, f), 'utf8')); } catch { apartar(f, 'no se pudo leer'); continue; }
-    try {
-      await cliente.almas('consolidar', [pendiente]);
-      fs.unlinkSync(path.join(carpeta, f));
-      subidos++;
-    } catch (err) {
-      if (err.codigo === 400) { apartar(f, err.message); continue; }
-      if (err.codigo === 403) { log(`[red] ${err.message}: los pendientes de consolidación quedan en ${carpeta} hasta que el servidor dé escritura.`); break; }
-      break; // sin servidor: se reintenta después
-    }
-  }
-  return { subidos };
-}
-
-
 /**
  * FEAT-090 §6.4 — El resumen de una tarjeta más, si la propuso un alma, sus
  * últimas notas (con su tope).
@@ -3980,108 +3553,6 @@ export function conNotasRecientes(resumenTarjeta, tarjeta) {
   const notasRecientes = (tarjeta.notas || []).slice(-TOPE_NOTAS_RESUMEN).map((n) => ({ autor: n.autor, texto: String(n.texto ?? '').slice(0, TOPE_NOTA_RESUMEN) }));
   return { ...resumenTarjeta, notasRecientes };
 }
-
-/** §6.4 — En un nodo: la foto de su tablero para la réplica del servidor. */
-export function replicaTablero() {
-  return {
-    tareas: registroTareas.listar().map((t) => conNotasRecientes(registroTareas.resumen(t), t)),
-    programaciones: programaciones.listar(),
-    workspaces: getKnownWorkspaces().map((w) => ({ id: String(w.id), name: w.name, displayName: w.displayName || null }))
-  };
-}
-
-const CLAVE_ALMA = /^[a-z0-9][a-z0-9_-]{0,63}$/;
-
-/** §6.6 — En un nodo: lo que un alma del servidor propone o anota en su tablero. */
-export const metodosDeAlmaEnNodo = {
-  replicaTablero,
-  proponerTarjetaDeAlma({ clave, titulo, pedido, sujeto = null, proyecto = null, workspaceId = null } = {}) {
-    if (!CLAVE_ALMA.test(String(clave))) return { ok: false, codigo: 400, error: 'Clave de alma inválida.' };
-    const r = registroTareas.proponerTarjeta({ clave, titulo, pedido, sujeto, proyecto, workspaceId });
-    return r.ok ? { ok: true, id: r.tarea.id } : { ok: false, codigo: 400, error: r.rechazo || 'No se pudo proponer.' };
-  },
-  anotarDeAlma(tarjetaId, texto, clave) {
-    if (!CLAVE_ALMA.test(String(clave))) return { ok: false, codigo: 400, error: 'Clave de alma inválida.' };
-    const r = registroTareas.agregarNota(String(tarjetaId), String(texto ?? ''), `alma:${clave}`);
-    return r.ok ? { ok: true } : { ok: false, codigo: r.codigo || 400, error: 'No se pudo anotar.' };
-  }
-};
-
-/** §6.4 — Rearma la réplica de un nodo con la foto que devuelve. */
-async function rearmarReplica(id) {
-  if (!replicasRed || !servidorRed) return;
-  const r = await servidorRed.rpc(id, 'replicaTablero', []);
-  if (r && Array.isArray(r.tareas)) replicasRed.rearmar(id, r);
-}
-
-/**
- * §6.5 — La vista "Todos": lo local más la réplica de cada nodo, con su nodo
- * marcado. Un nodo desconectado sigue apareciendo con su última vista, y lo
- * que tenía en curso se marca sin conexión: el servidor no sabe cómo siguió.
- */
-export function vistaRed(tipo, { red = servidorRed, replicas = replicasRed } = {}) {
-  const nodos = (red?.listaNodos() || []).map((n) => ({ ...n, replica: replicas ? replicas.de(n.id) : null }));
-  if (tipo === 'programaciones') {
-    const locales = programaciones.listar().map((p) => ({ ...p, nodo: 'local' }));
-    const remotas = nodos.flatMap((n) => (n.replica?.programaciones || []).map((p) => ({ ...p, nodo: n.id, nodoNombre: n.nombre, conectado: n.conectado, ultimaVista: n.replica.actualizado, titulo: `[${n.nombre}${n.conectado ? '' : ' · sin conexión'}] ${p.titulo || ''}` })));
-    return { programaciones: [...locales, ...remotas], nodos: nodos.map(({ replica, ...n }) => ({ ...n, ultimaVista: replica?.actualizado || null })) };
-  }
-  const locales = registroTareas.listar().map((t) => ({ ...registroTareas.resumen(t), nodo: 'local' }));
-  const remotas = nodos.flatMap((n) => (n.replica?.tareas || []).map((t) => ({
-    ...t, nodo: n.id, nodoNombre: n.nombre, conectado: n.conectado, ultimaVista: n.replica.actualizado,
-    // El título lleva el nodo: es lo que la interfaz muestra de cada tarjeta.
-    titulo: `[${n.nombre}${n.conectado ? '' : ' · sin conexión'}] ${t.titulo || t.pedido || ''}`,
-    ...(!n.conectado && registroTareas.ESTADOS_ABIERTOS.includes(t.estado) ? { sinConexion: true } : {})
-  })));
-  return { tareas: [...locales, ...remotas], nodos: nodos.map(({ replica, ...n }) => ({ ...n, ultimaVista: replica?.actualizado || null })) };
-}
-
-/**
- * §4 — En un nodo: migra sus almas, `usuario.md` y lo de alma de su tablero
- * al servidor. Con `simular` no escribe nada en ningún lado. Una tarjeta o
- * programación se borra del nodo recién cuando el servidor confirma.
- */
-export async function migrarAlmasDeNodo({ simular = false, cliente = clienteRed } = {}) {
-  if (rolDaemon !== 'nodo' || !cliente) throw new Error('Esto se corre en un nodo.');
-  const portable = requireCjs('../mcp-server/almas/portable.js');
-  const informe = { almas: [], usuario: null, tarjetas: [], programaciones: [], simulado: Boolean(simular), errores: [] };
-  for (const clave of almasRutas.listarClaves()) {
-    try {
-      const sobre = portable.exportarAlma(clave, { incluirDiario: true });
-      informe.almas.push(await cliente.almas('migrarAlma', [sobre, clave, { simular }]));
-    } catch (err) {
-      informe.errores.push(`${clave}: ${err.message}`);
-    }
-  }
-  try {
-    informe.usuario = await cliente.almas('migrarAlma', [portable.exportarUsuario(), null, { simular }]);
-  } catch (err) {
-    informe.errores.push(`usuario.md: ${err.message}`);
-  }
-  const tarjetas = registroTareas.listar().filter((t) => t.estado === registroTareas.POR_HACER && t.sujeto?.tipo === 'alma');
-  for (const t of tarjetas) {
-    if (simular) { informe.tarjetas.push({ id: t.id, titulo: t.titulo, simulado: true }); continue; }
-    try {
-      const r = await cliente.almas('migrarTarjeta', [{ titulo: t.titulo, pedido: t.pedido, sujeto: t.sujeto }]);
-      registroTareas.borrarTarjeta(t.id);
-      informe.tarjetas.push({ id: t.id, titulo: t.titulo, enServidor: r.id });
-    } catch (err) {
-      informe.errores.push(`tarjeta ${t.id}: ${err.message}`);
-    }
-  }
-  for (const p of programaciones.listar().filter((x) => x.sujeto?.tipo === 'alma')) {
-    if (simular) { informe.programaciones.push({ id: p.id, titulo: p.titulo, simulado: true }); continue; }
-    try {
-      const r = await cliente.almas('migrarProgramacion', [p]);
-      programaciones.borrar(p.id);
-      informe.programaciones.push({ id: p.id, titulo: p.titulo, enServidor: r.id });
-    } catch (err) {
-      informe.errores.push(`programación ${p.id}: ${err.message}`);
-    }
-  }
-  return informe;
-}
-
 
 /**
  * FEAT-091 §5.3 — El perfil de un bot vinculado a un alma. Va después del
@@ -4135,13 +3606,12 @@ function instalarPerfilDeAlma(bot, clave, { recibirAdjunto = null } = {}) {
         if (imagenes) partes.push(`${imagenes} imagen(es) de ${voz}`);
         return ctx.reply(`🛑 Cancelado: ${partes.join(' y ')}.`);
       }
+      if (comando === 'nodo') return ctx.reply(RETIRADO);
       if (comando === 'otra') return comandoOtra(ctx);
       if (comando === 'variar') return comandoVariar(ctx);
       if (alma.error && (comando === 'charla' || comando === 'alma')) {
         return ctx.reply(`Ya no tengo un alma llamada «${clave}».`);
       }
-      // FEAT-091 §5.3 — `/nodo` es solo del bot general.
-      if (comando === 'nodo') return ctx.reply(`Este bot es de alma:${clave}. /nodo funciona solo en el bot general.`);
       if (comando === 'charla') return comandoCharla(ctx, match, { almaFija: alma });
       if (comando === 'alma') return comandoAlma(ctx, match, { almaFija: alma });
       return ctx.reply(general);
@@ -4220,6 +3690,9 @@ async function otraOVariar(ctx, que) {
   return ctx.reply(`🖼️ ${textos[r.codigo] || imgCodigos().mensajeDe(r.codigo)}`);
 }
 
+/** BE-192 — Lo que contesta un comando o un botón de algo que ya no está. */
+const RETIRADO = 'Se retiró en la versión 4.0.0.';
+
 export function createBot({
   token = process.env.TELEGRAM_BOT_TOKEN,
   allowedUserIds = parseAllowedUserIds(),
@@ -4227,15 +3700,11 @@ export function createBot({
   logFile = path.join(__dirname, 'daemon.log'),
   // Inyectable para probar el freno de reacciones sin esperar diez segundos.
   ahora = Date.now,
-  // FEAT-091 — A qué está vinculado: `servidor` (el general), `alma` o `nodo`.
+  // FEAT-091 — A qué está vinculado: `servidor` (el general) o `alma`.
   vinculo = { tipo: 'servidor', ref: null },
-  nombre = 'general',
-  // FEAT-091 §6.2 — Un bot sin token en un nodo: su `botInfo` lo da el
-  // servidor (sin `getMe`) y los archivos se bajan por él.
-  botInfo = null,
-  bajarArchivo = null
+  nombre = 'general'
 } = {}) {
-  const bot = new Bot(token, botInfo ? { botInfo } : undefined);
+  const bot = new Bot(token);
   // FEAT-091 — Cada bot entra al mapa con su id; los demás no se pisan. Un
   // token que se repite (los tests) reemplaza al anterior, como antes `botRef`.
   const botId = botIdDeToken(token);
@@ -4274,40 +3743,9 @@ export function createBot({
     await next();
   });
 
-  // FEAT-091 §5.1 — En un servidor, lo que es de un nodo se le reenvía antes
-  // de cualquier handler (en `solo` y en un nodo no hace nada).
-  bot.use(async (ctx, next) => {
-    if (rolDaemon !== 'servidor' || !servidorRed) return next();
-    const destino = destinoDelUpdate(ctx, { vinculo });
-    if (!destino) return next();
-    return reenviarANodo(ctx, destino, allowedUserIds);
-  });
-
   // FEAT-091 — Un bot de alma ES el alma: su perfil se queda con todo antes de
   // los comandos de trabajo.
   if (vinculo?.tipo === 'alma') instalarPerfilDeAlma(bot, vinculo.ref, { recibirAdjunto });
-
-  // FEAT-091 §5.2 — Qué nodo atiende este chat del bot general.
-  bot.command('nodo', async (ctx) => {
-    if (vinculo?.tipo !== 'servidor') return ctx.reply(`Este bot es de ${vinculo.tipo}:${vinculo.ref}. /nodo funciona solo en el bot general.`);
-    if (rolDaemon !== 'servidor' || !servidorRed) return ctx.reply('Este daemon no es servidor de una red de nodos (BRIDGE_ROL=servidor).');
-    const ref = refDe(ctx);
-    const arg = String(ctx.match || '').trim();
-    if (arg) {
-      if (arg.toLowerCase() === 'servidor') { setNodoDeChat(ref, null); return ctx.reply('Ahora hablás con el servidor.'); }
-      const n = servidorRed.nodoPorNombre(arg);
-      if (!n) return ctx.reply(`No hay un nodo "${arg}". Mandá /nodo para ver cuáles hay.`);
-      setNodoDeChat(ref, n.id);
-      return ctx.reply(`Ahora hablás con ${n.nombre}. /nodo servidor para volver.`);
-    }
-    const actual = getNodoDeChat(ref);
-    const disponibles = servidorRed.listaNodos().filter((n) => n.conectado && servidorRed.aceptaTelegram(n.id));
-    const teclado = new InlineKeyboard();
-    for (const n of disponibles) teclado.text(`${n.id === actual ? '● ' : ''}${n.nombre}`, `nodo:${n.id}`).row();
-    teclado.text(`${actual ? '' : '● '}servidor`, 'nodo:servidor');
-    const nombreActual = actual ? (servidorRed.nombreDe(actual) || actual) : 'el servidor';
-    return ctx.reply(`Ahora hablás con ${nombreActual}.${disponibles.length ? ' Elegí otro:' : ' No hay nodos conectados que acepten Telegram (hace falta BRIDGE_NODO_PERMITE=ejecutar).'}`, { reply_markup: teclado });
-  });
 
   // ==============================================================================
   // Comandos
@@ -4344,6 +3782,9 @@ _El texto suelto se ejecuta en modo \`plan\` sobre la sesión activa: primero ve
 
     await sendSafeChunk(ctx, helpText);
   });
+
+  // BE-192 — La red de nodos: el comando queda para decirlo, en lugar de «no reconocido».
+  bot.command('nodo', (ctx) => ctx.reply(RETIRADO));
 
   // FEAT-052 — El link lleva el token de este arranque. Solo abre en la
   // máquina del daemon: el servidor escucha en loopback.
@@ -4616,8 +4057,6 @@ ${status.extraDirs.length > 0 ? `• *Directorios extra:* \`${status.extraDirs.j
         // Un alma primero: es lo más común y no necesita proyecto.
         const alma = almasDisponibles().find((a) => a.clave === quien.toLowerCase() || a.voz.toLowerCase() === quien.toLowerCase());
         let sujeto = alma ? { tipo: 'alma', clave: alma.clave, voz: alma.voz } : null;
-        // FEAT-090 §3.6 — En un nodo, un nombre que no es agente puede ser un alma del servidor.
-        if (!sujeto && rolDaemon === 'nodo' && !registroAgentes.nombreValido(quien)) return sendSafeChunk(ctx, ALMAS_EN_SERVIDOR);
         let workspaceId = null;
         let proyecto = null;
 
@@ -4822,24 +4261,11 @@ ${status.extraDirs.length > 0 ? `• *Directorios extra:* \`${status.extraDirs.j
   bot.on('callback_query:data', async (ctx) => {
     const data = ctx.callbackQuery.data;
 
-    // FEAT-091 §5.2 — Elegir nodo desde los botones de /nodo.
-    if (data.startsWith('nodo:')) {
+    // BE-192 — Un botón de la red de nodos que quedó en el chat.
+    if (data.startsWith('nodo:') || data.startsWith('@')) {
       try { await ctx.editMessageReplyMarkup({ reply_markup: undefined }); } catch {}
-      if (rolDaemon !== 'servidor' || !servidorRed || vinculo?.tipo !== 'servidor') return ctx.answerCallbackQuery({ text: 'Esto solo funciona en el bot general de un servidor.' });
-      const elegido = data.slice('nodo:'.length);
-      if (elegido === 'servidor') {
-        setNodoDeChat(refDe(ctx), null);
-        await ctx.answerCallbackQuery({ text: 'Ahora hablás con el servidor.' });
-        return ctx.reply('Ahora hablás con el servidor.');
-      }
-      if (!servidorRed.existeNodo(elegido)) return ctx.answerCallbackQuery({ text: 'Ese nodo ya no está.' });
-      setNodoDeChat(refDe(ctx), elegido);
-      const nombre = servidorRed.nombreDe(elegido) || elegido;
-      await ctx.answerCallbackQuery({ text: `Ahora hablás con ${nombre}.` });
-      return ctx.reply(`Ahora hablás con ${nombre}. /nodo servidor para volver.`);
+      return ctx.answerCallbackQuery({ text: RETIRADO });
     }
-    // FEAT-091 §6.4 — El servidor nunca atiende un botón de un nodo.
-    if (data.startsWith('@')) return ctx.answerCallbackQuery({ text: 'Ese botón es de un nodo que ya no está.' });
 
     // FEAT-022 — Elección de workspace para un /cast pendiente.
     if (data.startsWith('cast_ws:') || data.startsWith('cast_cancel:')) {
@@ -4913,12 +4339,6 @@ ${status.extraDirs.length > 0 ? `• *Directorios extra:* \`${status.extraDirs.j
           await ctx.answerCallbackQuery({ text: 'Esta consulta acaba de cerrarse. No se registró tu selección.' });
           try { await ctx.editMessageReplyMarkup({ reply_markup: undefined }); } catch {}
           return;
-        }
-
-        // FEAT-089 §5.3 — Si la pidió un nodo, se le devuelve el TEXTO elegido
-        // (por el flujo, o guardado para cuando vuelva).
-        if (resuelto.nodo && servidorRed) {
-          servidorRed.askRespondido(resuelto.nodo, { askId, respuesta: selected, indice: optionIndex, por: ctx.from?.id ?? null, vence: resuelto.expiresAt || null });
         }
 
         await ctx.answerCallbackQuery({ text: `Seleccionaste: ${selected}` });
@@ -5228,22 +4648,6 @@ ${status.extraDirs.length > 0 ? `• *Directorios extra:* \`${status.extraDirs.j
   async function recibirAdjunto(ctx) {
     const adjunto = adjuntoDelMensaje(ctx.message);
     if (!adjunto) return { ok: false, mensaje: 'No encontré un archivo en ese mensaje.' };
-
-    // FEAT-091 §6.4 — En un nodo, el servidor baja el archivo con su token
-    // (y rechaza más de 20 MB antes de bajarlo).
-    if (bajarArchivo) {
-      let bajado;
-      try {
-        bajado = await bajarArchivo(adjunto.fileId);
-      } catch (err) {
-        console.error(`[adjuntos] descarga por el servidor fallida: ${redactSecrets(err.message)}`);
-        return { ok: false, mensaje: err.codigo === 413 ? explicarMotivo('grande') : 'No pude descargar el archivo de Telegram.' };
-      }
-      const nombreRemoto = adjunto.clase === 'foto' ? `foto${path.extname(bajado.filePath || '') || '.jpg'}` : adjunto.nombreOriginal;
-      const guardadoRemoto = guardarAdjunto({ nombreOriginal: nombreRemoto, contenido: bajado.buffer });
-      if (!guardadoRemoto.ok) return { ok: false, mensaje: explicarMotivo(guardadoRemoto.motivo, nombreRemoto, dirAdjuntos()) };
-      return { ok: true, ruta: guardadoRemoto.ruta };
-    }
 
     let archivo;
     try {
@@ -5596,11 +5000,11 @@ function ajustesWeb() {
 
 /**
  * FEAT-201 F3 — Solo los chats de Telegram (clave `<bot>:<chat>` de BE-051), para `GET /api/v2/telegram/chats`: sin
- * los web (la terminal, la consola) ni el del nodo. `bot` es el nombre del bot, o su id si no se encuentra. El chatId
+ * los web (la terminal, la consola). `bot` es el nombre del bot, o su id si no se encuentra. El chatId
  * no sale de acá. `sesionesWeb()` (la consola) no cambia.
  */
 export function chatsTelegram() {
-  const nombres = new Map(leerBots(process.env, { rol: rolDaemon }).bots.map((b) => [b.botId, b.nombre]));
+  const nombres = new Map(leerBots(process.env).bots.map((b) => [b.botId, b.nombre]));
   const chats = [];
   for (const [clave, c] of Object.entries(loadState().chats || {})) {
     const m = /^(\d+):-?\d+$/.exec(clave);
@@ -5612,7 +5016,7 @@ export function chatsTelegram() {
 
 export function sesionesWeb({ homeDir = os.homedir() } = {}) {
   // FEAT-091 — De qué bot es cada chat, por el prefijo `<bot>:` de BE-051.
-  const nombres = new Map(leerBots(process.env, { rol: rolDaemon }).bots.map((b) => [b.botId, b.nombre]));
+  const nombres = new Map(leerBots(process.env).bots.map((b) => [b.botId, b.nombre]));
   const canalDe = (clave) => {
     if (esChatWeb(clave)) return 'web';
     const bot = clave.split(':')[0];
@@ -5717,7 +5121,7 @@ function textoLinkTelefono(t, { encabezado = '📱 Consola web para el teléfono
  */
 export async function avisarConsolaTelefono({ env = process.env } = {}) {
   try {
-    if (!tailnetWeb || rolDaemon === 'nodo' || String(env.BRIDGE_WEB_TAILSCALE_AVISO || '').trim() === '0') return false;
+    if (!tailnetWeb || String(env.BRIDGE_WEB_TAILSCALE_AVISO || '').trim() === '0') return false;
     const dueno = chatDelDueno();
     const principal = botPrincipal();
     if (!dueno || !principal) return false;
@@ -5770,9 +5174,7 @@ export function arrancarWeb({
   logFile = path.join(__dirname, 'daemon.log'),
   tokenFile = null,
   wsl = esWsl(),
-  puertoPorDefecto = puertoWebPorDefecto({ wsl }),
-  red = null,
-  nombreLocal = 'local'
+  puertoPorDefecto = puertoWebPorDefecto({ wsl })
 } = {}) {
   motivoWeb = null;
   tailnetWeb = null;
@@ -5802,14 +5204,13 @@ export function arrancarWeb({
   }
 
   const armado = armarNucleo({ logFile });
-  return servirWeb({ armado, host, puerto, respaldo, tokenFile, red: typeof red === 'function' ? red(armado) : red, nombreLocal, rendimientoActivo: String(env.BRIDGE_PERF || '').trim() === '1', tailnet: tailnet.config, tailnetConfigurado: Boolean(tailnet.config || tailnet.motivo) });
+  return servirWeb({ armado, host, puerto, respaldo, tokenFile, rendimientoActivo: String(env.BRIDGE_PERF || '').trim() === '1', tailnet: tailnet.config, tailnetConfigurado: Boolean(tailnet.config || tailnet.motivo) });
 }
 
 /**
  * FEAT-089 §6.1 — El núcleo de la consola sin HTTP: canal y todo lo que
  * leen las rutas, más el cableado del canal (respuestas de la cola y cambios de
- * tareas y programaciones). Un nodo lo arma sin servir web y reenvía los
- * eventos del canal al servidor. `cerrar()` deshace el cableado.
+ * tareas y programaciones). `cerrar()` deshace el cableado.
  */
 export function armarNucleo({ logFile = path.join(__dirname, 'daemon.log') } = {}) {
   const canal = crearCanalWeb();
@@ -5832,14 +5233,10 @@ export function armarNucleo({ logFile = path.join(__dirname, 'daemon.log') } = {
       perfilDeVozDeAlma, vozFragmentos, escucharFragmento, cancelarImagenes, alGuardarImagenes
     },
     // FEAT-081 — `profunda`: el buscador del panel. FEAT-171 — `archivo`: busca ahí.
-    // FEAT-090 §3.6 — En un nodo, lo único que escribe de un alma (el diario de
-    // un descarte) va al servidor; si falla, se registra y el descarte sigue.
     almas: {
       recuerdos: almasRecuerdos, rutas: almasRutas, hilos: almasHilos, hiloLocal: almasHiloLocal, profunda: almasProfunda, archivo: almasArchivo,
       cuarentena: almasCuarentena,
-      diario: rolDaemon === 'nodo'
-        ? { ...almasDiario, anotar: (clave, entrada) => { clienteRed?.almas('anotarDiario', [clave, entrada]).catch((err) => console.error(`[red] Diario de ${clave} en el servidor: ${redactSecrets(err.message)}`)); } }
-        : almasDiario
+      diario: almasDiario
     },
     workspaces: () => getKnownWorkspaces(),
     ultimoWorkspace: getUltimoWorkspaceCast,
@@ -5976,7 +5373,7 @@ export function imagenesV2() {
 }
 
 const TALLER_ABIERTO = Object.freeze({ ok: false, codigo: 'ocupado', motivo: 'El taller está abierto: cerralo primero.' });
-function tallerAbierto() { try { return rolDaemon !== 'nodo' && Boolean(tallerInst) && tallerInst.abiertas() > 0; } catch { return false; } }
+function tallerAbierto() { try { return Boolean(tallerInst) && tallerInst.abiertas() > 0; } catch { return false; } }
 
 /** FEAT-213 §1 — Lo que la API v2 usa del proceso de ComfyUI. `alCambiar`: publica `comfyui.estado` en el acto. */
 export function comfyuiV2({ alCambiar = () => {} } = {}) {
@@ -6013,19 +5410,19 @@ export function comfyuiV2({ alCambiar = () => {} } = {}) {
  * FEAT-201 F0 S2 — Lo que dice `GET /api/v2/`. Las capacidades son las de la API v2 que ya existe en este
  * arranque: lo que todavía no tiene rutas va en false, así el cliente no lo ofrece.
  */
-export function capacidadesV2({ eventLoop = false, secretos = false, leerConfig = leerConfigImagenes, rol = rolDaemon, plataforma = process.platform } = {}) {
+export function capacidadesV2({ eventLoop = false, secretos = false, leerConfig = leerConfigImagenes, plataforma = process.platform } = {}) {
   return {
     ok: true, version: VERSION_LAGRANGE, contrato: '2.0', arranque: INSTANCIA_PROCESO,
     // FEAT-201 F3 — daemonLog y telegramChats: GET /api/v2/daemon/log y /telegram/chats.
     capacidades: { voz: true, fotos: true, claudeRemoto: true, secretos, salud: { eventLoop }, motores: [], daemonLog: true, telegramChats: true, vozFragmentos: true, imagenes: imagenesDisponibles(leerConfig),
-      // FEAT-213 — La galería y el proceso de ComfyUI son de este daemon; un nodo no tiene almas propias.
-      galeria: rol !== 'nodo', versiones: rol !== 'nodo', comfyuiProceso: rol !== 'nodo' && plataforma === 'win32',
+      // FEAT-213 — La galería y el proceso de ComfyUI.
+      galeria: true, versiones: true, comfyuiProceso: plataforma === 'win32',
       // FEAT-223 — «Abrir la ubicación»: el daemon abre el explorador de Windows (POST /imagenes/<alma>/<tarea>/<n>:mostrar).
-      mostrarImagen: rol !== 'nodo' && plataforma === 'win32',
+      mostrarImagen: plataforma === 'win32',
       // FEAT-214 — El taller. FEAT-219 — Su biblioteca: plantillas y workflows de ComfyUI, exportar e importar.
-      taller: rol !== 'nodo', tallerBiblioteca: rol !== 'nodo',
+      taller: true, tallerBiblioteca: true,
       // FEAT-237 D7 — La cuarentena de un alma en su panel (sección y aprobar o descartar).
-      cuarentenaAlma: rol !== 'nodo' },
+      cuarentenaAlma: true },
     limites: { borrador: 8192, texto: registroTareas.TOPE_TEXTO, fotoBytes: TOPE_ARCHIVO_BYTES }
   };
 }
@@ -6056,10 +5453,9 @@ export function arrancarApiV2({
 
 /**
  * FEAT-089 §6.1 — El HTTP de la consola sobre un núcleo ya armado. Al cerrar,
- * deshace el cableado del núcleo. `red` (solo en `rol = servidor`) monta
- * `/nodo/*` y la consola por nodo.
+ * deshace el cableado del núcleo.
  */
-export function servirWeb({ armado, host, puerto, respaldo = 0, tokenFile = null, red = null, nombreLocal = 'local', rendimientoActivo = false, tailnet = null, tailnetConfigurado = Boolean(tailnet), consola = true, archivoV2 = null }) {
+export function servirWeb({ armado, host, puerto, respaldo = 0, tokenFile = null, rendimientoActivo = false, tailnet = null, tailnetConfigurado = Boolean(tailnet), consola = true, archivoV2 = null }) {
   const token = crypto.randomBytes(24).toString('hex');
   // FEAT-201 F0 S2 — La credencial v2 (api-v2.json) va siempre; la consola solo con BRIDGE_WEB=1.
   const tokenV2 = nuevoTokenV2();
@@ -6081,7 +5477,7 @@ export function servirWeb({ armado, host, puerto, respaldo = 0, tokenFile = null
   publicarTaller = (tema, tipo, datos) => almacenV2.publicar(tema, tipo, datos);
   publicarMemoria = (clave) => almacenV2.publicar(`sujeto:${clave}`, 'memoria.cambio', { sujeto: clave });
   let avisarComfy = () => {};
-  const comfyV2 = rolDaemon === 'nodo' ? null : comfyuiV2({ alCambiar: () => avisarComfy() });
+  const comfyV2 = comfyuiV2({ alCambiar: () => avisarComfy() });
   // FEAT-201 F0 S5 — La tabla de idempotencia, junto a api-v2.json. Sus extras (tid, idCliente, reintentoDe) viajan
   // en los eventos y en las lecturas de turnos.
   const dirV2 = path.dirname(archivoV2 || tokenFile || resolveDataFile('web-token.json', __dirname));
@@ -6099,7 +5495,7 @@ export function servirWeb({ armado, host, puerto, respaldo = 0, tokenFile = null
   });
   // FEAT-201 F0 S4 — Un recolector propio de v2, encendido sin importar BRIDGE_PERF: se reanuda con el primer
   // suscriptor a `salud` y se pausa sin suscriptores. El de /api/rendimiento (v1) no cambia.
-  const recolectorV2 = crearRecolectorRendimiento({ enabled: true, instanciaId: INSTANCIA_PROCESO, desde: ARRANQUE_PROCESO, rol: rolDaemon, version: VERSION_LAGRANGE });
+  const recolectorV2 = crearRecolectorRendimiento({ enabled: true, instanciaId: INSTANCIA_PROCESO, desde: ARRANQUE_PROCESO, rol: 'solo', version: VERSION_LAGRANGE });
   // FEAT-201 F0.8 (S6) — El intermediario de secretos: encendido salvo LAGRANGE_SECRETOS_INTERMEDIARIO=0. Este proceso
   // es el daemon: nunca se pide a sí mismo. La lista blanca sale del .env (las keys de motor no están en el entorno).
   secretosKeepass.configurarComoDaemon();
@@ -6127,9 +5523,9 @@ export function servirWeb({ armado, host, puerto, respaldo = 0, tokenFile = null
       // FEAT-201 F2 — El log de Claude remoto (y el del 502) pasa también por los valores resueltos.
       redactar: redactarV2,
       // FEAT-210 §5 — Las imágenes de un turno, por la cola del proceso. FEAT-213 — La galería y el proceso de ComfyUI.
-      imagenes: imagenesV2(), comfy: comfyV2, conGaleria: rolDaemon !== 'nodo', taller: rolDaemon === 'nodo' ? null : () => tallerImagenes(),
-      // FEAT-223 — «Abrir la ubicación»: solo en Windows y fuera de un nodo, como la capacidad `mostrarImagen`.
-      mostrar: rolDaemon !== 'nodo' && process.platform === 'win32' ? (ruta) => mostrarEnCarpeta(ruta) : null, log: (l) => console.log(l)
+      imagenes: imagenesV2(), comfy: comfyV2, conGaleria: true, taller: () => tallerImagenes(),
+      // FEAT-223 — «Abrir la ubicación»: solo en Windows, como la capacidad `mostrarImagen`.
+      mostrar: process.platform === 'win32' ? (ruta) => mostrarEnCarpeta(ruta) : null, log: (l) => console.log(l)
     })
   ];
   const capacidadesConSalud = () => {
@@ -6146,9 +5542,9 @@ export function servirWeb({ armado, host, puerto, respaldo = 0, tokenFile = null
   // BE-192 — La herramienta y `orquestacion_modo` se retiraron: fijo en `pedir` hasta que se vaya la consola (S5).
   const tokenOrquestador = crypto.randomBytes(24).toString('hex');
   const modoOrquestacion = () => 'pedir';
-  const opciones = { nucleo: armado.nucleo, token, red, nombreLocal, v2, consola, rendimiento: {
+  const opciones = { nucleo: armado.nucleo, token, v2, consola, rendimiento: {
     enabled: rendimientoActivo, instanciaId: INSTANCIA_PROCESO, desde: ARRANQUE_PROCESO,
-    rol: rolDaemon, version: VERSION_LAGRANGE
+    rol: 'solo', version: VERSION_LAGRANGE
   }, orquestador: { token: tokenOrquestador, modo: modoOrquestacion,
     // F3 — Solo se guarda el buzón de una sesión que este daemon tiene registrada.
     tieneSesion: (sesion) => Boolean(mensajesDeOrquestacion?.tieneSesion(sesion)) } };
@@ -6240,414 +5636,27 @@ export function servirWeb({ armado, host, puerto, respaldo = 0, tokenFile = null
 }
 
 /**
- * FEAT-089 §5.2 — Lo que un nodo puede pedirle al Telegram del servidor: cinco
- * operaciones acotadas, al chat que resuelve el servidor. Un nodo nunca elige
- * chat. FEAT-091 §7 — Salen por el bot vinculado a ese nodo si hay uno
- * (`botParaSalida`), y el prefijo `[nodo]` va solo cuando salen por el general.
+ * Qué arranca el daemon, sin hacer nada. `main()` lo ejecuta.
  *
- * FEAT-091 §6.4 — Más la API acotada (`api`, `apiArchivo`, `descargar`) con la
- * que un nodo atiende los updates de su bot: pocos métodos, solo su bot o el
- * general, solo hacia los usuarios de ese bot, solo edita lo suyo, y sus
- * botones llevan su prefijo `@<alias>:`.
- *
- * `api` y `chat` se inyectan en los tests (fijan el bot general); `lista`,
- * `apiDeBot`, `origenes` y `bajar` también.
- */
-const METODOS_API_NODO = new Set(['sendMessage', 'editMessageText', 'editMessageReplyMarkup', 'answerCallbackQuery', 'sendChatAction']);
-const METODOS_API_ARCHIVO = { sendVoice: 'voice', sendAudio: 'audio' };
-const METODOS_QUE_EDITAN = new Set(['editMessageText', 'editMessageReplyMarkup']);
-const TOPE_CALLBACK_DATA = 64;
-
-/** §6.4 — Antepone `@<alias>:` a cada botón de un nodo. Uno que ya empieza con `@` o que no entra se rechaza. */
-export function prefijarBotones(markup, alias) {
-  if (!markup || !Array.isArray(markup.inline_keyboard)) return { markup };
-  const filas = [];
-  for (const fila of markup.inline_keyboard) {
-    const nueva = [];
-    for (const boton of Array.isArray(fila) ? fila : []) {
-      if (typeof boton?.callback_data !== 'string') { nueva.push(boton); continue; }
-      if (boton.callback_data.startsWith('@')) return { error: 'Un nodo no puede mandar un botón que empiece con @.' };
-      const data = `@${alias}:${boton.callback_data}`;
-      if (Buffer.byteLength(data, 'utf8') > TOPE_CALLBACK_DATA) return { error: `callback_data demasiado largo para un nodo (${Buffer.byteLength(boton.callback_data, 'utf8')} bytes; el tope es ${TOPE_CALLBACK_DATA - alias.length - 2}).` };
-      nueva.push({ ...boton, callback_data: data });
-    }
-    filas.push(nueva);
-  }
-  return { markup: { ...markup, inline_keyboard: filas } };
-}
-
-/**
- * FEAT-092 §4.3, §5.2 — En el servidor: la lista de sesiones de cada nodo y el
- * ruteo de un mensaje hacia el nodo de destino (o a una sesión de acá). El
- * permiso lo aplica el destino (`registro.recibir`, §6.1); el `de` ya lo validó
- * `/nodo/mensajes` contra la conexión.
- */
-export function mensajesParaNodos({ registro, red = () => servidorRed, nombreLocal = 'local' } = {}) {
-  const porNodo = new Map();
-  const texto = (v, tope) => (typeof v === 'string' ? v.slice(0, tope) : null);
-  // Lo que manda un nodo se muestra en la consola y a otros agentes: solo campos conocidos, con tope.
-  const limpiar = (x) => {
-    if (!x || typeof x !== 'object' || !FORMA_NOMBRE_SESION.test(String(x.nombre))) return null;
-    return {
-      nombre: x.nombre,
-      host: texto(x.host, 64),
-      proyecto: texto(x.proyecto, 128),
-      desde: texto(x.desde, 40),
-      entrega: x.entrega === 'hooks' ? 'hooks' : 'manual',
-      silenciada: x.silenciada === true
-    };
-  };
-
-  async function rutear(sobre, origenId = null) {
-    const [nodoDestino] = String(sobre?.para || '').split('/', 2);
-    if (nodoDestino === nombreLocal) return registro.recibir(sobre);
-    const r = red();
-    const n = r?.nodoPorNombre(nodoDestino);
-    if (!n) return { ok: false, codigo: 404, error: `No hay un nodo ${nodoDestino} en la red.` };
-    if (n.id === origenId) return { ok: false, codigo: 400, error: 'Un mensaje de un nodo a sí mismo no pasa por el servidor.' };
-    if (!r.conectado(n.id)) return { ok: false, codigo: 503, error: `${nodoDestino} está desconectado.` };
-    // El RPC resuelve con lo que devolvió `registro.recibir` del destino, o con el error del flujo.
-    const res = await r.rpc(n.id, 'mensaje-agente', [sobre]);
-    if (!res || typeof res !== 'object' || typeof res.ok !== 'boolean') return { ok: false, codigo: 502, error: 'Respuesta inválida del nodo.' };
-    return res.ok ? res : { ok: false, codigo: res.codigo || 502, error: res.error || `${nodoDestino} no respondió.` };
-  }
-
-  return {
-    sesiones(id, lista) {
-      porNodo.set(id, lista.slice(0, 100).map(limpiar).filter(Boolean));
-      return { sesiones: porNodo.get(id).length };
-    },
-    olvidar(id) { porNodo.delete(id); },
-    /** Las de acá y las de los nodos conectados, con el nombre del nodo que sabe el servidor. */
-    agentes() {
-      const r = red();
-      const remotas = [];
-      for (const [id, lista] of porNodo) {
-        const nombre = r?.conectado(id) ? r.nombreDe(id) : null;
-        if (nombre) for (const s of lista) remotas.push({ ...s, nodo: nombre });
-      }
-      return [...registro.lista(), ...remotas];
-    },
-    enviar: (origenId, sobre) => rutear(sobre, origenId),
-    rutear
-  };
-}
-
-/**
- * BE-060 — El pie de una nota de voz, con el formato de la que manda `say`
- * (`emitNarration` en mcp-server/index.js): el texto, el perfil y el idioma.
- */
-export function pieDeNotaDeVoz({ texto = '', perfil = null, idioma = null } = {}) {
-  const lengua = idioma === 'en' ? 'Inglés' : 'Español';
-  return `🎙️ "${texto}"\n(Voz: ${perfil || 'por defecto'} • ${lengua})`;
-}
-
-/**
- * FEAT-092 §8 — La voz del servidor para un nodo sin Voicebox: sintetiza el
- * texto final (ya pulido y en persona en el nodo) y lo manda como cualquier nota
- * de voz de un nodo. Una a la vez, con tope de 5 en espera; responde cuando la
- * nota salió.
- */
-export function vozParaNodos({ telegram, sintetizar = (o) => ejecutores.sintetizar(o), tope = 5, log = (l) => console.log(l), perfilDeAlma = perfilDeVozDeAlma } = {}) {
-  const cola = [];
-  let ocupado = false;
-
-  async function narrar({ nodo, nombre, texto, voz: vozDelNodo = null, modo = 'inmediato', idioma = null, reaccionable = null }) {
-    // FEAT-204 — La voz de un alma la resuelve el servidor (`reaccionable.alma` es su clave); la del nodo es su nombre.
-    const voz = reaccionable && reaccionable.alma ? perfilDeAlma(reaccionable.alma, { nombre: vozDelNodo }) : vozDelNodo;
-    // BE-059 — Sin voz, el servidor elige la suya para ese idioma.
-    const r = await sintetizar({ texto, voz, modo, idioma, vozPorDefecto: true });
-    if (!r?.ok) return { ok: false, codigo: CODIGO_POR_MOTIVO_DE_VOZ[r?.motivo] || 503, error: `El servidor tampoco pudo sintetizar: ${mensajeDeVoz(r)}` };
-    try {
-      const buffer = await fs.promises.readFile(r.wavPath);
-      await telegram.voz({ nodo, nombre, buffer, pie: pieDeNotaDeVoz(r), reaccionable });
-      log(`[red] Voz del servidor para ${nombre}${reaccionable ? ` (alma ${reaccionable.alma})` : ''}.`);
-      return { ok: true, perfil: r.perfil || null, idioma: r.idioma || null, proveedor: r.proveedor || null };
-    } finally {
-      fs.promises.unlink(r.wavPath).catch(() => {});
-    }
-  }
-
-  async function siguiente() {
-    if (ocupado) return;
-    const t = cola.shift();
-    if (!t) return;
-    ocupado = true;
-    try {
-      t.resolve(await narrar(t.pedido));
-    } catch (err) {
-      t.resolve({ ok: false, codigo: err.codigo || 502, error: redactSecrets(err.message) });
-    } finally {
-      ocupado = false;
-      siguiente();
-    }
-  }
-
-  return function vozNarrar(pedido) {
-    if (cola.length >= tope) return Promise.resolve({ ok: false, codigo: 429, error: `Ya hay ${tope} narraciones esperando la voz del servidor.` });
-    return new Promise((resolve) => { cola.push({ pedido, resolve }); siguiente(); });
-  };
-}
-
-export function telegramParaNodos({
-  api = null,
-  chat = null,
-  lista = () => listaDeBots(),
-  apiDeBot = (botId) => bots.get(String(botId))?.bot.api ?? null,
-  tokenDeBot = (botId) => bots.get(String(botId))?.bot.token ?? null,
-  origenes = () => origenesRed,
-  bajar = (url) => fetch(url)
-} = {}) {
-  /** El bot por el que sale lo de un nodo, su chat y si lleva prefijo. FEAT-090: con alma, el de esa alma. */
-  const salida = (nombre, alma = null) => {
-    if (api || chat) {
-      const a = (api || (() => apiDeBot(botPrincipal())))();
-      const c = (chat || chatDelDueno)();
-      if (!a || !c) throw Object.assign(new Error('El servidor no tiene el bot general o ALLOWED_USER_IDS.'), { codigo: 503 });
-      return { a, c, prefijar: true, botId: botPrincipal() };
-    }
-    const b = botParaSalida(lista(), { nodo: nombre, ...(alma ? { alma } : {}) });
-    const a = b ? apiDeBot(b.botId) : null;
-    const c = b ? (b.general ? chatDelDueno() : chatPorDefecto(b)) : null;
-    if (!a || !c) throw Object.assign(new Error('El servidor no tiene el bot general o ALLOWED_USER_IDS.'), { codigo: 503 });
-    return { a, c, prefijar: Boolean(b.general), botId: b.botId };
-  };
-  const prefijo = (nombre, sI) => (sI ? `<b>[${escapeHtml(nombre)}]</b> ` : '');
-  const pieHtml = (nombre, sI, texto, limite = 1024) => {
-    const cuerpo = `${prefijo(nombre, sI)}${escapeHtml(String(texto || ''))}`;
-    return cuerpo.length <= limite ? cuerpo : `${cuerpo.slice(0, limite - 1)}…`;
-  };
-
-  /** §6.4 — Bot pedido por un nodo: el suyo (vínculo `nodo:<nombre>`) o el general. */
-  const botDelNodo = (botId, nombre) => {
-    const b = lista().find((x) => x.botId === String(botId));
-    if (!b) return null;
-    if (b.general) return b;
-    return b.vinculo?.tipo === 'nodo' && b.vinculo.ref === nombre ? b : null;
-  };
-  const rechazo = (codigo, description) => ({ ok: false, error_code: codigo, description });
-  const errorDeTelegram = (err) => rechazo(Number(err?.error_code) || 502, String(err?.description || err?.message || 'Error de Telegram.'));
-
-  /** Controles comunes de `api` y `apiArchivo`. Devuelve `{ b, payload }` o `{ error }`. */
-  function controlar({ nodo, nombre, alias, bot, metodo, payload }) {
-    const b = botDelNodo(bot, nombre);
-    if (!b) return { error: rechazo(403, 'Ese bot no es de este nodo.') };
-    if (payload.chat_id !== undefined && !(b.usuarios || new Set()).has(String(payload.chat_id))) {
-      return { error: rechazo(403, 'Ese chat no es de un usuario de este bot.') };
-    }
-    if (METODOS_QUE_EDITAN.has(metodo)) {
-      const dueno = origenes()?.de(b.botId, payload.chat_id, payload.message_id);
-      if (dueno !== nodo) return { error: rechazo(403, 'Un nodo solo edita los mensajes que mandó.') };
-    }
-    let nuevo = payload;
-    if (payload.reply_markup) {
-      const r = prefijarBotones(payload.reply_markup, alias);
-      if (r.error) return { error: rechazo(400, r.error) };
-      nuevo = { ...payload, reply_markup: r.markup };
-    }
-    return { b, payload: nuevo };
-  }
-
-  function anotarOrigen(b, payload, resultado, nodo) {
-    if (resultado?.message_id !== undefined) origenes()?.anotar(b.botId, payload.chat_id, resultado.message_id, nodo);
-  }
-
-  /**
-   * FEAT-090 §3.5 — Un reaccionable de un nodo: el alma tiene que existir en
-   * el servidor, y se registra con el bot por el que salió (BE-051) para que
-   * la reacción la atienda el servidor.
-   */
-  const almaDeReaccionable = (reaccionable) => {
-    if (!reaccionable?.alma) return null;
-    if (!almasRutas.listarClaves().includes(reaccionable.alma)) throw Object.assign(new Error(`El servidor no tiene el alma ${reaccionable.alma}.`), { codigo: 400 });
-    return reaccionable.alma;
-  };
-  const registrar = (enviado, reaccionable, modalidad, botId, c) => {
-    if (!reaccionable?.alma || enviado?.message_id === undefined) return;
-    try { registrarReaccionable(enviado.message_id, { alma: reaccionable.alma, superficie: 'telegram', modalidad, extracto: reaccionable.extracto }, { bot: String(botId), chat: enviado.chat?.id ?? c }); } catch {}
-  };
-
-  return {
-    async mensaje({ nombre, texto, html = false, reaccionable = null }) {
-      const alma = almaDeReaccionable(reaccionable);
-      const { a, c, prefijar, botId } = salida(nombre, alma);
-      const trozos = splitMessage(texto);
-      let ultimo = null;
-      for (let i = 0; i < trozos.length; i++) {
-        const cuerpo = `${i === 0 ? prefijo(nombre, prefijar) : ''}${html ? trozos[i] : markdownToTelegramHtml(trozos[i])}`;
-        try {
-          ultimo = await a.sendMessage(c, cuerpo, { parse_mode: 'HTML' });
-        } catch {
-          ultimo = await a.sendMessage(c, `${i === 0 && prefijar ? `[${nombre}] ` : ''}${trozos[i]}`);
-        }
-      }
-      registrar(ultimo, reaccionable, 'texto', botId, c);
-      return { ok: true };
-    },
-
-    async voz({ nombre, buffer, pie, reaccionable = null }) {
-      const alma = almaDeReaccionable(reaccionable);
-      const { a, c, prefijar, botId } = salida(nombre, alma);
-      const opciones = { caption: pieHtml(nombre, prefijar, pie), parse_mode: 'HTML' };
-      let enviado;
-      try {
-        enviado = await a.sendVoice(c, new InputFile(buffer, 'nota.wav'), opciones);
-      } catch {
-        enviado = await a.sendAudio(c, new InputFile(buffer, 'nota.wav'), { ...opciones, title: `Nota de ${nombre}` });
-      }
-      registrar(enviado, reaccionable, 'voz', botId, c);
-      return { ok: true };
-    },
-
-    async archivo({ nombre, buffer, pie, archivo }) {
-      const { a, c, prefijar } = salida(nombre);
-      // §5.1 — El nombre llega de un encabezado del nodo: solo el último tramo, escapado.
-      const nombreArchivo = path.basename(String(archivo || '').replace(/\\/g, '/')) || 'archivo';
-      const html = `${prefijo(nombre, prefijar)}${markdownToTelegramHtml(String(pie || ''))}`;
-      let caption = html;
-      if (html.length > 1024) {
-        await this.mensaje({ nombre, texto: String(pie || '') });
-        caption = `${prefijo(nombre, prefijar)}📎 ${escapeHtml(nombreArchivo)}`;
-      }
-      await a.sendDocument(c, new InputFile(buffer, nombreArchivo), { caption, parse_mode: 'HTML' });
-      return { ok: true };
-    },
-
-    async preguntar({ nodo, nombre, askId, pregunta, opciones, timeoutSeconds }) {
-      const { a, c, prefijar, botId } = salida(nombre);
-      // El askId lo elige el nodo: uno que ya existe sería pisar la pregunta de otro.
-      if (getPendingAsk(askId)) throw Object.assign(new Error('Ese askId ya existe.'), { codigo: 409 });
-      const texto = `❓ *Consulta de Decisión (Human-in-the-loop)*\n\n${pregunta}\n\n_Elige una opción desde tu móvil para autorizar o continuar:_`;
-      const enviado = await a.sendMessage(c, `${prefijo(nombre, prefijar)}${markdownToTelegramHtml(texto)}`, {
-        parse_mode: 'HTML',
-        reply_markup: { inline_keyboard: [opciones.map((label, i) => ({ text: label, callback_data: `ask:${askId}:${i}` }))] }
-      });
-      // FEAT-091 §7.4 — Con el bot por el que salió: el callback y quitar-botones lo encuentran.
-      registerPendingAsk(askId, { question: pregunta, options: opciones, chatId: c, messageId: enviado.message_id, timeoutSeconds, botId, nodo });
-      return { messageId: enviado.message_id };
-    },
-
-    async quitarBotones({ nodo, askId }) {
-      const p = getPendingAsk(askId);
-      if (!p || p.nodo !== nodo) return { ok: false };
-      const a = api ? api() : apiDeBot(p.botId || botPrincipal());
-      try { await a?.editMessageReplyMarkup(p.chatId, p.messageId, { reply_markup: { inline_keyboard: [] } }); } catch {}
-      expirePendingAsk(askId);
-      return { ok: true };
-    },
-
-    async api({ nodo, nombre, alias, bot, metodo, payload }) {
-      if (!METODOS_API_NODO.has(metodo)) return rechazo(403, `Método no permitido para un nodo: ${metodo}.`);
-      const r = controlar({ nodo, nombre, alias, bot, metodo, payload });
-      if (r.error) return r.error;
-      const a = apiDeBot(r.b.botId);
-      if (!a) return rechazo(503, 'Ese bot no está en el servidor.');
-      try {
-        const resultado = await a.raw[metodo](r.payload);
-        if (metodo === 'sendMessage') anotarOrigen(r.b, r.payload, resultado, nodo);
-        return { ok: true, result: resultado };
-      } catch (err) {
-        return errorDeTelegram(err);
-      }
-    },
-
-    async apiArchivo({ nodo, nombre, alias, bot, metodo, campo, payload, buffer, filename }) {
-      if (METODOS_API_ARCHIVO[metodo] === undefined || METODOS_API_ARCHIVO[metodo] !== campo) return rechazo(403, `Método no permitido para un nodo: ${metodo}.`);
-      const r = controlar({ nodo, nombre, alias, bot, metodo, payload });
-      if (r.error) return r.error;
-      const a = apiDeBot(r.b.botId);
-      if (!a) return rechazo(503, 'Ese bot no está en el servidor.');
-      try {
-        const nombreArchivo = path.basename(String(filename || '').replace(/\\/g, '/')) || 'archivo';
-        const resultado = await a.raw[metodo]({ ...r.payload, [campo]: new InputFile(buffer, nombreArchivo) });
-        anotarOrigen(r.b, r.payload, resultado, nodo);
-        return { ok: true, result: resultado };
-      } catch (err) {
-        return errorDeTelegram(err);
-      }
-    },
-
-    /** §6.4 — `getFile` y la descarga con el token del servidor; más de 20 MB se rechaza antes de bajar. */
-    async descargar({ nombre, bot, fileId }) {
-      const b = botDelNodo(bot, nombre);
-      if (!b) return { codigo: 403, ok: false, error: 'Ese bot no es de este nodo.' };
-      const a = apiDeBot(b.botId);
-      const token = tokenDeBot(b.botId);
-      if (!a || !token) return { codigo: 503, ok: false, error: 'Ese bot no está en el servidor.' };
-      let archivo;
-      try { archivo = await a.getFile(fileId); } catch (err) { return { codigo: 502, ok: false, error: redactSecrets(err.message) }; }
-      const tamano = Number(archivo.file_size);
-      if (Number.isFinite(tamano) && tamano > TOPE_ARCHIVO_BYTES) return { codigo: 413, ok: false, error: 'El archivo pasa de 20 MB.' };
-      if (!archivo.file_path) return { codigo: 502, ok: false, error: 'Telegram no dio una ruta de descarga.' };
-      const res = await bajar(`https://api.telegram.org/file/bot${token}/${archivo.file_path}`);
-      if (!res.ok) return { codigo: 502, ok: false, error: `Descarga HTTP ${res.status}` };
-      return { buffer: Buffer.from(await res.arrayBuffer()), filePath: archivo.file_path };
-    }
-  };
-}
-
-/**
- * BE-053 — Qué arranca el daemon según su rol, sin hacer nada. `main()` lo
- * ejecuta. En `nodo` no hay Telegram ni consola (llegan por el servidor con
- * FEAT-089), así que nada mantiene vivo al proceso: todos los temporizadores
- * son `unref`, y hace falta un latido propio (`mantenerVivo`).
- *
- * @returns {{ rol: string|null, fatal: string|null, avisos: string[], polling: boolean, token: string|null, web: boolean, mantenerVivo: boolean }}
+ * @returns {{ fatal: string|null, avisos: string[], polling: boolean, token: string|null, web: boolean }}
  */
 // BE-097: el fatal de credenciales (main lo reconoce para mostrar dónde buscar el .env).
 const FALTA_TOKEN = 'Falta la variable TELEGRAM_BOT_TOKEN.';
 
 export function planDeArranque(env = process.env) {
-  const { rol, error } = leerRol(env);
-  const plan = { rol, fatal: null, avisos: [], polling: false, token: null, web: false, mantenerVivo: false, red: null, nombre: null };
+  const plan = { fatal: null, avisos: [], polling: false, token: null, web: false };
+  const { error, aviso } = leerRol(env);
   if (error) return { ...plan, fatal: error };
-  const quiereWeb = String(env.BRIDGE_WEB || '').trim() === '1';
-
-  // FEAT-089 §2.1 — El nombre legible del nodo (o del servidor, que es el
-  // nodo `local`). Viaja como prefijo a Telegram: tiene que ser válido.
-  const nombreCrudo = String(env.BRIDGE_NOMBRE_NODO || '').trim();
-  if (nombreCrudo && !nombreValido(nombreCrudo)) {
-    return { ...plan, fatal: `BRIDGE_NOMBRE_NODO=${nombreCrudo} no es un nombre válido (a-z, 0-9 y guiones, hasta 32, empezando por letra o número).` };
-  }
-  plan.nombre = nombreCrudo || nombrePorDefecto({ wsl: esWsl() });
-
-  if (rol === 'nodo') {
-    if (String(env.TELEGRAM_BOT_TOKEN || '').trim()) {
-      plan.avisos.push('En rol nodo el token se ignora: cada token se lee en un solo lugar (ADR-001 §3.4), y los bots los corre el servidor.');
-    }
-    if (quiereWeb) plan.avisos.push('BRIDGE_WEB=1 se ignora: los nodos no sirven consola.');
-    // SEC-022 §3 — Qué le deja hacer este nodo a su servidor. Un valor
-    // inválido nunca sube el nivel: queda en lectura, y se avisa.
-    return { ...plan, mantenerVivo: true, red: 'nodo', permite: leerPermite(env, plan) };
-  }
-
+  if (aviso) plan.avisos.push(aviso);
+  const deNodos = Object.keys(env).filter((k) => /^BRIDGE_(NODO_PERMITE|NOMBRE_NODO|NODOS_)/.test(k) && String(env[k] || '').trim()).sort();
+  if (deNodos.length) plan.avisos.push(`${deNodos.join(', ')}: se ignora${deNodos.length > 1 ? 'n' : ''}, era${deNodos.length > 1 ? 'n' : ''} de la red de nodos, retirada en 4.0.0.`);
   const token = String(env.TELEGRAM_BOT_TOKEN || '').trim();
   if (!token) return { ...plan, fatal: FALTA_TOKEN };
-  // FEAT-089 §2.1 — Los nodos entran por el servidor HTTP de la consola.
-  if (rol === 'servidor' && !quiereWeb) {
-    return { ...plan, fatal: 'rol servidor exige BRIDGE_WEB=1: los nodos entran por el mismo servidor que la consola.' };
-  }
   if (parseAllowedUserIds(env.ALLOWED_USER_IDS || '').size === 0) {
     plan.avisos.push('No se configuró ALLOWED_USER_IDS en .env. Todas las peticiones serán bloqueadas por seguridad.');
   }
-  // FEAT-092 §6.1 — El servidor también es destino de mensajes de sus nodos, con la misma regla.
-  const permite = rol === 'servidor' ? leerPermite(env, plan) : null;
-  return { ...plan, polling: true, token, web: quiereWeb, red: rol === 'servidor' ? 'servidor' : null, ...(permite ? { permite } : {}) };
+  return { ...plan, polling: true, token, web: String(env.BRIDGE_WEB || '').trim() === '1' };
 }
-
-/**
- * SEC-022 §3 — Qué le deja hacer este daemon a los de afuera. Un valor inválido
- * nunca sube el nivel: queda en lectura, y se avisa.
- */
-function leerPermite(env, plan) {
-  const permiteCrudo = String(env.BRIDGE_NODO_PERMITE || '').trim().toLowerCase();
-  if (['lectura', 'operar', 'ejecutar'].includes(permiteCrudo)) return permiteCrudo;
-  if (permiteCrudo) plan.avisos.push(`BRIDGE_NODO_PERMITE=${permiteCrudo} no es válido (lectura, operar o ejecutar): queda en lectura.`);
-  return 'lectura';
-}
-
-/** BE-053 — El latido de un nodo: lo retiene aunque no esté emparejado (con servidor, el flujo también). */
-const LATIDO_NODO_MS = 60_000;
 
 async function main() {
   // `process.loadEnvFile` existe desde Node 20.12 / 21.7. En una versión anterior
@@ -6656,6 +5665,13 @@ async function main() {
   if (typeof process.loadEnvFile !== 'function') {
     console.error(`[FATAL] Node ${process.versions.node} es demasiado antiguo: se requiere Node >= 20.12.`);
     console.error('El bridge carga el .env con process.loadEnvFile, disponible desde 20.12 / 21.7.');
+    process.exit(1);
+  }
+
+  // BE-192 — Antes de pedirle nada a KeePassXC: un BRIDGE_ROL retirado no arranca igual.
+  const rolInvalido = leerRol(process.env).error;
+  if (rolInvalido) {
+    console.error(`[FATAL] ${rolInvalido}`);
     process.exit(1);
   }
 
@@ -6670,135 +5686,45 @@ async function main() {
     // BE-097 — La búsqueda del .env solo ayuda si falta el token (el único fatal de
     // credenciales; sin ALLOWED_USER_IDS es un aviso y arranca en Modo Bloqueo). Con un
     // .env cargado, dice cuál se usó; "créalo desde .env.example" solo si no hay ninguno.
-    if ((plan.rol === 'solo' || plan.rol === 'servidor') && plan.fatal === FALTA_TOKEN) {
+    if (plan.fatal === FALTA_TOKEN) {
       console.error(describeEnvSearch(envSearch.searched, { cargado: envSearch.loaded }));
       if (!envSearch.loaded) console.error('Parte de telegram-bridge/.env.example para crearlo.');
     }
     process.exit(1);
   }
   for (const aviso of plan.avisos) console.warn(`[ADVERTENCIA] ${aviso}`);
-  const esNodo = plan.rol === 'nodo';
-  // Nada de este proceso tiene que ver el token de un nodo: lo corre el servidor.
-  if (esNodo) delete process.env.TELEGRAM_BOT_TOKEN;
 
-  const allowedUserIds = esNodo ? new Set() : parseAllowedUserIds();
+  const allowedUserIds = parseAllowedUserIds();
 
-  acquireLock({ rol: plan.rol });
+  acquireLock();
 
-  if (esNodo) {
-    // Un `web-token.json` en un nodo es de un proceso anterior (un `solo` con
-    // consola): `bridge:web` mostraría un link muerto.
-    try { fs.unlinkSync(path.join(bridgeDataDirPath(), 'web-token.json')); } catch {}
-    // BE-152 — Lo mismo con la credencial del orquestador (FEAT-162, v1.34.0).
-    try { fs.unlinkSync(path.join(bridgeDataDirPath(), 'orquestador-token.json')); } catch {}
-  } else {
-    // BE-051 — Chats con clave de número (de antes de BE-051) pasan a
-    // `<bot principal>:<chat>`. Con el lock de instancia tomado: solo este
-    // proceso escribe chats.
-    try {
-      const n = migrarChats();
-      if (n > 0) console.log(`[state] ${n} chat(s) migrados a la clave por bot.`);
-    } catch (err) {
-      console.error(`[state] No se pudieron migrar los chats: ${redactSecrets(err.message)}`);
-    }
+  // BE-051 — Chats con clave de número (de antes de BE-051) pasan a
+  // `<bot principal>:<chat>`. Con el lock de instancia tomado: solo este
+  // proceso escribe chats.
+  try {
+    const n = migrarChats();
+    if (n > 0) console.log(`[state] ${n} chat(s) migrados a la clave por bot.`);
+  } catch (err) {
+    console.error(`[state] No se pudieron migrar los chats: ${redactSecrets(err.message)}`);
   }
 
-  // FEAT-092 — Sesiones de Claude Code y sus mensajes, por el endpoint local
-  // (en todos los roles). Si el daemon se reinició, las sesiones vivas se
-  // recuperan de sus `.mcp`.
+  // FEAT-092 — Sesiones de Claude Code y sus mensajes, por el endpoint local. Si el daemon se reinició, las sesiones
+  // vivas se recuperan de sus `.mcp`.
   const dirDatos = bridgeDataDirPath();
-  rolDaemon = plan.rol;
-
-  // FEAT-089 — Un nodo arma el núcleo de la consola sin servir HTTP y se
-  // conecta a su servidor, que le pide lecturas y le recibe los eventos y lo
-  // que el conector manda a Telegram.
   let enlaceLocal = null;
-  let estadoRed = {};
-  let registroMensajes = null;
-  // FEAT-092 §4.3 — En un nodo, su lista de sesiones va al servidor al
-  // conectarse y con cada cambio (agrupados).
-  let timerSesiones = null;
-  const subirSesiones = () => {
-    clearTimeout(timerSesiones);
-    timerSesiones = setTimeout(() => {
-      if (clienteRed?.conectado() && registroMensajes) clienteRed.sesiones(registroMensajes.lista()).catch(() => {});
-    }, 300);
-    timerSesiones.unref?.();
-  };
-  if (esNodo) {
-    const armado = armarNucleo();
-    clienteRed = crearClienteNodo({
-      dataDir: dirDatos,
-      nucleo: armado.nucleo,
-      canal: armado.canal,
-      chatId: CHAT_WEB_LOCAL,
-      permitidos: new Set([...metodosPermitidos()].filter((m) => !METODOS_DE_ALMAS.includes(m) && !METODOS_DE_METAS.includes(m))),
-      excluidos: new Set([...METODOS_DE_ALMAS, ...METODOS_DE_METAS]),
-      metodosExtra: metodosDeAlmaEnNodo,
-      permite: plan.permite,
-      version: (() => { try { return requireCjs('../package.json').version; } catch { return null; } })(),
-      // FEAT-091 §6.2 — Los updates de un bot vinculado a este nodo.
-      onTelegramUpdate: (datos) => atenderUpdateRemoto(datos),
-      // FEAT-092 §5.2 — Un mensaje de un agente de otro nodo.
-      onMensaje: (sobre) => (registroMensajes ? registroMensajes.recibir(sobre) : { ok: false, codigo: 503, error: 'El registro de sesiones no arrancó.' }),
-      onAskRespondido: (m) => {
-        const r = resolvePendingAsk(m.askId, m.respuesta, m.por ?? null);
-        console.log(`[red] Ask ${m.askId} ${r ? 'respondido desde el servidor' : 'ya cerrado: se ignora la respuesta'}.`);
-      },
-      onEstado: (campos) => {
-        estadoRed = { ...estadoRed, ...campos };
-        enlaceLocal?.actualizar(estadoRed);
-        // FEAT-090 §3.4 — Al conectarse, sube los pendientes de consolidación.
-        if (campos.conectado) setTimeout(() => subirPendientes().catch(() => {}), 1000).unref?.();
-        if (campos.conectado) subirSesiones();
-      },
-      log: (linea) => console.log(linea)
-    });
-    process.on('exit', () => { try { clienteRed?.detener(); armado.cerrar(); } catch {} });
-  }
-
-  // FEAT-092 §5.2 — Entre nodos: el nodo manda por su cliente; el servidor rutea él mismo.
-  let mensajesRed = null;
-  registroMensajes = crearRegistroMensajes({
-    dataDir: dirDatos,
-    nodo: esNodo ? () => clienteRed?.nombre() || plan.nombre : plan.red === 'servidor' ? plan.nombre : 'local',
-    remoto: esNodo
-      ? { enviar: (sobre) => clienteRed.mensajeAgente(sobre), agentes: () => clienteRed.agentes() }
-      : plan.red === 'servidor'
-        ? { enviar: (sobre) => (mensajesRed ? mensajesRed.rutear(sobre) : { ok: false, codigo: 503, error: 'La red de nodos no arrancó.' }), agentes: async () => (mensajesRed ? mensajesRed.agentes() : []) }
-        : null,
-    permite: () => plan.permite || 'lectura',
-    alCambiar: esNodo ? subirSesiones : () => {},
-    log: (linea) => console.log(linea)
-  });
-  agentesEnRed = () => (mensajesRed ? mensajesRed.agentes() : registroMensajes.lista());
+  const registroMensajes = crearRegistroMensajes({ dataDir: dirDatos, log: (linea) => console.log(linea) });
+  agentesEnRed = () => registroMensajes.lista();
   mensajesDeOrquestacion = registroMensajes;
   const recuperadas = registroMensajes.reconstruir();
   arrancarEnlaceLocal({
-    registro: registroMensajes, dataDir: dirDatos, rol: plan.rol, telegram: clienteRed,
-    // FEAT-121 — `GET /red` del enlace: lo lee el mod de Claude Code (panel de nodos y avisos).
-    red: () => resumirRed({
-      nombre: plan.nombre, rol: plan.rol, version: VERSION_LAGRANGE, desde: ARRANQUE_PROCESO,
-      nodos: servidorRed ? servidorRed.listaNodos() : [], estadoNodo: estadoRed, carriles: estadoDeCarriles()
-    }),
+    registro: registroMensajes, dataDir: dirDatos,
+    // FEAT-121 — `GET /red` del enlace: lo lee el panel del mod de Claude Code.
+    red: () => resumirRed({ version: VERSION_LAGRANGE, desde: ARRANQUE_PROCESO, carriles: estadoDeCarriles() }),
     log: (linea) => console.error(linea)
   }).then((r) => {
     enlaceLocal = r;
-    if (r && Object.keys(estadoRed).length) r.actualizar(estadoRed);
     if (r) console.log(`🔗 Mensajes entre sesiones en ${r.url}${recuperadas ? ` (${recuperadas} sesión(es) recuperada(s))` : ''}`);
   });
-  if (clienteRed) {
-    // FEAT-090 §4 — `bridge:nodo -- migrar-almas` le habla a este daemon por su endpoint local.
-    clienteRed.migrarAlmas = (opciones) => migrarAlmasDeNodo(opciones);
-    clienteRed.iniciar();
-    // FEAT-090 §3.4 — Y cada 10 minutos.
-    setInterval(() => subirPendientes().catch(() => {}), 10 * 60_000).unref?.();
-    // §4 — Mientras no se migren, las almas locales de un nodo quedan sin usar.
-    try {
-      const locales = almasRutas.listarClaves();
-      if (locales.length) console.warn(`[red] Hay ${locales.length} alma(s) locales en este nodo (${locales.join(', ')}): viven en el servidor. Migralas con npm run bridge:nodo -- migrar-almas.`);
-    } catch {}
-  }
   process.on('exit', () => { try { enlaceLocal?.servidor.close(); } catch {} });
   setInterval(() => registroMensajes.barrer(), 60_000).unref?.();
   const limpiarBuzones = () => {
@@ -6814,37 +5740,32 @@ async function main() {
   } catch (err) {
     console.error(`[tareas] No se pudo revisar el registro: ${redactSecrets(err.message)}`);
   }
-  // FEAT-212 §1.1 — Lo de 2.18 de la sección `imagenes` pasa a los perfiles (un nodo no tiene esa config).
-  if (rolDaemon !== 'nodo') {
-    try {
-      const m = requireCjs('../mcp-server/lib/ajustes.js').migrarImagenes();
-      if (m.cambio) console.log(`[imagenes] La configuración de imágenes de 2.18 pasó a los perfiles.${m.avisos.length ? ` ${sinRutas(m.avisos.join('; '))}` : ''}`);
-      else if (m.error) console.warn(`[imagenes] La configuración de 2.18 no se pudo pasar al archivo (${m.error}); se usa traducida en memoria.`);
-    } catch (err) {
-      console.error(`[imagenes] No se pudo migrar la configuración: ${sinRutas(redactSecrets(err.message))}`);
-    }
+  // FEAT-212 §1.1 — Lo de 2.18 de la sección `imagenes` pasa a los perfiles.
+  try {
+    const m = requireCjs('../mcp-server/lib/ajustes.js').migrarImagenes();
+    if (m.cambio) console.log(`[imagenes] La configuración de imágenes de 2.18 pasó a los perfiles.${m.avisos.length ? ` ${sinRutas(m.avisos.join('; '))}` : ''}`);
+    else if (m.error) console.warn(`[imagenes] La configuración de 2.18 no se pudo pasar al archivo (${m.error}); se usa traducida en memoria.`);
+  } catch (err) {
+    console.error(`[imagenes] No se pudo migrar la configuración: ${sinRutas(redactSecrets(err.message))}`);
   }
   // FEAT-240 — Un freno de la web por agy que no se pudo escribir en la config converge al arrancar (R2 F2, R3 F3).
-  if (rolDaemon !== 'nodo') {
-    try {
-      const r = requireCjs('../mcp-server/almas/web-agy.js').revisarFrenada();
-      if (r.frenada) console.warn('[almas] La búsqueda web por agy sigue frenada por un aviso de Google; todavía no se pudo escribir en la configuración.');
-    } catch (err) {
-      console.error(`[almas] No se pudo revisar el freno de la web por agy: ${sinRutas(redactSecrets(err.message))}`);
-    }
+  try {
+    const r = requireCjs('../mcp-server/almas/web-agy.js').revisarFrenada();
+    if (r.frenada) console.warn('[almas] La búsqueda web por agy sigue frenada por un aviso de Google; todavía no se pudo escribir en la configuración.');
+  } catch (err) {
+    console.error(`[almas] No se pudo revisar el freno de la web por agy: ${sinRutas(redactSecrets(err.message))}`);
   }
   // FEAT-210 §4 — Las imágenes que quedaron haciéndose (también de tareas cerradas) no van a terminar; los `.tmp/` de
   // las almas se vacían y se arma el mapa `sha256` de las imágenes propias.
   try {
     const n = registroTareas.barrerImagenesAlArrancar(imgCodigos().mensajeDe('interrumpida'));
     if (n > 0) console.log(`[imagenes] ${n} imagen(es) de la corrida anterior quedaron interrumpidas.`);
-    // §3.6 de FEAT-090: un nodo no lee el directorio de las almas.
-    colaImagenes().alArrancar(rolDaemon === 'nodo' ? [] : almasRutas.listarClaves());
+    colaImagenes().alArrancar(almasRutas.listarClaves());
     // FEAT-214 — El taller retoma sus sesiones (y protege sus bases) desde el arranque.
-    if (rolDaemon !== 'nodo') { try { tallerImagenes(); } catch (err) { console.error(`[taller] no arrancó: ${redactSecrets(err.message)}`); } }
+    try { tallerImagenes(); } catch (err) { console.error(`[taller] no arrancó: ${redactSecrets(err.message)}`); }
     // FEAT-213 — Un ComfyUI nuestro que quedó sin guardián (se cortó, o se actualizó el plugin) vuelve a tener uno.
-    if (rolDaemon !== 'nodo') procesoComfy().adoptar().catch(() => {});
-    if (rolDaemon !== 'nodo') calentarVision();
+    procesoComfy().adoptar().catch(() => {});
+    calentarVision();
   } catch (err) {
     console.error(`[imagenes] No se pudo revisar al arrancar: ${redactSecrets(err.message)}`);
   }
@@ -6884,14 +5805,9 @@ async function main() {
   // por qué se trunca en lugar de renombrar.
   startLogRotation(path.join(__dirname, 'daemon.log'));
 
-  // BE-053 — Sin polling ni consola, el único temporizador que no es `unref`:
-  // retiene al nodo aunque no esté emparejado o su servidor no responda.
-  const latido = plan.mantenerVivo ? setInterval(() => {}, LATIDO_NODO_MS) : null;
-  const soltar = () => { if (latido) clearInterval(latido); releaseLock(); };
-
   process.on('exit', releaseLock);
-  process.on('SIGINT', () => { soltar(); process.exit(0); });
-  process.on('SIGTERM', () => { soltar(); process.exit(0); });
+  process.on('SIGINT', () => { releaseLock(); process.exit(0); });
+  process.on('SIGTERM', () => { releaseLock(); process.exit(0); });
   process.on('uncaughtException', (err) => {
     console.error('[UNCAUGHT EXCEPTION]', redactSecrets(err?.stack || String(err)));
     releaseLock();
@@ -6904,11 +5820,11 @@ async function main() {
     console.error('[UNHANDLED REJECTION]', redactSecrets(reason?.stack || reason?.message || String(reason)));
   });
 
-  const bot = plan.polling ? createBot({ token: plan.token, allowedUserIds }) : null;
+  const bot = createBot({ token: plan.token, allowedUserIds });
 
   // FEAT-091 — Los bots extra del `.env`. Uno mal configurado queda afuera con
-  // su motivo; el general y los demás siguen. En un nodo no hay ninguno.
-  const { bots: configurados, errores: erroresBots } = leerBots(process.env, { rol: plan.rol });
+  // su motivo; el general y los demás siguen.
+  const { bots: configurados, errores: erroresBots } = leerBots(process.env);
   const extras = configurados.filter((b) => !b.general);
   for (const b of extras) {
     createBot({ token: b.token, allowedUserIds: b.usuarios, vinculo: b.vinculo, nombre: b.nombre });
@@ -6920,51 +5836,13 @@ async function main() {
     arrancarApiV2().then((r) => { if (r) console.log(`🔌 API v2 en ${r.url} (credencial en ${r.archivoV2})`); });
   }
   if (plan.web) {
-    // FEAT-089 — En rol servidor, la consola monta `/nodo/*` y la vista por nodo.
-    const red = plan.red === 'servidor'
-      ? (armado) => {
-        // FEAT-091 §6.4 — De qué nodo es cada mensaje que mandan sus bots.
-        origenesRed = crearOrigenes({ dataDir: dirDatos });
-        // FEAT-090 §6.4 — La réplica del tablero de cada nodo.
-        replicasRed = crearReplicas({ dataDir: dirDatos });
-        process.on('exit', () => { try { replicasRed?.guardarYa(); } catch {} });
-        process.on('exit', () => { try { origenesRed?.guardarYa(); } catch {} });
-        const telegramNodos = telegramParaNodos();
-        mensajesRed = mensajesParaNodos({ registro: registroMensajes, nombreLocal: plan.nombre });
-        servidorRed = crearServidorNodos({
-          dataDir: dirDatos,
-          canal: armado.canal,
-          chatId: CHAT_WEB_LOCAL,
-          telegram: telegramNodos,
-          almas: almasParaNodos(),
-          // FEAT-092 §5.2 y §8 — Mensajes entre agentes y la voz para los nodos.
-          mensajes: mensajesRed,
-          vozNarrar: vozParaNodos({ telegram: telegramNodos }),
-          alDesconectar: (id) => mensajesRed.olvidar(id),
-          alEvento: (id, evento) => replicasRed?.aplicar(id, evento),
-          alConectar: (id) => { rearmarReplica(id).catch(() => {}); },
-          alResincronizar: (id) => { rearmarReplica(id).catch(() => {}); },
-          log: (linea) => console.log(linea)
-        });
-        return { servidorNodos: servidorRed, nucleoRemoto: (id) => crearNucleoRemoto(servidorRed.rpc, id), nombreLocal: plan.nombre, vistaRed: (tipo) => vistaRed(tipo),
-          // BE-064 — "Escuchar" una tarea de un nodo sin voz, con la del servidor.
-          escucharPrestado: escucharPrestado({ rpc: servidorRed.rpc }) };
-      }
-      : null;
-    arrancarWeb({ red, nombreLocal: plan.nombre }).then((r) => {
+    arrancarWeb().then((r) => {
       web = r;
       if (r) console.log(`🌐 Consola web en ${r.url} (link de acceso: npm run bridge:web, o /web en Telegram)`);
       // FEAT-170 — El teléfono: el link por Telegram al arrancar.
       if (r && tailnetWeb) {
         console.log(`📱 Consola del teléfono en ${tailnetWeb.url} → 127.0.0.1:${tailnetWeb.puerto} (tailscale serve)`);
         avisarConsolaTelefono().catch(() => {});
-      }
-      if (!r && plan.red === 'servidor') console.error('[red] Sin consola no hay dónde recibir nodos: revisá el puerto y reiniciá.');
-      // SEC-022 §5.1 — Nodos de otras máquinas, por una segunda dirección solo para /nodo/*.
-      if (r && servidorRed) {
-        arrancarListenerNodos({ servidorNodos: servidorRed, log: (linea) => console.log(linea) }).then((l) => {
-          if (l) process.on('exit', () => { try { l.servidor.close(); } catch {} });
-        });
       }
     });
   }
@@ -6973,16 +5851,10 @@ async function main() {
   console.log('------------------------------------------------------------');
   console.log('🤖 Antigravity Telegram Bridge');
   console.log(`• PID: ${process.pid}`);
-  if (esNodo) {
-    console.log(`• Rol: nodo "${plan.nombre}" — sin Telegram ni consola propios: los recibe su servidor (npm run bridge:nodo -- estado)`);
-    console.log(`• Acciones remotas permitidas: ${plan.permite}${plan.permite === 'lectura' ? ' (BRIDGE_NODO_PERMITE=operar|ejecutar para más)' : ''}`);
-  } else {
-    if (plan.red === 'servidor') console.log(`• Rol: servidor "${plan.nombre}" — acepta nodos en la consola (npm run bridge:nodo -- invitar)`);
-    console.log(`• Usuarios autorizados: ${Array.from(allowedUserIds).join(', ') || 'NINGUNO (Modo Bloqueo)'}`);
-  }
+  console.log(`• Usuarios autorizados: ${Array.from(allowedUserIds).join(', ') || 'NINGUNO (Modo Bloqueo)'}`);
   for (const b of configurados) console.log(`• Bot ${describirBot(b)}`);
   for (const e of erroresBots) console.warn(`  ⚠️  ${e}`);
-  if (!esNodo) console.log('• Chats admitidos: solo privados (grupos y canales se descartan)');
+  console.log('• Chats admitidos: solo privados (grupos y canales se descartan)');
   // Se informa la ruta porque es lo que comparten el bot y notify.js: si ambos
   // no coinciden aquí, el human-in-the-loop no puede resolverse y el síntoma
   // —un ask que nunca se desbloquea— no apunta a su causa.
@@ -7014,10 +5886,8 @@ async function main() {
     releaseLock();
     process.exit(1);
   }
-  if (!esNodo) console.log('• Conexión: Long Polling saliente (Compatible con CGNAT)');
+  console.log('• Conexión: Long Polling saliente (Compatible con CGNAT)');
   console.log('------------------------------------------------------------');
-  if (!bot) return;
-
   // El fallo de arranque SÍ es fatal y debe llevar su propio catch: la red de
   // seguridad `unhandledRejection` está pensada para errores en caliente, y sin
   // esto un token inválido dejaría el proceso vivo pero sordo, sin decir nada.
@@ -7051,7 +5921,6 @@ function escribirArranque(ruta, datos) {
  * nunca con un valor.
  */
 async function resolverSecretosDeArranque() {
-  const enNodo = leerRol(process.env).rol === 'nodo';
   // D7 — Mientras espera, `arranque.json` (sin valores): el lock todavía no está tomado y
   // sin esto `bridge-status` no vería nada. Se borra al resolver o al salir.
   const archivoArranque = path.join(bridgeDataDirPath(), 'arranque.json');
@@ -7065,8 +5934,6 @@ async function resolverSecretosDeArranque() {
   let r;
   try {
     r = await secretosKeepass.resolverArranqueEsperando(process.env, {
-      // En un nodo los tokens de Telegram se borran sin usarse: no se le piden a KeePassXC.
-      omitir: (nombre) => enNodo && /^TELEGRAM_/i.test(nombre),
       alEsperar: ({ motivo }) => {
         console.warn(`[keepassxc] Esperando KeePassXC: ${motivo}.`);
         try {
@@ -7090,13 +5957,11 @@ async function resolverSecretosDeArranque() {
 
 /**
  * FEAT-198 — Un diálogo de KeePassXC no suena ni roba el foco (E0): si un pedido de
- * key tarda, se avisa por Telegram. Uno por entrada por minuto. En un nodo no: no
- * tiene Telegram propio.
+ * key tarda, se avisa por Telegram. Uno por entrada por minuto.
  */
 const avisosKeepass = new Map();
 /** FEAT-201 F0.8 — Un pedido al intermediario con la base bloqueada y sin copia en caché (el intermediario ya limita a uno por hora). */
 function avisarSecretoBloqueado(entrada) {
-  if (rolDaemon === 'nodo') return;
   const bot = botParaSalida(listaDeBots(), { alma: null });
   const chat = bot ? chatPorDefecto(bot) : null;
   if (!bot || !chat) return;
@@ -7106,7 +5971,6 @@ function avisarSecretoBloqueado(entrada) {
 }
 
 function avisarEsperaKeepass({ entrada }) {
-  if (rolDaemon === 'nodo') return;
   const ahora = Date.now();
   if (ahora - (avisosKeepass.get(entrada) || 0) < 60_000) return;
   avisosKeepass.set(entrada, ahora);

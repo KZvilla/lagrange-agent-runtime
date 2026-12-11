@@ -14,7 +14,7 @@ import { createRequire } from 'node:module';
 import { registerPendingAsk, getPendingAsk, expirePendingAsk, registrarReaccionable, botIdDeToken } from './state.js';
 import { splitMessage, markdownToTelegramHtml, escapeHtml } from './formatter.js';
 import { assertPathAllowed, PolicyViolationError, redactSecrets } from './policy.js';
-import { loadBridgeEnv, describeEnvSearch, estadoDaemon, leerRol, bridgeDataDirPath } from './paths.js';
+import { loadBridgeEnv, describeEnvSearch, estadoDaemon } from './paths.js';
 import { leerBots, botParaSalida, chatPorDefecto } from './bots.js';
 
 // Límite propio del caption de Telegram, muy por debajo de los 4096 del texto.
@@ -56,8 +56,7 @@ const __dirname = path.dirname(__filename);
 // BE-097 — Entero: cuál se cargó también importa para el diagnóstico.
 const envBusqueda = loadBridgeEnv(__dirname);
 const diagnosticoEnv = () => describeEnvSearch(envBusqueda.searched, { cargado: envBusqueda.loaded });
-const faltaToken = () => errorSinCredenciales('Falta TELEGRAM_BOT_TOKEN en el entorno.')
-  || new Error(`Falta TELEGRAM_BOT_TOKEN en el entorno.\n\n${diagnosticoEnv()}`);
+const faltaToken = () => new Error(`Falta TELEGRAM_BOT_TOKEN en el entorno.\n\n${diagnosticoEnv()}`);
 
 // FEAT-198 — Puede ser una referencia `keepassxc:<entrada>`: se resuelve al enviar
 // (`resolverToken`), no al importar. Este módulo también lo carga el MCP.
@@ -104,17 +103,6 @@ const rawAllowedIds = process.env.ALLOWED_USER_IDS || '';
 const ALLOWED_USER_IDS = rawAllowedIds.split(',').map(s => s.trim()).filter(Boolean);
 
 /**
- * BE-053 — En un nodo faltan token y usuarios a propósito: mandar a configurar
- * un `.env` sería el consejo equivocado. Hasta FEAT-089 no hay otro camino.
- */
-export function errorSinCredenciales(base, env = process.env) {
-  if (leerRol(env).rol === 'nodo') {
-    return new Error(`${base}\n\nEste entorno es un nodo (BRIDGE_ROL=nodo): Telegram llega por el servidor (FEAT-089).`);
-  }
-  return null;
-}
-
-/**
  * Obtiene el Chat ID por defecto (el primer ID autorizado)
  */
 export function getDefaultChatId(targetChatId = null) {
@@ -134,57 +122,12 @@ export function getDefaultChatId(targetChatId = null) {
   }
   if (ALLOWED_USER_IDS.length > 0) return ALLOWED_USER_IDS[0];
 
-  const enNodo = errorSinCredenciales('No hay usuarios configurados en ALLOWED_USER_IDS ni se especificó un targetChatId.');
-  if (enNodo) throw enNodo;
   // Enumerar donde se busco el .env convierte este fallo -el sintoma tipico de
   // un plugin recien actualizado- en algo que se puede arreglar sin adivinar.
   throw new Error(
     'No hay usuarios configurados en ALLOWED_USER_IDS ni se especificó un targetChatId.\n\n' +
     diagnosticoEnv()
   );
-}
-
-// ==============================================================================
-// FEAT-089 §5.1 — En un nodo, Telegram va por el servidor
-// ==============================================================================
-
-/**
- * El endpoint local de un nodo, si este directorio de datos es de uno con el
- * daemon vivo. Sin `enlace.json`, con otro rol o con el daemon muerto, `null`:
- * se trabaja como siempre.
- */
-export function enlaceDeNodo(dataDir = bridgeDataDirPath()) {
-  try {
-    const e = JSON.parse(fs.readFileSync(path.join(dataDir, 'enlace.json'), 'utf8'));
-    if (e?.rol !== 'nodo' || typeof e.url !== 'string' || typeof e.token !== 'string' || !Number.isInteger(e.pid)) return null;
-    try { process.kill(e.pid, 0); } catch (err) { if (err.code !== 'EPERM') return null; }
-    return e;
-  } catch {
-    return null;
-  }
-}
-
-async function pedirAlNodo(enlace, ruta, cuerpo, encabezados = {}) {
-  const binario = Buffer.isBuffer(cuerpo);
-  let res;
-  try {
-    res = await fetch(new URL(ruta, enlace.url), {
-      method: 'POST',
-      headers: { 'x-lagrange-token': enlace.token, 'content-type': binario ? 'application/octet-stream' : 'application/json', ...encabezados },
-      body: binario ? cuerpo : JSON.stringify(cuerpo)
-    });
-  } catch (err) {
-    throw new Error(`No se pudo hablar con el daemon del nodo (${enlace.url}): ${err.message}`);
-  }
-  let datos = null;
-  try { datos = await res.json(); } catch {}
-  if (!res.ok || !datos?.ok) throw new Error(datos?.error || `El daemon del nodo respondió ${res.status}.`);
-  return datos;
-}
-
-/** FEAT-090 §3.5 — Un reaccionable que vale la pena mandar: alma y extracto. */
-function reaccionableValido(r) {
-  return Boolean(r && typeof r.alma === 'string' && r.alma.trim() && typeof r.extracto === 'string' && r.extracto.trim());
 }
 
 /**
@@ -375,24 +318,6 @@ export async function sendTelegramNotification(options = {}) {
   }
   formattedText += message;
 
-  // FEAT-089 §5.1 — En un nodo no se toca la API de Telegram: el servidor
-  // decide el chat. El adjunto se sanea acá, donde está el archivo.
-  const enlace = enlaceDeNodo();
-  if (enlace) {
-    if (targetChatId) console.error('[notify] En un nodo el chat lo decide el servidor: se ignora targetChatId.');
-    if (filePath && fs.existsSync(filePath)) {
-      const nombre = path.basename(filePath);
-      const r = await pedirAlNodo(enlace, '/telegram/archivo', leerParaSubir(filePath, nombre), {
-        'x-lagrange-nombre': encodeURIComponent(nombre),
-        'x-lagrange-pie': encodeURIComponent(formattedText)
-      });
-      return { ...r, remoto: true };
-    }
-    // FEAT-090 §3.5 — Con el alma en el servidor, la nota es reaccionable también desde un nodo.
-    const r = await pedirAlNodo(enlace, '/telegram/mensaje', { texto: formattedText, ...(reaccionableValido(reaccionable) ? { reaccionable } : {}) });
-    return { ...r, remoto: true };
-  }
-
   // FEAT-091 — Lo de un alma sale por su bot, si tiene uno. Un adjunto va
   // siempre por el general: no es de ningún alma.
   const almaDeSalida = !filePath && reaccionable && typeof reaccionable.alma === 'string' ? reaccionable.alma.trim() : '';
@@ -488,18 +413,6 @@ export async function sendTelegramVoice(options = {}) {
     throw new Error(`No se encontró ningún archivo de audio en: ${resolvedPath}`);
   }
 
-  // FEAT-089 §5.1 — En un nodo la nota sale por el servidor. La política de
-  // rutas se aplica igual, acá, antes de leer.
-  const enlace = enlaceDeNodo();
-  if (enlace) {
-    assertPathAllowed(resolvedPath);
-    const encabezados = { 'x-lagrange-pie': encodeURIComponent(String(caption ?? '')) };
-    if (reaccionableValido(reaccionable)) encabezados['x-lagrange-reaccionable'] = encodeURIComponent(JSON.stringify(reaccionable));
-    const r = await pedirAlNodo(enlace, '/telegram/voz', fs.readFileSync(resolvedPath), encabezados);
-    if (selfResolvedGeneration) { try { fs.unlinkSync(resolvedPath); } catch {} }
-    return { ...r, remoto: true };
-  }
-
   // FEAT-091 — La voz de un alma sale por su bot, si tiene uno.
   const almaDeSalida = reaccionable && typeof reaccionable.alma === 'string' ? reaccionable.alma.trim() : '';
   const { token, botId, chatId } = await salidaResuelta(almaDeSalida, targetChatId);
@@ -582,20 +495,6 @@ export async function askTelegramQuestion(options = {}) {
   } = options;
 
   if (!question) throw new Error('Se requiere el parámetro "question".');
-
-  // FEAT-089 §5.3 — En un nodo la pregunta la manda el servidor, que resuelve
-  // el botón y le devuelve al nodo el TEXTO elegido; acá se espera como
-  // siempre, mirando el estado local.
-  const enlace = enlaceDeNodo();
-  if (enlace) {
-    const askId = nuevoAskId();
-    const r = await pedirAlNodo(enlace, '/telegram/preguntar', { askId, pregunta: question, opciones: choices, timeoutSeconds });
-    registerPendingAsk(askId, { question, options: choices, chatId: 'nodo:servidor', messageId: r.messageId, timeoutSeconds, botId: null });
-    console.error(`[notify] Esperando respuesta del usuario para consulta "${askId}" (${timeoutSeconds}s máx, por el servidor)...`);
-    return esperarRespuesta(askId, timeoutSeconds, () => {
-      pedirAlNodo(enlace, '/telegram/quitar-botones', { askId }).catch(() => {});
-    });
-  }
 
   // Antes de cualquier llamada a Telegram: sin daemon, la pregunta llegaría con
   // botones que nadie puede atender y el usuario los tocaría en vano. Aquí, y

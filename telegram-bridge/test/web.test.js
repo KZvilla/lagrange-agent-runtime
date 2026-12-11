@@ -695,11 +695,6 @@ console.log('✔ Test 92 [FEAT-052]: /web y el archivo de acceso');
     const aviso = llamadas.find((l) => l.method === 'sendMessage');
     assert(aviso && String(aviso.payload.chat_id) === String(USUARIO_OK) && /https:\/\/pc\.tail1\.ts\.net\/login\?c=/.test(aviso.payload.text), 'al dueño, con el link del teléfono');
     assert.strictEqual(aviso.payload.link_preview_options?.is_disabled, true, 'el aviso también sin vista previa');
-    botMod.usarRedParaTests({ rol: 'nodo' });
-    llamadas.length = 0;
-    assert.strictEqual(await botMod.avisarConsolaTelefono({ env: {} }), false, 'en un nodo no avisa');
-    assert.strictEqual(llamadas.length, 0);
-    botMod.usarRedParaTests({ rol: 'solo' });
 
     await new Promise((res) => web.servidor.close(res));
     web = null;

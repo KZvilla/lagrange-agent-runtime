@@ -131,8 +131,7 @@ async function agentes(env = process.env) {
 }
 
 /**
- * FEAT-121 — La red del daemon local (`GET /red` del enlace): este daemon, los
- * nodos que conoce y las colas. Sin enlace vivo, `sin-enlace` (el daemon no
+ * FEAT-121 — El daemon local (`GET /red` del enlace): su versión y sus colas. Sin enlace vivo, `sin-enlace` (el daemon no
  * corre, o no levantó el enlace); un error o el timeout tiran y la sección
  * queda en `null`. El daemon ya manda solo nombres, versiones y estados.
  */
@@ -211,8 +210,8 @@ async function red(env = process.env) {
     throw err;
   }
   const r = await res.json();
-  if (!r || !r.ok || !r.local || !Array.isArray(r.nodos) || !Array.isArray(r.carriles)) throw new Error('respuesta inválida');
-  return { estado: 'ok', local: r.local, servidor: r.servidor || null, nodos: r.nodos, carriles: r.carriles };
+  if (!r || !r.ok || !r.local || !Array.isArray(r.carriles)) throw new Error('respuesta inválida');
+  return { estado: 'ok', local: r.local, carriles: r.carriles };
 }
 
 function almas(env = process.env) {

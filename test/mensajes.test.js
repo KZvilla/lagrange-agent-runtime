@@ -36,7 +36,7 @@ function hook(modo, { dataDir, claudePid = null, sessionId = 'nada', env = {} } 
 
 async function main() {
   const { crearRegistro, slugNombre } = await import(pathToFileURL(path.join(RAIZ, 'telegram-bridge', 'mensajes.js')).href);
-  const { arrancarEnlaceLocal } = await import(pathToFileURL(path.join(RAIZ, 'telegram-bridge', 'red', 'enlace-local.js')).href);
+  const { arrancarEnlaceLocal } = await import(pathToFileURL(path.join(RAIZ, 'telegram-bridge', 'enlace-local.js')).href);
 
   await group('buzón: seq, retención y cursores', () => {
     const d = tmp('buzon-');
@@ -212,7 +212,8 @@ async function main() {
     check('dice cómo lo va a ver', /cuando lea su buzón/.test(r.como));
     check('`de` lo pone el daemon: una sesión no registrada no manda', reg.enviar({ de: 'sZ', para: 'bob', texto: 'x' }).codigo === 403);
     check('a una sesión inexistente, error ya', reg.enviar({ de: 'sA', para: 'nadie', texto: 'x' }).codigo === 404);
-    check('a otro nodo sin red (rol solo), error claro', (() => { const r = reg.enviar({ de: 'sA', para: 'casa-wsl/bob', texto: 'x' }); return r.codigo === 400 && /no está en una red de nodos/.test(r.error); })());
+    check('a otra máquina: se retiró en 4.0.0 (BE-192)', (() => { const r = reg.enviar({ de: 'sA', para: 'casa-wsl/bob', texto: 'x' }); return r.codigo === 400 && /se retiraron en 4\.0\.0/.test(r.error); })());
+    check('`local/<nombre>` sigue valiendo', reg.enviar({ de: 'sA', para: 'local/bob', texto: 'con prefijo' }).ok === true);
     check('a sí misma, no', reg.enviar({ de: 'sB', para: 'bob', texto: 'x' }).codigo === 400);
     check('vacío o de más de 8 KB, no', reg.enviar({ de: 'sA', para: 'bob', texto: '  ' }).codigo === 400 && reg.enviar({ de: 'sA', para: 'bob', texto: 'x'.repeat(8193) }).codigo === 413);
     reg.silenciar('sB', true);
@@ -222,13 +223,16 @@ async function main() {
     const resp = reg.enviar({ de: 'sB', respuestaA: enB[0].id, texto: 'respuesta' });
     const enA = buzones.leerMensajes(d, 'sA');
     check('una respuesta va a quien mandó el original, con cadena +1', resp.ok && enA[0].respuestaA === enB[0].id && enA[0].cadena === 1);
+    // BE-192 — Un mensaje de antes de 4.0.0 trae el nombre que tenía esta máquina: se contesta igual.
+    buzones.agregar(d, 'sB', sobre('viejo', { id: 'm_viejo', de: { nodo: 'mi-pc', sesion: 'sA', nombre: 'my-project' }, cadena: 0 }));
+    check('contestar uno con el nombre viejo de la máquina llega a esa sesión', reg.enviar({ de: 'sB', respuestaA: 'm_viejo', texto: 'sigo acá' }).ok === true);
     // La cadena 10 se rechaza.
     buzones.agregar(d, 'sB', sobre('largo', { id: 'm_largo', de: { nodo: 'local', sesion: 'sA', nombre: 'my-project' }, cadena: 9 }));
     check('cadena 10: freno', reg.enviar({ de: 'sB', respuestaA: 'm_largo', texto: 'y?' }).codigo === 429);
 
     let aceptados = 0;
     for (let i = 0; i < 31; i++) if (reg.enviar({ de: 'sB', para: 'my-project', texto: `r${i}` }).ok) aceptados++;
-    check('ritmo: el mensaje 31 de la hora se rechaza', aceptados === 29, `aceptados ${aceptados}`);
+    check('ritmo: el mensaje 31 de la hora se rechaza', aceptados === 28, `aceptados ${aceptados}`);
     t += 3600 * 1000 + 1;
     check('pasada la hora, vuelve a poder', reg.enviar({ de: 'sB', para: 'my-project', texto: 'otra' }).ok);
 

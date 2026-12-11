@@ -420,21 +420,6 @@ async function main() {
     check('olvidar algo archivado se rechaza, con su origen', entradasDiario().some((e) => e.tipo === 'rechazo' && e.motivo === 'en el cierre no se borra' && e.origen === 'voz' && e.id === 'tmabc123'));
   });
 
-  await group('D6b: un tramo que llega de un nodo conserva su número', () => {
-    limpiarDir();
-    const operaciones = require('../mcp-server/almas/operaciones.js');
-    const prev = process.env.LAGRANGE_ALMAS_DIR;
-    process.env.LAGRANGE_ALMAS_DIR = base;
-    try {
-      operaciones.recibirPendiente({ clave: 'alya', streamId: 'vs_nodo', tramo: 2, turnos: TURNOS });
-      operaciones.recibirPendiente({ clave: 'alya', streamId: 'vs_nodo', tramo: 3, turnos: TURNOS });
-    } finally {
-      if (prev === undefined) delete process.env.LAGRANGE_ALMAS_DIR; else process.env.LAGRANGE_ALMAS_DIR = prev;
-    }
-    const f = fs.readdirSync(DIR).sort();
-    check('dos archivos, sin pisarse', f.join(',') === 'vs_nodo-t002.json,vs_nodo-t003.json', f.join(','));
-  });
-
   // FEAT-178 — Este grupo lanza el agy real. En CI no hay agy: el workflow pone
   // LAGRANGE_SIN_AGY=1 y el grupo entero se saltea, porque los siete checks
   // miran el mismo proceso. Sin la variable, la falta de agy sigue fallando.

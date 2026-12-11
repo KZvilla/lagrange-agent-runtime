@@ -211,9 +211,6 @@ async function main() {
     check('no pide las keys de motores al arrancar', !pedidas.includes('deepseek') && !pedidas.includes('opencode-go')
       && env.DEEPSEEK_API_KEY === 'keepassxc:deepseek');
     check('no toca IDs ni variables ajenas', env.ALLOWED_USER_IDS === 'keepassxc:ids' && env.OTRA === 'keepassxc:otra');
-    const env2 = { ...AISLADO(), TELEGRAM_BOT_TOKEN: 'keepassxc:telegram', LAGRANGE_MEMORY_TOKEN: 'keepassxc:memoria' };
-    await secretos.resolverArranque(env2, { cliente, omitir: (n) => /^TELEGRAM_/.test(n) });
-    check('omitir: en un nodo, los tokens de Telegram quedan sin pedir', env2.TELEGRAM_BOT_TOKEN === 'keepassxc:telegram');
   });
 
   await group('resolverArranqueEsperando (D7)', async () => {
@@ -441,10 +438,8 @@ export function bridgeEnvCandidates(dir) { return dir === f().bridgeDir ? f().en
       // #355 — El resto de la sección Daemon no lo contradice.
       check('#355: el bot en ejecución es el PID que espera, no «no hay proceso vivo»',
         texto2.includes(`- Bot en ejecución: ⏳ el daemon (PID ${process.pid})`) && !texto2.includes('no hay proceso vivo'));
-      check('#355: el rol no dice «no hay daemon vivo»', texto2.includes('el daemon todavía espera KeePassXC') && !texto2.includes('no hay daemon vivo'));
       check('#355: la consola todavía no arrancó (no «ya no corre» ni «apagada»)',
         texto2.includes('Consola web: ⏳ todavía no arrancó') && !texto2.includes('ya no corre') && !texto2.includes('_apagada_'));
-      check('#355: sin arranque.json, «no hay daemon vivo» como antes', texto.includes('no hay daemon vivo'));
       fs.writeFileSync(path.join(data, 'arranque.json'), JSON.stringify({ estado: 'esperando-keepassxc', pid: 999999999, motivo: 'x' }));
       check('de un PID muerto se descarta', leerArranque(data) === null);
     } finally {

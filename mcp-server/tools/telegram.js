@@ -8,22 +8,10 @@
  * el servidor MCP ni el bridge. El `switch` de `handleToolCall` sigue siendo la
  * tabla de ruteo: agrupa los tres `case` y delega acá.
  *
- * Las dependencias entran por parámetro (`{ invoke, almas, almasCliente, fs }`)
+ * Las dependencias entran por parámetro (`{ invoke, almas, fs }`)
  * para inyectar dobles en los tests; en producción son las mismas instancias
  * que ya usa `index.js`.
  */
-
-/**
- * FEAT-089 §5 — En un nodo, `notify.js` entrega por el servidor: la nota queda
- * encolada si el servidor no está, y una reaccionable sale sin serlo (FEAT-090).
- */
-function notaDeEntregaRemota(resultado) {
-  if (!resultado || typeof resultado !== 'object') return null;
-  const partes = [];
-  if (resultado.encolado) partes.push('encolado en el nodo: llega cuando vuelva a conectarse con su servidor');
-  if (resultado.aviso) partes.push(resultado.aviso);
-  return partes.length ? partes.join(' · ') : null;
-}
 
 function error(texto) {
   return { isError: true, content: [{ type: 'text', text: texto }] };
@@ -41,14 +29,10 @@ async function notificar(args, { invoke }) {
     return error(`Failed to send Telegram notification: ${res.error}`);
   }
 
-  // FEAT-089 — En un nodo sale por el servidor, y sin conexión queda encolada.
-  const nota = notaDeEntregaRemota(res.result);
   return {
     content: [{
       type: 'text',
-      text: res.result?.encolado
-        ? `🕒 Notificación encolada en este nodo: llega a Telegram cuando vuelva a conectarse con su servidor.`
-        : `✅ Notification successfully delivered to your mobile Telegram app.${res.result?.remoto ? ' (vía el servidor de la red)' : ''}${nota && !res.result?.encolado ? ` — ${nota}` : ''}`
+      text: '✅ Notification successfully delivered to your mobile Telegram app.'
     }]
   };
 }
@@ -72,7 +56,7 @@ async function preguntar(args, { invoke }) {
   };
 }
 
-async function enviarVoz(args, { invoke, almas: almasDep, almasCliente, fs: fsDep }) {
+async function enviarVoz(args, { invoke, almas: almasDep, fs: fsDep }) {
   let reaccionable = null;
   if (args.reaccionable !== undefined) {
     const clave = typeof args.reaccionable?.alma === 'string' ? args.reaccionable.alma.trim() : '';
@@ -85,8 +69,7 @@ async function enviarVoz(args, { invoke, almas: almasDep, almasCliente, fs: fsDe
     if (!extracto) {
       return error('No se envió la voz: `reaccionable.extracto` está vacío.');
     }
-    // FEAT-090 §3.5 — En un nodo el alma la valida el servidor al reenviar.
-    if (!almasCliente.enNodo() && !fsDep.existsSync(almasDep.rutas.rutasDe(clave).alma)) {
+    if (!fsDep.existsSync(almasDep.rutas.rutasDe(clave).alma)) {
       return error(`No se envió la voz: no existe el alma \`${clave}\`.`);
     }
     reaccionable = { alma: clave, extracto };
@@ -118,6 +101,5 @@ function manejarSalidaTelegram(name, args, deps) {
 }
 
 module.exports = {
-  manejarSalidaTelegram,
-  notaDeEntregaRemota
+  manejarSalidaTelegram
 };

@@ -200,15 +200,6 @@ async function main() {
     check('escucharTarea: sintetiza con Marie', e.ok && pedidos.at(-1).voz === 'Marie', JSON.stringify(pedidos.at(-1)));
     check('la tarea sigue mostrándose con su nombre', tareas.obtener(t.id).sujeto.voz === 'Alya');
 
-    // 2. escucharPrestado (en el servidor, con la clave de la tarea del nodo)
-    const llamadas = [];
-    const prestado = bot.escucharPrestado({
-      rpc: async () => ({ ok: true, tarea: { sujeto: { tipo: 'alma', clave: 'alya', voz: 'Alya' }, estado: 'ok', resultado: 'hola' } }),
-      escuchar: async (o) => { llamadas.push(o); return { ok: true }; }
-    });
-    await prestado('nodo-1', 't1');
-    check('escucharPrestado: resuelve Marie en el servidor', llamadas[0].voz === 'Marie', JSON.stringify(llamadas[0]));
-
     // 3. responderConVoz (Telegram), con task.clave
     const enviados = [];
     const ctx = { replyWithVoice: async () => { enviados.push('voz'); return { message_id: 77 }; }, replyWithAudio: async () => ({ message_id: 78 }), chat: { id: 1 }, me: { id: 42 } };
@@ -226,16 +217,6 @@ async function main() {
     });
     const pv = await nucleo.prepararVoz({ clave: 'alya' });
     check('prepararVoz: prepara Marie', pv.ok && preparada === 'Marie', JSON.stringify(pv));
-
-    // 5. vozParaNodos: el nodo manda el nombre; con `reaccionable.alma`, el servidor resuelve el perfil.
-    const sint = [];
-    console.log = () => {};
-    const narrar = bot.vozParaNodos({ telegram: { voz: async () => {} }, sintetizar: async (o) => { sint.push(o); fs.writeFileSync(wav, 'RIFF'); return { ok: true, wavPath: wav }; }, log: () => {} });
-    await narrar({ nodo: 'n', nombre: 'n', texto: 'hola', voz: 'Alya', reaccionable: { alma: 'alya' } });
-    await narrar({ nodo: 'n', nombre: 'n', texto: 'hola', voz: 'Priscilla', reaccionable: null });
-    console.log = logOriginal;
-    check('vozParaNodos: un alma suena con Marie', sint[0].voz === 'Marie', JSON.stringify(sint[0]));
-    check('vozParaNodos: sin alma, la voz del nodo', sint[1].voz === 'Priscilla');
 
     // Sin entrada: como en 2.13.2, el perfil de su nombre.
     escribir(HOME, {});

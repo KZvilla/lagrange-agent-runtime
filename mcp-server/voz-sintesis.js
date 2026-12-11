@@ -171,8 +171,7 @@ async function buildVoiceSnapshot(args, config, { allowStart = false } = {}) {
 
 /**
  * Las almas que existen, como las espera `resolveVoice` (`{ clave: true }`).
- * FEAT-090 §3.3 — En un nodo, la lista es la del servidor; si no responde,
- * vacía (se narra sin alma, con el aviso de siempre).
+ * Si no se pueden leer, vacía (se narra sin alma, con el aviso de siempre).
  */
 let clienteAlmas = null;
 async function almasDisponibles() {
@@ -402,8 +401,6 @@ function dirGeneracionesVoicebox(env = process.env, platform = process.platform)
 
 const FORMA_ID_GENERACION = /^[0-9a-f-]{8,64}$/i;
 
-/** BE-059 — Los perfiles por defecto que documentan `say` y `narrate`. */
-const VOZ_POR_DEFECTO = Object.freeze({ es: 'Diego Alvarez', en: 'Emily' });
 
 /**
  * BE-058 — Baja por HTTP una generación de Voicebox (`GET /audio/<id>`), para
@@ -554,7 +551,7 @@ async function generarAudio({
  * `texto_vacio`, `provider_unavailable`, `vram_blocked`, `pin_conflict`,
  * `generacion` o `sin_archivo`.
  */
-async function sintetizar({ texto, voz = null, modo = 'inmediato', idioma = null, vozPorDefecto = false, config = null, vozPorPerfil = null, proveedor = null, sinTope = false, preparar = prepareNarrationTarget, generar = generarAudio, esperarArchivo = waitForGenerationFile, timeoutMs = 90000 } = {}) {
+async function sintetizar({ texto, voz = null, modo = 'inmediato', idioma = null, config = null, vozPorPerfil = null, proveedor = null, sinTope = false, preparar = prepareNarrationTarget, generar = generarAudio, esperarArchivo = waitForGenerationFile, timeoutMs = 90000 } = {}) {
   // FEAT-211 — `sinTope`: un fragmento de la voz por fragmentos, que ya viene partido.
   const { text: spokenText } = normalizeSpokenText(texto, { sinTope });
   if (!spokenText) return { ok: false, motivo: 'texto_vacio', detalle: 'No quedó nada que leer en voz alta.' };
@@ -569,12 +566,6 @@ async function sintetizar({ texto, voz = null, modo = 'inmediato', idioma = null
   const inicioPreparar = Date.now();
   try {
     destino = await preparar({ ...(voz ? { voice: voz } : {}), ...(lengua ? { language: lengua } : {}), ...pedido, modo }, cfg);
-    // BE-059 — La voz que el servidor presta a un nodo: si no vino voz y este
-    // equipo no tiene voiceSetup, el perfil documentado para el idioma. Con
-    // voiceSetup configurado, preparar ya usó el suyo.
-    if (vozPorDefecto && !voz && destino.status !== 'audio' && destino.reason === 'setup_required') {
-      destino = await preparar({ voice: VOZ_POR_DEFECTO[lengua || 'es'], ...(lengua ? { language: lengua } : {}), modo }, cfg);
-    }
   } catch (err) {
     return { ok: false, motivo: 'provider_unavailable', detalle: err.message };
   }
@@ -685,7 +676,6 @@ module.exports = {
   perfilConEfectos,
   dirGeneracionesVoicebox,
   descargarGeneracion,
-  VOZ_POR_DEFECTO,
   conModeloEnUso,
   generarAudio,
   sintetizar

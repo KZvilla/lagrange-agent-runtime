@@ -6,12 +6,10 @@ other hosts keep the command hooks; Codex never sees the module.
 - **Mailbox notice (FEAT-100).** New `message` messages wake an idle session with a plugin prompt instead of a
   blocked Stop. Only the notice; the text still comes through the `message` tool. See [[Sessions and Messages]].
 - **Panel (FEAT-101).** `/lagrange-panel` opens a side panel with the quota used, the Lagrange version in each
-  account, the network, the sessions and the Souls.
-- **Network in the panel (FEAT-121).** A **Red** section shows this daemon (name, role, version), each node it knows
-  with its connection and the version its daemon reports, and what each lane is running or queueing. It reads
-  `GET /red` on the local link with the same token as `message`; names, versions and counts only, no hosts or ids.
-  A toast tells you once when a node drops, comes back, runs another version, or the daemon stops answering —
-  20 s after the session starts and every 5 minutes, panel open or not.
+  account, the daemon, the sessions and the Souls.
+- **Daemon in the panel (FEAT-121).** A **Daemon** section shows its version, since when it runs, and what each lane
+  is running or queueing. It reads `GET /red` on the local link with the same token as `message`; versions and counts
+  only. A toast tells you once when the daemon stops answering, and once when it is back.
 - **Background toasts (FEAT-135).** A toast when something finishes or changes while you look elsewhere: an
   exhausted quota window that freed up, this account crossing
   90 % of its 5-hour window (once per window), and a new message. What the current session is waiting on is not

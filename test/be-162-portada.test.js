@@ -8,7 +8,7 @@
  * 17 punteros/stubs y una sección `Installation & Setup` que duplicaba Quick
  * Start. Este gate impide que la portada vuelva a crecer: fija el tope de
  * líneas, el conjunto exacto de secciones de contenido, la lista de temas que
- * ya no se explican aquí y el mapa de las 15 páginas de la wiki.
+ * ya no se explican aquí y el mapa de las 14 páginas de la wiki.
  *
  * No duplica `be-156` (índice y anclas) ni `be-157` (resolución de enlaces):
  * solo comprueba la forma de la portada.
@@ -61,7 +61,6 @@ const PAGINAS = new Set([
   'Voice',
   'Engines-and-Fallback',
   'Telegram-Bridge',
-  'Node-Network',
   'Claude-Code-Mods',
   'Isolation-and-Security-Model',
   'Known-Limitations',
@@ -75,7 +74,7 @@ const seccionesOk = (m) =>
   m.h2.length === ESPERADAS.length && m.faltan.length === 0 && m.sobran.length === 0;
 
 const mapaOk = (m) =>
-  m.slugs.length === 15 && m.faltanPaginas.length === 0 && m.sobranPaginas.length === 0;
+  m.slugs.length === 14 && m.faltanPaginas.length === 0 && m.sobranPaginas.length === 0;
 
 function medir(doc) {
   const total = doc.length - (doc[doc.length - 1] === '' ? 1 : 0);
@@ -105,7 +104,7 @@ async function main() {
     check('no reintroduce secciones retiradas', m.reintroducidas.length === 0, JSON.stringify(m.reintroducidas));
     check('existe la sección Documentation', !!m.documentacion);
     check(
-      'Documentation enlaza exactamente las 15 páginas esperadas',
+      'Documentation enlaza exactamente las 14 páginas esperadas',
       mapaOk(m),
       JSON.stringify({ total: m.slugs.length, faltanPaginas: m.faltanPaginas, sobranPaginas: m.sobranPaginas })
     );

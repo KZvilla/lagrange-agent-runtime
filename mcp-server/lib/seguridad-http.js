@@ -7,6 +7,7 @@
  */
 
 const crypto = require('node:crypto');
+const net = require('node:net');
 
 const HOSTS_LOOPBACK = Object.freeze(['127.0.0.1', 'localhost', '::1']);
 
@@ -65,4 +66,11 @@ function origenAceptable(req, { origenes = [] } = {}) {
   }
 }
 
-module.exports = { HOSTS_LOOPBACK, tokenCoincide, hostEsLoopback, origenAceptable };
+/** ¿Es una IP de loopback? Todo 127.0.0.0/8 (también mapeada en IPv6, `::ffff:127.0.0.1`), o ::1. */
+function esLoopback(ip) {
+  const v4 = String(ip).replace(/^::ffff:/i, '');
+  if (net.isIPv4(v4)) return v4.startsWith('127.');
+  return String(ip).toLowerCase() === '::1';
+}
+
+module.exports = { HOSTS_LOOPBACK, tokenCoincide, hostEsLoopback, origenAceptable, esLoopback };

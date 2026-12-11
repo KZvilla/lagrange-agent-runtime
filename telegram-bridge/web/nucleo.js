@@ -674,7 +674,7 @@ export function crearNucleoWeb({
       return { ok: true, agentes: bot.agentesCasteables() };
     },
 
-    // FEAT-128 — Metas del tablero. Sin `metas` (tests, nodo sin conocimiento), no hay.
+    // FEAT-128 — Metas del tablero. Sin `metas` (tests), no hay.
     async metas() {
       return metas ? metas.listar() : { ok: true, proyectos: [], metas: [] };
     },
@@ -985,7 +985,7 @@ export function crearNucleoWeb({
     async escucharTarea(id) {
       if (!ID_TAREA.test(String(id))) return error(400, 'Id de tarea inválido.');
       const r = await bot.escucharTarea(id);
-      // BE-064 — `sinVoz` viaja al servidor de la red, que la lee con la suya.
+      // BE-064 — `sinVoz`: acá no se pudo resolver una voz.
       if (!r.ok) return conMotivo(r, r.sinVoz ? { ...error(r.codigo, r.error), sinVoz: true } : error(r.codigo, r.error));
       // El servidor lo manda tal cual, con las mismas cabeceras base.
       return { binario: r.audio, tipo: 'audio/wav' };
@@ -1118,8 +1118,8 @@ export function crearNucleoWeb({
     },
 
     // ---------------------------------------------------------------- FEAT-134
-    // Ajustes. Estos métodos NO están en NIVEL_DE_MUTACION ni en rutasApi: sin
-    // nivel, un nodo remoto nunca los ejecuta por RPC (cliente-nodo.js).
+    // Ajustes. Estos métodos NO están en NIVEL_DE_MUTACION ni en rutasApi: la
+    // sesión que orquesta no los alcanza.
 
     async ajustes() {
       if (!ajustes) return error(503, 'Sin Ajustes en este proceso.');
@@ -1158,7 +1158,7 @@ export function crearNucleoWeb({
 
     // ---------------------------------------------------------------- FEAT-169 F4
     // /claude desde la consola. Rutas locales, como Ajustes: lanzan procesos en
-    // esta PC, así que no tienen nivel y ningún nodo las corre por RPC.
+    // esta PC, así que no tienen nivel.
 
     async claude() { return deClaude((c) => c.vista()); },
     async lanzarClaude(cuerpo) { return deClaude((c) => c.lanzar(cuerpo)); },

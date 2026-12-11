@@ -104,7 +104,7 @@ function primerEvento(puerto, headers, alAbrir, ms = 3000) {
     await pedir(pt, '/x?c=SECRETO', { headers: { host: NOMBRE, 'tailscale-user-login': `mal${'x'.repeat(300)}` } });
     check('el log va recortado y sin el query', logs.length === 1 && !/SECRETO/.test(logs[0]) && !logs[0].includes('x'.repeat(200)));
     check('OPTIONS → 405', (await pedir(pt, '/', { method: 'OPTIONS', headers: ts() })).status === 405);
-    check('/nodo/saludo → 404', (await pedir(pt, '/nodo/saludo', { method: 'POST', headers: ts() })).status === 404);
+    check('/nodo/saludo ya no existe: sin cookie, 401 como cualquier ruta (BE-192)', (await pedir(pt, '/nodo/saludo', { method: 'POST', headers: ts() })).status === 401);
     check('credencial del orquestador → 403', (await pedir(pt, '/api/tareas', { headers: ts({ 'x-lagrange-orquestador': 'x'.repeat(48) }) })).status === 403);
     check('/login?t=<token local> → 403', (await pedir(pt, `/login?t=${TOKEN}`, { headers: ts() })).status === 403);
     check('sin cookie → 401', (await pedir(pt, '/', { headers: ts() })).status === 401);
@@ -163,13 +163,11 @@ function primerEvento(puerto, headers, alAbrir, ms = 3000) {
     await new Promise((resolve) => { try { s2.close((err) => { error = err || null; resolve(); }); } catch (e) { error = e; resolve(); } });
     check('con el teléfono que nunca escuchó, close no lanza y llama a cb', error === null);
 
-    let cerradosNodos = 0;
-    const red = { servidorNodos: { cerrar: () => { cerradosNodos++; }, listaNodos: () => [], existeNodo: () => false } };
-    const s3 = crearServidorWeb({ nucleo: nucleoFalso(), token: TOKEN, red, tailnet: { nombre: NOMBRE, usuario: USUARIO, token: TOKEN_TS } });
+    const s3 = crearServidorWeb({ nucleo: nucleoFalso(), token: TOKEN, tailnet: { nombre: NOMBRE, usuario: USUARIO, token: TOKEN_TS } });
     await new Promise((resolve) => s3.listen(0, '127.0.0.1', resolve));
     await s3.tailnet.escuchar(0);
     await new Promise((resolve) => s3.tailnet.cerrar(resolve));
-    check('tailnet.cerrar cierra solo el del teléfono, sin tocar los nodos', !s3.tailnet.escuchando() && s3.listening && cerradosNodos === 0);
+    check('tailnet.cerrar cierra solo el del teléfono', !s3.tailnet.escuchando() && s3.listening);
     let enTick = false;
     s3.tailnet.cerrar(() => { enTick = true; });
     check('tailnet.cerrar sin server escuchando no llama a cb en el acto', enTick === false);

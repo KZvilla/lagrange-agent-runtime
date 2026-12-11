@@ -149,18 +149,16 @@ test_prerequisites() {
   # pierde importa tanto como saber cual gana.
   #
   # BE-053 — La misma consulta (`paths.js --informe-env`, sobre
-  # bridgeEnvCandidates) devuelve tambien el rol del .env ganador. Un nodo no
-  # tiene token ni usuarios, y decirle que "fallara al conectar" seria falso.
+  # bridgeEnvCandidates) corta con un BRIDGE_ROL que ya no arranca (BE-192).
   local env_reporte
   env_reporte="$(node "$BRIDGE_DIR/paths.js" --informe-env "$BRIDGE_DIR" 2>/dev/null || true)"
 
-  local env_usa="" env_rol="solo" env_error="" env_duradero="$DATA_DIR/.env"
+  local env_usa="" env_error="" env_duradero="$DATA_DIR/.env"
   while IFS=$'\t' read -r tipo valor; do
     [ -z "$valor" ] && continue
     case "$tipo" in
       USA)      env_usa="$valor"; info "Credenciales: $valor" ;;
       IGNORA)   warn "Hay otro .env que NO se usa (menor precedencia): $valor" ;;
-      ROL)      env_rol="$valor" ;;
       ERROR)    env_error="$valor" ;;
       DURADERO) env_duradero="$valor" ;;
     esac
@@ -168,15 +166,9 @@ test_prerequisites() {
 
   [ -z "$env_error" ] || fail "$env_error"
   if [ -z "$env_usa" ]; then
-    if [ "$env_rol" = "nodo" ]; then
-      info "Sin .env: rol nodo desde el entorno."
-    else
-      warn "No se encontro ningun .env. El bot arrancara y fallara al conectar."
-      warn "Colocalo en $env_duradero (sobrevive a claude plugin update)."
-      warn "Para un nodo alcanza con BRIDGE_ROL=nodo en $env_duradero."
-    fi
+    warn "No se encontro ningun .env. El bot arrancara y fallara al conectar."
+    warn "Colocalo en $env_duradero (sobrevive a claude plugin update)."
   fi
-  [ "$env_rol" = "solo" ] || info "Rol: $env_rol (sin Telegram ni consola hasta FEAT-089)."
 
   # `agy` se busca aqui para poder meter SU directorio en el PATH de la unidad.
   # Un servicio de usuario no hereda el PATH del shell, asi que un agy instalado

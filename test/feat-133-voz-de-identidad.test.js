@@ -204,8 +204,6 @@ async function main() {
     check('el caption de Telegram usa el nombre visible', src.includes('(Voz: ${nombreVisible || profile.name}'));
     const salida = src.split('vozSesion: sesionVoz ? sesionVoz.identidad : null,').length - 1;
     check('la salida de narrate y say muestra la voz de la sesión', salida === 2, String(salida));
-    check('VOZ_POR_DEFECTO del servidor sigue igual', /VOZ_POR_DEFECTO = Object\.freeze\(\{ es: 'Diego Alvarez', en: 'Emily' \}\)/.test(
-      fs.readFileSync(path.join(__dirname, '..', 'mcp-server', 'voz-sintesis.js'), 'utf8')));
   });
 
   report();

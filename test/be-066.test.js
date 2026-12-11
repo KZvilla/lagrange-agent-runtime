@@ -30,7 +30,7 @@ const esperar = (ms) => new Promise((r) => setTimeout(r, ms));
 
 async function main() {
   const { crearRegistro } = await import(pathToFileURL(path.join(RAIZ, 'telegram-bridge', 'mensajes.js')).href);
-  const { arrancarEnlaceLocal } = await import(pathToFileURL(path.join(RAIZ, 'telegram-bridge', 'red', 'enlace-local.js')).href);
+  const { arrancarEnlaceLocal } = await import(pathToFileURL(path.join(RAIZ, 'telegram-bridge', 'enlace-local.js')).href);
 
   await group('BE-066 — el entorno de los hijos de los runners', () => {
     const base = { PATH: 'x', CLAUDE_CODE_SESSION_ID: 'sesion-real', claude_pid: '4242', TELEGRAM_BRIDGE_DATA_DIR: '/datos/reales' };

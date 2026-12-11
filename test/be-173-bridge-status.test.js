@@ -50,25 +50,14 @@ export function leerBots() { return leer().botsResult || { bots: [], errores: []
 export function describirBot(b) { return b.descripcion || 'bot ' + b.id; }
 `;
 
-const MODULO_RED = `import fs from 'node:fs';
-import path from 'node:path';
-import { fileURLToPath } from 'node:url';
-const aqui = path.dirname(fileURLToPath(import.meta.url));
-export function estado() {
-  return JSON.parse(fs.readFileSync(path.join(aqui, '..', 'fake.json'), 'utf8')).red || { emparejado: false };
-}
-`;
-
 function escribir(esc) {
   fs.mkdirSync(path.join(esc.bridge, 'web'), { recursive: true });
-  fs.mkdirSync(path.join(esc.bridge, 'red'), { recursive: true });
   fs.mkdirSync(esc.data, { recursive: true });
   fs.writeFileSync(path.join(esc.raiz, 'package.json'), JSON.stringify({ version: PKG.version }));
   fs.writeFileSync(path.join(esc.bridge, 'package.json'), JSON.stringify({ type: 'module' }));
   fs.writeFileSync(path.join(esc.bridge, 'paths.js'), MODULO_PATHS);
   fs.writeFileSync(path.join(esc.bridge, 'web', 'acceso.js'), MODULO_WEB);
   fs.writeFileSync(path.join(esc.bridge, 'bots.js'), MODULO_BOTS);
-  fs.writeFileSync(path.join(esc.bridge, 'red', 'admin.js'), MODULO_RED);
   fs.writeFileSync(path.join(esc.data, '.env'), 'TELEGRAM_BOT_TOKEN=123:abc\nDEEPSEEK_API_KEY=x\nOPENCODE_GO_API_KEY=y\n');
   guardar(esc, {});
 }
@@ -92,13 +81,12 @@ function escenario() {
     fake: {
       bridgeDir: bridge,
       dataDir: data,
-      daemon: { vivo: true, pid: 1234, startedAt: '2026-11-03T10:00:00.000Z', rol: 'servidor' },
-      env: { rol: 'servidor' },
+      daemon: { vivo: true, pid: 1234, startedAt: '2026-11-03T10:00:00.000Z', rol: 'solo' },
+      env: { rol: 'solo' },
       envCandidates: [path.join(data, '.env')],
       otrasEnvCandidates: [],
       web: null,
-      botsResult: { bots: [], errores: [] },
-      red: { emparejado: false }
+      botsResult: { bots: [], errores: [] }
     }
   };
   escribir(esc);
@@ -150,12 +138,15 @@ async function main() {
     check('conserva el texto del error de carga', /No se pudo cargar telegram-bridge\/paths\.js/.test(roto.content[0].text), roto.content[0].text);
   });
 
-  await group('BE-173: servicio, daemon y rol', async () => {
+  await group('BE-173: servicio y daemon', async () => {
     const esc = escenario();
     const texto = (await ejecutar(esc)).content[0].text;
     check('nombra el gestor y el estado del servicio', /Task Scheduler/.test(texto) && /`Ready`/.test(texto), texto);
     check('muestra PID y arranque del bot vivo', /PID 1234/.test(texto) && /2026-11-03T10:00:00\.000Z/.test(texto), texto);
-    check('muestra el rol del lock', /Rol: `servidor`/.test(texto), texto);
+    check('sin BRIDGE_ROL viejo no habla del rol', !/Rol|BRIDGE_ROL/.test(texto), texto);
+    const conAviso = escenario();
+    guardar(conAviso, { env: { rol: 'solo', avisoRol: 'BRIDGE_ROL=servidor se ignora: x' } });
+    check('BE-192: un BRIDGE_ROL de antes de 4.0.0 se avisa', /⚠️ BRIDGE_ROL=servidor se ignora/.test((await ejecutar(conAviso)).content[0].text));
     check('confirma la misma copia', /Ambas mitades corren la misma copia/.test(texto), texto);
     check('muestra el lock compartido', /`bridge\.lock`: PID 1234/.test(texto), texto);
 
@@ -170,7 +161,7 @@ async function main() {
     const sinLock = escenario();
     guardar(sinLock, { daemon: { vivo: false, pid: null, startedAt: null, rol: null }, env: { rol: 'solo' } });
     const texto3 = (await ejecutar(sinLock)).content[0].text;
-    check('sin daemon cae al rol del .env', /Rol: `solo`/.test(texto3) && /del `\.env`; no hay daemon vivo/.test(texto3), texto3);
+    check('sin daemon lo dice', /no hay proceso vivo/.test(texto3), texto3);
     check('sin lock dice ninguno', /`bridge\.lock`: _ninguno_/.test(texto3), texto3);
   });
 
@@ -246,7 +237,7 @@ async function main() {
     check('no afirma "sin deriva" cuando hay aviso', !/Sin deriva/.test(texto2), texto2);
   });
 
-  await group('BE-173: bots y red', async () => {
+  await group('BE-173: bots', async () => {
     const esc = escenario();
     guardar(esc, {
       botsResult: {
@@ -264,24 +255,6 @@ async function main() {
     const texto2 = (await ejecutar(sinGo)).content[0].text;
     check('sin key ni rol de Go no lo menciona', !/OpenCode Go/.test(texto2), texto2);
 
-    const nodo = escenario();
-    guardar(nodo, {
-      daemon: { vivo: true, pid: 77, startedAt: '2026-11-03T11:00:00.000Z', rol: 'nodo' },
-      env: { rol: 'nodo' },
-      red: { emparejado: false }
-    });
-    const texto3 = (await ejecutar(nodo)).content[0].text;
-    check('nodo sin emparejar lo dice', /este nodo no está emparejado/.test(texto3), texto3);
-    check('nodo no sirve consola web', /Consola web: _no aplica_/.test(texto3), texto3);
-
-    const nodoOk = escenario();
-    guardar(nodoOk, {
-      daemon: { vivo: true, pid: 77, startedAt: '2026-11-03T11:00:00.000Z', rol: 'nodo' },
-      env: { rol: 'nodo' },
-      red: { emparejado: true, conectado: true, servidor: 'https://servidor.invalid', nombre: 'nodo-1' }
-    });
-    const texto4 = (await ejecutar(nodoOk)).content[0].text;
-    check('nodo conectado muestra servidor y nombre', /conectado/.test(texto4) && /servidor\.invalid/.test(texto4) && /nodo-1/.test(texto4), texto4);
   });
 
   await group('BE-173: consola web', async () => {

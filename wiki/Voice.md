@@ -85,7 +85,7 @@ identity use `identity: { "mode": "soul", "soul": "<key>" }`.
 
 **A voice per Soul (since 2.14.0).** A Soul speaks its chats with the Voicebox profile named after it. The global
 `voz_por_alma` (`{ "<soul key>": "<profile>" }`) overrides that for listening to a turn, auto-read, preparing the
-voice, Telegram voice replies and the server voice lent to a node. It does not apply to `say` or `narrate`, and it
+voice and Telegram voice replies. It does not apply to `say` or `narrate`, and it
 does not rename the Soul. It is read on every synthesis, so a change applies without restarting the daemon. If the
 profile is missing in Voicebox, the default voice is used, as before.
 

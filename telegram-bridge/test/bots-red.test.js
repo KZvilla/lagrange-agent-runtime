@@ -595,15 +595,15 @@ console.log('✔ Test 143 [BE-051]: estado de Telegram por (bot, chat), migraci�
 
   // 1. leerBots: cada fila del §3.3.
   const base = { TELEGRAM_BOT_TOKEN: FAKE_TOKEN, ALLOWED_USER_IDS: permitidos };
-  const leer = (extra, opciones) => bots.leerBots({ ...base, ...extra }, opciones);
+  const leer = (extra) => bots.leerBots({ ...base, ...extra });
   const solo = leer({});
   assert.deepStrictEqual(solo.bots.map((b) => [b.nombre, b.botId, b.general]), [['general', BOT_ID_PRUEBA, true]], 'sin TELEGRAM_BOTS, solo el general');
   assert.deepStrictEqual(solo.errores, []);
   const bien = leer({ TELEGRAM_BOTS: 'alya, casa-wsl', TELEGRAM_BOT_ALYA_TOKEN: ALMA_TOKEN, TELEGRAM_BOT_ALYA_VINCULO: 'alma:alya', TELEGRAM_BOT_ALYA_USUARIOS: USUARIO_OK,
-    TELEGRAM_BOT_CASA_WSL_TOKEN: '3334445556:AAnodo', TELEGRAM_BOT_CASA_WSL_VINCULO: 'nodo:casa-wsl' }, { rol: 'servidor' });
+    TELEGRAM_BOT_CASA_WSL_TOKEN: '3334445556:AAnodo', TELEGRAM_BOT_CASA_WSL_VINCULO: 'alma:wsl' });
   const alya = bien.bots.find((b) => b.nombre === 'alya');
   assert.deepStrictEqual([alya.botId, alya.vinculo, [...alya.usuarios]], [ALMA_ID, { tipo: 'alma', ref: 'alya' }, [USUARIO_OK]]);
-  assert(bien.bots.some((b) => b.nombre === 'casa-wsl' && b.vinculo.tipo === 'nodo'), 'casa-wsl lee TELEGRAM_BOT_CASA_WSL_* (en rol servidor)');
+  assert(bien.bots.some((b) => b.nombre === 'casa-wsl' && b.vinculo.ref === 'wsl'), 'casa-wsl lee TELEGRAM_BOT_CASA_WSL_*');
   const casos = [
     [{ TELEGRAM_BOTS: 'Alya_1' }, /nombre inválido/],
     [{ TELEGRAM_BOTS: 'alya' }, /TOKEN falta/],
@@ -611,7 +611,7 @@ console.log('✔ Test 143 [BE-051]: estado de Telegram por (bot, chat), migraci�
     [{ TELEGRAM_BOTS: 'alya', TELEGRAM_BOT_ALYA_TOKEN: ALMA_TOKEN, TELEGRAM_BOT_ALYA_VINCULO: 'alya' }, /VINCULO tiene que ser/],
     [{ TELEGRAM_BOTS: 'alya', TELEGRAM_BOT_ALYA_TOKEN: ALMA_TOKEN, TELEGRAM_BOT_ALYA_VINCULO: 'agente:revisor' }, /agente reservado, sin implementar/],
     [{ TELEGRAM_BOTS: 'alya', TELEGRAM_BOT_ALYA_TOKEN: ALMA_TOKEN, TELEGRAM_BOT_ALYA_VINCULO: 'servidor:x' }, /solo del bot general/],
-    [{ TELEGRAM_BOTS: 'wsl', TELEGRAM_BOT_WSL_TOKEN: ALMA_TOKEN, TELEGRAM_BOT_WSL_VINCULO: 'nodo:casa' }, /necesitan rol servidor/],
+    [{ TELEGRAM_BOTS: 'wsl', TELEGRAM_BOT_WSL_TOKEN: ALMA_TOKEN, TELEGRAM_BOT_WSL_VINCULO: 'nodo:casa' }, /se retiraron en 4\.0\.0/],
     [{ TELEGRAM_BOTS: 'alya', TELEGRAM_BOT_ALYA_TOKEN: FAKE_TOKEN, TELEGRAM_BOT_ALYA_VINCULO: 'alma:alya' }, /mismo bot .* que general/],
     [{ TELEGRAM_BOTS: 'alya,otra', TELEGRAM_BOT_ALYA_TOKEN: ALMA_TOKEN, TELEGRAM_BOT_ALYA_VINCULO: 'alma:alya', TELEGRAM_BOT_OTRA_TOKEN: '5556667778:AAx', TELEGRAM_BOT_OTRA_VINCULO: 'alma:alya' }, /ya es de alya/, 'otra'],
     [{ TELEGRAM_BOTS: 'alya', TELEGRAM_BOT_ALYA_TOKEN: ALMA_TOKEN, TELEGRAM_BOT_ALYA_VINCULO: 'alma:alya', TELEGRAM_BOT_ALYA_USUARIOS: '424242' }, /fuera de ALLOWED_USER_IDS/]
@@ -624,14 +624,10 @@ console.log('✔ Test 143 [BE-051]: estado de Telegram por (bot, chat), migraci�
     assert(r.errores.some((e) => motivo.test(e)), `motivo ${motivo}: ${r.errores.join(' | ')}`);
     assert(!r.errores.join(' ').includes('AA'), 'el secreto no aparece en los errores');
   }
-  const nodoEnNodo = leer({ TELEGRAM_BOTS: 'alya', TELEGRAM_BOT_ALYA_TOKEN: ALMA_TOKEN, TELEGRAM_BOT_ALYA_VINCULO: 'alma:alya' }, { rol: 'nodo' });
-  assert(nodoEnNodo.bots.length === 0 && /se ignora en rol nodo/.test(nodoEnNodo.errores[0]), 'en rol nodo no se lee ningún token');
-
   // 2. botParaSalida / chatPorDefecto.
   const lista = bien.bots;
   assert.strictEqual(bots.botParaSalida(lista, { alma: 'alya' }).nombre, 'alya');
   assert.strictEqual(bots.botParaSalida(lista, { alma: 'diego' }).nombre, 'general', 'sin bot de esa alma, el general');
-  assert.strictEqual(bots.botParaSalida(lista, { alma: 'diego', nodo: 'casa-wsl' }).nombre, 'casa-wsl', 'sin bot de alma, el del nodo');
   assert.strictEqual(bots.botParaSalida(lista.map((b) => (b.nombre === 'alya' ? { ...b, caido: '401' } : b)), { alma: 'alya' }).nombre, 'general', 'un bot caído se salta');
   assert.strictEqual(bots.chatPorDefecto(alya, { TELEGRAM_NOTIFY_CHAT_ID: USUARIO_AJENO }), USUARIO_OK, 'TELEGRAM_NOTIFY_CHAT_ID solo si es usuario del bot');
   assert.strictEqual(bots.chatPorDefecto(bien.bots[0], { TELEGRAM_NOTIFY_CHAT_ID: USUARIO_AJENO }), USUARIO_AJENO);
@@ -682,9 +678,6 @@ console.log('✔ Test 143 [BE-051]: estado de Telegram por (bot, chat), migraci�
     assert(!textos(deGeneral).includes('soy alya'), 'no por el general');
     assert(state.getModoCharla({ bot: BOT_ID_PRUEBA, chat: Number(USUARIO_OK) }) === null, 'el modo charla del general no se toca');
 
-    deAlma.length = 0;
-    await aAlma('/nodo');
-    assert(textos(deAlma).includes('Este bot es de alma:alya'), `/nodo dice el vínculo: ${textos(deAlma)}`);
     for (const cmd of ['/run algo', '/cast lector revisá', '/plan x', '/cron']) {
       deAlma.length = 0;
       await aAlma(cmd);
@@ -796,26 +789,13 @@ console.log('✔ Test 143 [BE-051]: estado de Telegram por (bot, chat), migraci�
 }
 console.log('✔ Test 144 [FEAT-091]: varios bots en solo: tabla de leerBots, perfil de alma, destino de programaciones y aviso por el bot del alma');
 
-// Test 145 [FEAT-089]: lo de servidor y nodo que vive en bot.js. El plan de
-// arranque con rol servidor, el núcleo sin HTTP (§6.1), la salida remota de un
-// nodo para lo que produce el propio daemon (§5.5), el Telegram acotado del
-// servidor para sus nodos (§5.2) y el reenvío de la respuesta de un ask (§5.3).
+// Test 145 [FEAT-089]: el núcleo sin HTTP (§6.1). BE-192 — Lo de servidor y nodo se retiró en 4.0.0; un botón de la
+// red que quedó en un chat lo dice.
 {
   const botMod = await import('../bot.js');
   const prog = await import('../programaciones.js');
   const tareas = await import('../tareas.js');
-  const cola = await import('../queue.js');
-  const stateMod = await import('../state.js');
   const { CHAT_WEB_LOCAL } = await import('../web/canal.js');
-
-  // 1. Plan de arranque.
-  const T = FAKE_TOKEN;
-  assert(/BRIDGE_WEB=1/.test(botMod.planDeArranque({ BRIDGE_ROL: 'servidor', TELEGRAM_BOT_TOKEN: T }).fatal || ''), 'servidor sin consola → fatal');
-  const srv = botMod.planDeArranque({ BRIDGE_ROL: 'servidor', TELEGRAM_BOT_TOKEN: T, ALLOWED_USER_IDS: USUARIO_OK, BRIDGE_WEB: '1', BRIDGE_NOMBRE_NODO: 'casa' });
-  assert(!srv.fatal && srv.polling && srv.web && srv.red === 'servidor' && srv.nombre === 'casa', `servidor con consola: ${JSON.stringify(srv)}`);
-  assert.strictEqual(botMod.planDeArranque({ BRIDGE_ROL: 'nodo' }).red, 'nodo');
-  assert(/BRIDGE_NOMBRE_NODO/.test(botMod.planDeArranque({ BRIDGE_ROL: 'nodo', BRIDGE_NOMBRE_NODO: 'A]b' }).fatal || ''), 'un nombre inválido es fatal');
-  assert.strictEqual(botMod.planDeArranque({ TELEGRAM_BOT_TOKEN: T }).red, null, 'solo no tiene red');
 
   const almasDir = fs.mkdtempSync(path.join(os.tmpdir(), 'almas-red-'));
   process.env.LAGRANGE_ALMAS_DIR = almasDir;
@@ -840,58 +820,33 @@ console.log('✔ Test 144 [FEAT-091]: varios bots en solo: tabla de leerBots, pe
     assert(eventos.some((e) => e.tipo === 'tarea' && e.tarea.id === (tarjeta.tarea?.id ?? tarjeta.id)), 'y tarea');
     if (tarjeta.tarea?.id ?? tarjeta.id) tareas.borrar?.(tarjeta.tarea?.id ?? tarjeta.id);
 
-    // 3. §5.5 — En un nodo, lo que produce el propio daemon sale por el chat
-    // centinela `nodo:servidor`: `sendMessage` va por la operación `mensaje`, y
-    // el progreso (`editMessageText`, `sendChatAction`) no cruza.
-    // FEAT-090 §3.6 — Y una programación de alma en un nodo se pospone: las
-    // almas corren en el servidor.
-    const enviados = [];
-    botMod.usarRedParaTests({ rol: 'nodo', cliente: { mensaje: async (m) => { enviados.push(m); return { ok: true }; } } });
-    const remota = botMod.salidaParaTests('nodo:servidor');
-    await remota.sendMessage('nodo:servidor', 'resultado <b>final</b>', { parse_mode: 'HTML' });
-    await remota.editMessageText('nodo:servidor', 1, 'progreso');
-    await remota.sendChatAction('nodo:servidor', 'typing');
-    assert.deepStrictEqual(enviados, [{ texto: 'resultado <b>final</b>', html: true }], `solo el resultado cruza, con su formato: ${JSON.stringify(enviados)}`);
-    const p2 = prog.crear({ titulo: 'de telegram', pedido: 'p', sujeto, horario: 'cada 1h', origen: 'telegram', destino: { bot: BOT_ID_PRUEBA, chat: USUARIO_OK }, ahora: () => f(3) }).programacion;
-    const disparo = await botMod.dispararProgramacion(p2, { ahora: () => f(4) });
-    const pospuesta = prog.obtener(p2.id);
-    assert(disparo.ok === false && JSON.stringify(pospuesta).includes('las almas viven en el servidor') && !(pospuesta.fallosSeguidos > 0), `una de alma en un nodo se pospone sin fallar: ${JSON.stringify(disparo)}`);
     prog.borrar(p1.id);
-    prog.borrar(p2.id);
-    botMod.resetRuntimeState();
 
-    // 4. §5.2 — El Telegram del servidor para sus nodos.
-    const llamadasApi = [];
-    const apiFalsa = new Proxy({}, {
-      get: (_, metodo) => async (...args) => { llamadasApi.push({ metodo, args }); return { message_id: 900 + llamadasApi.length }; }
-    });
-    const tg = botMod.telegramParaNodos({ api: () => apiFalsa, chat: () => Number(USUARIO_OK) });
-    await tg.mensaje({ nombre: 'casa-wsl', texto: 'hola <b>' });
-    const m0 = llamadasApi[0];
-    assert(m0.metodo === 'sendMessage' && m0.args[0] === Number(USUARIO_OK) && m0.args[1].startsWith('<b>[casa-wsl]</b> ') && !m0.args[1].includes('hola <b>'), `mensaje con prefijo y escapado: ${m0.args[1]}`);
-    await tg.archivo({ nombre: 'casa-wsl', buffer: Buffer.from('x'), pie: 'informe', archivo: '../../etc/pass<wd>' });
-    const doc = llamadasApi.find((l) => l.metodo === 'sendDocument');
-    assert(doc && doc.args[1].filename === 'pass<wd>', `el nombre del adjunto es solo el último tramo: ${doc?.args[1].filename}`);
-    const askId = `ask_${'d'.repeat(16)}`;
-    const preg = await tg.preguntar({ nodo: 'n1', nombre: 'casa-wsl', askId, pregunta: '¿Sigo?', opciones: ['Sí', 'No'], timeoutSeconds: 60 });
-    const pendiente = stateMod.getPendingAsk(askId);
-    assert(preg.messageId && pendiente?.nodo === 'n1' && pendiente.chatId === Number(USUARIO_OK), `el ask queda registrado con su nodo: ${JSON.stringify(pendiente)}`);
-    await assert.rejects(tg.preguntar({ nodo: 'n2', nombre: 'otro', askId, pregunta: 'x', opciones: ['a'], timeoutSeconds: 60 }), /ya existe/, 'un askId repetido no pisa la pregunta de otro nodo');
-    assert.strictEqual((await tg.quitarBotones({ nodo: 'n2', askId })).ok, false, 'otro nodo no puede quitarle los botones');
-
-    // 5. §5.3 — Al tocar el botón, la respuesta vuelve al nodo como texto.
-    const reenviados = [];
-    botMod.usarRedParaTests({ rol: 'servidor', servidorNodos: { askRespondido: (nodo, datos) => reenviados.push({ nodo, ...datos }) } });
-    const { bot: general } = botDePrueba();
-    await general.handleUpdate({
-      update_id: 14501,
-      callback_query: {
-        id: '14501', from: { id: Number(USUARIO_OK), is_bot: false, first_name: 'Test' }, chat_instance: 'ci', data: `ask:${askId}:1`,
-        message: { message_id: preg.messageId, date: 0, chat: { id: Number(USUARIO_OK), type: 'private' }, from: { id: Number(BOT_ID_PRUEBA), is_bot: true, first_name: 'bot' }, text: 'q' }
-      }
-    });
-    assert.deepStrictEqual(reenviados.map((r) => [r.nodo, r.askId, r.respuesta, r.indice]), [['n1', askId, 'No', 1]], `se reenvía el texto elegido al nodo: ${JSON.stringify(reenviados)}`);
-    assert.strictEqual(stateMod.getPendingAsk(askId).status, 'answered', 'y el ask queda resuelto en el servidor');
+    const { bot: general, llamadas } = botDePrueba();
+    await general.handleUpdate(comandoDe('/nodo servidor', 14510));
+    assert(llamadas.some((l) => l.method === 'sendMessage' && /Se retiró en la versión 4\.0\.0/.test(l.payload.text)), '/nodo lo dice');
+    // BE-065 — El chat de un bot extra sale con su nombre, no con su id.
+    const envBots = Object.fromEntries(['TELEGRAM_BOTS', 'TELEGRAM_BOT_ALYA_TOKEN', 'TELEGRAM_BOT_ALYA_VINCULO'].map((k) => [k, process.env[k]]));
+    Object.assign(process.env, { TELEGRAM_BOTS: 'alya', TELEGRAM_BOT_ALYA_TOKEN: '2223334445:AAalmaFakeTokenForTestingOnly', TELEGRAM_BOT_ALYA_VINCULO: 'alma:alya' });
+    try {
+      state.setConversationId({ bot: '2223334445', chat: Number(USUARIO_OK) }, 'conv-145');
+      const canales = botMod.sesionesWeb({ homeDir: raiz }).chats.filter((c) => c.conversationId === 'conv-145').map((c) => c.canal);
+      assert.deepStrictEqual(canales, ['telegram · alya'], `el chat nombra su bot: ${JSON.stringify(canales)}`);
+    } finally {
+      state.clearConversationId({ bot: '2223334445', chat: Number(USUARIO_OK) });
+      for (const [k, v] of Object.entries(envBots)) { if (v === undefined) delete process.env[k]; else process.env[k] = v; }
+    }
+    for (const [i, data] of ['nodo:servidor', '@a1:cancelar'].entries()) {
+      llamadas.length = 0;
+      await general.handleUpdate({
+        update_id: 14501 + i,
+        callback_query: {
+          id: `1450${i}`, from: { id: Number(USUARIO_OK), is_bot: false, first_name: 'Test' }, chat_instance: 'ci', data,
+          message: { message_id: 9, date: 0, chat: { id: Number(USUARIO_OK), type: 'private' }, from: { id: Number(BOT_ID_PRUEBA), is_bot: true, first_name: 'bot' }, text: 'q' }
+        }
+      });
+      assert(llamadas.some((l) => l.method === 'answerCallbackQuery' && /Se retiró en la versión 4\.0\.0/.test(l.payload.text)), `${data}: dice que se retiró`);
+    }
   } finally {
     armado?.cerrar();
     botMod.resetRuntimeState();
@@ -902,7 +857,7 @@ console.log('✔ Test 144 [FEAT-091]: varios bots en solo: tabla de leerBots, pe
     for (const d of [raiz, almasDir]) { try { fs.rmSync(d, { recursive: true, force: true }); } catch {} }
   }
 }
-console.log('✔ Test 145 [FEAT-089]: rol servidor, núcleo sin HTTP, salida remota del nodo, Telegram acotado para nodos y reenvío de asks');
+console.log('✔ Test 145 [FEAT-089]: núcleo sin HTTP, y los botones viejos de la red de nodos');
 
 // Test 146 [BE-072]: el plan corre con el agente de solo lectura y sin skip, y
 // «Ejecutar cambios» abre un hilo nuevo con el texto del plan. Medido en agy

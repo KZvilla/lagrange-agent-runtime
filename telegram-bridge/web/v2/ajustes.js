@@ -13,7 +13,7 @@
  * el proyecto, los avisos de la carga ni el estado de las keys. Sirve para el GET, para el POST que sale bien y para el
  * `estado` de un 409.
  *
- * Son rutas locales, como Ajustes v1: el núcleo no les da nivel, así que ningún nodo las corre por RPC, y
+ * Son rutas locales, como Ajustes v1: el núcleo no les da nivel, y
  * `atenderV2` rechaza el tailnet y el navegador.
  */
 import { createRequire } from 'node:module';

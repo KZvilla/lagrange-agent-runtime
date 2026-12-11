@@ -316,8 +316,6 @@ async function main() {
       const v = bot.vozFragmentos(id);
       const cuerpo = { n: 0, huella: v.huella, version: v.version };
       check('Probar con el cerrojo libre suena (no se da 409 a sí mismo)', (await bot.probarVoz({ voz: 'Alya' })).ok);
-      const prestado = bot.escucharPrestado({ rpc: async () => ({ ok: true, tarea: { sujeto: { tipo: 'agente' }, estado: 'ok', resultado: 'hola' } }) });
-      check('la voz prestada con el cerrojo libre suena', (await prestado('nodo', 't_x')).ok);
 
       // Un fragmento lento pasa el límite: 504, y el cerrojo sigue tomado hasta que termina de verdad.
       let soltar;
