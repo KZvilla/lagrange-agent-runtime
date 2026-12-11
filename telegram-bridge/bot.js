@@ -2638,20 +2638,30 @@ async function comandoAlma(ctx, match, { almaFija = null } = {}) {
 
   const alma = elegir(partes.join(' '));
   if (alma.error) return sendSafeChunk(ctx, alma.error);
-  const memoria = almasRecuerdos.leer(almasRutas.rutasDe(alma.clave).memoria, 'm');
-  const usuario = almasRecuerdos.leer(almasRutas.rutaUsuario(), 'u');
+  await replyWithSmartChunks(ctx, textoMemoriaTelegram(alma));
+  const enCuarentena = textoCuarentenaTelegram(alma);
+  if (enCuarentena) await replyWithSmartChunks(ctx, enCuarentena);
+}
+
+/**
+ * `/alma` — La memoria del alma y lo que sabe del usuario. Con los topes de FEAT-237 (8800 + 5500 caracteres) pasa
+ * de un mensaje de Telegram: se manda con `replyWithSmartChunks`, que lo parte por líneas (antes, con `sendSafeChunk`,
+ * Telegram lo rechazaba entero y `/alma` no mandaba nada).
+ */
+export function textoMemoriaTelegram(alma, {
+  memoria = almasRecuerdos.leer(almasRutas.rutasDe(alma.clave).memoria, 'm'),
+  usuario = almasRecuerdos.leer(almasRutas.rutaUsuario(), 'u'),
+  archivadas = [...almasArchivo.leer(alma.clave), ...almasArchivo.leer(alma.clave, { compartido: true })]
+} = {}) {
   const lista = (modelo) => {
     const entradas = almasRecuerdos.entradas(modelo);
     return entradas.length ? entradas.map((x) => `• \`${x.id || 'sin id'}\` ${x.texto}`).join('\n') : '_(vacía)_';
   };
-
   // FEAT-171 — Del archivo, solo cuántas y sus ids: el texto entero no entra en un mensaje.
-  const archivadas = [...almasArchivo.leer(alma.clave), ...almasArchivo.leer(alma.clave, { compartido: true })];
   const idsArchivo = archivadas.length
     ? `*Archivo* (${archivadas.length}): ${archivadas.slice(-30).map((x) => `\`${x.id}\``).join(' ')}${archivadas.length > 30 ? ' …' : ''}`
     : '*Archivo:* _(vacío)_';
-
-  await sendSafeChunk(ctx, [
+  return [
     `🫀 *${alma.voz}*`,
     '',
     `*Su memoria* (${almasRecuerdos.usado(memoria)}/${almasRecuerdos.TOPE_MEMORIA} car.)`,
@@ -2664,9 +2674,7 @@ async function comandoAlma(ctx, match, { almaFija = null } = {}) {
     '',
     `_Archivos:_ \`${almasRutas.rutasDe(alma.clave).dir}\``,
     '_Borrar una entrada:_ `/alma olvidar <id>`'
-  ].join('\n'));
-  const enCuarentena = textoCuarentenaTelegram(alma);
-  if (enCuarentena) await replyWithSmartChunks(ctx, enCuarentena);
+  ].join('\n');
 }
 
 /** FEAT-237 D7 — La respuesta de `/alma aprobar`: cuánto se aplicó, lo que no y qué pasó con la nota. */

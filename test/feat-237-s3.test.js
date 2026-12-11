@@ -332,6 +332,12 @@ async function main() {
     check('cargada pasa de un mensaje y se parte en trozos que Telegram acepta', t3.length > 4096 && trozos.length > 1 && trozos.every((t) => markdownToTelegramHtml(t).length < 4096) && trozos.join('\n').includes('/alma aprobar'), `${t3.length} en ${trozos.length}`);
     const fuenteBot = fs.readFileSync(path.join(__dirname, '..', 'telegram-bridge', 'bot.js'), 'utf8');
     check('/alma la manda en trozos', /if \(enCuarentena\) await replyWithSmartChunks\(ctx, enCuarentena\)/.test(fuenteBot));
+    // 4.1.1 — La memoria con los topes llenos (8800 + 5500) pasaba de 4096 y Telegram rechazaba el mensaje entero.
+    const llena = (prefijo, tope) => recuerdos.parsear(Array.from({ length: Math.ceil(tope / 440) }, (_, i) => `- [${prefijo}${i + 1}] ${'y'.repeat(440)}`).join('\n'), prefijo);
+    const tm = bot.textoMemoriaTelegram({ clave: 'alya', voz: 'Alya' }, { memoria: llena('m', recuerdos.TOPE_MEMORIA), usuario: llena('u', recuerdos.TOPE_USUARIO), archivadas: [] });
+    const trozosM = splitMessage(tm);
+    check('la memoria llena pasa de un mensaje y se parte en trozos que Telegram acepta', tm.length > 4096 && trozosM.length > 1 && trozosM.every((x) => markdownToTelegramHtml(x).length < 4096) && /\/alma olvidar/.test(trozosM[trozosM.length - 1]), `${tm.length} en ${trozosM.length}`);
+    check('/alma manda la memoria en trozos', /await replyWithSmartChunks\(ctx, textoMemoriaTelegram\(alma\)\)/.test(fuenteBot));
     const resp = bot.textoAprobada('qa_123456', { aplicadas: [{}], rechazadas: [{ motivo: cuarentena.MOTIVO_CAMBIO }], nota: 'pisada' });
     const pieFallo = bot.pieDeMemoria({ aplicadas: [], bloqueado: [{}], retenido: null, rechazadas: [{ op: { tipo: 'agregar' }, motivo: 'hilo con contenido externo (no se pudo retener)' }] });
     check('si no se pudo retener, el pie no promete la cuarentena', /se descartó/.test(pieFallo) && !/quedó en cuarentena|queda en cuarentena/.test(pieFallo), pieFallo);
