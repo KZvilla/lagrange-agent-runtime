@@ -32,7 +32,7 @@
   "interface": {
     "displayName": "Lagrange",
     "shortDescription": "Delegate complex work to Google Antigravity CLI",
-    "longDescription": "Planning, implementation, adversarial review, research, voice and persistent agents through the local agy CLI.",
+    "longDescription": "Planning, implementation, adversarial review, research and voice through the local agy CLI.",
     "developerName": "KZvilla",
     "category": "Developer Tools",
     "capabilities": [
