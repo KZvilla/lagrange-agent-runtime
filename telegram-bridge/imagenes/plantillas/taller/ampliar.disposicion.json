@@ -1,0 +1,59 @@
+{
+  "nodos": {
+    "9": {
+      "tipo": "SaveImage",
+      "pos": [
+        1171,
+        30
+      ],
+      "tam": [
+        400,
+        460
+      ]
+    },
+    "10": {
+      "tipo": "LoadImage",
+      "pos": [
+        0,
+        30
+      ],
+      "tam": [
+        340,
+        440
+      ]
+    },
+    "12": {
+      "tipo": "UpscaleModelLoader",
+      "pos": [
+        0,
+        550
+      ],
+      "tam": [
+        340,
+        58
+      ]
+    },
+    "13": {
+      "tipo": "ImageUpscaleWithModel",
+      "pos": [
+        400,
+        30
+      ],
+      "tam": [
+        290,
+        46
+      ]
+    },
+    "14": {
+      "tipo": "ImageScale",
+      "pos": [
+        750,
+        30
+      ],
+      "tam": [
+        361,
+        130
+      ]
+    }
+  }
+}

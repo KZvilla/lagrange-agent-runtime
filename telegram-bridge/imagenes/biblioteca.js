@@ -26,7 +26,7 @@ export const TOPE_ITEMS = 1000;
 const TOPE_ARCHIVO = 1024 * 1024;
 const CONTROLES = /[\u0000-\u001f\u007f-\u009f]/;
 const RE_CARPETA = /^c-[0-9a-f]{8}$/;
-const RE_PLANTILLA = /^(plugin:(nueva|variacion|retoque|edicion|retoque-a-mano)|propia:[a-z0-9]{16})$/;
+const RE_PLANTILLA = /^(plugin:(nueva|variacion|retoque|edicion|retoque-a-mano|ampliar)|propia:[a-z0-9]{16})$/;
 const RE_ISO = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d+)?(Z|[+-]\d{2}:\d{2})$/;
 
 const esObjeto = (v) => Boolean(v) && typeof v === 'object' && !Array.isArray(v);

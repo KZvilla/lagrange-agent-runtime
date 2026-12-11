@@ -343,6 +343,13 @@ function resolverPlantillaTaller(perfil, nombre) {
   return { ok: true, ...vacio, marcadores: l.marcadores, salidas: l.salidas, flujo: l.flujo, ficha: l.ficha, salida: l.ficha.salida || l.salidas[0], huecos: l.ficha.huecos, nombre: `${perfil.plantillas}/${nombre}`, motivo: null };
 }
 
+/**
+ * FEAT-243 S3 — «Ampliar»: la plantilla del taller que no depende de un perfil ni lleva prompt (por eso no pasa por `leerFlujo`
+ * ni por `resolverPlantillaTaller`). Sus marcadores: `foto`, `hires_modelo`, `hires_ancho` y `hires_alto`. Una copia nueva cada vez.
+ */
+const NOMBRE_AMPLIAR = 'taller/ampliar';
+const plantillaAmpliar = () => JSON.parse(fs.readFileSync(path.join(DIR_PLANTILLAS, `${NOMBRE_AMPLIAR}.json`), 'utf8'));
+
 /** Saca los huecos de LoRA que no se usan (los que siguen a los primeros `usados`) y reconecta lo que colgaba de ellos. */
 function puentear(flujo, huecos, usados) {
   const fuera = new Set(huecos.slice(usados));
@@ -692,7 +699,7 @@ function literalesFaltantes(flujo, catalogo) {
 }
 
 module.exports = {
-  DENY, DIR_PLANTILLAS, TOPE_FLUJO, CASOS_PROPIOS, COMUNES, DEL_CASO, ENTEROS, DECIMALES, MAX_HUECOS,
+  NOMBRE_AMPLIAR, plantillaAmpliar, DENY, DIR_PLANTILLAS, TOPE_FLUJO, CASOS_PROPIOS, COMUNES, DEL_CASO, ENTEROS, DECIMALES, MAX_HUECOS,
   marcadoresDe, esPlantilla, formaDeFlujo, formaDeGrafo, rutaDeFicha, salidasDe, cargasDe, cargaCoincide, inyectados, inyectaModelo, validarFicha, leerFlujo,
   plantillaDe, flujoPropio, resolverFlujo, PLANTILLAS_TALLER, resolverPlantillaTaller, puentear, marcadorFaltante, aplicarMarcadores, ramaDeMascara, faltantes,
   TOPE_FLUJOS, TOPE_NODOS_DE_TEXTO, formaDePara, resumenDeGrafo, validarPropia, nodosDeTexto, flujoDePropia, agregarHuecos, familiaDe, literalesFaltantes
