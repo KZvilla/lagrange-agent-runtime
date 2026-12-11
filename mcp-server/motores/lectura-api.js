@@ -102,8 +102,11 @@ const RE_ENV = /^\.env(\..*)?$/i;
 // recibe `TOOL_CERRADA` y lo único que puede hacer es escribir.
 const MARGEN_FINAL = 5;
 const AVISO_FINAL = 'FINAL STEPS: the tools are now closed. Write the complete final report now, in the requested format, with what you have already read. Do not call any more tools.';
-/** BE-195 — Las tools que leen código: `list_files` solo lista nombres. */
+/** BE-195 — Las tools que leen código: `list_files` solo lista nombres. Un `grep` sin coincidencias no vio código (R2 F2). */
 const TOOLS_QUE_LEEN = Object.freeze(['read_file', 'grep']);
+const SIN_COINCIDENCIAS = 'Sin coincidencias.';
+/** Si la salida de una tool trajo código: no es un error (`ERROR:`, con los dos puntos: R2 F1) ni un grep vacío. */
+const trajoCodigo = (nombre, salida) => TOOLS_QUE_LEEN.includes(nombre) && typeof salida === 'string' && !salida.startsWith('ERROR:') && salida !== SIN_COINCIDENCIAS;
 const TOOL_CERRADA = 'ERROR: the tools are closed; write the final report now with what you have already read.';
 
 /**
@@ -287,7 +290,7 @@ async function correrTool(raiz, permitidos, nombre, args, { grep = grepEnWorker 
       if (f.error) return `ERROR: ${f.error}`;
       const r = await grep({ raiz, archivos: f.lista, pattern: args.pattern, ignoreCase: Boolean(args.ignore_case) });
       if (r.error) return `ERROR: ${r.error}`;
-      return r.salida.length ? r.salida.join('\n') : 'Sin coincidencias.';
+      return r.salida.length ? r.salida.join('\n') : SIN_COINCIDENCIAS;
     }
     return `ERROR: tool desconocida "${nombre}" (hay list_files, read_file y grep).`;
   } catch (err) {
@@ -432,7 +435,7 @@ async function revisarConLectura({
         salida = correrUna
           ? await correrUna(nombreTool, args)
           : await correrTool(raiz, permitidos, nombreTool, args, grep ? { grep } : {});
-        if (TOOLS_QUE_LEEN.includes(nombreTool) && typeof salida === 'string' && !salida.startsWith('ERROR')) lecturas += 1;
+        if (trajoCodigo(nombreTool, salida)) lecturas += 1;
       }
       messages.push(protocolo.mensajeTool(tc, salida.slice(0, MAX_SALIDA)));
     }
@@ -496,5 +499,5 @@ async function revisarRepo({ repo, denyPaths = [], tmp, modoSnapshot = null, max
 module.exports = {
   MODELO: MODELO_DEEPSEEK, MOTORES, motorDeLectura, CLAVES_DEL_CUERPO, MAX_PASOS, MARGEN_FINAL, TOPE_CONTEXTO, AVISO_FINAL, TOOL_CERRADA, PREFIJO, TOOLS, GREP_MS,
   listarPermitidos, normalizar, resolver, correrTool, grepEnWorker, armarCuerpo, ajustesDeCorrida,
-  revisarConLectura, raizTemporal, barrerViejas, revisarRepo
+  revisarConLectura, raizTemporal, barrerViejas, revisarRepo, trajoCodigo
 };

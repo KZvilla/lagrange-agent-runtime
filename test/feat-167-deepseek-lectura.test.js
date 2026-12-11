@@ -185,6 +185,12 @@ function guion(respuestas) {
       ]);
       const r = await dl.revisarConLectura({ raiz, prompt: 'p', ejecutar: ej });
       check('2 tool calls, 0 lecturas', r.ok && r.herramientas === 2 && r.lecturas === 0, `${r.herramientas} / ${r.lecturas}`);
+      // R2 F3 — La salida real del bucle, en la regla: se anula.
+      const { motivoSinLecturas } = require('../mcp-server/motores/sin-lecturas.js');
+      check('la salida real del bucle, en la regla: se anula', /lecturas con contenido: 0/.test(motivoSinLecturas(r, 'agy_audit') || ''));
+      // R2 F1 y F2 — `ERROR:` con los dos puntos; un grep vacío no trajo código.
+      check('un archivo ERRORES.md leído sí cuenta', dl.trajoCodigo('read_file', 'ERRORES.md (12 líneas; 1-12)\n1: x') && dl.trajoCodigo('grep', 'ERRORES.md:3: x'));
+      check('un error, un grep vacío y list_files no', !dl.trajoCodigo('read_file', 'ERROR: no existe') && !dl.trajoCodigo('grep', 'Sin coincidencias.') && !dl.trajoCodigo('list_files', '3 archivos'));
     });
 
     await group('FEAT-167 — topes: pasos, contexto, plazo, errores', async () => {

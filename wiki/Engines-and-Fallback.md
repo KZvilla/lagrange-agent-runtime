@@ -20,7 +20,7 @@ on Antigravity. The one exception is on request: `plan`, `review` and `audit` ac
 `engine: "deepseek"` or `engine: "opencode-go"`, which runs that model with three read-only tools (`list_files`,
 `read_file`, `grep`) over a snapshot of your working tree — no shell, no writes, no network. Audits and reviews use
 `max` effort, plans `high`.
-Since 4.1.2, an audit that comes back without reading any code (no `read_file` or `grep` that returned content; the
+Since 4.1.2, an audit that comes back without reading any code (no `read_file` or `grep` that returned code: errors and empty greps don't count; the
 footer shows `tool calls: N (reads: 0)`) is annulled: it returns as an error, without the report, because it cannot be
 based on the code. Repeat the request; nothing is retried on its own. Reviews (the code may come in the request) and
 plans (they may be conceptual) are exempt.
