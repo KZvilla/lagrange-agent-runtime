@@ -1,10 +1,9 @@
 /**
  * FEAT-201 F0 S2 — La rama `/api/v2` del servidor.
  *
- * `servidor.js` la llama después del rechazo por loopback y de `OPTIONS`, y
- * antes de tailnet, del orquestador y de la consola. Es terminal: todo path que
- * matchea `RE_FUERA_DE_V2` se resuelve acá contra una tabla cerrada o da 404;
- * nunca sigue hacia las rutas v1.
+ * `servidor.js` la llama después del rechazo por loopback y de `OPTIONS`. Todo
+ * path que matchea `RE_FUERA_DE_V2` se resuelve acá contra una tabla cerrada o
+ * da 404.
  *
  * Un cliente nativo no manda cookie, `Origin` ni `Sec-Fetch-Site`: si llegan,
  * la petición viene de un navegador y se rechaza. La autorización es solo
@@ -104,10 +103,7 @@ export function crearAtenderV2({ token, tokenCoincide, capacidades, almacen = nu
     return undefined;
   }
 
-  return async function atenderV2(req, url, { json, esTailnet = false, res = null, registrarFlujo = null, cabeceras = (h) => h }) {
-    // El teléfono no tiene v2: ni siquiera se dice que existe.
-    if (esTailnet) return json(404, NO_EXISTE);
-    if (req.headers['x-lagrange-orquestador'] !== undefined) return json(403, { ok: false, error: 'La credencial del orquestador no abre v2.' });
+  return async function atenderV2(req, url, { json, res = null, registrarFlujo = null, cabeceras = (h) => h }) {
     if (req.headers.cookie !== undefined || req.headers.origin !== undefined || req.headers['sec-fetch-site'] !== undefined) {
       return json(403, { ok: false, error: 'v2 es para clientes locales, no para el navegador.' });
     }
