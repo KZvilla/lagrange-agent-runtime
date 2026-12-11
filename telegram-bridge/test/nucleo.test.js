@@ -255,7 +255,7 @@ console.log('✔ Test 120 [BE-020]: una reacción sobre voz se responde también
     for (const rol of ['alma:nadie', '', 'alma:TM', 'consolidar:nadie', 'consolidar:TM']) {
       assert.strictEqual((await nucleo.guardarMotor({ rol, motor: 'antigravity' })).codigo, 404, `rol no editable: ${rol}`);
     }
-    for (const rol of ['cast', 'alma:alya']) {
+    for (const rol of ['cast', 'cast:revisor']) {
       const r = await nucleo.guardarMotor({ rol, motor: 'claude', modelo: 'sonnet' });
       assert(r.codigo === 400 && r.campo === 'rol' && /se retiró en 4\.0\.0/.test(r.error), `${rol}: ${JSON.stringify(r)}`);
     }

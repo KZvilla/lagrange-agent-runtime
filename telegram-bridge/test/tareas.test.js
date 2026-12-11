@@ -797,7 +797,7 @@ console.log('✔ Test 99 [FEAT-055]: agregar un recuerdo desde la terminal');
     soltarLenta();
     pendiente = null;
     const limite = Date.now() + 2000;
-    while ((await botMod.escucharTarea(deCast)).codigo === 409 && Date.now() < limite) await new Promise((res) => setTimeout(res, 10));
+    while ((await botMod.escucharTarea(deAlma)).codigo === 409 && Date.now() < limite) await new Promise((res) => setTimeout(res, 10));
     assert.strictEqual(fs.readdirSync(raiz).length, antes, 'y el archivo de la vencida también se borra');
 
     respuesta = { ok: false, motivo: 'provider_unavailable', detalle: `sin Voicebox ${FAKE_TOKEN}` };
