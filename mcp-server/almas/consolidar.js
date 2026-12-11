@@ -509,7 +509,7 @@ async function consolidarTodos(opciones = {}) {
   ordenarPendientes(env, ahora);
 
   // FEAT-237 D6b — Se vuelve a listar mientras alguna pasada consolide algo: el tramo siguiente que esperaba (o uno que
-  // llegó de un nodo mientras tanto) entra en la pasada que sigue. Uno que falla vuelve a la cola y no se reintenta acá.
+  // llegó mientras tanto) entra en la pasada que sigue. Uno que falla vuelve a la cola y no se reintenta acá.
   const resultados = [];
   const intentados = new Set();
   for (let pasada = 0; pasada < 1000; pasada++) {

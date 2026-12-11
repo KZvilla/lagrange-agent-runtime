@@ -101,8 +101,6 @@ discards it (since 3.11.0).
   A per-launch token is exchanged for an `HttpOnly; SameSite=Strict` cookie; mutations also check `Origin` /
   `Sec-Fetch-Site`; there is no CORS and the CSP allows nothing inline. Phone access goes through Tailscale Serve
   on a separate channel with its own cookie, the Tailscale login header and a one-time code.
-- The **node network** pairs with a single-use code and then authenticates with Ed25519 keys; across machines it only
-  listens on a Tailscale or WireGuard interface. Each node decides what the server may do on it.
 
 ## See also
 

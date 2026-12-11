@@ -9,7 +9,6 @@
 - [[Sessions and Messages]]
 - [[Session Summary and Usage]]
 - [[Telegram Bridge]]
-- [[Node Network]]
 - [[Claude Code Mods]]
 
 **Souls**

@@ -1020,7 +1020,7 @@ export function crearColaImagenes({
         for (const x of indice.numerar(c, env)) if (entradas(x.tareaId).some((e) => e.n === x.n)) transicionImagen(x.tareaId, x.n, { num: x.num });
       } catch (err) { log(`[imagenes] no se pudieron numerar las de ${c}: ${err.message}`); }
     }
-    // Un nodo (sin claves) no lee el directorio de las almas (FEAT-090 §3.6): mapa vacío.
+    // Sin almas: mapa vacío.
     mapaSha = claves.length ? null : new Map();
     mapaTelegram = claves.length ? null : new Map();
     if (claves.length) mapa();

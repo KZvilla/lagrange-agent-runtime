@@ -11,4 +11,4 @@ what it costs. They explain **why**; [[Isolation and Security Model]] and [[Engi
 | [ADR-003: agy first, opt-in fallback](ADR-003-agy-first-opt-in-fallback) | Antigravity is the main engine; other engines are per-role choices or an opt-in fallback | FEAT-071/072, FEAT-097, FEAT-166/168, FEAT-173/175/176 |
 | [ADR-004: The marketplace is the only channel](ADR-004-The-marketplace-is-the-only-channel) | Install and update only through the marketplace, pinned to the tag's commit | Marketplace distribution, BE-024 |
 
-More records will be added as the wiki grows (the node network, Souls' memory, mediated tools, provenance).
+More records will be added as the wiki grows (Souls' memory, mediated tools, provenance).

@@ -171,8 +171,7 @@ async function buildVoiceSnapshot(args, config, { allowStart = false } = {}) {
 
 /**
  * Las almas que existen, como las espera `resolveVoice` (`{ clave: true }`).
- * FEAT-090 §3.3 — En un nodo, la lista es la del servidor; si no responde,
- * vacía (se narra sin alma, con el aviso de siempre).
+ * Si no se pueden leer, vacía (se narra sin alma, con el aviso de siempre).
  */
 let clienteAlmas = null;
 async function almasDisponibles() {

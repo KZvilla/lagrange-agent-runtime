@@ -49,7 +49,6 @@ This page is deliberately high-level. It omits paths, logs, session or conversat
 
 - [[Known Limitations]]
 - [[Contributing]]
-- [[Node Network]]
 - [[Telegram Bridge]]
 - [[Souls]]
 - [[Engines and Fallback]]

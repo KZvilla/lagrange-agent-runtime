@@ -195,4 +195,3 @@ different `workdir` can pass unmeasured. The guards without `raiz` still apply i
 | `daemon` | The bidirectional Telegram bot as a background service — see [[Telegram Bridge]] |
 | `cuenta` | A second Claude account for the fallback — see [[Engines and Fallback]] |
 | `opencode` | The global opencode plugin and MCP entry (opencode >= 2) — see above |
-| node | A machine joined to a server — see [[Node Network]] |

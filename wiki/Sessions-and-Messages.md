@@ -25,14 +25,8 @@ message action:"mute" muted:true
 - **Brakes.** Ten back-and-forths between agents stop and ask you; a session can send 30 messages an hour. Texts are
   capped at 8 KB and secrets are redacted.
 - **Needs the daemon** (`npm run bridge:daemon:start`). Codex sessions can send and read, but are not notified.
-- **Across nodes.** `agentes` lists every session as `<node>/<name>`; `para:"casa-wsl/tests-bridge"` reaches another
-  node through the server. A message from another node is accepted only where `BRIDGE_NODO_PERMITE=ejecutar` on
-  the receiver and the server, because it makes that session act with its own permissions. There is no queue: a
-  disconnected node or a missing session is an error right away. See [[Node Network]].
-- **The server's voice.** A node without Voicebox that runs `say` or `narrate` with Telegram sends the final text to
-  the server, which synthesizes and delivers the voice note, one at a time. Without a `voice`, the server uses its
-  own setup or the documented default for the language. A node that reaches Voicebox on another machine downloads
-  the audio over HTTP. The console's *Sesiones* view lists agents, never messages.
+- **This machine only.** `agents` lists the sessions registered here. The node network, which carried messages and
+  the voice between machines, was retired in 4.0.0.
 
 ## Recall
 
