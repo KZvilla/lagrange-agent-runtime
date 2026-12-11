@@ -17,7 +17,7 @@ Antigravity tracks token consumption, cache reuse and context-window saturation 
 | **Quota health** | `HEALTHY` → `RATE_LIMITED` → `QUOTA_EXCEEDED` |
 
 Usage is recorded per engine, including the quotas of Claude accounts, DeepSeek and OpenCode Go. The chat footer
-(Telegram or console) shows the model and, when a fallback ran, who actually answered. See
+(Telegram or Desktop) shows the model and, when a fallback ran, who actually answered. See
 [[Engines and Fallback]].
 
 ## Session summary

@@ -32,7 +32,7 @@ owned by a Voicebox profile: the voice is the sound, the Soul is the identity an
 - **The archive keeps what no longer fits.** An entry archived to make room — or rejected for the cap — moves to
   `archivo.md` with its id and date, written first and only then removed from memory. A new thread does a local
   word search over the archive and brings at most three possibly related entries.
-- **Mediated tools.** A Soul has no tools. In a Telegram or web-console chat turn it may ask the code to
+- **Mediated tools.** A Soul has no tools. In a Telegram or Desktop chat turn it may ask the code to
   `buscar` its archive, `buscar-web` or `leer-link`; the code runs it and a second pass answers on the same
   thread. A photo or web page goes through an isolated mediator (on OpenCode Go since 3.11.1) that knows nothing about
   the Soul and returns a description framed as data. A search brings only snippets; when they stop short of what was asked (since 2.22.0),
@@ -69,7 +69,7 @@ another name, export the Soul and import it under the destination name; the iden
 ## Talking to a Soul
 
 `/charla [soul] <message>` starts a conversation on Telegram; replying continues it, and `/charla nuevo` opens a
-clean thread. `/alma` shows the memory with stable ids and `/alma olvidar <id>` prunes an entry; it also lists what is in quarantine. The web console
+clean thread. `/alma` shows the memory with stable ids and `/alma olvidar <id>` prunes an entry; it also lists what is in quarantine. Lagrange Desktop
 offers the same chat and memory view. Reactions to its replies or narrated notes produce one short response; bursts
 inside ten seconds and removed/custom emoji are ignored.
 
@@ -120,7 +120,7 @@ when it is ready: Telegram sends it as a photo (`🖼️ <n> · <case>`), the te
   stays open, and a vision model describes it in full. The risk of a hidden instruction in a marked photo is
   yours.
 - **Controls:** `/cancel imagen` cuts what is queued, `/otra` replying to an image makes another version, `/variar` a variation of it, and
-  everything turns off from Ajustes → Imágenes (Desktop or the phone console): on/off, provider order, per Soul,
+  everything turns off from Ajustes → Imágenes in Desktop: on/off, provider order, per Soul,
   refining, the Soul seeing its image, safe photos, recognising your images (also through Telegram), another version,
   inpainting, its zone check, LoRAs, editing, the Soul's own vision, varying, starting from one and several edits at once.
 

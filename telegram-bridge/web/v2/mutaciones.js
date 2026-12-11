@@ -7,7 +7,7 @@
  * el despacho entrega el `tareaId` por `alEncolar` antes de ceder el control.
  *
  * Despachan con el ctx del chat `web:terminal`: el origen queda 'terminal' y el
- * modo charla no se mezcla con el de la consola congelada.
+ * modo charla no se mezcla con el de otro chat.
  *
  * Las demás delegan en el núcleo, igual que su ruta v1, y las de memoria avisan
  * `memoria.cambio` cuando salen bien.

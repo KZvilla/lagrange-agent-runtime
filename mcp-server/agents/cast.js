@@ -20,7 +20,6 @@
  */
 
 const os = require('node:os');
-const path = require('node:path');
 const registro = require('./registry.js');
 const estado = require('./estado.js');
 const memoria = require('./memoria.js');

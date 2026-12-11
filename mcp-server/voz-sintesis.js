@@ -1,7 +1,7 @@
 /**
  * FEAT-055 — Resolución de voz y síntesis, compartidas por el servidor MCP
  * (`say`, `narrate`, `agy_session_summary`) y el daemon de Telegram
- * (el botón "escuchar" de la consola web).
+ * («escuchar» en Desktop).
  *
  * Vivía en `index.js`, que no se puede importar. Se movió sin cambios: la
  * resolución de voz, la preparación de la VRAM (`aplicarModeloActivo`) y la
@@ -613,7 +613,7 @@ async function sintetizar({ texto, voz = null, modo = 'inmediato', idioma = null
 
 /**
  * FEAT-056 — Deja la voz lista sin generar audio (el botón "Preparar voz" de
- * la consola web). No fija el modelo: lo libera la inactividad, como siempre.
+ * Desktop). No fija el modelo: lo libera la inactividad, como siempre.
  *
  * `prepareNarrationTarget` levanta el servidor y activa el modelo, pero no
  * carga los pesos: OmniVoice los carga en la primera generación y Voicebox

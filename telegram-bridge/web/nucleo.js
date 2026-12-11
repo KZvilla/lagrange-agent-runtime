@@ -16,7 +16,7 @@ import { createRequire } from 'node:module';
 const { textoDeAprendizaje } = createRequire(import.meta.url)('../../mcp-server/agents/aprendizaje.js');
 
 // FEAT-079 — Criterio guardado de un agente: cuántas entradas y cuánto texto
-// de cada una llegan a la consola.
+// de cada una llegan a la terminal.
 export const TOPE_CRITERIO = 50;
 /** FEAT-237 D7 — El tope del almacén de cuarentena de un alma (`almas/cuarentena.js`). */
 const TOPE_CUARENTENA_ALMA = 100;
@@ -182,7 +182,7 @@ export function crearNucleoWeb({
   // sondas e hilos. Sin cuenta, el id del motor, como antes.
   const claveDeSondas = (e) => (e && e.cuenta ? `${e.motor}@${e.cuenta}` : e ? e.motor : 'antigravity');
 
-  // FEAT-075 — Los roles que la consola edita: uno por alma y uno por agente
+  // FEAT-075 — Los roles que la terminal edita: uno por alma y uno por agente
   // castable. Los generales (`alma`, `cast`, `consolidar`) quedan para
   // `set_config`. Los agentes con escritura no son castables: no llegan acá.
   // FEAT-079 — Y la consolidación de la charla de voz de cada alma.
@@ -304,7 +304,7 @@ export function crearNucleoWeb({
   // módulo está inyectado, sin servicio de por medio.
   const profundaActiva = () => Boolean(almas.archivo);
   // FEAT-237 D2 — Sin tope global, el archivo crece: la vista lleva las últimas `VISTA_ARCHIVO` y el total aparte
-  // (`archivoTotal`). `archivo` sigue siendo una lista, para la consola y la v2.
+  // (`archivoTotal`). `archivo` sigue siendo una lista.
   const VISTA_ARCHIVO = 200;
   const archivoEntero = (clave) => {
     if (!almas.archivo) return [];
@@ -649,7 +649,7 @@ export function crearNucleoWeb({
 
     // ---------------------------------------------------------------- FEAT-075
 
-    // FEAT-202 S6 (D9) — Para la API v2: la vista de la consola más el estado de cada motor (`estadoDeMotores`, con sus
+    // FEAT-202 S6 (D9) — Para la API v2: la vista más el estado de cada motor (`estadoDeMotores`, con sus
     // capacidades, su cupo y sus modelos) y la tabla de roles resuelta. La proyección con lista blanca la aplica
     // `web/v2/motores.js`; esto nunca sale crudo.
     async motoresV2() {
@@ -705,7 +705,7 @@ export function crearNucleoWeb({
       // en Roles. La consola vieja sigue sin editarla (queda para `set_config`).
       // FEAT-205 — Y, desde la API v2, las de las almas (`alma`) y los casts (`cast`).
       const deIntencion = (deV2 && GENERALES_V2.includes(rol)) || (motores.rolesIntencion ? motores.rolesIntencion.includes(rol) : false);
-      if (!deIntencion && !sujetosDeMotor().some((s) => s.rol === rol)) return error(404, 'No es un rol editable desde la consola (alma, su consolidación, agente castable o rol por intención).');
+      if (!deIntencion && !sujetosDeMotor().some((s) => s.rol === rol)) return error(404, 'No es un rol editable desde acá (alma, su consolidación, agente castable o rol por intención).');
       // FEAT-205 — `respaldo` (solo API v2): ausente no se toca; `"heredar"`, un destino o `null`. Sin `motor` ni `quitar`,
       // solo se guarda el respaldo; con los dos, una sola escritura.
       const conRespaldo = deV2 && cuerpo && Object.prototype.hasOwnProperty.call(cuerpo, 'respaldo');
@@ -777,7 +777,7 @@ export function crearNucleoWeb({
     },
 
     // ---------------------------------------------------------------- FEAT-169 F4
-    // /claude desde la consola. Rutas locales, como Ajustes: lanzan procesos en
+    // /claude desde la terminal. Rutas locales, como Ajustes: lanzan procesos en
     // esta PC, así que no tienen nivel.
 
     async claude() { return deClaude((c) => c.vista()); },

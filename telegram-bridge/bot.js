@@ -180,7 +180,7 @@ const imgAjustes = () => requireCjs('../mcp-server/lib/ajustes-imagenes.js');
 const imgCatalogo = () => requireCjs('../mcp-server/imagenes/catalogo.js');
 const imgProceso = () => requireCjs('../mcp-server/imagenes/comfyui-proceso.js');
 
-// FEAT-213 — Los secretos que este proceso resolvió (los suma `servirWeb`): todo lo que sale de ComfyUI se tapa con esto.
+// FEAT-213 — Los secretos que este proceso resolvió (los suma `servirApiV2`): todo lo que sale de ComfyUI se tapa con esto.
 let redactarImagenes = redactSecrets;
 let procesoComfyInst = null;
 /** FEAT-213 §1 — El proceso de ComfyUI (uno por daemon). */
@@ -870,7 +870,7 @@ function marcarTarea(task, cambios) {
   }
 }
 
-/** FEAT-054 — Lo que el agente está haciendo, para la consola web. */
+/** FEAT-054 — Lo que el agente está haciendo, para la terminal. */
 function registrarActividad(task, texto) {
   if (!task?.tareaId) return;
   try {
@@ -881,11 +881,11 @@ function registrarActividad(task, texto) {
 }
 
 /**
- * FEAT-055 — La respuesta de la tarea mientras se escribe, para la consola web.
+ * FEAT-055 — La respuesta de la tarea mientras se escribe, para la terminal.
  * Va siempre al chat web local (también si la tarea salió de Telegram) y como
  * evento efímero: no se guarda en ningún lado.
  */
-/** FEAT-172 — Lo que se ve en la consola mientras el código atiende el pedido del alma. */
+/** FEAT-172 — Lo que se ve en la terminal mientras el código atiende el pedido del alma. */
 const ESTADO_DE_PEDIDO = Object.freeze({ archivo: '🔎 buscando en su archivo…', web: '🔎 buscando en internet…', link: '🔗 leyendo el link…', imagen: '🖼️ pidiendo la imagen…', 'ver-imagen': '👁 mirando la imagen…', noOfrecido: '💬 contestando…' });
 
 /**
@@ -952,7 +952,7 @@ function tareaAbierta(task) {
 
 /**
  * FEAT-076 — Con qué motor, modelo y esfuerzo corrió un turno, para la
- * Actividad reciente de la consola. Solo si el turno llegó a elegir motor (un
+ * Actividad reciente de la terminal. Solo si el turno llegó a elegir motor (un
  * rechazo previo no lo tiene); el modelo real gana sobre el pedido.
  */
 export function motorDelTurno(r) {
@@ -981,7 +981,7 @@ function cierreDeCharla(turno) {
       archivo: cuenta('archivar'),
       rechazos: (turno.rechazadas || []).length,
       // FEAT-172 — Lo que pidió, si vio una foto y si el hilo quedó bloqueado:
-      // la consola lo muestra igual que el pie de Telegram.
+      // la terminal lo muestra igual que el pie de Telegram.
       ...(turno.herramienta ? { herramienta: pick(turno.herramienta, CAMPOS_HERRAMIENTA) } : {}),
       // FEAT-242 D10 — Con herramientas nativas, todas las del turno.
       ...(turno.herramientas?.length ? { herramientas: turno.herramientas.map((h) => pick(h, CAMPOS_HERRAMIENTA)) } : {}),
@@ -1212,7 +1212,7 @@ export function cierreDeCast(cast) {
       guardadas: cast.memoria?.guardadas || 0,
       // SEC-021
       enCuarentena: cast.memoria?.enCuarentena || 0,
-      // BE-046 — Para que la consola muestre la red aunque no haya nada retenido.
+      // BE-046 — Para que la terminal muestre la red aunque no haya nada retenido.
       ...(cast.memoria?.red && cast.memoria.red !== 'no'
         ? { red: cast.memoria.red, herramientasRed: (cast.memoria.herramientasRed || []).slice(0, 8) }
         : {})
@@ -2215,7 +2215,7 @@ function mensajeDeVoz(r) {
 
 /**
  * FEAT-052 — Vista de los carriles sin handles vivos ni prompts completos. La
- * usan `/queue` y la consola web.
+ * usan `/queue` y la terminal.
  */
 export function estadoDeCarriles() {
   const resumen = (t) => ({
@@ -2240,7 +2240,7 @@ export function estadoDeCarriles() {
 /**
  * FEAT-052 — El workspace de un cast, resuelto por id contra la lista conocida
  * (nunca por ruta). Recuerda el último usado para el chat. Lo usan el botón
- * `cast_ws:` y la consola web.
+ * `cast_ws:` y la terminal.
  */
 export function resolverWorkspaceDeCast(ref, wsId) {
   const ws = getKnownWorkspaces().find((w) => String(w.id) === String(wsId));
@@ -2495,7 +2495,7 @@ export function formatearPieDeCast(task, cast, segundos) {
     cast.memoria?.guardadas
       ? `criterio guardado: ${cast.memoria.guardadas}`
       : cast.memoria?.enCuarentena
-        // SEC-021 — Retenido hasta que el usuario lo revise en la consola.
+        // SEC-021 — Retenido hasta que el usuario lo revise en la terminal.
         ? `🔒 ${cast.memoria.enCuarentena} en cuarentena (${cast.memoria.motivoCuarentena}): revisalo en la consola`
         : (cast.memoria?.extraidas
           ? `criterio NO guardado (${cast.memoria.motivoCierre})`
@@ -2569,7 +2569,7 @@ export function resolverAlma(voz) {
 /**
  * FEAT-043 / FEAT-052 — Borra una entrada de la memoria del alma (`m3`) o de lo
  * que las almas saben del usuario (`u2`). No lanza agy. La usan `/alma olvidar`
- * y la consola web; `clave` ya tiene que ser la de un alma existente.
+ * y la terminal; `clave` ya tiene que ser la de un alma existente.
  * FEAT-046 — También la borra de la memoria profunda, y alcanza lo que solo
  * quedó ahí (`tm…`, o un `m3` que el alma olvidó para hacer lugar).
  */
@@ -2992,7 +2992,7 @@ export function buildStopMessageAndKeyboard(
     : `🛑 *Sesión de Claude Code finalizada* (PID: ${stopRes.pid}).\nEl túnel de Remote Control ha sido cerrado.`;
   let keyboard = null;
 
-  // F4 — La misma inspección que la consola (`inspeccionarParada`).
+  // F4 — La misma inspección que la terminal (`inspeccionarParada`).
   const avisar = (err) => console.warn(`[claude-stop] Error inspeccionando worktrees: ${err.message}`);
   for (const { projectPath, wsId, cleanWorktrees, dirtyWorktrees } of inspeccionarParada(stopRes, workspaces, inspectFn, avisar)) {
     const enProyecto = varias ? ` en \`${path.basename(projectPath)}\`` : '';
@@ -4555,7 +4555,7 @@ function motoresWeb() {
     config: () => configDelFreno(),
     elegir: (config, rol) => {
       const e = motoresMod().elegir(config, rol);
-      // FEAT-085 — `cuenta`: la consola la muestra y la conserva al guardar.
+      // FEAT-085 — `cuenta`: la terminal la muestra y la conserva al guardar.
       return { motor: e.motor.id, modelo: e.modelo, esfuerzo: e.esfuerzo, cuenta: e.cuenta || null };
     },
     // FEAT-173 — `cupo`: el motor sabe informar su cupo (por capacidad, `consultarCupo`). FEAT-202 S4: los cuatro
@@ -4599,7 +4599,7 @@ function motoresWeb() {
     resoluciones: () => usoBot().leerResoluciones(),
     // FEAT-097 — `{ cuenta, hasta }` si el rol hoy va directo a `claude@<cuenta>`
     // (agy sin cuota y `fallback_agy` activo), o `null`.
-    // FEAT-206 — Solo para roles en agy y con un destino que no es agy: la consola v1 nunca culpa a agy ni arma
+    // FEAT-206 — Solo para roles en agy y con un destino que no es agy: la terminal nunca culpa a agy ni arma
     // «Claude · undefined». Un error no tumba el panel.
     fallbackVigente: (config, rol) => {
       try {
@@ -4691,8 +4691,8 @@ function ajustesWeb() {
 
 /**
  * FEAT-201 F3 — Solo los chats de Telegram (clave `<bot>:<chat>` de BE-051), para `GET /api/v2/telegram/chats`: sin
- * los web (la terminal, la consola). `bot` es el nombre del bot, o su id si no se encuentra. El chatId
- * no sale de acá. `sesionesWeb()` (la consola) no cambia.
+ * los web (la terminal). `bot` es el nombre del bot, o su id si no se encuentra. El chatId
+ * no sale de acá. `sesionesWeb()` no cambia.
  */
 export function chatsTelegram() {
   const nombres = new Map(leerBots(process.env).bots.map((b) => [b.botId, b.nombre]));
@@ -4755,7 +4755,7 @@ export function sesionesWeb({ homeDir = os.homedir() } = {}) {
   };
 }
 
-/** FEAT-053 — Lo que la consola muestra de un agente, sin rutas del disco. */
+/** FEAT-053 — Lo que la terminal muestra de un agente, sin rutas del disco. */
 export function estadoAgenteWeb(nombre, { homeDir = os.homedir() } = {}) {
   const a = estadoAgentes.leerEstado(homeDir).agents?.[nombre] || {};
   return {

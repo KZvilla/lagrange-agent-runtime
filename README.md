@@ -86,7 +86,7 @@ Restart the host afterwards. Migration from the old install scripts, generic MCP
 | **Souls** | `soul` gives a Soul an identity and curated memory. See [Souls](https://github.com/KZvilla/lagrange-agent-runtime/wiki/Souls). |
 | **Voice** | Narration that spends zero Claude tokens, and a real-time voice loop with barge-in through Voicebox or OmniVoice. See [Voice](https://github.com/KZvilla/lagrange-agent-runtime/wiki/Voice). |
 | **Context that survives compaction** | `session_summary` turns the raw session log into a checked Markdown document; `/lagrange:usage` reports tokens, cache and quota. See [Session Summary and Usage](https://github.com/KZvilla/lagrange-agent-runtime/wiki/Session-Summary-and-Usage). |
-| **From the phone** | Telegram notifications and questions, a local web console and remote `claude` sessions. See [Telegram Bridge](https://github.com/KZvilla/lagrange-agent-runtime/wiki/Telegram-Bridge). |
+| **From the phone** | Telegram notifications and questions and remote `claude` sessions. See [Telegram Bridge](https://github.com/KZvilla/lagrange-agent-runtime/wiki/Telegram-Bridge). |
 
 Per-call, project and environment configuration, `conversation_id` continuity and every other detail are in [REFERENCE.md](REFERENCE.md) and the wiki.
 
@@ -125,7 +125,7 @@ The wiki is the manual. Start with the page that matches what you want to do.
 | Summarize a session or read usage | [Session Summary and Usage](https://github.com/KZvilla/lagrange-agent-runtime/wiki/Session-Summary-and-Usage) |
 | Hear checkpoints, or talk in real time | [Voice](https://github.com/KZvilla/lagrange-agent-runtime/wiki/Voice) |
 | Understand which model answers, and when another one takes over | [Engines and Fallback](https://github.com/KZvilla/lagrange-agent-runtime/wiki/Engines-and-Fallback) |
-| Set up Telegram, remote control or the web console | [Telegram Bridge](https://github.com/KZvilla/lagrange-agent-runtime/wiki/Telegram-Bridge) |
+| Set up Telegram or remote control | [Telegram Bridge](https://github.com/KZvilla/lagrange-agent-runtime/wiki/Telegram-Bridge) |
 | Use Claude Code's panel, toasts and guards | [Claude Code Mods](https://github.com/KZvilla/lagrange-agent-runtime/wiki/Claude-Code-Mods) |
 | Know what actually protects your machine | [Isolation and Security Model](https://github.com/KZvilla/lagrange-agent-runtime/wiki/Isolation-and-Security-Model) |
 | Know what Lagrange does **not** protect against | [Known Limitations](https://github.com/KZvilla/lagrange-agent-runtime/wiki/Known-Limitations) |

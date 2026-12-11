@@ -7,7 +7,7 @@
  * devuelven lo mismo que su ruta v1: un test lo compara fila por fila.
  *
  * El id de un sujeto en v2 es su clave (alma) o su nombre (agente). Si un alma
- * y un agente se llamaran igual, gana el alma: es lo que hace la consola al
+ * y un agente se llamaran igual, gana el alma: es lo que hace la terminal al
  * resolver `sujeto:<id>`.
  */
 import { turnoDe, carrilesDe, nivelDe, TOPE_LINEA } from './productores.js';

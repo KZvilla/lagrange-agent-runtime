@@ -25,7 +25,6 @@ npm run gates:quick    # skips the bridge suite
 | `bridge:test` | The Telegram bridge suite |
 | `validate` | `claude plugin validate` on the marketplace and the plugin manifest |
 | `test:mod` | The Claude Code mods' TypeScript tests |
-| `grafo:check` | The web console's graph island: types, tests and a byte-for-byte reproducible build |
 
 `gates` runs each gate as its own process and reads its own exit code. **Never verify a gate through a pipe**:
 `node test/x.test.js | tail -5` reports the exit code of `tail`, so a red suite looks green.

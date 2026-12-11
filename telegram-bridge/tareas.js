@@ -4,8 +4,7 @@
  * Cada charla, cast o trabajo que pasa por la cola deja una entrada con su
  * estado, sus tiempos y (para charlas y casts) el pedido y el resultado. La
  * cola vive en memoria y no sobrevive a un reinicio; este registro es lo que
- * la consola web usa para mostrar historia, estados y, más adelante, el
- * tablero.
+ * la API v2 usa para mostrar historia y estados.
  *
  * Un solo escritor: el daemon (es el único que encola). Por eso alcanza con
  * una copia en memoria y una escritura atómica síncrona en cada cambio. No se

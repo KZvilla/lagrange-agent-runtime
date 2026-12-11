@@ -1,7 +1,7 @@
 /**
- * FEAT-169 F4 — Las sesiones /claude desde la consola web: catálogo, lanzar,
+ * FEAT-169 F4 — Las sesiones /claude desde la terminal: catálogo, lanzar,
  * detener, purgar worktrees limpios y leer el log de cada sesión. Lo mismo que
- * `/claude` de Telegram, sin Telegram: devuelve datos y la UI los pinta.
+ * `/claude` de Telegram, sin Telegram: devuelve datos y la API v2 los proyecta.
  *
  * Todo se revalida en el servidor (como `rc_acct:`): el proyecto tiene que
  * seguir en la lista, la cuenta configurada y confiable ahí. Las dependencias
@@ -19,7 +19,7 @@ const mismaRuta = (a, b) => path.resolve(a).toLowerCase() === path.resolve(b).to
 
 /**
  * Por cada proyecto de las sesiones detenidas, sus worktrees de Claude limpios
- * y con cambios. Lo comparten la consola y el mensaje de Telegram.
+ * y con cambios. Lo comparten la terminal y el mensaje de Telegram.
  * Un proyecto que falla al inspeccionarse se salta (se avisa por `alFallar(err, projectPath)`).
  *
  * @returns {Array<{ projectPath: string, wsId: string|null, cleanWorktrees: object[], dirtyWorktrees: object[] }>}

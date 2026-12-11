@@ -240,7 +240,7 @@ module.exports = {
   hallazgosDeOrden,
   sanearParaInyeccion,
   hallazgosDeDocumento,
-  // FEAT-076 — El visor de reglas de la consola arma su propio redactor con estos.
+  // FEAT-076 — `telegram-bridge/web/redactar.js` arma su propio redactor con estos.
   PATRONES_SECRETO,
   esClaveSuelta
 };

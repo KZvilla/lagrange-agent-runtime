@@ -23,9 +23,6 @@ other hosts keep the command hooks; Codex never sees the module.
   up steps, tokens, cache reads and models across sessions. `/lagrange-haiku` shows the table and the share of
   tokens that would be candidates; nothing is rerouted. Prompt caching is per model, so switching mid-turn rereads
   the context uncached. The `agy` subagent itself runs on Haiku because it only relays to agy's tools.
-- **Claude Code in the Providers view (FEAT-137).** The web console's *Proveedores* tab shows the Claude Code
-  version Lagrange runs, the latest release with the notes in between, and `claude update` to copy. Lagrange never
-  runs Claude's updater.
 - **Summary with full context (FEAT-103).** `/lagrange-resumen [full|decisions|changes|debugging|handoff]` first
   shows how much context it would reread; `/lagrange-resumen <focus> si` runs it with `$.model.fork` (the session's
   own model and prompt cache) and saves the document to `~/.claude/session-summaries/<date>-<id>-fork.md`. Only the

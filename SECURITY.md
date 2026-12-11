@@ -1,7 +1,7 @@
 # Security Policy
 
 Lagrange runs autonomous agents on your machine, holds credentials (Telegram bot tokens, API keys, OAuth sessions
-for a second Claude account) and exposes local services (the bridge daemon, the web console). We
+for a second Claude account) and exposes local services (the bridge daemon and its API). We
 take reports about any of that seriously.
 
 ## Supported versions
@@ -25,7 +25,7 @@ Report it privately through GitHub:
 A useful report includes:
 
 - the Lagrange version (`telegram_bridge_status` prints it) and the host: Claude Code or Codex, and OS;
-- the component involved (MCP server, Telegram bridge, web console, container executor, hooks/mods…);
+- the component involved (MCP server, Telegram bridge, its local API, container executor, hooks/mods…);
 - steps to reproduce, and what an attacker gains: what they need beforehand and what they reach afterwards;
 - a proof of concept if you have one.
 
@@ -48,9 +48,9 @@ public disclosure; we will agree on a date with you.
 
 In scope — anything in this repository, in particular:
 
-- **Secret handling:** a bot token, API key or OAuth credential reaching a log, a tool result, the web console, a child
+- **Secret handling:** a bot token, API key or OAuth credential reaching a log, a tool result, the local API, a child
   process that runs a model, a Telegram message or a third-party model.
-- **The web console and the bridge's local endpoints:** bypassing the per-launch token, CSRF from a browser tab, or
+- **The bridge's local endpoints:** bypassing the per-launch credential, a request from a browser tab, or
   anything that makes them reachable beyond loopback.
 - **Telegram:** a user outside `ALLOWED_USER_IDS` (or a Soul bot's user list) getting the bot to act.
 - **The container boundary** used by `plan`, `review`, `audit` and the confined batches (`batch`):

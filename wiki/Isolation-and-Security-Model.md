@@ -91,16 +91,16 @@ discards it (since 3.11.0).
   after loading, and Lagrange strips them from every child that runs a model.
 - Any process running as you can read a value in that `.env`. To keep credentials out of it, store them in
   KeePassXC and leave only a reference in the `.env` ([[Configuration#secrets-in-keepassxc-optional]]).
-- They never appear in tool results, logs or the web console (which only says whether a key is set).
+- They never appear in tool results, logs or Lagrange Desktop (which only says whether a key is set).
 - `/lagrange:setup` never asks for a secret in the chat: anything typed there is stored in the session log, and the
   session summary sends that log to a model.
 
 ## Local services
 
-- The **web console** listens on loopback only and checks that the `Host` is loopback too (against DNS rebinding).
-  A per-launch token is exchanged for an `HttpOnly; SameSite=Strict` cookie; mutations also check `Origin` /
-  `Sec-Fetch-Site`; there is no CORS and the CSP allows nothing inline. Phone access goes through Tailscale Serve
-  on a separate channel with its own cookie, the Tailscale login header and a one-time code.
+- The **API for Lagrange Desktop** listens on loopback only and checks that the `Host` is loopback too (against DNS
+  rebinding). Every request carries the Bearer of that start, read from `api-v2.json`; anything that looks like a
+  browser (a cookie, `Origin` or `Sec-Fetch-Site`) is refused, and there is no CORS. A second credential
+  (`secretos.json`) is the only one that can read a secret.
 
 ## See also
 

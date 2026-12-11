@@ -3,7 +3,7 @@
 Lagrange is a plugin for **Claude Code** (and, with a narrower surface, **OpenAI Codex**) that turns Google's
 **Antigravity CLI (`agy`)** into a subagent Claude can delegate to: implementation, plans, adversarial reviews and
 audits, cited web research, image generation and editing, session summaries. Around that core it adds spoken
-narration, a Telegram bridge and a local web console.
+narration, a Telegram bridge and the local API that Lagrange Desktop uses.
 
 This wiki explains **how it works and why it is built the way it is**. The
 [Reference](https://github.com/KZvilla/lagrange-agent-runtime/blob/main/REFERENCE.md) stays the reference for every
@@ -21,7 +21,7 @@ disagree. The [README](https://github.com/KZvilla/lagrange-agent-runtime#readme)
 | Give a voice a durable identity and memory | [[Souls]] |
 | Send messages between sessions or read another account's memory | [[Sessions and Messages]] |
 | Hear checkpoints, or talk in real time | [[Voice]] |
-| Set up Telegram, remote control or the web console | [[Telegram Bridge]] |
+| Set up Telegram or remote control | [[Telegram Bridge]] |
 | Use Claude Code's panel, toasts and guards | [[Claude Code Mods]] |
 | Understand which model answers, and when another one takes over | [[Engines and Fallback]] |
 | Know what actually protects your machine | [[Isolation and Security Model]] |

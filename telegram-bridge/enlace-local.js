@@ -5,7 +5,7 @@
  * y voz prestadas) se retiró en 4.0.0.
  *
  * Puerto elegido por el sistema, solo 127.0.0.1, `Host` de loopback, token por
- * arranque en `enlace.json` (como `web-token.json`) y sin navegador: un pedido
+ * arranque en `enlace.json` (como `api-v2.json`) y sin navegador: un pedido
  * con `Origin` o `Sec-Fetch-Site` se rechaza. Solo JSON, con tope.
  */
 

@@ -1,7 +1,7 @@
 # Commands and Tools
 
-> Retired in 4.0.0: `fanout` and its `watch` command, `cast_agent` (persistent agents), `console`, `/meta` and the node
-> network. Calling one of the tools says so. The confined `batch` went away in 3.0.0.
+> Retired in 4.0.0: `fanout` and its `watch` command, `cast_agent` (persistent agents), `console`, `/meta`, the node
+> network and the web console. Calling one of the tools says so. The confined `batch` went away in 3.0.0.
 
 Lagrange exposes two surfaces: **slash commands** (`/lagrange:*`, Claude Code only) that you type, and **MCP
 tools** that Claude (or Codex) calls on its own when you ask in plain language. Most commands are thin wrappers

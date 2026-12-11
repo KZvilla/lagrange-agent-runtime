@@ -10,7 +10,7 @@
  * settings.json resolvia Claude Opus.
  *
  * BE-041 — Los niveles por modelo viven en `motores/niveles.js`, la fuente
- * unica de los dos motores (y de la consola web, FEAT-075). agy 1.2.9 exige
+ * unica de los dos motores (y de la API v2, FEAT-075). agy 1.2.9 exige
  * `--effort` con un Gemini de nombre corto: sin pedido ni valor por defecto
  * valido, se manda el implicito de la familia.
  */
