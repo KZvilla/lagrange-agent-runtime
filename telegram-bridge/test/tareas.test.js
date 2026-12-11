@@ -1003,11 +1003,37 @@ console.log('✔ Test 102 [FEAT-056]: preparar la voz');
     assert(leer(ruta).tareas.some((t) => t.id === 't_tarjeta17'), 'la tarjeta sigue en tareas.json, también después de guardar otro turno');
     assert(!tareas.listar().some((t) => t.id === 't_tarjeta17'), 'sin verse');
 
-    // No se puede escribir (un directorio con ese nombre): lo mismo, y sale bien en el arranque siguiente.
+    // Se lee bien pero no se puede escribir: las tarjetas tampoco salen del registro, ni del disco.
+    const sinEscribir = (destino, fn) => {
+      const original = fs.renameSync;
+      fs.renameSync = (de, a) => {
+        if (path.resolve(a) === path.resolve(destino)) throw Object.assign(new Error('disco lleno'), { code: 'ENOSPC' });
+        return original(de, a);
+      };
+      try { return silenciar(fn); } finally { fs.renameSync = original; }
+    };
+    fs.writeFileSync(retirado, JSON.stringify({ retirado: '4.0.0', tarjetas: [tarjeta(1)] }));
+    tareas.reiniciarParaTests();
+    const lleno = sinEscribir(retirado, () => tareas.retirarTablero());
+    assert(!lleno.ok && lleno.mudadas === 0 && lleno.motivo.includes('disco lleno'), JSON.stringify(lleno));
+    assert.deepStrictEqual(idsDe(leer(retirado).tarjetas), ['t_tarjeta1'], 'lo que ya estaba guardado no se toca');
+    tareas.crear({ carril: 'alma', origen: 'web', sujeto: alma, pedido: 'y otro más' });
+    assert(leer(ruta).tareas.some((t) => t.id === 't_tarjeta17'), 'la tarjeta sigue en tareas.json');
+
+    // Se escribe el destino pero no tareas.json: queda en los dos, y el arranque siguiente lo termina sin repetirla.
+    sinEscribir(ruta, () => tareas.retirarTablero());
+    assert(leer(ruta).tareas.some((t) => t.id === 't_tarjeta17'), 'tareas.json quedó como estaba');
+    tareas.reiniciarParaTests();
+    assert.deepStrictEqual(tareas.retirarTablero(), { ok: true, mudadas: 1 });
+    assert.deepStrictEqual(idsDe(leer(retirado).tarjetas), ['t_tarjeta1', 't_tarjeta17'], 'una sola vez');
+    assert(!leer(ruta).tareas.some((t) => t.id === 't_tarjeta17'), 'y ya no está en tareas.json');
+
+    // Un directorio con ese nombre: no se muda, y sale bien en el arranque siguiente.
+    poner([turno, tarjeta(17)]);
     fs.rmSync(retirado);
     fs.mkdirSync(retirado);
     tareas.reiniciarParaTests();
-    assert.strictEqual(tareas.retirarTablero().ok, false, 'sin poder escribir, no');
+    assert.strictEqual(tareas.retirarTablero().ok, false, 'sin poder leerlo, no');
     assert(leer(ruta).tareas.some((t) => t.id === 't_tarjeta17'), 'y la tarjeta sigue');
     fs.rmdirSync(retirado);
     tareas.reiniciarParaTests();
