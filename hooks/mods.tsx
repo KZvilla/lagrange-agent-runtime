@@ -1145,7 +1145,7 @@ async function frenoDeCuota($: EngineInterface, tool: unknown, input: unknown): 
     if (!x) return null
     let respuesta: string
     try {
-      respuesta = await $.ui.ask(pregunta(x, pedido.tool, pedido.modelos.length), { options: [SEGUIR, CANCELAR], header: 'Cuota agy' })
+      respuesta = await $.ui.ask(pregunta(x, pedido.tool), { options: [SEGUIR, CANCELAR], header: 'Cuota agy' })
     } catch {
       return null // Sin nadie a quién preguntar (claude -p) o descartado: no se retiene nada.
     }

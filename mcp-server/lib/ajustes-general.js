@@ -13,7 +13,7 @@
  */
 'use strict';
 
-const { tiposAvisosFondo, TIPOS_AVISOS_FONDO, timeoutValido, TIMEOUT_MAX, CLAVES_RETIRADAS, TIPOS_AVISOS_RETIRADOS } = require('./config.js');
+const { tiposAvisosFondo, TIPOS_AVISOS_FONDO, timeoutValido, TIMEOUT_MAX, CLAVES_RETIRADAS, avisoRetirado } = require('./config.js');
 const configMotores = require('../motores/config-motores.js');
 const { CAPACIDADES } = require('../motores/capacidades.js');
 const { CLAVES_DE_SECCION } = require('../motores/roles.js');
@@ -142,8 +142,8 @@ function validarDefectosAgy(pedido) {
 /** `background_toasts` en su forma canónica: `undefined` (todos, se borra la clave), `'none'` o la lista en orden. */
 function toastsCanonicos(v) {
   const tipos = Array.isArray(v) && v.length === 0 ? [] : tiposAvisosFondo(v);
-  const retirado = !tipos && (Array.isArray(v) ? v : String(v).split(',')).map((x) => String(x).trim()).find((x) => TIPOS_AVISOS_RETIRADOS.includes(x));
-  if (retirado) throw new ErrorAjuste(`El aviso de fondo "${retirado}" se retiró: quedan ${TIPOS_AVISOS_FONDO.join(', ')}`, 'general.background_toasts');
+  const retirado = !tipos && avisoRetirado(v);
+  if (retirado) throw new ErrorAjuste(retirado, 'general.background_toasts');
   if (!tipos) throw new ErrorAjuste(`Avisos de fondo: "all", "none" o una lista de ${TIPOS_AVISOS_FONDO.join(', ')}`, 'general.background_toasts');
   if (tipos.length === TIPOS_AVISOS_FONDO.length) return undefined;
   if (!tipos.length) return 'none';

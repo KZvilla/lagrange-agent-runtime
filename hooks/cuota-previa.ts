@@ -94,9 +94,8 @@ export function estadoDe(x: Restante): string {
   return `${cuanto} en el grupo ${NOMBRE[x.grupo]} de agy (${x.ventana}, ${hora(x.resetea)})`
 }
 
-export function pregunta(x: Restante, tool: string, tareas: number): string {
-  const que = tool === 'run' ? 'Esto lanza un run' : `Esto lanza ${tareas} ${tareas === 1 ? 'tarea' : 'tareas'} (${tool})`
-  return `${estadoDe(x)[0].toUpperCase()}${estadoDe(x).slice(1)}. ${que}. ¿Seguir?`
+export function pregunta(x: Restante, tool: string): string {
+  return `${estadoDe(x)[0].toUpperCase()}${estadoDe(x).slice(1)}. Esto lanza un ${tool}. ¿Seguir?`
 }
 
 export const SEGUIR = 'Seguir'

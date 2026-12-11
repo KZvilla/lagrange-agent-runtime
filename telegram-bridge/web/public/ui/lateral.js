@@ -41,7 +41,7 @@ export function ListaSujetos() {
     </div>
     <div class="lista-sujetos"><div class="seccion-titulo">Agentes · solo lectura</div>
       ${agentes.length ? agentes.map((g) => html`<${Sujeto} key=${`agente:${g.nombre}`} s=${{ tipo: 'agente', nombre: g.nombre }} d=${g} />`)
-        : html`<div class="vacio">Sin agentes de lectura (cast_agent).</div>`}
+        : html`<div class="vacio">Sin agentes de lectura.</div>`}
     </div>`;
 }
 

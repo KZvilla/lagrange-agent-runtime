@@ -68,7 +68,7 @@ const vb = require('./voicebox-server.js');
 const om = require('./omnivoice.js');
 const vr = require('./voice-resolution.js');
 // FEAT-055 — Configuración y síntesis compartidas con el daemon de Telegram.
-const { loadConfig, CLAVES_RETIRADAS, tiposAvisosFondo, TIPOS_AVISOS_FONDO, timeoutValido, TIMEOUT_MAX } = require('./lib/config.js');
+const { loadConfig, CLAVES_RETIRADAS, tiposAvisosFondo, TIPOS_AVISOS_FONDO, avisoRetirado, timeoutValido, TIMEOUT_MAX } = require('./lib/config.js');
 const { validarDefectosAgy } = require('./lib/ajustes-general.js');
 const {
   httpRequest,
@@ -3600,7 +3600,7 @@ async function handleToolCall(name, args, contexto = {}) {
       }
       if (args.background_toasts !== undefined) {
         if (!tiposAvisosFondo(args.background_toasts)) {
-          return { isError: true, content: [{ type: 'text', text: `background_toasts inválido: "${args.background_toasts}" ("all", "none" o una lista de ${TIPOS_AVISOS_FONDO.join(', ')}).` }] };
+          return { isError: true, content: [{ type: 'text', text: avisoRetirado(args.background_toasts) || `background_toasts inválido: "${args.background_toasts}" ("all", "none" o una lista de ${TIPOS_AVISOS_FONDO.join(', ')}).` }] };
         }
         updates.background_toasts = args.background_toasts;
       }

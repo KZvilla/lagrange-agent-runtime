@@ -143,7 +143,9 @@ async function main() {
       let r = await server.callTool('set_config', { readonly_isolation: 'host' });
       check('readonly_isolation: error', r.result && r.result.isError === true && /se retiró en 3\.0\.0/.test(texto(r)), texto(r));
       r = await server.callTool('set_config', { background_toasts: 'lotes' });
-      check('background_toasts "lotes": error', r.result && r.result.isError === true, texto(r));
+      check('background_toasts "lotes": error', r.result && r.result.isError === true && /se retiró en 3\.0\.0/.test(texto(r)), texto(r));
+      r = await server.callTool('set_config', { background_toasts: 'cuota,fanout' });
+      check('BE-192: background_toasts con "fanout": se retiró en 4.0.0', r.result && r.result.isError === true && /se retiró en 4\.0\.0/.test(texto(r)), texto(r));
       r = await server.callTool('set_config', { background_toasts: 'mensajes,cuota' });
       check('background_toasts válido: se guarda', r.result && !r.result.isError, texto(r));
       // Auditoría f9ad11 (F1) — `status` interpolaba el módulo del contenedor ya borrado y respondía -32603.

@@ -87,12 +87,12 @@ test('BE-138: Argon es su propio grupo, solo semanal; Gemini bajo no lo frena', 
   expect(conArgon(0.85)?.argon).toMatchObject({ grupo: 'argon', fraccion: 0.15, ventana: 'semanal' })
   expect(bajo(['gemini-4-argon-high'], conArgon(0.01, 0.95))).toBe(null)
   const x = bajo(['gemini-4-argon-high'], conArgon(0.85))!
-  expect(pregunta(x, 'run', 1)).toMatch(/^Queda 15 % en el grupo Gemini 4 Argon de agy \(semanal/)
+  expect(pregunta(x, 'run')).toMatch(/^Queda 15 % en el grupo Gemini 4 Argon de agy \(semanal/)
 })
 
 test('pregunta y decision: textos, 0 % sin cuota, Seguir pasa, Cancelar y texto libre niegan', () => {
   const x = bajo(['gemini-3.8-flash'], restantes(uso({ gemini5h: 0.92 }), AHORA))!
-  expect(pregunta(x, 'run', 1)).toMatch(/^Queda 8 % en el grupo Gemini de agy \(5 h, se renueva a las \d\d:30\)\. Esto lanza un run\. ¿Seguir\?$/)
+  expect(pregunta(x, 'run')).toMatch(/^Queda 8 % en el grupo Gemini de agy \(5 h, se renueva a las \d\d:30\)\. Esto lanza un run\. ¿Seguir\?$/)
   const cero = bajo(['gemini-3.8-flash'], restantes(uso({ gemini5h: 1 }), AHORA))!
   expect(estadoDe(cero)).toMatch(/^sin cuota en el grupo Gemini/)
   expect(decision('Seguir', x)).toEqual({ pasar: true })

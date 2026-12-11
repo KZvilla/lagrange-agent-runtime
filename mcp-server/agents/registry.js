@@ -293,7 +293,7 @@ async function verificarResuelve(nombre, agyBin, opciones = {}) {
       ok: false,
       motivo: `Antigravity no resuelve el agente "${nombre}". `
         + `Agentes disponibles: ${res.agentes.length ? res.agentes.join(', ') : '(ninguno)'}. `
-        + (opciones.sugerencia || 'Registralo con `cast_agent` action:"register" antes de castearlo.')
+        + (opciones.sugerencia || 'El registro de agentes nuevos se retiró en 4.0.0.')
     };
   }
   return { ok: true };

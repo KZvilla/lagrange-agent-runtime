@@ -165,11 +165,18 @@ function aplicarFallbackRoles(config, parsed, { global = true, stderr = process.
 }
 
 // FEAT-135 / FEAT-194 — `background_toasts`: qué avisos de fondo muestra el mod. "all"
-// (por defecto), "none" o una lista ("fanout,cuota" o ["fanout", "cuota"]).
-// BE-185 — Sin `lotes`: los lotes confinados se retiraron en 3.0.0.
+// (por defecto), "none" o una lista ("cuota,mensajes" o ["cuota", "mensajes"]).
+// Sin `lotes` (BE-185, 3.0.0) ni `fanout` (BE-192, 4.0.0).
 const TIPOS_AVISOS_FONDO = ['cuota', 'mensajes', 'informes'];
 /** Los tipos que existieron y se retiraron: al leer se quitan sin invalidar la lista. */
 const TIPOS_AVISOS_RETIRADOS = ['lotes', 'fanout'];
+const RETIRO_DE_AVISO = { lotes: '3.0.0', fanout: '4.0.0' };
+
+/** El primer aviso retirado de un pedido de escritura, con su motivo, o `null`. */
+function avisoRetirado(v) {
+  const t = (Array.isArray(v) ? v : String(v ?? '').split(',')).map((x) => String(x).trim()).find((x) => TIPOS_AVISOS_RETIRADOS.includes(x));
+  return t ? `El aviso de fondo "${t}" se retiró en ${RETIRO_DE_AVISO[t]}: quedan ${TIPOS_AVISOS_FONDO.join(', ')}.` : null;
+}
 
 /**
  * Las claves que existieron: al leer se ignoran (un archivo viejo no rompe nada) y al escribir se rechazan con esto, en
@@ -217,7 +224,6 @@ function aplicarTimeout(config, parsed) {
 }
 
 /** FEAT-162 — Los modos del orquestador: solo leer y operar, pedir permiso para ejecutar, o todo (YOLO). */
-const MODOS_ORQUESTACION = Object.freeze(['operar', 'pedir', 'yolo']);
 
 /**
  * FEAT-169 — `sesiones_claude`: qué carpetas ofrece `/claude` además de las de
@@ -348,7 +354,6 @@ function loadConfig(cwd = process.cwd()) {
     // quien la usa (`identidad-sesion.js`), igual que el statusline.
     identidadSesion: null,
     // FEAT-162 — Qué puede hacer una sesión que orquesta la consola: operar | pedir | yolo. Solo global.
-    orquestacionModo: 'pedir',
     // FEAT-194 — Despertar automático para recoger informes del modo manual. Solo global.
     agyAutoRecoger: false,
     // FEAT-228 — Al cerrar un hilo, el alma deja una nota para el siguiente. Prendido por defecto; solo global.
@@ -397,7 +402,6 @@ function loadConfig(cwd = process.cwd()) {
       aplicarTraspaso(config, parsed);
       aplicarAlmasWeb(config, parsed);
       aplicarImagenes(config, parsed);
-      if (MODOS_ORQUESTACION.includes(parsed.orquestacion_modo)) config.orquestacionModo = parsed.orquestacion_modo;
       config.configFile = globalPath;
     } catch {}
   }
@@ -503,4 +507,4 @@ function aplicarAlmasWeb(config, parsed, { global = true } = {}) {
 
 module.exports = {
   MODOS_SPAWN_CLAUDE, MAX_SESIONES_CLAUDE_TOPE, CUENTA_PRINCIPAL, aplicarSesionesClaude,
-  MODOS_ORQUESTACION, CLAVES_RETIRADAS, loadConfig, aplicarFallback, aplicarFallbackRoles, aplicarIdentidad, tiposAvisosFondo, TIPOS_AVISOS_FONDO, TIPOS_AVISOS_RETIRADOS, timeoutValido, TIMEOUT_MAX };
+  CLAVES_RETIRADAS, loadConfig, aplicarFallback, aplicarFallbackRoles, aplicarIdentidad, tiposAvisosFondo, TIPOS_AVISOS_FONDO, TIPOS_AVISOS_RETIRADOS, avisoRetirado, timeoutValido, TIMEOUT_MAX };

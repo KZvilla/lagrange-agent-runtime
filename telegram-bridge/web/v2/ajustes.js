@@ -1,8 +1,8 @@
 /**
  * FEAT-203 S0 — Ajustes en la API v2 (`GET/POST /api/v2/ajustes`), para el diálogo «Motores» de la terminal.
  *
- * Las secciones `motores` (el destino si agy no puede), `general` (los valores por defecto de agy, el aislamiento,
- * los avisos de fondo, el modo del orquestador y los frenos) y, desde FEAT-204 (plugin 2.14.0), `identidades` y `voz`
+ * Las secciones `motores` (el destino si agy no puede), `general` (los valores por defecto de agy, los avisos
+ * de fondo y los frenos) y, desde FEAT-204 (plugin 2.14.0), `identidades` y `voz`
  * (la pestaña Voz). Los roles se guardan por `POST /api/v2/motores/rol`.
  *
  * FEAT-204 suma también las rutas de la pestaña Voz: `GET /api/v2/voz/perfiles`, `POST /api/v2/voz/caracter` y
