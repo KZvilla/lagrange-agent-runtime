@@ -3911,7 +3911,7 @@ function ajustesWeb() {
 /**
  * FEAT-201 F3 — Solo los chats de Telegram (clave `<bot>:<chat>` de BE-051), para `GET /api/v2/telegram/chats`: sin
  * los web (la terminal). `bot` es el nombre del bot, o su id si no se encuentra. El chatId
- * no sale de acá. `sesionesWeb()` no cambia.
+ * no sale de acá.
  */
 export function chatsTelegram() {
   const nombres = new Map(leerBots(process.env).bots.map((b) => [b.botId, b.nombre]));

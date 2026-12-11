@@ -238,7 +238,7 @@ function motorDeHiloDeAlma(conversationId, env = process.env) {
 /**
  * ¿Este `conversation_id` es el hilo de un alma, en cualquier motor?
  *
- * La misma defensa que `castAgentes.esHiloDeAgente`: el bot se niega a retomar
+ * El bot se niega a retomar
  * un hilo así por una vía que no pase por `--agent`, porque correría con el
  * agente por defecto —con escritura— sobre un hilo que nació sin tools. En
  * Claude la barrera ni siquiera queda fijada al hilo: un `--resume` sin los
