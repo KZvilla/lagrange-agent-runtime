@@ -26,7 +26,7 @@
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
-const registro = require('../agents/registry.js');
+const registro = require('../motores/antigravity/agentes.js');
 const { esfuerzoParaCli } = require('../lib/cli-compat.js');
 const { escribirAtomico } = require('./archivos.js');
 

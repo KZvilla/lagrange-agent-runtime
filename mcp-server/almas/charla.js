@@ -9,7 +9,7 @@
  * modelo, que es el vector de inyección persistente del RFC §6. Degradar al
  * agente por defecto pondría `write_to_file` del otro lado de ese texto.
  *
- * `ejecutar` se inyecta, como en `agents/cast.js`: el bot pasa `runAgyArgs` y
+ * `ejecutar` se inyecta: el bot pasa `runAgyArgs` y
  * los tests un doble, así que este módulo se prueba sin lanzar agy. El argv lo
  * arma el motor (FEAT-071) a partir del perfil `sin-tools`.
  */

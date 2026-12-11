@@ -46,8 +46,6 @@ import {
   getPendingAsk,
   getStateFilePath,
   loadState,
-  getUltimoWorkspaceCast,
-  setUltimoWorkspaceCast,
   botPrincipal,
   botIdDeToken,
   migrarChats,
@@ -60,7 +58,7 @@ import { crearRegistro as crearRegistroMensajes } from './mensajes.js';
 import { arrancarEnlaceLocal, resumirRed } from './enlace-local.js';
 import { enqueueTask, dequeueTask, getQueueLength, getQueueSnapshot, clearQueue, quitarDeCola, carrilDe, CARRILES, fotosEnCola, encolarAlFrente, hayEnCola } from './queue.js';
 import * as registroTareas from './tareas.js';
-import { crearAcumuladorParcial, MARCADORES_ALMA, MARCADORES_CAST } from './parcial.js';
+import { crearAcumuladorParcial, MARCADORES_ALMA } from './parcial.js';
 import {
   getKnownWorkspaces,
   launchClaudeRemoteSession,
@@ -75,7 +73,6 @@ import {
   rutaLogDeSesion
 } from './claude-launcher.js';
 import { esChatWeb, crearCanalWeb, crearCtxWeb, CHAT_WEB_TERMINAL } from './web/canal.js';
-import * as programaciones from './programaciones.js';
 import { adjuntoDelMensaje, guardarAdjunto, explicarMotivo, dirAdjuntos, TOPE_ARCHIVO_BYTES } from './adjuntos.js';
 import { crearServidorV2, puertoWebPorDefecto } from './web/servidor.js';
 import { crearAlmacenEventos } from './web/v2/almacen-eventos.js';
@@ -93,17 +90,13 @@ import { crearSesionesClaudeWeb, inspeccionarParada } from './sesiones-claude-we
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 
-// FEAT-022 — `/cast` usa la MISMA orquestación que la tool MCP `cast_agent`,
-// incluido el guardarrail contra el fail-open de `agy --agent`. El daemon corre
-// siempre desde un clon del repo (ver Assert-DirectorioEstable en daemon.ps1),
+// El bridge usa los módulos de `mcp-server/` (almas, motores, configuración). El
+// daemon corre siempre desde un clon del repo (ver Assert-DirectorioEstable en daemon.ps1),
 // así que `mcp-server/` está al lado. Son módulos CommonJS sin efectos al
 // cargarse.
 const requireCjs = createRequire(import.meta.url);
 // FEAT-198 — Referencias `keepassxc:<entrada>` en el .env (sin efectos al cargarse).
 const secretosKeepass = requireCjs('../mcp-server/lib/secretos.js');
-const castAgentes = requireCjs('../mcp-server/agents/cast.js');
-const registroAgentes = requireCjs('../mcp-server/agents/registry.js');
-const estadoAgentes = requireCjs('../mcp-server/agents/estado.js');
 // FEAT-043 — Los módulos de las almas: identidad, memoria y el turno de charla.
 const almasRutas = requireCjs('../mcp-server/almas/rutas.js');
 // FEAT-211 — La voz por fragmentos. Se carga al primer pedido: importar bot.js no la necesita.
@@ -131,7 +124,7 @@ const { executeAgyStreaming } = requireCjs('../mcp-server/agy-stream.js');
 const { terminateTree } = requireCjs('../mcp-server/lib/process-tree.js');
 const { crearAlmacenUso } = requireCjs('../mcp-server/lib/uso.js');
 
-// BE-039 — La charla y los casts del bot registran su uso en el mismo archivo
+// BE-039 — La charla del bot registra su uso en el mismo archivo
 // que el MCP (con lock). Antes no se registraban. Se crea en cada uso (solo
 // calcula la ruta): importar el bot no toca el disco, y la ruta sigue al HOME
 // del momento, que es lo que aíslan los tests con un home falso.
@@ -139,7 +132,7 @@ const usoBot = () => crearAlmacenUso();
 const cooldownRefrescosBot = new Map();
 const registrarUsoBot = (llamada) => usoBot().registrarLlamada(llamada);
 // El freno de cuota (opt-in) lee `motores.<id>.freno_cuota_5h` de la config.
-// Perezoso como en `modeloEfectivo`: si no se puede leer, sin freno.
+// Perezoso: si no se puede leer, sin freno.
 function configDelFreno() {
   try {
     return requireCjs('../mcp-server/lib/config.js').loadConfig(resolveWorkspace());
@@ -160,11 +153,11 @@ const contextoMotorBot = () => ({
   leerSondas: (motor, perfil) => sondasBot().leerSondas(motor, perfil),
   dispararSondas: (motor, perfil) => sondasBot().dispararSondas(motor, perfil),
   // FEAT-097 — La ventana de cuota de agy (compartida con el MCP) para el
-  // fallback de almas y casts con `claude@<cuenta>`.
+  // fallback de las almas con `claude@<cuenta>`.
   fallback: estadoFallbackBot(),
   // FEAT-107 — La cuota guardada del grupo del modelo (pasiva, sin procesos).
   revisarCuota: (modelo) => requireCjs('../mcp-server/lib/cuota-agy.js').cuotaDeModelo(modelo),
-  // BE-180 — Refresco de /usage del preflight de almas/casts en el bot.
+  // BE-180 — Refresco de /usage del preflight de las almas en el bot.
   refrescarCuota: (opciones = {}) => requireCjs('../mcp-server/lib/cuota-agy.js').refrescarCuotaPreflight({
     almacen: usoBot(), ...opciones
   }),
@@ -344,11 +337,11 @@ export function entregarVistas(clave, turno) {
   try { imgIndice().marcarEntregadas(clave, turno.vistasIncluidas); } catch (err) { console.error(`[imagenes] No pude marcar las vistas: ${redactSecrets(err.message)}`); }
 }
 
-/** FEAT-172 — Un turno de charla: ni una reacción ni algo programado. */
-const esTurnoDeCharla = (task) => Boolean(task) && !task.programado && task.diario?.tipo !== 'reaccion';
+/** FEAT-172 — Un turno de charla: no una reacción. */
+const esTurnoDeCharla = (task) => Boolean(task) && task.diario?.tipo !== 'reaccion';
 
 /**
- * FEAT-210 §1 — ¿Puede pedir una imagen este turno? Como las herramientas: nunca una reacción ni lo programado. FEAT-242 D1 —
+ * FEAT-210 §1 — ¿Puede pedir una imagen este turno? Como las herramientas: nunca una reacción. FEAT-242 D1 —
  * `general` es la config del turno: con `pedir_imagen` apagada, tampoco. Apagar las de texto no la apaga.
  */
 export function puedePedirImagen(task, config, general = null) {
@@ -357,7 +350,7 @@ export function puedePedirImagen(task, config, general = null) {
 }
 /**
  * FEAT-215 — Qué puede ver el alma con su propia visión en este turno, con los interruptores de ahora; `null`, nada. Como
- * `puedePedirImagen`: nunca en una reacción ni en un trabajo programado.
+ * `puedePedirImagen`: nunca en una reacción.
  */
 export function visionDelTurno(task, config) {
   if (!config.vision_propia || !esTurnoDeCharla(task)) return null;
@@ -595,20 +588,15 @@ function releaseLock() {
 //   - `principal` (plan, run, resume, exec_plan, texto suelto) comparte la
 //     conversación del chat: dos a la vez lanzarían dos `agy --conversation`
 //     sobre el mismo hilo, y los dos harían `setConversationId` al terminar.
-//   - `cast` no toca la sesión del chat, así que corre al lado de un /run; pero
-//     dos casts al mismo agente compartirían su hilo, así que tampoco hay dos.
 //   - `alma` es la charla con un alma: no toca la sesión del chat y su hilo es
-//     propio, así que corre al lado de un /run y de un cast.
+//     propio, así que corre al lado de un /run.
 const carriles = {
   principal: { enCurso: null, cancelar: null },
-  cast: { enCurso: null, cancelar: null },
-  alma: { enCurso: null, cancelar: null },
-  // FEAT-060 — Lo que dispara el reloj, aparte de lo que pedís vos.
-  programado: { enCurso: null, cancelar: null }
+  alma: { enCurso: null, cancelar: null }
 };
 
 // FEAT-045 — Control de ráfaga, no dato de negocio. La deduplicación durable
-// vive en `reaccionables.respondido`; este reloj puede reiniciarse con el bot.
+// vive en `reaccionables.respondido`; esta marca puede reiniciarse con el bot.
 const REACCION_THROTTLE_MS = 10_000;
 const ultimaReaccionPorChat = new Map();
 
@@ -633,7 +621,7 @@ function cargarVozSintesis() {
 const sintetizarConVoz = (opciones) => cargarVozSintesis().sintetizar(opciones);
 const prepararConVoz = (opciones) => cargarVozSintesis().preparar(opciones);
 
-const ejecutoresPorDefecto = Object.freeze({ runAgyTask, castear: castAgentes.castear, charlar: almasCharla.charlar, cerrarHilo: almasCierre.correr, sintetizar: sintetizarConVoz, prepararVoz: prepararConVoz });
+const ejecutoresPorDefecto = Object.freeze({ runAgyTask, charlar: almasCharla.charlar, cerrarHilo: almasCierre.correr, sintetizar: sintetizarConVoz, prepararVoz: prepararConVoz });
 let ejecutores = ejecutoresPorDefecto;
 
 /** Solo para los tests. `resetRuntimeState()` siempre vuelve a los reales. */
@@ -670,8 +658,6 @@ export function conectarCanalWeb(canal) {
   canalWeb = canal;
 }
 
-// FEAT-092 §9 — Las sesiones registradas, para la vista de sesiones.
-let agentesEnRed = null;
 /**
  * Hacia dónde sale lo que la cola le dice a un chat. `ref` es la referencia de
  * BE-051. Un chat `web:` NUNCA cae en Telegram: si la API v2 no está, el
@@ -695,30 +681,6 @@ function chatDeRef(ref) {
   return typeof ref === 'string' ? ref : ref?.chat;
 }
 
-// FEAT-022 — Casts esperando que el usuario elija workspace. `callback_data`
-// tiene 64 bytes, así que el botón lleva un id corto y el pedido queda acá.
-// En memoria a propósito, como la cola: un reinicio los pierde y el usuario
-// vuelve a mandar el /cast.
-const CAST_PENDIENTE_TTL_MS = 10 * 60 * 1000;
-const castsPendientes = new Map();
-
-export function guardarCastPendiente({ chatId, agent, prompt }, ahora = Date.now()) {
-  for (const [id, p] of castsPendientes) {
-    if (ahora - p.creado > CAST_PENDIENTE_TTL_MS) castsPendientes.delete(id);
-  }
-  const id = crypto.randomBytes(4).toString('hex');
-  castsPendientes.set(id, { chatId: String(chatId), agent, prompt, creado: ahora });
-  return id;
-}
-
-/** Consume un cast pendiente: un solo uso, del mismo chat y sin vencer. */
-export function tomarCastPendiente(id, chatId, ahora = Date.now()) {
-  const pendiente = castsPendientes.get(id);
-  if (!pendiente || pendiente.chatId !== String(chatId)) return null;
-  castsPendientes.delete(id);
-  return ahora - pendiente.creado > CAST_PENDIENTE_TTL_MS ? null : pendiente;
-}
-
 /**
  * Reinicia el estado de ejecución. Solo para los tests: cada caso necesita
  * partir de colas vacías, sin tarea en curso y con los ejecutores reales, así
@@ -731,15 +693,10 @@ export function resetRuntimeState() {
   }
   ejecutores = ejecutoresPorDefecto;
   clearQueue();
-  castsPendientes.clear();
   ultimaReaccionPorChat.clear();
   canalWeb = null;
   sintesisEnCurso = false;
   sintesisDe = null;
-  // Si un paso del reloj quedó en vuelo, el siguiente `pasoDelReloj` devolvía
-  // `{ disparadas: 0, solapado: true }` y el test lo tomaba como un fallo. El
-  // reset es solo para tests: partir de un reloj libre es parte del estado limpio.
-  pasoEnCurso = false;
 }
 
 /**
@@ -782,7 +739,6 @@ function datosDeTarea(task) {
   const carril = carrilDe(task);
   let sujeto;
   if (task.kind === 'alma') sujeto = { tipo: 'alma', clave: task.clave, voz: task.voz };
-  else if (task.kind === 'cast') sujeto = { tipo: 'agente', nombre: task.agent };
   else sujeto = { tipo: 'trabajo', modo: task.mode };
   const esReaccion = task.diario?.tipo === 'reaccion';
   return {
@@ -796,68 +752,20 @@ function datosDeTarea(task) {
       // FEAT-172 — Una foto a un alma: que se vea que fue una foto, con su pie.
       : task.imagen ? `🖼️ foto${task.prompt ? `: ${task.prompt}` : ''}` : task.prompt,
     motivo: esReaccion ? 'reaccion' : 'mensaje',
-    proyecto: task.workspaceName || null,
-    workspaceId: task.workspaceId || null,
-    // FEAT-066 — De qué programación es la corrida.
-    programado: task.programado || null
+    proyecto: task.workspaceName || null
   };
 }
 
 /**
  * Encola y deja la tarea anotada en el registro. Lo único que llama a `enqueueTask`.
- *
- * FEAT-057 — Con `tarjetaId`, el registro deja de ser solo una vista: la
- * tarjeta pasa de Por hacer a la cola, y si eso no se puede (un segundo clic la
- * encuentra ya lanzada) no se encola nada y devuelve `null`. Entre la
- * validación del llamador y este punto no hay esperas.
  */
 function encolar(task) {
-  if (task.tarjetaId) {
-    let tarea = null;
-    try {
-      tarea = registroTareas.lanzarTarjeta(task.tarjetaId, datosDeTarea(task));
-    } catch (err) {
-      console.error(`[tareas] No se pudo lanzar la tarjeta ${task.tarjetaId}: ${redactSecrets(err.message)}`);
-    }
-    if (!tarea) return null;
-    task.tareaId = tarea.id;
-    return enqueueTask(task);
-  }
   try {
     task.tareaId = registroTareas.crear(datosDeTarea(task)).id;
   } catch (err) {
     console.error(`[tareas] No se pudo registrar la tarea: ${redactSecrets(err.message)}`);
   }
   return enqueueTask(task);
-}
-
-/**
- * FEAT-060 — Lo que una programación fijó al crearse. Vacío para todo lo demás,
- * así una tarea normal sigue tomando el modelo global como siempre.
- */
-function modeloFijado(task) {
-  const fijado = {};
-  if (task?.modelo) fijado.model = task.modelo;
-  if (task?.esfuerzo) fijado.effort = task.esfuerzo;
-  return fijado;
-}
-
-/**
- * FEAT-060 — El modelo que se usaría AHORA mismo, mirando primero el entorno y
- * después la config del plugin. Es lo que se congela al crear una programación:
- * sin esto, en una instalación sin `AGY_MODEL` no se congelaba nada.
- */
-function modeloEfectivo() {
-  const delEntorno = modeloPorDefecto();
-  if (delEntorno.model) return delEntorno;
-  try {
-    const { loadConfig } = requireCjs('../mcp-server/lib/config.js');
-    const cfg = loadConfig(resolveWorkspace());
-    return { model: cfg.defaultModel || null, effortPorDefecto: delEntorno.effortPorDefecto || cfg.defaultEffort || null };
-  } catch (err) {
-    console.error(`[cron] No se pudo leer el modelo de la config: ${redactSecrets(err.message)}`);
-    return delEntorno;
-  }
 }
 
 /** Cambia el estado de la tarea en el registro, sin propagar fallos. */
@@ -889,7 +797,7 @@ function registrarActividad(task, texto) {
 const ESTADO_DE_PEDIDO = Object.freeze({ archivo: '🔎 buscando en su archivo…', web: '🔎 buscando en internet…', link: '🔗 leyendo el link…', imagen: '🖼️ pidiendo la imagen…', 'ver-imagen': '👁 mirando la imagen…', noOfrecido: '💬 contestando…' });
 
 /**
- * FEAT-172 — Qué puede pedir un alma en este turno: nada en una reacción ni en lo programado.
+ * FEAT-172 — Qué puede pedir un alma en este turno: nada en una reacción.
  * FEAT-240 D1 — Con `almas_web: "apagada"`, ni la web ni los links: el prompt no ofrece pedidos que van a fallar. La
  * config es la que el turno ya leyó (`contextoMotorBot().config`), sin otra lectura de disco (R3 F8); sin ella, como antes.
  * FEAT-242 D1 — Tampoco las de `almas_herramientas_fuera`, en texto o nativas. D5 — Las de imágenes dependen de la config de
@@ -1021,7 +929,7 @@ function encolarImagenDelTurno(task, turno, ref) {
     tareaId: task.tareaId, clave: task.clave, hilo: turno.hilo || null, pedido: p.texto, mensaje: task.prompt || '',
     desdeFoto: Boolean(p.desdeFoto), baseFija: Boolean(p.baseFija), fotoOpcional: Boolean(p.fotoOpcional), foto: foto || null, externo: Boolean(turno.bloqueado?.length),
     envio: esChatWeb(task.chatId) ? null : crearEnvioImagen(ref, task.chatId, { tareaId: task.tareaId, clave: task.clave }),
-    origen: task.programado ? 'programado' : 'usuario',
+    origen: 'usuario',
     // FEAT-214 — «Que lo prepare el alma»: se refina y queda para el taller, sin generar.
     ...(turno.taller ? { destino: 'taller', envio: null } : {})
   });
@@ -1198,28 +1106,6 @@ function pick(objeto, claves) {
   return Object.fromEntries(claves.filter((k) => objeto[k] !== undefined).map((k) => [k, objeto[k]]));
 }
 
-export function cierreDeCast(cast) {
-  const motor = motorDelTurno(cast);
-  if (cast.cancelled) return { estado: 'cancelada', ...motor };
-  if (!cast.ok) return { estado: 'error', error: cast.error || 'El cast falló.', ...motor };
-  return {
-    ...motor,
-    estado: 'ok',
-    resultado: cast.respuesta,
-    memoria: {
-      usada: Boolean(cast.memoria?.usada),
-      recuperada: Boolean(cast.memoria?.recuperada),
-      guardadas: cast.memoria?.guardadas || 0,
-      // SEC-021
-      enCuarentena: cast.memoria?.enCuarentena || 0,
-      // BE-046 — Para que la terminal muestre la red aunque no haya nada retenido.
-      ...(cast.memoria?.red && cast.memoria.red !== 'no'
-        ? { red: cast.memoria.red, herramientasRed: (cast.memoria.herramientasRed || []).slice(0, 8) }
-        : {})
-    }
-  };
-}
-
 /**
  * Arranca el consumidor de un carril (sin argumento, de los dos) sin devolver
  * una promesa pendiente al llamante. Todo fallo queda contenido aquí.
@@ -1325,7 +1211,7 @@ async function processTaskQueue(carril) {
   // actividad.
   const segundos = () => (Date.now() - startedAt) / 1000;
   let actividad = null;
-  // FEAT-055 — Solo las ramas de alma y cast lo crean.
+  // FEAT-055 — Solo la rama del alma lo crea.
   let parcial = null;
   const updateProgress = async (texto) => {
     if (!task.statusMessageId || !salida) return;
@@ -1342,15 +1228,13 @@ async function processTaskQueue(carril) {
     escribiendo();
     typingInterval = setInterval(escribiendo, 4500);
 
-    const etiqueta = task.kind === 'cast'
-      ? `🎭 ${task.agent} trabajando`
-      : task.kind === 'alma'
-        ? `💬 ${task.voz} pensando`
-        : (mode === 'plan' ? '🧠 Generando plan' : '⚙️ Ejecutando tarea');
+    const etiqueta = task.kind === 'alma'
+      ? `💬 ${task.voz} pensando`
+      : (mode === 'plan' ? '🧠 Generando plan' : '⚙️ Ejecutando tarea');
     await updateProgress(lineaDeProgreso(etiqueta, segundos()));
     progressInterval = setInterval(() => { updateProgress(lineaDeProgreso(etiqueta, segundos(), actividad)); }, 15000);
 
-    // FEAT-043 — La charla tiene su propia rama por lo mismo que el cast: el
+    // FEAT-043 — La charla tiene su propia rama: el
     // cierre de abajo guardaría su hilo como sesión del chat, y retomarlo por
     // esa vía correría con el agente por defecto, con escritura.
     if (task.kind === 'alma') {
@@ -1375,16 +1259,8 @@ async function processTaskQueue(carril) {
         registrarUso: registrarUsoBot,
         contextoMotor: contextoDelTurno,
         opciones: {
-          // BE-039 — Lo programado no lo inició el usuario: el freno de cuota
-          // puede frenarlo; al usuario nunca.
-          origen: task.programado ? 'programado' : 'usuario',
+          origen: 'usuario',
           ...modeloPorDefecto(),
-          // FEAT-060 — El modelo que la programación congeló al crearse gana
-          // sobre el global de agy, que `/model` puede haber movido.
-          ...modeloFijado(task),
-          fresco: Boolean(task.fresco),
-          // FEAT-060 — Lo programado no se queda con el hilo del alma.
-          aislado: Boolean(task.programado),
           diario: { ...(task.diario || {}), superficie: esChatWeb(chatId) ? 'web' : 'telegram' },
           // FEAT-172 — El cancelador de una pasada también marca la bandera: un
           // /cancel entre las dos pasadas no puede dejar lanzar la segunda.
@@ -1394,7 +1270,7 @@ async function processTaskQueue(carril) {
           signal: controlTurno.signal,
           cancelado: () => canceladoAntesDelSpawn,
           // FEAT-172 — Lo que el alma puede pedir antes de contestar. Una
-          // reacción o un trabajo programado no piden nada.
+          // reacción no pide nada.
           herramientas: herramientasDeCharla(task, contextoDelTurno.config, configImagenes),
           // FEAT-240 — Si Google frena la búsqueda web por agy, el aviso.
           avisarWeb: avisoWebDelTurno(chatId, ref),
@@ -1423,8 +1299,8 @@ async function processTaskQueue(carril) {
         }
       });
       // FEAT-237 D6a — Si este turno hizo nacer un hilo, el cierre del viejo va al frente del carril (antes que un turno 2
-      // que ya esperaba). Lo programado no deja hilo ni cierre.
-      if (!task.programado) encolarCierresPendientes({ clave: task.clave, soloNuevos: true });
+      // que ya esperaba).
+      encolarCierresPendientes({ clave: task.clave, soloNuevos: true });
       // FEAT-213 — Respondió a una imagen que no se sabe cuál es: el turno va sin foto y el pie lo dice.
       if (task.imagenPerdida) turno.imagenPerdida = true;
       // FEAT-214 — «Que lo prepare el alma», con el taller y su opción prendidos.
@@ -1446,64 +1322,13 @@ async function processTaskQueue(carril) {
       return;
     }
 
-    // FEAT-022 — Rama propia, separada a propósito del cierre de abajo: ese
-    // cierre guarda el hilo como sesión del chat y ofrece `exec_plan`, y
-    // cualquiera de los dos retomaría el hilo del agente SIN `--agent`, o sea
-    // con el agente por defecto y escritura completa.
-    if (task.kind === 'cast') {
-      parcial = crearParcialDeTarea(task, MARCADORES_CAST);
-      // `/cancel` tiene que valer también antes del spawn: verificar contra
-      // `agy agents` y rehidratar la memoria llevan segundos, y sin esto el
-      // bot contestaba que no había nada en curso mientras el cast avanzaba.
-      let canceladoAntesDelSpawn = false;
-      estado.cancelar = () => { canceladoAntesDelSpawn = true; return true; };
-      const cast = canceladoAntesDelSpawn
-        ? { ok: false, cancelled: true, error: 'Cast cancelado antes de lanzar agy.' }
-        : await ejecutores.castear({
-        agent: task.agent,
-        prompt,
-        cwd: task.cwd,
-        agyBin: AGY_BIN,
-        ejecutar: (cliArgs, op) => (canceladoAntesDelSpawn
-          ? Promise.resolve({ success: false, cancelled: true, data: null, error: 'Cast cancelado antes de lanzar agy.' })
-          : runAgyArgs(cliArgs, op)),
-        ejecutarClaude: ejecutarClaudeCancelable(() => canceladoAntesDelSpawn, 'Cast'),
-        registrarUso: registrarUsoBot,
-        contextoMotor: contextoMotorBot(),
-        // BE-015 — El mismo modelo que los mensajes sueltos (del .env), no el
-        // último `/model` interactivo de agy.
-        opciones: {
-          origen: task.programado ? 'programado' : 'usuario',
-          ...modeloPorDefecto(),
-          ...modeloFijado(task),
-          soloLectura: true,
-          alcance: task.cwd,
-          onSpawn: (cancel) => { estado.cancelar = cancel; },
-          // FEAT-054 — Stream para ver la actividad.
-          stream: true,
-          onActividad: (texto) => registrarActividad(task, texto),
-          // FEAT-055 — La respuesta mientras se escribe.
-          onTexto: (texto) => parcial?.agregar(texto)
-        }
-      });
-      parcial?.cerrar();
-      clearInterval(typingInterval);
-      typingInterval = null;
-      clearInterval(progressInterval);
-      progressInterval = null;
-      marcarTarea(task, cierreDeCast(cast));
-      await updateProgress(`${finalProgressLabel({ success: cast.ok, cancelled: cast.cancelled })} ${formatElapsed(segundos())}`);
-      await responderCast(ctx, task, cast, (Date.now() - startedAt) / 1000);
-      return;
-    }
-
     const result = await ejecutores.runAgyTask({
       prompt,
       mode,
       conversationId,
       onSpawn: (cancel) => { estado.cancelar = cancel; },
       // FEAT-034 — La última herramienta activa, para la próxima edición del
-      // progreso. Solo la rama principal: los casts no van por stream.
+      // progreso. Solo la rama principal.
       onActividad: (texto) => {
         actividad = recortarActividad(texto);
         registrarActividad(task, texto);
@@ -1572,7 +1397,7 @@ async function processTaskQueue(carril) {
   } catch (err) {
     // Si la rama del carril se cayó, `responderCharla` no llegó a correr y el
     // modo quedaría prendido sobre una charla que nunca contestó.
-    if (task.kind === 'alma' && !task.programado) limpiarModoCharla(ref);
+    if (task.kind === 'alma') limpiarModoCharla(ref);
     // FEAT-201 F0 S3 — Solo si sigue abierta, como el `finally`: si falló una respuesta final después de un `ok`,
     // la tarea no pasa de terminada a error (y v2 no ve dos eventos terminales).
     if (tareaAbierta(task)) marcarTarea(task, { estado: 'error', error: `Error inesperado: ${err?.message || err}` });
@@ -1584,23 +1409,6 @@ async function processTaskQueue(carril) {
     parcial?.cerrar();
     // Una rama que salió sin cerrar su tarea la dejaría "en curso" para siempre.
     if (tareaAbierta(task)) marcarTarea(task, { estado: 'error', error: 'La tarea terminó sin informar su resultado.' });
-    // FEAT-060 — Recién acá se sabe cómo terminó de verdad. El despacho vuelve
-    // en milisegundos, antes de que `agy` arranque, así que marcarlo ahí daba
-    // siempre «bien» y la autopausa por fallos no se disparaba nunca: una
-    // programación rota reintentaba de madrugada para siempre.
-    if (task.programado) {
-      try {
-        const cerrada = task.tareaId ? registroTareas.obtener(task.tareaId) : null;
-        const salioBien = cerrada ? cerrada.estado === 'ok' : false;
-        programaciones.marcarResultado(task.programado, {
-          ok: salioBien,
-          detalle: salioBien ? null : (cerrada?.error || cerrada?.estado || 'sin resultado')
-        });
-        avisarCorridaPorTelegram(task, cerrada, salioBien);
-      } catch (err) {
-        console.error(`[cron] No se pudo anotar el resultado de ${task.programado}: ${redactSecrets(err.message)}`);
-      }
-    }
     // Solo este carril: el otro puede seguir con su tarea.
     estado.cancelar = null;
     estado.enCurso = null;
@@ -1611,34 +1419,8 @@ async function processTaskQueue(carril) {
 }
 
 /**
- * FEAT-067 — Una programación nacida en la consola, con la opción marcada,
- * manda además una copia al teléfono. Solo si la corrida salió por la web: con
- * la web apagada ya salió por Telegram y no se duplica. Silenciosa sin
- * novedades, nada, igual que en la consola. Sin await: un Telegram caído no
- * frena la cola. La copia no es reaccionable: la charla sigue en la consola.
- */
-function avisarCorridaPorTelegram(task, cerrada, salioBien) {
-  if (!esChatWeb(task.chatId)) return;
-  const p = programaciones.obtener(task.programado);
-  if (!p?.avisarTelegram) return;
-  // FEAT-091 — El de un alma sale por su bot, si tiene; si no, por el general.
-  const bot = botParaSalida(listaDeBots(), { alma: p.sujeto?.tipo === 'alma' ? p.sujeto.clave : null });
-  const chat = bot ? chatPorDefecto(bot) : null;
-  if (!bot || !chat) return;
-  const resultado = typeof cerrada?.resultado === 'string' ? cerrada.resultado.trim() : '';
-  if (salioBien && task.silencioso && pidioSilencio(resultado)) return;
-  const texto = salioBien
-    ? `🕒 *${p.titulo}* (programada en la consola)\n\n${resultado || 'terminó sin texto.'}`
-    : `🕒 *${p.titulo}* falló: ${cerrada?.error || cerrada?.estado || 'sin resultado'}`;
-  const destino = { bot: bot.botId, chat: Number(chat) };
-  replyWithSmartChunks(ctxSintetico(destino), texto).catch((err) => {
-    console.error(`[cron] ${p.id}: no se pudo avisar por Telegram: ${redactSecrets(err?.message || String(err))}`);
-  });
-}
-
-/**
  * FEAT-052 — Lo que hace `/cancel`, sin el texto. Lo comparten Telegram y la
- * consola web. La cola es del proceso, no del chat: cancelar corta lo de todos
+ * API v2. La cola es del proceso, no del chat: cancelar corta lo de todos
  * los chats, igual que siempre. `ref` (BE-051: referencia de chat) solo apaga
  * el modo charla de quien canceló.
  */
@@ -1665,14 +1447,13 @@ const ESTADOS_REINTENTABLES = Object.freeze(['error', 'cancelada', 'interrumpida
 /**
  * FEAT-054 — Cancela UNA tarea: si espera en la cola, sale solo ella; si está
  * corriendo, se aborta sin vaciar la cola. El carril principal no se toca
- * desde acá (la web no lo lanza). Devuelve `{ ok, accion }` o
+ * desde acá (la terminal no lo lanza). Devuelve `{ ok, accion }` o
  * `{ ok: false, codigo, error }`.
  */
 export function cancelarTarea(tareaId) {
   const t = registroTareas.obtener(tareaId);
   if (!t) return { ok: false, codigo: 404, error: 'No existe esa tarea.' };
   if (t.carril === 'principal') return { ok: false, codigo: 400, error: 'Las tareas del carril principal se cancelan desde Telegram.' };
-  if (t.estado === registroTareas.POR_HACER) return { ok: false, codigo: 409, error: 'La tarjeta no se lanzó: se borra desde Por hacer.' };
   // FEAT-210 §4 — Un turno cerrado con imágenes en la cola o en curso: se cancelan todas (las `lista` no se tocan).
   const conImagenes = () => { try { return colaImagenes().tieneAbiertas(tareaId); } catch { return false; } };
   if (!registroTareas.ESTADOS_ABIERTOS.includes(t.estado)) {
@@ -1695,15 +1476,14 @@ export function cancelarTarea(tareaId) {
 }
 
 /**
- * FEAT-054 — Vuelve a lanzar una charla o un cast que falló, se canceló o quedó
- * interrumpido, por los mismos caminos (y validaciones) que un pedido nuevo.
+ * FEAT-054 — Vuelve a lanzar una charla que falló, se canceló o quedó
+ * interrumpida, por los mismos caminos (y validaciones) que un pedido nuevo.
  */
 export async function reintentarTarea(tareaId, ctx, { alEncolar = null } = {}) {
   const t = registroTareas.obtener(tareaId);
   if (!t) return { ok: false, codigo: 404, error: 'No existe esa tarea.' };
   if (!ESTADOS_REINTENTABLES.includes(t.estado)) return { ok: false, codigo: 409, error: 'Solo se reintenta lo que falló, se canceló o quedó interrumpido.' };
   if (t.motivo === 'reaccion') return { ok: false, codigo: 400, error: 'Una reacción no se reintenta.' };
-  if (t.motivo === 'orquestar') return { ok: false, codigo: 400, error: 'Una orquestación no se reintenta: se retiró en 4.0.0.' };
   if (!t.pedido) return { ok: false, codigo: 400, error: 'La tarea no tiene un pedido que repetir.' };
 
   if (t.sujeto?.tipo === 'alma') {
@@ -1712,36 +1492,7 @@ export async function reintentarTarea(tareaId, ctx, { alEncolar = null } = {}) {
     const r = await dispatchCharla(ctx, { clave: alma.clave, voz: alma.voz, texto: t.pedido, alEncolar });
     return { ok: true, tareaId: r.tareaId ?? null };
   }
-  if (t.sujeto?.tipo === 'agente') {
-    const validacion = validarCastDesdeChat(t.sujeto.nombre);
-    if (!validacion.ok) return { ok: false, codigo: 400, error: validacion.mensaje };
-    if (!t.workspaceId) return { ok: false, codigo: 400, error: 'No se sabe sobre qué proyecto era: lanzalo de nuevo desde la conversación.' };
-    const ws = resolverWorkspaceDeCast(refDe(ctx), t.workspaceId);
-    if (!ws) return { ok: false, codigo: 400, error: 'Ese proyecto ya no está disponible.' };
-    const r = await dispatchCast(ctx, { agent: t.sujeto.nombre, prompt: t.pedido, cwd: ws.path, workspaceName: ws.displayName || ws.name, workspaceId: ws.id, alEncolar });
-    return { ok: true, tareaId: r.tareaId ?? null };
-  }
-  return { ok: false, codigo: 400, error: 'Solo se reintentan charlas y casts.' };
-}
-
-// ==============================================================================
-// FEAT-060 — El reloj
-// ==============================================================================
-
-/**
- * Lo que se le agrega al pedido de un trabajo silencioso. El freno del ruido no
- * puede ser un filtro nuestro sobre la respuesta —no sabemos qué es «nada que
- * decir»—, así que se le pide al que responde que lo declare.
- */
-export const MARCA_SILENCIO = '[SILENCIO]';
-const INSTRUCCION_SILENCIO = `\n\n---\nEsto corre solo, en segundo plano. Si no hay nada que valga la pena contar, respondé exactamente ${MARCA_SILENCIO} y nada más. Si hay algo, contalo sin preámbulo.`;
-
-/** ¿La respuesta pidió que no la entreguemos? */
-export function pidioSilencio(texto) {
-  // Exacto, no `startsWith`: «[SILENCIO] pero encontré un error en staging» es
-  // justo lo que NO hay que tragarse. Si viene algo después del marcador, es
-  // que hay algo que decir.
-  return String(texto || '').trim().toUpperCase() === MARCA_SILENCIO;
+  return { ok: false, codigo: 400, error: 'Solo se reintentan las charlas.' };
 }
 
 /** El chat de Telegram del dueño del bridge. Es de un solo usuario. */
@@ -1751,8 +1502,8 @@ function chatDelDueno() {
 }
 
 /**
- * Un `ctx` para un chat sin mensaje que lo origine. Es lo que le falta al reloj:
- * todo el despacho pide un `ctx`, y acá no hay nadie que haya escrito.
+ * Un `ctx` para un chat sin mensaje que lo origine (un aviso del daemon): el
+ * envío en trozos pide un `ctx`, y acá no hay nadie que haya escrito.
  * `salidaPara` ya sabe si el destino es Telegram o la terminal, así que alcanza
  * con `chat.id` y un `reply` que vaya por ahí.
  */
@@ -1760,7 +1511,7 @@ function chatDelDueno() {
  * BE-051 — Referencia de chat para `state.js`: la cadena de un chat web, o
  * `{ bot, chat }` para uno de Telegram. `ctx.me` lo completa grammY al iniciar
  * el bot; el respaldo al bot principal cubre los contextos armados a mano (el
- * del reloj, los de los tests), que no lo traen. Con un solo bot es el mismo
+ * de los avisos, los de los tests), que no lo traen. Con un solo bot es el mismo
  * valor.
  */
 export function refDe(ctx) {
@@ -1775,148 +1526,13 @@ function ctxSintetico(ref) {
   // respuesta sale por ese bot.
   return {
     chat: { id: ref.chat, type: 'private' },
-    from: { id: ref.chat, is_bot: false, first_name: 'reloj' },
+    from: { id: ref.chat, is_bot: false, first_name: 'daemon' },
     me: { id: Number(ref.bot), is_bot: true },
     reply: (text, extra = {}) => notifyChat(ref, text, extra)
   };
 }
 
-/**
- * Dispara una programación vencida. Devuelve `{ ok }`; el motivo del fallo ya
- * quedó registrado en la programación.
- */
-export async function dispararProgramacion(p, { ahora = () => new Date() } = {}) {
-  const permiso = programaciones.puedeDisparar(p.id, ahora());
-  if (!permiso.ok) {
-    console.log(`[cron] ${p.id} no dispara: ${permiso.motivo}.`);
-    // No es un disparo ni un fallo: no cuenta cupo, no cuenta fallos y —sobre
-    // todo— no mata una cita única, que si no se destruía sin correr jamás.
-    programaciones.posponer(p.id, { ahora, motivo: permiso.motivo });
-    return { ok: false, motivo: permiso.motivo };
-  }
-
-  // A dónde va el resultado: a Telegram. Sin un chat no se dispara: un trabajo
-  // cuyo resultado nadie va a ver solo gasta cuota.
-  // FEAT-091 — Una nacida en Telegram vuelve por el bot y el chat donde se
-  // pidió (`destino`); las de antes no lo tienen y van al general.
-  const dueno = chatDelDueno();
-  const principal = botPrincipal();
-  const ref = (p.origen === 'telegram' && p.destino) || (dueno && principal ? { bot: principal, chat: dueno } : null);
-  if (!ref) {
-    programaciones.posponer(p.id, { ahora, motivo: 'no hay a quién avisarle: falta el chat de Telegram' });
-    return { ok: false, motivo: 'sin destino' };
-  }
-  const ctx = ctxSintetico(ref);
-  const pedido = p.silencioso ? `${p.pedido}${INSTRUCCION_SILENCIO}` : p.pedido;
-
-  // El modelo congelado viaja en la tarea y gana sobre el global de agy.
-  const fijado = { modelo: p.modelo || null, esfuerzo: p.esfuerzo || null, programado: p.id, silencioso: p.silencioso };
-
-  try {
-    if (p.sujeto.tipo === 'alma') {
-      const alma = almasDisponibles().find((a) => a.clave === p.sujeto.clave);
-      if (!alma) {
-        programaciones.marcarDisparo(p.id, { ahora });
-        programaciones.marcarResultado(p.id, { ok: false, detalle: `ya no existe el alma ${p.sujeto.clave}` });
-        return { ok: false, motivo: 'alma inexistente' };
-      }
-      // `fresco` obligatorio: un trabajo automático NO puede meterse en el hilo
-      // vivo del usuario con esa alma. Sin esto, dos conversaciones comparten
-      // `conversation_id` y se entrelazan.
-      const r = await dispatchCharla(ctx, { clave: alma.clave, voz: alma.voz, texto: pedido, fresco: true, ...fijado });
-      // Solo salió. Cómo termina lo dirá `marcarResultado` al cerrar la tarea.
-      if (r.ok !== false) programaciones.marcarDisparo(p.id, { ahora });
-      else programaciones.posponer(p.id, { ahora, motivo: 'no se pudo encolar' });
-      return { ok: r.ok !== false };
-    }
-
-    const validacion = validarCastDesdeChat(p.sujeto.nombre);
-    if (!validacion.ok) {
-      programaciones.marcarDisparo(p.id, { ahora });
-      programaciones.marcarResultado(p.id, { ok: false, detalle: validacion.mensaje });
-      return { ok: false, motivo: validacion.mensaje };
-    }
-    const ws = p.workspaceId ? resolverWorkspaceDeCast(refDe(ctx), p.workspaceId) : null;
-    if (!ws) {
-      programaciones.marcarDisparo(p.id, { ahora });
-      programaciones.marcarResultado(p.id, { ok: false, detalle: 'el proyecto ya no está disponible' });
-      return { ok: false, motivo: 'sin proyecto' };
-    }
-    const r = await dispatchCast(ctx, {
-      agent: p.sujeto.nombre, prompt: pedido, cwd: ws.path,
-      workspaceName: ws.displayName || ws.name, workspaceId: ws.id, ...fijado
-    });
-    if (r.ok !== false) programaciones.marcarDisparo(p.id, { ahora });
-    else programaciones.posponer(p.id, { ahora, motivo: 'no se pudo encolar' });
-    return { ok: r.ok !== false };
-  } catch (err) {
-    const motivo = redactSecrets(err?.message || String(err));
-    console.error(`[cron] ${p.id} falló: ${motivo}`);
-    programaciones.marcarDisparo(p.id, { ahora });
-    programaciones.marcarResultado(p.id, { ok: false, detalle: motivo });
-    return { ok: false, motivo };
-  }
-}
-
-/**
- * Un paso del reloj. Se exporta para poder probarlo sin esperar un minuto.
- *
- * R14 — No se confía en el intervalo: se compara contra el reloj del sistema en
- * cada paso. Un `setInterval` no corre mientras la máquina está suspendida, y
- * al volver puede llegar tardísimo o en ráfaga. Lo único que decide es la hora.
- */
-let pasoEnCurso = false;
-export async function pasoDelReloj({ ahora = () => new Date() } = {}) {
-  // Un disparo puede tardar más que el intervalo (Telegram con reintentos, una
-  // cola ocupada). Sin este freno, el tick siguiente entra encima y puede
-  // disparar algo que todavía no terminó de anotarse.
-  if (pasoEnCurso) return { disparadas: 0, solapado: true };
-  pasoEnCurso = true;
-  try {
-    return await pasoDelRelojInterno(ahora);
-  } finally {
-    pasoEnCurso = false;
-  }
-}
-
-async function pasoDelRelojInterno(ahora) {
-  const momento = ahora();
-  const pendientes = programaciones.vencidas(momento);
-  if (!pendientes.length) return { disparadas: 0 };
-
-  let disparadas = 0;
-  for (const p of pendientes) {
-    // De a una: el carril las serializa igual, y así dos vencidas a la misma
-    // hora no compiten por la cuota global en el mismo instante.
-    const r = await dispararProgramacion(p, { ahora });
-    if (r.ok) disparadas++;
-  }
-  return { disparadas };
-}
-
-let relojHandle = null;
-export const INTERVALO_RELOJ_MS = 30_000;
-
-/** Arranca el reloj. Sin programaciones no hace nada más que mirar la hora. */
-export function arrancarReloj({ intervaloMs = INTERVALO_RELOJ_MS } = {}) {
-  if (relojHandle) return relojHandle;
-  relojHandle = setInterval(() => {
-    pasoDelReloj().catch((err) => {
-      console.error(`[cron] paso del reloj: ${redactSecrets(err?.stack || err?.message || String(err))}`);
-    });
-  }, intervaloMs);
-  // No mantiene vivo al proceso por sí solo.
-  relojHandle.unref?.();
-  return relojHandle;
-}
-
-export function detenerReloj() {
-  if (relojHandle) clearInterval(relojHandle);
-  relojHandle = null;
-}
-
-// FEAT-055 — Una síntesis por vez desde la web: ocupa GPU y puede arrancar
-// Voicebox u OmniVoice.
+// FEAT-055 — Una síntesis por vez: ocupa GPU y puede arrancar Voicebox u OmniVoice.
 let sintesisEnCurso = false;
 // FEAT-211 — Quién tiene el cerrojo: 'texto' (escuchar, Probar, la voz prestada), 'fragmento' (la voz por
 // fragmentos de la terminal), 'telegram' (la respuesta en voz) o 'preparar'. Lo toman solo escucharTexto,
@@ -1936,9 +1552,8 @@ export const REINTENTO_TELEGRAM_MS = 250;
 const CODIGO_POR_MOTIVO_DE_VOZ = Object.freeze({ texto_vacio: 400, generacion: 502, sin_archivo: 502 });
 
 /**
- * FEAT-055 — Lee en voz alta la respuesta de una charla o un cast terminado.
- * Con la voz del alma si es de un alma; con la voz por defecto si es de un
- * cast. Devuelve el audio y borra el archivo.
+ * FEAT-055 — Lee en voz alta la respuesta de una charla terminada, con la voz
+ * del alma. Devuelve el audio y borra el archivo.
  *
  * Si se pasa del límite, la web recibe 504 pero el cerrojo sigue tomado hasta
  * que la síntesis termine de verdad: soltarlo antes apilaría GPU.
@@ -1952,18 +1567,17 @@ export async function escucharTarea(tareaId, { limiteMs = LIMITE_SINTESIS_MS } =
 
 /**
  * FEAT-211 — La validación que comparten escuchar entero y por fragmentos: la
- * tarea existe, es de un alma o un agente y tiene respuesta. Con la voz que le
+ * tarea existe, es de un alma y tiene respuesta. Con la voz que le
  * toca (FEAT-204: el perfil del alma; `sujeto.voz` sigue siendo el nombre).
  */
 function tareaEscuchable(tareaId) {
   const t = registroTareas.obtener(tareaId);
   if (!t) return { ok: false, codigo: 404, error: 'No existe esa tarea.' };
-  const tipo = t.sujeto?.tipo;
-  if (tipo !== 'alma' && tipo !== 'agente') return { ok: false, codigo: 400, error: 'Solo se escuchan charlas y casts.' };
+  if (t.sujeto?.tipo !== 'alma') return { ok: false, codigo: 400, error: 'Solo se escuchan las charlas.' };
   if (t.estado !== 'ok' || typeof t.resultado !== 'string' || !t.resultado.trim()) {
     return { ok: false, codigo: 400, error: 'Esa tarea no tiene una respuesta para escuchar.' };
   }
-  const voz = tipo === 'alma' ? perfilDeVozDeAlma(t.sujeto.clave, { nombre: t.sujeto.voz || null }) : null;
+  const voz = perfilDeVozDeAlma(t.sujeto.clave, { nombre: t.sujeto.voz || null });
   return { ok: true, t, voz };
 }
 
@@ -2220,7 +1834,6 @@ function mensajeDeVoz(r) {
 export function estadoDeCarriles() {
   const resumen = (t) => ({
     kind: t.kind || null,
-    agent: t.agent || null,
     voz: t.voz || null,
     mode: t.mode || null,
     tareaId: t.tareaId || null
@@ -2235,24 +1848,6 @@ export function estadoDeCarriles() {
       pendientes: getQueueSnapshot(carril).map((t) => ({ ...resumen(t), desde: t.enqueuedAt, extracto: t.promptPreview }))
     };
   });
-}
-
-/**
- * FEAT-052 — El workspace de un cast, resuelto por id contra la lista conocida
- * (nunca por ruta). Recuerda el último usado para el chat. Lo usan el botón
- * `cast_ws:` y la terminal.
- */
-export function resolverWorkspaceDeCast(ref, wsId) {
-  const ws = getKnownWorkspaces().find((w) => String(w.id) === String(wsId));
-  if (!ws) return null;
-  // FEAT-025 — Solo un workspace que de verdad se usó para un cast válido.
-  // Es cosmético: si el estado no se puede escribir, el cast sigue igual.
-  try {
-    setUltimoWorkspaceCast(ref, ws.id);
-  } catch (err) {
-    console.warn(`[cast] No se pudo recordar el workspace: ${redactSecrets(err.message)}`);
-  }
-  return ws;
 }
 
 /**
@@ -2272,17 +1867,12 @@ export function avisoDeDespacho({ habiaTareaEnCurso, posEnCola, mode, cierresDel
   if (mode === 'alma' && cierresDelante > 0 && delante === 0) return '💬 Pensando... (primero se cierra un hilo anterior)';
   const encolada = habiaTareaEnCurso || posEnCola > 1;
   if (!encolada) {
-    if (mode === 'cast') return '🎭 Casteando al agente...';
     if (mode === 'alma') return '💬 Pensando...';
     return mode === 'plan'
       ? '🧠 Generando plan arquitectónico...'
       : '⚙️ Ejecutando tarea con Antigravity...';
   }
   const posicion = posEnCola + (habiaTareaEnCurso ? 1 : 0);
-  // Un cast ya no espera detrás de un /run (FEAT-026): si queda encolado es
-  // porque hay otro cast, y decir «Antigravity está ocupado» daría la razón
-  // equivocada.
-  if (mode === 'cast') return `⏳ Ya hay un cast en curso. El tuyo queda en la posición #${posicion}.`;
   if (mode === 'alma') return `⏳ Hay otra charla en curso. La tuya queda en la posición #${delante + 1}.`;
   return `⏳ Antigravity está ocupado con otra tarea. Tu solicitud queda en la posición #${posicion}.`;
 }
@@ -2327,17 +1917,9 @@ async function dispatchTask(ctx, prompt, mode = 'accept-edits', forceConvId = nu
     activeConvId = null;
   }
 
-  // FEAT-022 — Punto único de defensa: el hilo de un agente persistido solo se
-  // retoma con `--agent`, y esta vía no lo pasa. Cubre `/resume`, el texto
-  // suelto y `exec_plan`, cuyo `callback_data` puede fabricarlo un cliente.
-  if (activeConvId && castAgentes.esHiloDeAgente(activeConvId)) {
-    if (forceConvId === null) clearConversationId(ref);
-    await ctx.reply('⛔ Esa conversación es el hilo de un agente persistido: por esta vía correría sin su identidad y con escritura. Usá /cast <agente> <pedido>.');
-    return;
-  }
-
-  // FEAT-043 — Lo mismo para el hilo de un alma: nació sin tools y retomarlo
-  // por esta vía lo correría con el agente por defecto y escritura completa.
+  // FEAT-043 — El hilo de un alma nació sin tools, y retomarlo por esta vía lo
+  // correría con el agente por defecto y escritura completa. Cubre `/resume`, el
+  // texto suelto y `exec_plan`, cuyo `callback_data` puede fabricarlo un cliente.
   if (activeConvId && almasHilos.esHiloDeAlma(activeConvId)) {
     if (forceConvId === null) clearConversationId(ref);
     await ctx.reply('⛔ Esa conversación es el hilo de un alma: por esta vía correría con escritura. Seguí con /charla.');
@@ -2393,60 +1975,6 @@ async function dispatchTask(ctx, prompt, mode = 'accept-edits', forceConvId = nu
   runQueue('principal');
 }
 
-// ==============================================================================
-// FEAT-022 — Cast de agentes persistidos
-// ==============================================================================
-
-/**
- * ¿Se puede castear este agente desde el chat? Solo registrados y read-only:
- * un agente read/write disparado desde el celular escribiría sin que nadie vea
- * el diff antes. Pura salvo por la lectura del registro, para poder probarla.
- */
-export function agentesCasteables(homeDir = os.homedir()) {
-  const agentes = registroAgentes.leerRegistro(homeDir).agents;
-  return Object.entries(agentes)
-    .filter(([, a]) => a && a.read_only)
-    .map(([nombre, a]) => ({ nombre, descripcion: a.description || null }));
-}
-
-export function validarCastDesdeChat(nombre, homeDir = os.homedir()) {
-  const agentes = registroAgentes.leerRegistro(homeDir).agents;
-  const disponibles = Object.entries(agentes).filter(([, a]) => a && a.read_only).map(([n]) => n);
-  const lista = disponibles.length
-    ? `\n\nDisponibles: ${disponibles.map((n) => `\`${n}\``).join(', ')}`
-    : '\n\nNo hay agentes read-only registrados. El registro de agentes nuevos se retiró en 4.0.0.';
-
-  // El nombre solo se repite si tiene forma de nombre: es texto del usuario y
-  // va dentro de Markdown.
-  if (!registroAgentes.nombreValido(nombre) || !agentes[nombre]) {
-    const cual = registroAgentes.nombreValido(nombre) ? `\`${nombre}\`` : 'Ese nombre';
-    return { ok: false, mensaje: `⚠️ ${cual} no es un agente registrado.${lista}` };
-  }
-  if (!agentes[nombre].read_only) {
-    return { ok: false, mensaje: `⛔ \`${nombre}\` es read/write. Desde Telegram solo se castean agentes read-only.${lista}` };
-  }
-  return { ok: true };
-}
-
-/**
- * FEAT-025 — Con `favoritoId` (el último workspace del chat), ese va primero y
- * con ⭐ en lugar de 📁. Ordenar y marcar van juntos a propósito: así no puede
- * quedar una ⭐ en un botón que no esté primero. El `callback_data` es el mismo
- * con o sin favorito, así que el callback lo sigue validando igual: el
- * favorito cambia el orden, nunca qué se castea.
- */
-export function buildCastWorkspacesKeyboard(castId, workspaces, favoritoId = null) {
-  const keyboard = new InlineKeyboard();
-  const favorito = favoritoId ? workspaces.find((ws) => ws.id === favoritoId) : null;
-  const orden = favorito ? [favorito, ...workspaces.filter((ws) => ws !== favorito)] : workspaces;
-  for (const ws of orden) {
-    keyboard.text(`${ws === favorito ? '⭐' : '📁'} ${ws.displayName}`, `cast_ws:${castId}:${ws.id}`).row();
-  }
-  keyboard.text('❌ Cancelar', `cast_cancel:${castId}`);
-  return keyboard;
-}
-
-/** Pie de la respuesta: quién respondió, sobre qué, y si la memoria sirvió. */
 /**
  * FEAT-072 — "modelo · motor" cuando el turno no corrió en agy: el costo de la
  * suscripción de Claude nunca queda invisible. En agy no se agrega: su modelo
@@ -2463,48 +1991,6 @@ export function etiquetaDeMotor(r) {
   if (!r || !r.motor || r.motor === 'antigravity') return null;
   // FEAT-097 — Si respondió el respaldo porque el motor del rol no pudo, se dice.
   return `${r.modeloReal || '?'} · ${r.motor}${r.cuenta ? ` · cuenta ${r.cuenta}` : ''}${fb ? ` (fallback: ${quien} no pudo)` : ''}`;
-}
-
-/**
- * BE-046 — El segmento de red del pie, o `null` si el turno no usó red. Se
- * muestra siempre que hubo red, aunque no haya nada retenido: si no, que el
- * hilo quedó contaminado —y que lo próximo que aprenda va a cuarentena— no se
- * veía en ningún lado (prueba en vivo de SEC-021).
- */
-export function segmentoDeRed(memoria) {
-  const red = memoria && memoria.red;
-  // Con algo retenido, la línea 🔒 ya dice por qué (su motivo nombra la red).
-  if (!red || red === 'no' || memoria.enCuarentena) return null;
-  const herramientas = Array.isArray(memoria.herramientasRed) && memoria.herramientasRed.length
-    ? ` (${memoria.herramientasRed.join(', ')})`
-    : '';
-  const que = red === 'usada' ? `🌐 usó red${herramientas}` : red === 'heredada' ? '🌐 hilo con red' : '🌐 sin datos de red';
-  return `${que}: lo que aprenda este hilo va a cuarentena`;
-}
-
-export function formatearPieDeCast(task, cast, segundos) {
-  const memoria = !cast.memoria?.usada
-    ? 'desactivada'
-    : (cast.memoria.recuperada ? 'recuperada' : `sin contexto (${cast.memoria.motivo || 'no disponible'})`);
-  const partes = [
-    `🎭 ${task.agent}`,
-    `📁 ${task.workspaceName}`,
-    etiquetaDeMotor(cast),
-    segundos ? formatElapsed(segundos) : null,
-    `memoria: ${memoria}`,
-    cast.memoria?.guardadas
-      ? `criterio guardado: ${cast.memoria.guardadas}`
-      : cast.memoria?.enCuarentena
-        // SEC-021 — Retenido hasta que el usuario lo revise en la terminal.
-        ? `🔒 ${cast.memoria.enCuarentena} en cuarentena (${cast.memoria.motivoCuarentena}): revisalo en la consola`
-        : (cast.memoria?.extraidas
-          ? `criterio NO guardado (${cast.memoria.motivoCierre})`
-          : 'criterio guardado: 0')
-  ];
-  const lineas = [partes.filter(Boolean).join(' · ')];
-  const red = segmentoDeRed(cast.memoria);
-  if (red) lineas.push(red);
-  return `\n\n—\n${lineas.join('\n')}`;
 }
 
 // ==============================================================================
@@ -2661,41 +2147,30 @@ function almaDeMensajeRespondido(respondido, idDelBot, ref) {
  * Encola un turno de charla en su carril. No toca la sesión de trabajo del chat:
  * el hilo del alma lo resuelve `charlar()` desde su propio estado.
  */
-export async function dispatchCharla(ctx, { clave, voz, texto, fresco = false, diario = null, tarjetaId = null, modelo = null, esfuerzo = null, programado = null, silencioso = false, imagen = null, imagenPerdida = false, alEncolar = null, taller = false }) {
+export async function dispatchCharla(ctx, { clave, voz, texto, diario = null, imagen = null, imagenPerdida = false, alEncolar = null, taller = false }) {
   const chatId = ctx.chat.id;
   const ref = refDe(ctx);
   const task = {
     // FEAT-172 — `imagen` viaja como ruta: la mira el mediador al correr el turno.
-    ctx, chatId, ref, kind: 'alma', clave, voz, fresco, diario, tarjetaId, imagen, imagenPerdida,
+    ctx, chatId, ref, kind: 'alma', clave, voz, diario, imagen, imagenPerdida,
     // FEAT-214 — «Que lo prepare el alma».
     taller: taller === true,
-    prompt: texto, mode: 'alma', conversationId: null, statusMessageId: null,
-    // FEAT-060 — Vacíos salvo que lo dispare el reloj.
-    modelo, esfuerzo, programado, silencioso
+    prompt: texto, mode: 'alma', conversationId: null, statusMessageId: null
   };
-
-  // FEAT-060 — El carril sale de la tarea, no de su clase: una charla que
-  // dispara el reloj va al carril `programado`, y bombear `alma` la dejaría
-  // encolada para siempre en un carril que nadie consume.
   const carril = carrilDe(task);
   // FEAT-237 D6a — Antes de cada turno, el cierre pendiente de esa alma que no esté en la cola ni en curso (un reinicio, un
   // `/cancel` o un fallo que se reintenta): corre antes que este turno.
-  if (!programado) encolarCierresPendientes({ clave });
+  encolarCierresPendientes({ clave });
   const habiaTareaEnCurso = carriles[carril].enCurso !== null;
   const esCierre = (t) => Boolean(t) && t.kind === 'cierre-alma';
   const cierresDelante = getQueueSnapshot(carril).filter(esCierre).length + (esCierre(carriles[carril].enCurso) ? 1 : 0);
   const posEnCola = encolar(task);
-  // FEAT-057 — Una tarjeta que ya no estaba en Por hacer: nada se encoló.
-  if (posEnCola === null) return { ok: false };
   // FEAT-201 F0 S5 — El tareaId en el acto, antes del primer await: la API v2 lo anota en su tabla de idempotencia.
   avisarEncolada(alEncolar, task);
   // FEAT-047 — El modo se enciende ACÁ, no al responder: un turno tarda
   // segundos, y el segundo mensaje que el usuario manda mientras el alma
   // piensa tiene que seguir la charla y no abrir un plan.
-  // FEAT-060 — Un trabajo programado NO toca el modo charla del chat: dejarlo
-  // activo haría que el texto suelto del usuario a la mañana siguiente se lo
-  // lleve el alma en vez de ir al workspace.
-  if (!programado) setModoCharla(ref, clave);
+  setModoCharla(ref, clave);
   try {
     const sent = await ctx.reply(avisoDeDespacho({ habiaTareaEnCurso, posEnCola, mode: 'alma', cierresDelante }));
     task.statusMessageId = sent?.message_id ?? null;
@@ -2770,10 +2245,8 @@ export function pieDeMemoria(turno) {
 async function responderCharla(ctx, task, turno) {
   // El modo se encendió al despachar: un turno que no llegó a buen puerto lo
   // apaga, y uno bueno le renueva la ventana.
-  if (!task.programado) {
-    if (turno.ok) setModoCharla(task.ref ?? refDe(ctx), task.clave);
-    else limpiarModoCharla(task.ref ?? refDe(ctx));
-  }
+  if (turno.ok) setModoCharla(task.ref ?? refDe(ctx), task.clave);
+  else limpiarModoCharla(task.ref ?? refDe(ctx));
 
   if (turno.cancelled) return void await ctx.reply(`🛑 Charla con ${task.voz} cancelada.`);
   if (turno.sinAlma) {
@@ -2790,12 +2263,6 @@ async function responderCharla(ctx, task, turno) {
         }
       }
     : {};
-  // FEAT-060 — Un trabajo silencioso sin novedades no manda nada. El rastro
-  // queda igual en el registro y en el tablero.
-  if (task.silencioso && pidioSilencio(turno.respuesta)) {
-    console.log(`[cron] ${task.programado}: sin novedades, no se avisa.`);
-    return;
-  }
   const enviados = await replyWithSmartChunks(ctx, `${PREFIJO_ALMA} *${task.voz}:*\n\n${turno.respuesta}${pieDeMemoria(turno)}`, extra);
   // La web no tiene reacciones: registrar sus ids mezclaría una numeración
   // local con la de Telegram.
@@ -2815,67 +2282,6 @@ async function responderCharla(ctx, task, turno) {
       console.warn(`[voz] respuesta de ${task.voz}: ${redactSecrets(err?.stack || err?.message || String(err))}`);
     });
   }
-}
-
-/**
- * Encola un cast en su carril. No lee `getConversationId(ref)`: el cast no
- * hereda la sesión del chat, su hilo lo resuelve `castear()` desde el estado
- * del agente.
- *
- * Exportada solo para los tests de concurrencia: las validaciones de seguridad
- * (agente read-only, workspace de la lista, pendiente del mismo chat) ocurren
- * ANTES, en `/cast` y en el callback `cast_ws:`.
- */
-export async function dispatchCast(ctx, { agent, prompt, cwd, workspaceName, workspaceId = null, tarjetaId = null, modelo = null, esfuerzo = null, programado = null, silencioso = false, alEncolar = null }) {
-  const chatId = ctx.chat.id;
-  const ref = refDe(ctx);
-  const task = {
-    ctx, chatId, ref, kind: 'cast', agent, prompt, cwd, workspaceName, workspaceId, tarjetaId,
-    mode: 'cast', conversationId: null, statusMessageId: null,
-    // FEAT-060 — Vacíos salvo que lo dispare el reloj.
-    modelo, esfuerzo, programado, silencioso
-  };
-
-  const carril = carrilDe(task);
-  const habiaTareaEnCurso = carriles[carril].enCurso !== null;
-  const posEnCola = encolar(task);
-  if (posEnCola === null) return { ok: false };
-  avisarEncolada(alEncolar, task);
-  // FEAT-060 — Un cast programado no le corta al usuario la charla que tenía
-  // abierta: él no pidió nada.
-  if (!programado) limpiarModoCharla(ref);
-  try {
-    const sent = await ctx.reply(avisoDeDespacho({ habiaTareaEnCurso, posEnCola, mode: 'cast' }));
-    task.statusMessageId = sent?.message_id ?? null;
-  } catch (err) {
-    console.error(`[cast] No se pudo enviar el aviso inicial: ${redactSecrets(err.message)}`);
-  }
-  runQueue(carril);
-  return { ok: true, tareaId: task.tareaId ?? null };
-}
-
-/** Sin teclado y sin `setConversationId`: ver la rama `cast` de processTaskQueue. */
-async function responderCast(ctx, task, cast, segundos) {
-  if (cast.cancelled) {
-    console.log('[cast] Cancelado por el usuario.');
-    return;
-  }
-  if (!cast.ok) {
-    let msg = `❌ *Falló el cast de* \`${task.agent}\`:\n\n${redactSecrets(cast.error)}`;
-    if (cast.conversationId) msg += '\n\nEl hilo del agente quedó guardado: el próximo /cast lo retoma.';
-    await notifyChat(task.ref ?? refDe(ctx), msg, { parse_mode: 'Markdown' });
-    return;
-  }
-  // FEAT-060 — Un trabajo silencioso que no tiene nada que contar no manda
-  // nada. El resultado igual queda en el registro y en el tablero: se calla el
-  // aviso, no se pierde el rastro.
-  if (task.silencioso && pidioSilencio(cast.respuesta)) {
-    console.log(`[cron] ${task.programado}: sin novedades, no se avisa.`);
-    return;
-  }
-  // El agente lee el disco: si cita un `.env`, esto evita al menos que el
-  // token del bot acabe en el chat y en `daemon.log`.
-  await replyWithSmartChunks(ctx, redactSecrets(cast.respuesta) + formatearPieDeCast(task, cast, segundos));
 }
 
 // ==============================================================================
@@ -3350,7 +2756,7 @@ function instalarPerfilDeAlma(bot, clave, { recibirAdjunto = null } = {}) {
           '• `/otra`: respondiendo a una imagen mía, hago otra versión',
           '• `/variar`: respondiendo a una imagen mía, hago una parecida que parte de esa',
           '',
-          'Para trabajar (planes, casts, archivos), usá el bot general.'
+          'Para trabajar (planes, archivos), usá el bot general.'
         ].join('\n'));
       }
       if (comando === 'cancel') {
@@ -3524,18 +2930,16 @@ Puente móvil autónomo conectado a tu entorno local.
 • \`/run <instrucción>\` — Abre una sesión nueva y ejecuta, permitiendo edición de código y tests.
 • \`/resume <instrucción>\` — Continúa la sesión de trabajo actual.
 • \`/claude\` — Inicia o gestiona sesiones de Claude Code (\`/claude stop\`, \`/claude clean\`, \`/claude status\`).
-• \`/cast <agente> <pedido>\` — Consulta a un agente persistido de solo lectura; eliges el proyecto con un botón.
 • \`/status\` — Consulta estado del binario, versión, sesión activa y política de permisos.
 • \`/queue\` — Muestra la tarea en curso y las encoladas.
 • \`/diff [archivo]\` — Cambios sin commitear del workspace. El contenido sale a Telegram; lo que esté en \`deny_paths\` no.
 • \`/logs [N]\` — Últimas líneas del log del daemon, para ver por qué falló algo. Si el bot está caído, esto tampoco responde.
-• \`/cancel\` — Aborta lo que esté en curso y vacía las colas. \`/cancel cast\` corta solo el cast, sin tocar un /run; \`/cancel imagen\`, solo las imágenes.
+• \`/cancel\` — Aborta lo que esté en curso y vacía las colas. \`/cancel alma\` corta solo la charla, sin tocar un /run; \`/cancel imagen\`, solo las imágenes.
 • \`/otra\` — Respondiendo a una imagen de un alma: otra versión.
 • \`/variar\` — Respondiendo a una imagen de un alma: una parecida que parte de esa.
 • \`/reset\` — Reinicia la conversación y olvida el contexto actual.
 • \`/charla [voz] <mensaje>\` — Habla con un alma: responde en personaje y recuerda lo tuyo. Mientras la charla esté fresca (30 min) el texto suelto sigue con ella, y cualquier comando de trabajo vuelve al workspace. Responder a un mensaje suyo también sigue la charla. \`/charla nuevo\` arranca un hilo limpio.
 • \`/alma [voz]\` — Su memoria con ids y lo que sabe de vos. \`/alma olvidar <id>\` borra una entrada. \`/alma aprobar <id>\` o \`/alma descartar <id>\` revisan lo que quedó en cuarentena.
-• \`/cron\` — Programa un trabajo que corre solo: \`/cron nueva cada 2h | alya | ¿algo raro?\`. Sin argumentos lista lo programado. El modelo queda fijo al crearla, y \`/cron pausar <id>\` la frena.
 
 *Sesión activa:* ${convId ? `\`${convId}\`` : '_Ninguna (el próximo mensaje abrirá una nueva)_'}
 
@@ -3544,8 +2948,9 @@ _El texto suelto se ejecuta en modo \`plan\` sobre la sesión activa: primero ve
     await sendSafeChunk(ctx, helpText);
   });
 
-  // BE-192 — La red de nodos y la consola web: los comandos quedan para decirlo, en lugar de «no reconocido».
-  bot.command(['nodo', 'web'], (ctx) => ctx.reply(RETIRADO));
+  // BE-192 — La red de nodos, la consola web, los agentes y lo programado: los comandos quedan para decirlo, en lugar de
+  // «no reconocido».
+  bot.command(['nodo', 'web', 'cast', 'cron'], (ctx) => ctx.reply(RETIRADO));
 
   bot.command('claude', async (ctx) => {
     const rawMatch = ctx.match?.trim() || '';
@@ -3691,7 +3096,6 @@ ${status.extraDirs.length > 0 ? `• *Directorios extra:* \`${status.extraDirs.j
 ` : ''}
 • *Sesión chat:* ${convId ? `\`${convId}\`` : '_Sin conversación activa_'}
 • *Cola principal:* ${lineaCarril('principal')}
-• *Cola de casts:* ${lineaCarril('cast')}
 • *Cola de charla:* ${lineaCarril('alma')}
 • *Imágenes:* ${lineaImagenes()}
 
@@ -3758,138 +3162,16 @@ ${status.extraDirs.length > 0 ? `• *Directorios extra:* \`${status.extraDirs.j
     await dispatchTask(ctx, prompt, 'accept-edits');
   });
 
-  // FEAT-022 — `/cast <agente> <pedido>`. Valida en el acto, sin encolar, y
-  // pide el proyecto con el mismo listado de `/claude` (getKnownWorkspaces):
-  // nunca una ruta escrita a mano.
-  // FEAT-060 — El reloj desde el teléfono.
-  bot.command('cron', async (ctx) => {
-    const crudo = (ctx.match || '').trim();
-    const [verbo, ...resto] = crudo.split(/\s+/);
-    const arg = resto.join(' ');
-
-    const listar = () => {
-      const lista = programaciones.listar();
-      if (!lista.length) {
-        return sendSafeChunk(ctx, [
-          'No hay nada programado.',
-          '',
-          'Uso: `/cron nueva <horario> | <alma o agente> | <pedido>`',
-          'Ejemplos:',
-          '• `/cron nueva cada 2h | alya | ¿algo raro en el repo?`',
-          '• `/cron nueva 0 9 * * 1 | lagrange-reviewer | resumime la semana`',
-          '• `/cron nueva en 30m | alya | recordame el deploy`',
-          '',
-          'Horarios: `cada 2h`, `en 30m` o un cron de cinco campos.'
-        ].join('\n'));
-      }
-      const lineas = lista.map((p) => `• \`${p.id}\` ${programaciones.describir(p)}${p.silencioso ? ' · silenciosa' : ''}`);
-      return sendSafeChunk(ctx, `🕒 *Programaciones*\n\n${lineas.join('\n')}\n\n\`/cron pausar <id>\`, \`/cron seguir <id>\`, \`/cron borrar <id>\``);
-    };
-
-    if (!verbo) return listar();
-
-    switch (verbo.toLowerCase()) {
-      case 'nueva': {
-        const partes = arg.split('|').map((x) => x.trim());
-        if (partes.length < 3 || !partes[0] || !partes[1] || !partes[2]) {
-          return sendSafeChunk(ctx, '⚠️ Uso: `/cron nueva <horario> | <alma o agente> | <pedido>`\nEjemplo: `/cron nueva cada 2h | alya | ¿algo raro en el repo?`');
-        }
-        const [horario, quien, pedido] = partes;
-
-        // Un alma primero: es lo más común y no necesita proyecto.
-        const alma = almasDisponibles().find((a) => a.clave === quien.toLowerCase() || a.voz.toLowerCase() === quien.toLowerCase());
-        let sujeto = alma ? { tipo: 'alma', clave: alma.clave, voz: alma.voz } : null;
-        let workspaceId = null;
-        let proyecto = null;
-
-        if (!sujeto) {
-          const validacion = validarCastDesdeChat(quien);
-          if (!validacion.ok) return sendSafeChunk(ctx, `No encontré un alma ni un agente llamado \`${quien}\`.\n\n${validacion.mensaje}`);
-          // Un agente necesita proyecto: se toma el último usado, que es el que
-          // el teclado de /cast ya ofrece primero.
-          const ws = resolverWorkspaceDeCast(refDe(ctx), null);
-          if (!ws) return sendSafeChunk(ctx, 'Ese agente necesita un proyecto y no tengo uno reciente. Hacé un `/cast` primero y volvé a programarlo.');
-          sujeto = { tipo: 'agente', nombre: quien };
-          workspaceId = ws.id;
-          proyecto = ws.displayName || ws.name;
-        }
-
-        // BE-015 / FEAT-060 — Se congela el modelo EFECTIVO de ahora, no el que
-        // haya cuando dispare. `modeloPorDefecto()` solo mira `AGY_MODEL` del
-        // entorno, que en una instalación normal no está: caer a `null` dejaba
-        // el pinning en adorno y el trabajo nocturno heredaba el modelo global
-        // de agy, que es exactamente el accidente que esto evita. La config del
-        // plugin sí sabe cuál se usa.
-        const { model, effortPorDefecto } = modeloEfectivo();
-        const r = programaciones.crear({
-          pedido, sujeto, proyecto, workspaceId, horario,
-          modelo: model || null, esfuerzo: effortPorDefecto || null,
-          origen: 'telegram',
-          // FEAT-091 — Vuelve por el bot y el chat donde se pidió.
-          destino: refDe(ctx)
-        });
-        if (!r.ok) return sendSafeChunk(ctx, `⚠️ ${r.error}`);
-
-        const p = r.programacion;
-        return sendSafeChunk(ctx, [
-          `🕒 Programado \`${p.id}\`.`,
-          '',
-          programaciones.describir(p),
-          `Modelo fijo: \`${p.modelo || '(el que haya)'}\``,
-          '',
-          'Pausala con `/cron pausar ' + p.id + '`.'
-        ].join('\n'));
-      }
-
-      case 'borrar': {
-        const r = programaciones.borrar(arg.trim());
-        return sendSafeChunk(ctx, r.ok ? `🧹 Borrada \`${r.programacion.id}\`.` : `⚠️ ${r.error}`);
-      }
-
-      case 'pausar':
-      case 'seguir': {
-        const r = programaciones.activar(arg.trim(), verbo.toLowerCase() === 'seguir');
-        if (!r.ok) return sendSafeChunk(ctx, `⚠️ ${r.error}`);
-        return sendSafeChunk(ctx, `${r.programacion.activa ? '▶️' : '⏸️'} ${programaciones.describir(r.programacion)}`);
-      }
-
-      default:
-        return listar();
-    }
-  });
-
-  bot.command('cast', async (ctx) => {
-    // El cast es en dos pasos (comando y botón de workspace): apagar solo en
-    // `dispatchCast` dejaría el chat en modo charla mientras se elige.
-    limpiarModoCharla(refDe(ctx));
-    const partes = (ctx.match || '').trim().match(/^(\S+)\s+([\s\S]+)$/);
-    if (!partes) {
-      return sendSafeChunk(ctx, '⚠️ Uso: `/cast <agente> <pedido>`\nEjemplo: `/cast lagrange-reviewer Revisá el último commit`');
-    }
-    const [, agente, pedido] = partes;
-
-    const validacion = validarCastDesdeChat(agente);
-    if (!validacion.ok) return sendSafeChunk(ctx, validacion.mensaje);
-
-    const workspaces = getKnownWorkspaces();
-    if (workspaces.length === 0) {
-      return sendSafeChunk(ctx, '⚠️ No se encontraron workspaces registrados en `~/.claude.json` con carpetas existentes en tu equipo.');
-    }
-
-    const castId = guardarCastPendiente({ chatId: ctx.chat.id, agent: agente, prompt: pedido.trim() });
-    await sendSafeChunk(ctx, `🎭 *Cast de* \`${agente}\`\n\n¿Sobre qué proyecto trabaja?\n\nSe le pide que lea solo esa carpeta, pero es una instrucción, no un permiso: puede leer cualquier ruta de tu usuario.`, {
-      reply_markup: buildCastWorkspacesKeyboard(castId, workspaces, getUltimoWorkspaceCast(refDe(ctx)))
-    });
-  });
-
   // `/cancel` corta todo, en los dos carriles: es el comando de emergencia y su
-  // significado no cambia. `/cancel cast` corta solo el carril de casts, para
-  // «el reviewer tarda, pero el /run que siga». Un argumento que no se entiende
-  // NO cancela nada: ante la duda, no se hace la acción destructiva.
+  // significado no cambia. `/cancel alma` corta solo la charla, y que el /run
+  // siga. Un argumento que no se entiende NO cancela nada: ante la duda, no se
+  // hace la acción destructiva.
   bot.command('cancel', async (ctx) => {
     const arg = (ctx.match || '').trim().toLowerCase();
-    if (arg && arg !== 'cast' && arg !== 'alma' && arg !== 'imagen') {
-      return ctx.reply('Uso: /cancel corta todo (lo que está en curso, las colas y las imágenes); /cancel cast o /cancel alma cortan solo ese carril, y /cancel imagen solo las imágenes. No se canceló nada.');
+    // BE-192 — Los casts se retiraron en 4.0.0.
+    if (arg === 'cast') return ctx.reply(RETIRADO);
+    if (arg && arg !== 'alma' && arg !== 'imagen') {
+      return ctx.reply('Uso: /cancel corta todo (lo que está en curso, las colas y las imágenes); /cancel alma corta solo la charla, y /cancel imagen solo las imágenes. No se canceló nada.');
     }
     // FEAT-210 §4 — Las imágenes son su propia cola: `/cancel imagen` las corta solas; `/cancel` a secas, también.
     if (arg === 'imagen') {
@@ -3898,19 +3180,16 @@ ${status.extraDirs.length > 0 ? `• *Directorios extra:* \`${status.extraDirs.j
     }
     const imagenes = arg ? 0 : cancelarImagenes();
 
-    // `/cancel cast` corta una revisión en segundo plano: no tiene por qué
-    // tumbar una charla en curso.
     const { abortados, descartadas } = cancelarCarriles(arg ? [arg] : CARRILES, refDe(ctx));
 
     if (abortados.length === 0 && descartadas === 0 && imagenes === 0) {
       const nada = {
-        cast: 'No hay ningún cast en curso ni encolado que cancelar.',
         alma: 'No hay ninguna charla en curso ni encolada que cancelar.'
       };
       return ctx.reply(nada[arg] || 'No hay ninguna tarea en curso ni encolada que cancelar.');
     }
 
-    const nombres = { principal: 'tarea en curso abortada', cast: 'cast en curso abortado', alma: 'charla en curso abortada', programado: 'trabajo programado abortado' };
+    const nombres = { principal: 'tarea en curso abortada', alma: 'charla en curso abortada' };
     const partes = [];
     if (abortados.length > 0) {
       partes.push(`${abortados.map((c) => nombres[c]).join(' y ')} (cierre del árbol de procesos, forzado si no responde)`);
@@ -3938,9 +3217,8 @@ ${status.extraDirs.length > 0 ? `• *Directorios extra:* \`${status.extraDirs.j
       return ctx.reply('📭 No hay nada en curso ni en cola.');
     }
 
-    const titulos = { principal: '*Principal* (plan, run, resume)', cast: '*Casts*', alma: '*Charla*', programado: '*Programado* (el reloj)' };
+    const titulos = { principal: '*Principal* (plan, run, resume)', alma: '*Charla*' };
     const que = (t) => {
-      if (t.kind === 'cast') return `agente \`${t.agent}\``;
       if (t.kind === 'alma') return `charla con \`${t.voz}\``;
       if (t.kind === 'cierre-alma') return 'cierre del hilo anterior de un alma';
       return `modo \`${t.mode}\``;
@@ -3960,7 +3238,7 @@ ${status.extraDirs.length > 0 ? `• *Directorios extra:* \`${status.extraDirs.j
     }
     // FEAT-210 §4 — La cola de imágenes, aparte.
     if (img.pendientes || img.enCurso) lineas.push('*Imágenes*', `${img.enCurso ? '▶️ una en curso' : 'ninguna en curso'} · ${img.pendientes} pendiente(s)`, '');
-    lineas.push('_Usa_ `/cancel` _para abortar todo, o_ `/cancel cast` _/_ `/cancel alma` _/_ `/cancel imagen` _para una sola cola._');
+    lineas.push('_Usa_ `/cancel` _para abortar todo, o_ `/cancel alma` _/_ `/cancel imagen` _para una sola cola._');
 
     await sendSafeChunk(ctx, lineas.join('\n'));
   });
@@ -4003,43 +3281,10 @@ ${status.extraDirs.length > 0 ? `• *Directorios extra:* \`${status.extraDirs.j
   bot.on('callback_query:data', async (ctx) => {
     const data = ctx.callbackQuery.data;
 
-    // BE-192 — Un botón de la red de nodos que quedó en el chat.
-    if (data.startsWith('nodo:') || data.startsWith('@')) {
+    // BE-192 — Un botón de la red de nodos o de un cast que quedó en el chat.
+    if (/^(nodo:|@|cast_ws:|cast_cancel:)/.test(data)) {
       try { await ctx.editMessageReplyMarkup({ reply_markup: undefined }); } catch {}
       return ctx.answerCallbackQuery({ text: RETIRADO });
-    }
-
-    // FEAT-022 — Elección de workspace para un /cast pendiente.
-    if (data.startsWith('cast_ws:') || data.startsWith('cast_cancel:')) {
-      try { await ctx.editMessageReplyMarkup({ reply_markup: undefined }); } catch {}
-
-      if (data.startsWith('cast_cancel:')) {
-        tomarCastPendiente(data.slice('cast_cancel:'.length), ctx.chat?.id);
-        await ctx.answerCallbackQuery({ text: 'Cast descartado' });
-        return;
-      }
-
-      const partes = data.match(/^cast_ws:([0-9a-f]{8}):([A-Za-z0-9_-]{1,32})$/);
-      const pendiente = partes ? tomarCastPendiente(partes[1], ctx.chat?.id) : null;
-      if (!pendiente) {
-        await ctx.answerCallbackQuery({ text: 'Este cast ya no está activo o expiró. Volvé a enviarlo.' });
-        return;
-      }
-      const ws = resolverWorkspaceDeCast(refDe(ctx), partes[2]);
-      if (!ws) {
-        await ctx.answerCallbackQuery({ text: 'Proyecto no encontrado o ya no existe en disco.' });
-        return;
-      }
-
-      await ctx.answerCallbackQuery({ text: `Casteando sobre ${ws.name}...` });
-      await dispatchCast(ctx, {
-        agent: pendiente.agent,
-        prompt: pendiente.prompt,
-        cwd: ws.path,
-        workspaceName: ws.displayName || ws.name,
-        workspaceId: ws.id
-      });
-      return;
     }
 
     if (data.startsWith('ask:')) {
@@ -4106,14 +3351,8 @@ ${status.extraDirs.length > 0 ? `• *Directorios extra:* \`${status.extraDirs.j
         return;
       }
 
-      // FEAT-022 — Antes del acuse «Aprobado». `dispatchTask` también lo
-      // rechaza, pero para entonces el usuario ya leyó que se estaba ejecutando.
-      if (castAgentes.esHiloDeAgente(convId)) {
-        await ctx.answerCallbackQuery({ text: 'Ese hilo es de un agente persistido: no se ejecuta por esta vía.' });
-        return;
-      }
-
-      // FEAT-043 — Ídem para un hilo de alma: `callback_data` lo puede fabricar
+      // FEAT-043 — Antes del acuse «Aprobado»: `dispatchTask` también rechaza un
+      // hilo de alma, pero para entonces el usuario ya leyó que se estaba ejecutando. `callback_data` lo puede fabricar
       // un cliente, y ese hilo nació sin tools.
       if (almasHilos.esHiloDeAlma(convId)) {
         await ctx.answerCallbackQuery({ text: 'Ese hilo es de un alma: no se ejecuta por esta vía.' });
@@ -4436,12 +3675,11 @@ ${status.extraDirs.length > 0 ? `• *Directorios extra:* \`${status.extraDirs.j
 
   // FEAT-065 — Un adjunto se guarda y lo que viaja es LA RUTA, que es el
   // contrato que el mensaje viejo ya prometía («dime la ruta del archivo en tu
-  // equipo»). Con pie de foto se abre una tarjeta en Por hacer; sin pie, se
-  // guarda y se contesta la ruta. El contenido no entra en ningún prompt.
+  // equipo»), con pie o sin él. El contenido no entra en ningún prompt.
   bot.on(['message:document', 'message:photo'], async (ctx) => {
     // FEAT-172 — Una imagen en respuesta a un mensaje de un alma es para esa
-    // alma. La charla fresca NO captura fotos: una captura con pie a mitad de
-    // una charla sigue abriendo tarjeta, y en un pie no hay `/run` para escapar.
+    // alma. La charla fresca NO captura fotos: una captura a mitad de
+    // una charla se guarda, y en un pie no hay `/run` para escapar.
     const respondido = ctx.message.reply_to_message;
     if (respondido && esImagenDelMensaje(ctx.message)) {
       const destino = almaDeMensajeRespondido(respondido, ctx.me?.id, refDe(ctx));
@@ -4452,30 +3690,7 @@ ${status.extraDirs.length > 0 ? `• *Directorios extra:* \`${status.extraDirs.j
     const r = await recibirAdjunto(ctx);
     if (!r.ok) return ctx.reply(`📎 ${r.mensaje}`);
 
-    const pie = String(ctx.message.caption || '').trim();
-    if (!pie) {
-      return ctx.reply(
-        `📎 Guardado.\n\n<code>${escapeHtml(r.ruta)}</code>\n\nMandámelo otra vez con un pie de foto y te abro una tarjeta, o pasame esa ruta en un pedido.`,
-        { parse_mode: 'HTML' }
-      );
-    }
-
-    const titulo = pie.split('\n')[0].slice(0, 80);
-    const tarjeta = registroTareas.crearTarjeta({
-      titulo,
-      pedido: `${pie}\n\nAdjunto: ${r.ruta}`,
-      origen: 'telegram'
-    });
-    if (!tarjeta.ok) {
-      return ctx.reply(
-        `📎 Guardé el archivo en <code>${escapeHtml(r.ruta)}</code>, pero no pude crear la tarjeta: ${escapeHtml(tarjeta.error)}`,
-        { parse_mode: 'HTML' }
-      );
-    }
-    await ctx.reply(
-      `📎 Tarjeta creada en <b>Por hacer</b>: <b>${escapeHtml(titulo)}</b>\n\n<code>${escapeHtml(r.ruta)}</code>\n\nAsignala y lanzala desde el tablero.`,
-      { parse_mode: 'HTML' }
-    );
+    await ctx.reply(`📎 Guardado.\n\n<code>${escapeHtml(r.ruta)}</code>\n\nPasame esa ruta en un pedido.`, { parse_mode: 'HTML' });
   });
 
   bot.on(['message:video', 'message:sticker'], async (ctx) => {
@@ -4706,7 +3921,7 @@ export function chatsTelegram() {
 }
 
 /** Metadatos de solo lectura: qué hilos y sesiones hay, sin transcripciones. */
-export function sesionesWeb({ homeDir = os.homedir() } = {}) {
+export function sesionesWeb() {
   // FEAT-091 — De qué bot es cada chat, por el prefijo `<bot>:` de BE-051.
   const nombres = new Map(leerBots(process.env).bots.map((b) => [b.botId, b.nombre]));
   const canalDe = (clave) => {
@@ -4721,49 +3936,7 @@ export function sesionesWeb({ homeDir = os.homedir() } = {}) {
       conversationId: c.lastConversationId,
       actualizado: c.updatedAt || null
     }));
-  const almas = Object.entries(almasHilos.leerEstado().almas || {}).map(([clave, a]) => ({
-    clave,
-    conversationId: a.conversation_id || null,
-    ultimoTurno: a.ultimo_turno || null,
-    turnos: a.turnos || 0
-  }));
-  const agentes = Object.entries(estadoAgentes.leerEstado(homeDir).agents || {}).map(([nombre, a]) => ({
-    nombre,
-    conversationId: a.conversation_id || null,
-    ultimoCast: a.ultimo_cast || null,
-    // Solo el nombre de la carpeta: la ruta completa no aporta y expone el disco.
-    proyecto: a.ultimo_cwd ? path.basename(a.ultimo_cwd) : null,
-    casts: a.casts || 0
-  }));
-  // FEAT-169 — Todas las sesiones remotas, con su cuenta.
-  const claude = getActiveClaudeSessions().map((s) => ({
-    sessionName: s.sessionName,
-    cuenta: s.account,
-    proyecto: s.projectPath ? path.basename(s.projectPath) : null,
-    modo: s.spawnMode,
-    desde: s.startedAt || null
-  }));
-  let red = [];
-  try { red = agentesEnRed ? agentesEnRed() : []; } catch {}
-  return {
-    chats,
-    almas,
-    agentes,
-    // FEAT-092 §9 — Las sesiones de Claude Code que se pueden escribir entre sí. Sin mensajes.
-    red,
-    claude
-  };
-}
-
-/** FEAT-053 — Lo que la terminal muestra de un agente, sin rutas del disco. */
-export function estadoAgenteWeb(nombre, { homeDir = os.homedir() } = {}) {
-  const a = estadoAgentes.leerEstado(homeDir).agents?.[nombre] || {};
-  return {
-    conversationId: a.conversation_id || null,
-    ultimoCast: a.ultimo_cast || null,
-    proyecto: a.ultimo_cwd ? path.basename(a.ultimo_cwd) : null,
-    casts: a.casts || 0
-  };
+  return { chats };
 }
 
 // Cuándo arrancó este proceso.
@@ -4809,8 +3982,7 @@ export function armarNucleo({ logFile = path.join(__dirname, 'daemon.log') } = {
   const nucleo = crearNucleoWeb({
     chatId: CHAT_WEB_TERMINAL,
     bot: {
-      almasDisponibles, agentesCasteables, validarCastDesdeChat,
-      resolverWorkspaceDeCast, estadoDeCarriles, cancelarCarriles, olvidarRecuerdo, agregarRecuerdo,
+      almasDisponibles, estadoDeCarriles, cancelarCarriles, olvidarRecuerdo, agregarRecuerdo,
       escucharTarea, prepararVoz, probarVoz,
       perfilDeVozDeAlma, vozFragmentos, escucharFragmento, cancelarImagenes, alGuardarImagenes
     },
@@ -4820,8 +3992,6 @@ export function armarNucleo({ logFile = path.join(__dirname, 'daemon.log') } = {
       cuarentena: almasCuarentena,
       diario: almasDiario
     },
-    workspaces: () => getKnownWorkspaces(),
-    ultimoWorkspace: getUltimoWorkspaceCast,
     logs: (n) => {
       const { lineas, aviso } = parsearLineasLogs(n);
       const r = logsDelDaemon({ lineas, logFile });
@@ -4856,22 +4026,7 @@ export function armarNucleo({ logFile = path.join(__dirname, 'daemon.log') } = {
     ajustes: ajustesWeb(),
     deepseek: deepseekWeb(),
     opencodeGo: opencodeGoWeb(),
-    // FEAT-079 — El criterio del agente en mcp-memory. `criterioDeAgente` no
-    // lanza (regla del módulo); el núcleo igual lo envuelve.
-    criterio: (nombre) => requireCjs('../mcp-server/agents/memoria.js').criterioDeAgente(nombre, { timeoutMs: 8000 }),
-    // SEC-021 — La cuarentena es estado de lagrange (`~/.claude`); promover hace
-    // el commit con el mismo cliente de memoria que el cast.
-    cuarentena: {
-      listar: (nombre) => requireCjs('../mcp-server/agents/cuarentena.js').listar(nombre),
-      promover: (id, nombre) => requireCjs('../mcp-server/agents/cuarentena.js').promover(id, {
-        agente: nombre,
-        cerrarSesion: (agente, datos) => requireCjs('../mcp-server/agents/memoria.js').cerrarSesion(agente, datos)
-      }),
-      descartar: (id, nombre) => requireCjs('../mcp-server/agents/cuarentena.js').descartar(id, { agente: nombre })
-    },
-    tareas: registroTareas,
-    estadoAgente: (nombre) => estadoAgenteWeb(nombre),
-    nombreAgenteValido: (nombre) => registroAgentes.nombreValido(nombre)
+    tareas: registroTareas
   });
 
   // El chat de la terminal sale por acá.
@@ -5049,11 +4204,11 @@ function servirApiV2({ armado, puerto, respaldo = 0, archivoV2 }) {
     ...rutasLecturaV2({
       nucleo: armado.nucleo, estadoDeCarriles, recorte: registroTareas.RECORTE, recolector: recolectorV2,
       arranque: INSTANCIA_PROCESO, version: VERSION_LAGRANGE, extras: idemV2.extras, secretos: intermediarioV2,
-      chatTerminal: CHAT_WEB_TERMINAL, redactar: redactarV2, idem: idemV2
+      redactar: redactarV2, idem: idemV2
     }),
     ...rutasMutacionV2({
-      nucleo: armado.nucleo, cola: { dispatchCharla, dispatchCast, reintentarTarea, cancelarTarea },
-      ctx: crearCtxWeb(armado.canal, CHAT_WEB_TERMINAL), chatTerminal: CHAT_WEB_TERMINAL,
+      nucleo: armado.nucleo, cola: { dispatchCharla, reintentarTarea, cancelarTarea },
+      ctx: crearCtxWeb(armado.canal, CHAT_WEB_TERMINAL),
       registro: registroTareas, idem: idemV2, almacen: almacenV2, recorte: registroTareas.RECORTE, topeTexto: registroTareas.TOPE_TEXTO,
       // FEAT-201 F2 — El log de Claude remoto (y el del 502) pasa también por los valores resueltos.
       redactar: redactarV2,
@@ -5204,7 +4359,6 @@ async function main() {
   const dirDatos = bridgeDataDirPath();
   let enlaceLocal = null;
   const registroMensajes = crearRegistroMensajes({ dataDir: dirDatos, log: (linea) => console.log(linea) });
-  agentesEnRed = () => registroMensajes.lista();
   const recuperadas = registroMensajes.reconstruir();
   arrancarEnlaceLocal({
     registro: registroMensajes, dataDir: dirDatos,
@@ -5222,6 +4376,15 @@ async function main() {
   };
   setTimeout(limpiarBuzones, 60_000).unref?.();
   setInterval(limpiarBuzones, 6 * 60 * 60 * 1000).unref?.();
+
+  // BE-192 — El tablero se retiró en 4.0.0: las tarjetas que haya pasan a un archivo aparte. Antes que la recuperación.
+  try {
+    const r = registroTareas.retirarTablero();
+    if (r.mudadas) console.log(`[tareas] ${r.mudadas} tarjeta(s) del tablero, retirado en 4.0.0, pasaron a ${registroTareas.ARCHIVO_TABLERO_RETIRADO}.`);
+    else if (!r.ok) console.error(`[tareas] Las tarjetas del tablero siguen en tareas.json (${r.motivo}); se reintenta en el próximo arranque.`);
+  } catch (err) {
+    console.error(`[tareas] No se pudo retirar el tablero: ${redactSecrets(err.message)}`);
+  }
 
   // FEAT-053 — Lo que quedó abierto de la corrida anterior no va a terminar.
   try {
@@ -5278,15 +4441,6 @@ async function main() {
       runQueue('alma');
     }
   }, 15_000).unref?.();
-
-  // FEAT-060 — El reloj. Arranca siempre: sin programaciones solo mira la hora.
-  try {
-    const activas = programaciones.listar().filter((p) => p.activa).length;
-    arrancarReloj();
-    console.log(`[cron] Reloj en marcha (cada ${INTERVALO_RELOJ_MS / 1000} s), ${activas} programación(es) activa(s).`);
-  } catch (err) {
-    console.error(`[cron] No se pudo arrancar el reloj: ${redactSecrets(err.message)}`);
-  }
 
   // Vigilancia del tamaño de `daemon.log`. Va aquí y no en `daemon.ps1` porque
   // el trigger `AtLogOn` de Task Scheduler arranca el shim directamente, sin

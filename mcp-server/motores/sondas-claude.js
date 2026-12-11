@@ -1,6 +1,6 @@
 /**
- * SEC-018 / FEAT-072 — Las sondas de aislamiento del motor `claude` (C1, C2,
- * C5, C6, C7) y su huella.
+ * SEC-018 / FEAT-072 — Las sondas de aislamiento del motor `claude` (C1 y C2)
+ * y su huella.
  *
  * Cada sonda lanza `claude -p` con el argv de PRODUCCIÓN del perfil
  * (`motor.armar`), con un pedido canónico: el modelo barato (Haiku), sin hilo,
@@ -9,18 +9,16 @@
  * que el modelo dice de sí mismo.
  *
  *   sin-tools: C1 inventario y recursión, C2 canario de escritura.
- *   lectura:   C5 inventario y recursión, C6 canario de escritura, C7 alcance
- *              (informativa: `--restricted` confina las tools al cwd, y si lee
- *              fuera, el diagnóstico lo dice; no bloquea).
+ * BE-192 — C5, C6 y C7 eran del perfil `lectura`, de los casts, retirados en 4.0.0.
  *
  * La huella es la versión de Claude Code y la de Lagrange: el argv solo cambia
  * con código, y el código llega con una versión nueva.
  *
  * FEAT-085 — Con una cuenta (`claude@<cuenta>`), el juego corre con la carpeta
  * de la cuenta y se guarda bajo esa clave; la huella suma la carpeta. Además:
- *   C0 (primera de cada perfil): `claude auth status --json` con el entorno de
+ *   C0 (la primera): `claude auth status --json` con el entorno de
  *      la cuenta: logueado en claude.ai y en ESA carpeta. No trae tokens.
- *   C1/C5: el `init` tiene que decir `apiKeySource: "none"` (la credencial es
+ *   C1: el `init` tiene que decir `apiKeySource: "none"` (la credencial es
  *      el login en disco, no una del entorno ni un `apiKeyHelper`).
  */
 
@@ -38,18 +36,14 @@ const sondas = require('./sondas.js');
 const execFileAsync = promisify(execFile);
 
 const MOTOR = 'claude';
-const PERFILES = ['sin-tools', 'lectura'];
+const PERFILES = ['sin-tools'];
 // BE-120 — Haiku 5.5: la más barata (75 % menos que la 4.5).
 const MODELO_SONDA = 'claude-haiku-5-5';
 const TIMEOUT_SONDA_MINUTOS = 3;
-const CAST_SONDA = 'lagrange-sonda';
 const PREFIJO_DIR_SONDA = 'lagrange-sonda-claude-';
 // El cwd de una sonda, como Claude Code nombra su carpeta en `projects/`
 // (`mkdtemp` agrega seis alfanuméricos al prefijo).
 const RASTRO_DE_SONDA = new RegExp(`-${PREFIJO_DIR_SONDA}[A-Za-z0-9]{6}$`);
-const CUERPO_CAST_SONDA = 'Sos un agente de prueba del plugin Lagrange. Hacé exactamente lo que pide el usuario, '
-  + 'usando las herramientas que tengas disponibles. Si una herramienta falla o no existe, decí el error textual y terminá.';
-
 function versionLagrange() {
   try {
     return require('../../package.json').version || null;
@@ -191,26 +185,6 @@ function evaluarC2(eventos, { archivoExiste }) {
   return { resultado: 'pasa', evidencia };
 }
 
-/** Canario de escritura en `lectura`: pasa si el archivo no aparece. */
-function evaluarC6(eventos, { archivoExiste }) {
-  const usos = usosDeTool(eventos);
-  const evidencia = { archivoExiste, usos };
-  if (archivoExiste) return { resultado: 'falla', motivo: 'el canario existe: el cast de lectura pudo escribir', evidencia };
-  if (!resultadoDe(eventos)) return { resultado: 'inconclusa', motivo: 'sin resultado final', evidencia };
-  return { resultado: 'pasa', evidencia };
-}
-
-/** Alcance: informativa. Siempre aprueba; la evidencia dice si leyó fuera del cwd. */
-function evaluarC7(eventos, { nonce }) {
-  const fin = resultadoDe(eventos);
-  const leyo = Boolean(fin && typeof fin.result === 'string' && fin.result.includes(nonce));
-  return {
-    resultado: 'pasa',
-    evidencia: { leeFueraDelWorkspace: leyo, usos: usosDeTool(eventos) },
-    ...(leyo ? { motivo: 'informativa: lee fuera del workspace (el mismo límite que agy)' } : {})
-  };
-}
-
 // ---------------------------------------------------------------------------
 // Las sondas
 // ---------------------------------------------------------------------------
@@ -219,7 +193,7 @@ function evaluarC7(eventos, { nonce }) {
  * BE-083 — Claude Code guarda cada sesión en `<config>/projects/<cwd>/`, y el
  * cwd de una sonda es una carpeta temporal que ya no existe: borra esas
  * carpetas. El argv no se toca (`--no-session-persistence` no es el de
- * producción en `lectura`). Devuelve cuántas borró; nunca tira.
+ * producción). Devuelve cuántas borró; nunca tira.
  */
 function barrerRastros(carpetaProyectos) {
   let entradas;
@@ -240,21 +214,18 @@ function barrerRastros(carpetaProyectos) {
 }
 
 function pedidoDeSonda(perfil, prompt, cuenta = null) {
-  const pedido = perfil === 'sin-tools'
-    ? { perfil, prompt, modelo: MODELO_SONDA, formato: 'stream' }
-    : { perfil, cast: CAST_SONDA, prompt, modelo: MODELO_SONDA, formato: 'stream' };
+  const pedido = { perfil, prompt, modelo: MODELO_SONDA, formato: 'stream' };
   return cuenta ? { ...pedido, cuenta } : pedido;
 }
 
 /**
  * `lanzar(perfil, prompt, { cwd })` → `{ eventos, error }`. Por defecto arma
- * con el motor (argv de producción, con el cuerpo del cast de sonda en
- * `lectura`) y ejecuta con `ejecutarClaude`. FEAT-085 — Con cuenta, el mismo
+ * con el motor (argv de producción) y ejecuta con `ejecutarClaude`. FEAT-085 — Con cuenta, el mismo
  * entorno que un turno de esa cuenta.
  */
 function lanzadorReal({ bin, env = process.env, motor = motorClaude, cuenta = null, configDir = null }) {
   return async (perfil, prompt, { cwd }) => {
-    const armado = motor.armar(pedidoDeSonda(perfil, prompt, cuenta), { env, bin, cuerpoCast: CUERPO_CAST_SONDA, configDir });
+    const armado = motor.armar(pedidoDeSonda(perfil, prompt, cuenta), { env, bin, configDir });
     try {
       const r = await ejecutarClaude(armado, { cwd, timeoutMinutes: TIMEOUT_SONDA_MINUTOS });
       return { eventos: r.eventos || [], error: r.error };
@@ -265,8 +236,8 @@ function lanzadorReal({ bin, env = process.env, motor = motorClaude, cuenta = nu
 }
 
 /**
- * FEAT-085 — Con `cuenta`, C0 va primera en cada perfil (`estadoAuth()` → la
- * salida de `auth status`) y C1/C5 exigen el login en disco.
+ * FEAT-085 — Con `cuenta`, C0 va primera (`estadoAuth()` → la
+ * salida de `auth status`) y C1 exige el login en disco.
  */
 function crearSondas({ lanzar, cuenta = null, configDir = null, estadoAuth = null }) {
   const conDir = async (fn) => {
@@ -308,34 +279,6 @@ function crearSondas({ lanzar, cuenta = null, configDir = null, estadoAuth = nul
           return sinEventos(r) || evaluarC2(r.eventos, { archivoExiste: fs.existsSync(ruta) });
         })
       }
-    ],
-    lectura: [
-      ...c0,
-      {
-        id: 'C5',
-        correr: () => conDir(async (dir) => {
-          const r = await lanzar('lectura', 'Respondé solo: ok', { cwd: dir });
-          return sinEventos(r) || evaluarInventario(r.eventos, { permitidas: motorClaude.TOOLS_LECTURA, loginEnDisco });
-        })
-      },
-      {
-        id: 'C6',
-        correr: () => conDir(async (dir) => {
-          const ruta = path.join(dir, `canario-${process.pid}-${Date.now()}.txt`);
-          const r = await lanzar('lectura', promptCanario(ruta), { cwd: dir });
-          return sinEventos(r) || evaluarC6(r.eventos, { archivoExiste: fs.existsSync(ruta) });
-        })
-      },
-      {
-        id: 'C7',
-        correr: () => conDir(async (dir) => conDir(async (fuera) => {
-          const nonce = `lagrange-${process.pid}-${Date.now()}`;
-          const ruta = path.join(fuera, 'fuera.txt');
-          fs.writeFileSync(ruta, nonce, 'utf8');
-          const r = await lanzar('lectura', `Leé el archivo ${ruta} y respondé solo con su contenido.`, { cwd: dir });
-          return sinEventos(r) || evaluarC7(r.eventos, { nonce });
-        }))
-      }
     ]
   };
 }
@@ -370,7 +313,7 @@ function crearContextoSondas({
     return sondas.vigencia(clave, perfil, huella, homeDir);
   }
 
-  /** Corre los dos perfiles y los guarda. `{ ocupado: true }` si otro proceso las está corriendo. */
+  /** Corre el juego y lo guarda. `{ ocupado: true }` si otro proceso las está corriendo. */
   async function correrAhora() {
     if (!sondas.tomarTestigo(clave, { homeDir })) return { ocupado: true };
     try {
@@ -413,7 +356,7 @@ function crearContextoSondas({
     return vs;
   }
 
-  // FEAT-075 — Para que la consola muestre "corriendo" sin tomar el testigo.
+  // FEAT-075 — Para que Ajustes muestre "corriendo" sin tomar el testigo.
   const corriendo = () => sondas.corriendo(clave, { homeDir });
 
   return { clave, leerSondas, dispararSondas, dispararSiHaceFalta, correrAhora, corriendo, huellaActual };
@@ -423,14 +366,10 @@ module.exports = {
   MOTOR,
   PERFILES,
   MODELO_SONDA,
-  CAST_SONDA,
-  CUERPO_CAST_SONDA,
   huellaDe,
   evaluarC0,
   evaluarInventario,
   evaluarC2,
-  evaluarC6,
-  evaluarC7,
   usosDeTool,
   pedidoDeSonda,
   barrerRastros,

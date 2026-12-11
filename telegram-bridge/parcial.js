@@ -1,5 +1,5 @@
 /**
- * FEAT-055 — La respuesta de un alma o de un cast mientras se escribe.
+ * FEAT-055 — La respuesta de un alma mientras se escribe.
  *
  * agy manda el texto en pedazos (`text_delta`, incremental y cortado en mitad
  * de las palabras). Este módulo los junta, oculta el bloque de memoria que el
@@ -7,7 +7,7 @@
  * recibe `publicar(texto)`.
  *
  * Nada de esto se guarda: la respuesta que queda es la final, que ya pasa por
- * `extraerBloque` / `extraerAprendizaje`.
+ * `extraerBloque`.
  */
 
 import { createRequire } from 'node:module';
@@ -15,15 +15,11 @@ import { redactSecrets } from './policy.js';
 
 const { limpiarSueltos } = createRequire(import.meta.url)('../mcp-server/almas/bloque-tablero.js');
 
-// Los marcadores exactos que buscan `mcp-server/almas/bloque.js` y
-// `mcp-server/agents/aprendizaje.js`. Una variante (`<ALMA>`) tampoco se
-// extrae al final, así que en vivo tampoco se oculta.
+// El marcador exacto que busca `mcp-server/almas/bloque.js`. Una variante
+// (`<ALMA>`) tampoco se extrae al final, así que en vivo tampoco se oculta.
 export const MARCADOR_ALMA = '<alma>';
-export const MARCADOR_CAST = '<memoria>';
 // BE-192 — Las almas ya no ven el tablero, pero un hilo de antes puede repetir su bloque: se sigue ocultando.
 export const MARCADORES_ALMA = Object.freeze(['<tablero>', MARCADOR_ALMA]);
-// FEAT-059 — Un cast de orquestación cierra con el bloque del tablero.
-export const MARCADORES_CAST = Object.freeze(['<tablero>', MARCADOR_CAST]);
 
 // BE-192 — Un sub-bloque del tablero suelto, fuera de su bloque: mientras llega su apertura, la cola se retiene.
 const APERTURAS_SUELTAS = Object.freeze(['<nota ', '<propuesta ']);

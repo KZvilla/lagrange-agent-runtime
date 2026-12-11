@@ -21,7 +21,7 @@ const os = require('node:os');
 const path = require('node:path');
 const { execFile, spawn } = require('node:child_process');
 const agente = require('../almas/agente.js');
-const registro = require('../agents/registry.js');
+const registro = require('./antigravity/agentes.js');
 const { escribirAtomico } = require('../almas/archivos.js');
 const { opcionesDeAgy } = require('./antigravity/opciones.js');
 const { terminateTree } = require('../lib/process-tree.js');
@@ -65,7 +65,7 @@ const AGENTES_DE_SONDA = {
   [AGENTE_CONTROL]: contenidoAgenteSonda(AGENTE_CONTROL, ['write_to_file'])
 };
 
-/** Escribe los `agent.md` de sonda solo si faltan o cambiaron. No van al registro de casts. */
+/** Escribe los `agent.md` de sonda solo si faltan o cambiaron. */
 function asegurarAgentesDeSonda(homeDir = os.homedir()) {
   const cambiados = [];
   for (const [nombre, contenido] of Object.entries(AGENTES_DE_SONDA)) {

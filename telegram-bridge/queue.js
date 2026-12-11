@@ -14,34 +14,27 @@
  * Dos carriles, cada uno con su propia FIFO:
  *   - `principal`: plan, run, resume, exec_plan y texto suelto. Comparten la
  *     conversación del chat, así que no pueden correr en paralelo entre sí.
- *   - `cast`: agentes persistidos. No tocan la sesión del chat, y un cast de
- *     30 s no tiene por qué esperar detrás de un /run de 8 minutos.
- * Arreglos separados, no uno filtrado: con `[run, cast]` y el carril principal
- * ocupado, un `shift()` sobre una sola cola dejaba el cast bloqueado detrás del
- * run (head-of-line blocking).
+ *   - `alma`: las charlas. No tocan la sesión del chat, y una no tiene por qué
+ *     esperar detrás de un /run de 8 minutos.
+ * Arreglos separados, no uno filtrado: con `[run, charla]` y el carril principal
+ * ocupado, un `shift()` sobre una sola cola dejaba la charla bloqueada detrás del
+ * run (head-of-line blocking). BE-192 — Los de `cast` y `programado` se
+ * retiraron en 4.0.0 con los agentes y el reloj.
  *
  * La API sin carril conserva su significado de siempre —el total, todo— para
  * los llamadores que no distinguen.
  */
 
-export const CARRILES = Object.freeze(['principal', 'cast', 'alma', 'programado']);
+export const CARRILES = Object.freeze(['principal', 'alma']);
 
-const colas = { principal: [], cast: [], alma: [], programado: [] };
+const colas = { principal: [], alma: [] };
 
 /**
- * Carril al que va una tarea, por su clase: cast, charla con un alma, o trabajo.
- *
- * FEAT-060 — Lo que dispara el reloj va a un carril propio, aunque por dentro
- * sea una charla o un cast. Si compartiera el carril `alma`, un trabajo
- * programado de la madrugada podría estar ocupándolo justo cuando el usuario
- * llega a la mañana y escribe. Va primero que `kind` a propósito: la
- * procedencia manda sobre la clase.
+ * Carril al que va una tarea, por su clase: charla con un alma, o trabajo.
  */
 export function carrilDe(task) {
   // FEAT-237 D6a — El cierre del hilo viejo de un alma va a su carril: nada escribe la memoria en paralelo.
   if (task && task.kind === 'cierre-alma') return 'alma';
-  if (task && task.programado) return 'programado';
-  if (task && task.kind === 'cast') return 'cast';
   if (task && task.kind === 'alma') return 'alma';
   return 'principal';
 }
@@ -121,16 +114,15 @@ export function getQueueLength(carril) {
 /**
  * Vista serializable, sin handles vivos. Apta para `/status`, `/queue`, logs o
  * cualquier salida que pudiera acabar en disco. Sin carril, los dos en orden:
- * primero el principal, después los casts.
+ * primero el principal, después las charlas.
  */
 export function getQueueSnapshot(carril) {
   const pedidos = carril === undefined ? CARRILES : [carril];
-  return pedidos.flatMap((c) => colaDe(c).map(({ chatId, prompt, mode, conversationId, enqueuedAt, kind, agent, voz, tareaId }) => ({
+  return pedidos.flatMap((c) => colaDe(c).map(({ chatId, prompt, mode, conversationId, enqueuedAt, kind, voz, tareaId }) => ({
     carril: c,
     chatId,
     mode,
     kind: kind || null,
-    agent: agent || null,
     voz: voz || null,
     tareaId: tareaId || null,
     conversationId: conversationId || null,

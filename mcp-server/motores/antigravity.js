@@ -2,7 +2,7 @@
  * FEAT-071 — El motor `antigravity`: traduce un pedido por intención al argv de
  * agy e interpreta lo que devuelve su ejecutor.
  *
- * Los llamadores (charla, consolidación, cast) piden un PERFIL, no flags. La
+ * Los llamadores (charla y consolidación) piden un PERFIL, no flags. La
  * seguridad vive en la traducción de cada perfil, en un solo lugar: sin esto,
  * un segundo motor (FEAT-072) repetiría las decisiones de "sin tools, nunca
  * skip" con los flags de otro CLI, donde significan otra cosa.
@@ -16,8 +16,11 @@
  * `ejecutar`), y por eso cada uno declara `ejecutor`.
  *
  * Pedido:
- *   { prompt, perfil: 'sin-tools'|'lectura'|'edicion', cast?, modelo?, esfuerzo?,
- *     hilo?: string|null, formato: 'json'|'stream', origen? }
+ *   { prompt, perfil: 'sin-tools', modelo?, esfuerzo?, hilo?: string|null,
+ *     formato: 'json'|'stream', origen? }
+ *
+ * BE-192 — `lectura` y `edicion` eran de los casts, retirados en 4.0.0. Las
+ * herramientas (`run`, `audit`…) arman su argv en `mcp-server/index.js`.
  *
  * BE-039 — `origen` (usuario | programado | fondo | orquestador) lo fija quien
  * inicia el lanzamiento; sin él es `usuario`. Las políticas comunes (modelo
@@ -28,12 +31,11 @@ const os = require('node:os');
 const { CAPACIDADES } = require('./capacidades.js');
 const cupo = require('./cupo.js');
 const agente = require('../almas/agente.js');
-const registro = require('../agents/registry.js');
 const { esfuerzoParaCli } = require('../lib/cli-compat.js');
 const { verificarPoliticas } = require('./politicas.js');
 const agyModo = require('./antigravity/modo.js');
 
-const PERFILES = ['sin-tools', 'lectura', 'edicion'];
+const PERFILES = ['sin-tools'];
 
 function formatoDeAgy(formato) {
   return formato === 'stream' ? 'stream-json' : 'json';
@@ -42,14 +44,6 @@ function formatoDeAgy(formato) {
 function validarPedido(pedido) {
   if (!pedido || typeof pedido !== 'object') throw new Error('motor antigravity: falta el pedido.');
   if (!PERFILES.includes(pedido.perfil)) throw new Error(`motor antigravity: perfil desconocido "${pedido.perfil}".`);
-  if (pedido.perfil === 'sin-tools' && pedido.cast) {
-    // El alma corre siempre como `lagrange-alma`: un cast acá cambiaría el agente
-    // por uno con tools sin que nadie lo note.
-    throw new Error('motor antigravity: el perfil sin-tools no admite `cast`.');
-  }
-  if (pedido.perfil !== 'sin-tools' && !pedido.cast) {
-    throw new Error(`motor antigravity: el perfil ${pedido.perfil} necesita \`cast\`.`);
-  }
 }
 
 /**
@@ -76,21 +70,17 @@ async function preflight(pedido, contexto = {}) {
   const politicas = verificarPoliticas(module.exports, pedido, contexto);
   if (!politicas.ok) return politicas;
 
-  if (pedido.perfil === 'sin-tools') {
-    if (module.exports.perfiles['sin-tools'] !== 'verificado') {
-      return { ok: false, motivo: 'el motor antigravity no tiene verificado el perfil sin-tools; no se lanza.' };
-    }
-    try {
-      agente.asegurarAgente(homeDir);
-    } catch (err) {
-      return { ok: false, motivo: `no se pudo instalar su agent.md (${err.message})`, error: err.message };
-    }
-    const verificacion = await agente.verificar(agyBin);
-    if (!verificacion.ok) return verificacion;
-    return exigirSondas(contexto);
+  if (module.exports.perfiles['sin-tools'] !== 'verificado') {
+    return { ok: false, motivo: 'el motor antigravity no tiene verificado el perfil sin-tools; no se lanza.' };
   }
-
-  return registro.verificarResuelve(pedido.cast, agyBin);
+  try {
+    agente.asegurarAgente(homeDir);
+  } catch (err) {
+    return { ok: false, motivo: `no se pudo instalar su agent.md (${err.message})`, error: err.message };
+  }
+  const verificacion = await agente.verificar(agyBin);
+  if (!verificacion.ok) return verificacion;
+  return exigirSondas(contexto);
 }
 
 /**
@@ -129,27 +119,14 @@ async function exigirSondas({ leerSondas, dispararSondas } = {}) {
  */
 function armar(pedido, _opciones) {
   validarPedido(pedido);
-  const { prompt, perfil, cast, modelo, esfuerzo, hilo, formato } = pedido;
+  const { prompt, modelo, esfuerzo, hilo, formato } = pedido;
 
-  if (perfil === 'sin-tools') {
-    // Nunca skip: sin él, agy niega sola el roster MCP del usuario (SEC-010).
-    return [
-      ...agente.argsBase({ modelo, esfuerzo, formato: formatoDeAgy(formato) }),
-      ...(hilo ? ['--conversation', hilo] : []),
-      '-p', prompt
-    ];
-  }
-
-  const args = ['--output-format', formatoDeAgy(formato), '--agent', cast, '--dangerously-skip-permissions'];
-  // `plan` con skip corre comandos: es una segunda capa, no una barrera. Por eso
-  // `lectura` queda `declarado` y ninguna superficie con memoria del alma lo pide.
-  if (perfil === 'lectura') args.push('--mode', 'plan');
-  const efectivo = esfuerzoParaCli({ modelo, pedido: esfuerzo });
-  if (efectivo) args.push('--effort', efectivo);
-  if (modelo) args.push('--model', modelo);
-  if (hilo) args.push('--conversation', hilo);
-  args.push('-p', prompt);
-  return args;
+  // Nunca skip: sin él, agy niega sola el roster MCP del usuario (SEC-010).
+  return [
+    ...agente.argsBase({ modelo, esfuerzo, formato: formatoDeAgy(formato) }),
+    ...(hilo ? ['--conversation', hilo] : []),
+    '-p', prompt
+  ];
 }
 
 /**
@@ -218,7 +195,7 @@ function esfuerzo({ modelo = null, pedido = null, porDefecto = null } = {}) {
 
 module.exports = {
   id: 'antigravity',
-  // `lectura`/`edicion` no son barreras en agy (plan + skip corre comandos).
+  // `lectura`/`edicion` (declarados) no son barreras en agy: plan + skip corre comandos. Los usan las herramientas.
   // FEAT-202 S0 — Lo que sabe hacer el motor (`capacidades.js`); `perfiles` es la misma referencia.
   capacidades: CAPACIDADES['antigravity'],
   perfiles: CAPACIDADES['antigravity'].perfiles,

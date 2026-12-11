@@ -21,14 +21,39 @@
 const os = require('node:os');
 const path = require('node:path');
 const { COMPLETO, SOLO_A_PEDIDO, nivelesPara, modeloBloqueado } = require('./niveles.js');
-const { ROLES_INTENCION, LECTURA_SIN_CAST, faltaParaRol } = require('./capacidades.js');
+const { ROLES_INTENCION, ROLES_DE_LECTURA, faltaParaRol } = require('./capacidades.js');
 
 // FEAT-202 S0 — Los roles por intención (`audit`, `run`, `texto`…) se suman a los de siempre. Todavía nadie los usa:
 // se validan y se guardan, y las herramientas los leen desde S3.
-const ROLES_BASE = Object.freeze(['alma', 'consolidar', 'cast', ...Object.keys(ROLES_INTENCION)]);
+const ROLES_BASE = Object.freeze(['alma', 'consolidar', ...Object.keys(ROLES_INTENCION)]);
 const MODELO_OBLIGATORIO = Object.freeze({ antigravity: false, claude: true, deepseek: true, 'opencode-go': true });
 const ESFUERZOS = COMPLETO;
-const RE_CAST = /^cast:[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/;
+/**
+ * BE-192 — `cast` y `cast:<nombre>`: los agentes persistidos se retiraron en 4.0.0. En una config de antes siguen
+ * escritos. Se apartan al validar (`retirados`), no rigen, y quien escribe los deja como estaban: así editar otro rol
+ * no falla ni borra la elección del usuario.
+ */
+const RE_RETIRADO = /^cast(:|$)/;
+const esRolRetirado = (rol) => typeof rol === 'string' && RE_RETIRADO.test(rol);
+const textoRolRetirado = (rol) => `el rol "${String(rol).slice(0, 80)}" se retiró en 4.0.0, con los agentes persistidos`;
+
+/** Separa una tabla por rol (`motores.roles`, `fallback_agy_roles`): `{ vigentes, retirados }`. */
+function apartarRetirados(tabla) {
+  const vigentes = {};
+  const retirados = {};
+  for (const [rol, v] of Object.entries(tabla && typeof tabla === 'object' && !Array.isArray(tabla) ? tabla : {})) {
+    (esRolRetirado(rol) ? retirados : vigentes)[rol] = v;
+  }
+  return { vigentes, retirados };
+}
+
+/** El rol retirado de `pedida` que no estaba así en `guardada`, o `null`: releer y reescribir la tabla entera no es pedir uno. */
+function retiradoPedido(pedida, guardada) {
+  const antes = apartarRetirados(guardada).retirados;
+  return Object.entries(apartarRetirados(pedida).retirados)
+    .find(([rol, v]) => JSON.stringify(v) !== JSON.stringify(antes[rol]))?.[0] ?? null;
+}
+
 // FEAT-075 — La misma forma que `CLAVE_VALIDA` de `almas/rutas.js` (no se
 // importa para que este módulo siga siendo hoja; un test fija que coinciden).
 const RE_ALMA = /^alma:[a-z0-9][a-z0-9-]{0,63}$/;
@@ -71,7 +96,7 @@ function esRolDeAlma(rol) {
 }
 
 function rolValido(rol) {
-  return ROLES_BASE.includes(rol) || RE_CAST.test(rol) || RE_ALMA.test(rol) || RE_CONSOLIDAR.test(rol);
+  return ROLES_BASE.includes(rol) || RE_ALMA.test(rol) || RE_CONSOLIDAR.test(rol);
 }
 
 /**
@@ -123,7 +148,7 @@ function validarCuentas(cuentas, { homeDir = os.homedir() } = {}) {
 }
 
 /**
- * `{ ok: true, roles, avisos }` o `{ ok: false, motivo }`. Todo o nada para
+ * `{ ok: true, roles, avisos, retirados }` o `{ ok: false, motivo }`. Todo o nada para
  * rol, motor y modelo: una sola entrada inválida invalida la sección, y todo
  * queda en `antigravity`.
  *
@@ -140,21 +165,24 @@ function validarCuentas(cuentas, { homeDir = os.homedir() } = {}) {
  * modos. Que exista se comprueba contra `cuentas` (los nombres) cuando llega:
  * lo pasa la escritura. En la carga no se pasa: una cuenta que falta la frena
  * el `preflight` con el motivo, nunca un cambio silencioso de cuenta o motor.
+ *
+ * BE-192 — `retirados`: las entradas de `cast`, como estaban escritas, en los dos modos. No cuentan para nada más.
  */
 function validarRoles(roles, { estricto = false, cuentas = null } = {}) {
-  if (roles === undefined || roles === null) return { ok: true, roles: {}, avisos: [] };
+  if (roles === undefined || roles === null) return { ok: true, roles: {}, avisos: [], retirados: {} };
   if (typeof roles !== 'object' || Array.isArray(roles)) return { ok: false, motivo: '`motores.roles` tiene que ser un objeto' };
+  const { vigentes, retirados } = apartarRetirados(roles);
   const salida = {};
   const avisos = [];
   // FEAT-206 — Un rol de lectura en claude se rechaza desde 2.15.0. En la carga (no estricta) se saca solo esa entrada,
   // con un aviso, para que una config vieja no pierda la tabla entera (todo o nada); la escritura lo rechaza.
-  const tabla = estricto ? roles : Object.fromEntries(Object.entries(roles).filter(([rol, entrada]) => {
-    const sacar = LECTURA_SIN_CAST.includes(rol) && entrada && typeof entrada === 'object' && entrada.motor === 'claude';
-    if (sacar) avisos.push(`el rol "${rol}": el motor claude no corre la lectura fuera de un cast; se ignora esa entrada y ${rol} corre en antigravity`);
+  const tabla = estricto ? vigentes : Object.fromEntries(Object.entries(vigentes).filter(([rol, entrada]) => {
+    const sacar = ROLES_DE_LECTURA.includes(rol) && entrada && typeof entrada === 'object' && entrada.motor === 'claude';
+    if (sacar) avisos.push(`el rol "${rol}": el motor claude no corre la lectura; se ignora esa entrada y ${rol} corre en antigravity`);
     return !sacar;
   }));
   for (const [rol, entrada] of Object.entries(tabla)) {
-    if (!rolValido(rol)) return { ok: false, motivo: `rol desconocido "${rol}" (válidos: ${ROLES_BASE.join(', ')}, alma:<clave>, consolidar:<clave>, cast:<nombre>)` };
+    if (!rolValido(rol)) return { ok: false, motivo: `rol desconocido "${rol}" (válidos: ${ROLES_BASE.join(', ')}, alma:<clave>, consolidar:<clave>)` };
     if (!entrada || typeof entrada !== 'object') return { ok: false, motivo: `el rol "${rol}" no es un objeto` };
     const { motor, modelo = null, esfuerzo = null, cuenta = null } = entrada;
     if (!Object.prototype.hasOwnProperty.call(MODELO_OBLIGATORIO, motor)) {
@@ -167,7 +195,7 @@ function validarRoles(roles, { estricto = false, cuentas = null } = {}) {
     const bloqueado = modeloBloqueado(motor, modelo);
     if (bloqueado) return { ok: false, motivo: `el rol "${rol}": ${bloqueado}` };
     // FEAT-202 S0 — Un motor corre un rol si tiene el perfil (y las capacidades) que el rol pide. Reemplaza a
-    // `SOLO_ALMAS`. S2 — En opencode-go, con los perfiles del modelo; ningún motor sin `casts` corre un cast.
+    // `SOLO_ALMAS`. S2 — En opencode-go, con los perfiles del modelo.
     const falta = faltaParaRol(motor, rol, modelo);
     if (falta) return { ok: false, motivo: `el rol "${rol}": ${falta}` };
     if (MODELO_OBLIGATORIO[motor] && !modelo) {
@@ -196,7 +224,7 @@ function validarRoles(roles, { estricto = false, cuentas = null } = {}) {
       }
     }
     // FEAT-190 — En agy, xhigh/max solo a pedido explícito: un rol es un default. También sin
-    // `modelo` ("el de agy"): el cast le pasa el esfuerzo del rol a agy como pedido.
+    // `modelo` ("el de agy").
     if (nivel !== null && motor === 'antigravity' && SOLO_A_PEDIDO.includes(nivel)) {
       const motivo = `el rol "${rol}": el esfuerzo "${nivel}" solo se usa a pedido explícito, no como default`;
       if (estricto) return { ok: false, motivo };
@@ -207,7 +235,7 @@ function validarRoles(roles, { estricto = false, cuentas = null } = {}) {
     salida[rol] = { motor, modelo, esfuerzo: nivel };
     if (cuenta !== null) salida[rol].cuenta = cuenta;
   }
-  return { ok: true, roles: salida, avisos };
+  return { ok: true, roles: salida, avisos, retirados };
 }
 
 // ---------------------------------------------------------------- FEAT-205: el respaldo por rol
@@ -223,24 +251,22 @@ function caminoDeRespaldo(rol) {
   if (rol === 'audit' || rol === 'review' || rol === 'plan') return 'lectura';
   if (rol === 'alma' || RE_ALMA.test(rol)) return 'alma';
   if (rol === 'consolidar' || RE_CONSOLIDAR.test(rol)) return 'consolidar';
-  if (rol === 'cast' || RE_CAST.test(rol)) return 'cast';
   return null;
 }
 
 /**
- * FEAT-206 — Suma `antigravity` (agy con su modelo por defecto) en los cinco caminos. El destino que es el motor del
+ * FEAT-206 — Suma `antigravity` (agy con su modelo por defecto) en los cuatro caminos. El destino que es el motor del
  * rol no rige (`respaldo.js`, `eleccionDeRespaldo`).
  *
  * FEAT-205 — Los motores destino que de verdad caen en cada camino. No sale de `PERFILES_DE` (que solo da modelo y
- * esfuerzo): la lectura descarta claude (`respaldo.js`, `conFallbackLectura`) y un cast solo cae a claude (deepseek y
- * opencode-go no tienen perfil `cast`). Un test la fija contra el runtime.
+ * esfuerzo): la lectura descarta claude (`respaldo.js`, `conFallbackLectura`). Un test la fija
+ * contra el runtime.
  */
 const DESTINOS_POR_CAMINO = Object.freeze({
   textos: Object.freeze(['claude', 'deepseek', 'opencode-go', 'antigravity']),
   alma: Object.freeze(['claude', 'deepseek', 'opencode-go', 'antigravity']),
   consolidar: Object.freeze(['claude', 'deepseek', 'opencode-go', 'antigravity']),
-  lectura: Object.freeze(['deepseek', 'opencode-go', 'antigravity']),
-  cast: Object.freeze(['claude', 'antigravity'])
+  lectura: Object.freeze(['deepseek', 'opencode-go', 'antigravity'])
 });
 
 /** FEAT-205 — Los motores destino que acepta el respaldo de un rol (`[]` sin respaldo). */
@@ -254,7 +280,6 @@ function generalDeRol(rol) {
   if (typeof rol !== 'string') return null;
   if (RE_ALMA.test(rol)) return 'alma';
   if (RE_CONSOLIDAR.test(rol)) return 'consolidar';
-  if (RE_CAST.test(rol)) return 'cast';
   return null;
 }
 
@@ -268,5 +293,6 @@ function validarBin(bin) {
 module.exports = {
   ROLES_BASE, MODELO_OBLIGATORIO, SIN_SECCION, CLAVES_DE_SECCION, SOLO_GLOBAL, ESFUERZOS, RE_ALMA, RE_CONSOLIDAR, RE_CUENTA, esRolDeAlma,
   rolValido, validarRoles, validarBin, validarCuentas, claveDeCuenta, mismaRuta, expandirRuta,
-  caminoDeRespaldo, DESTINOS_POR_CAMINO, motoresDeRespaldo, generalDeRol
+  caminoDeRespaldo, DESTINOS_POR_CAMINO, motoresDeRespaldo, generalDeRol,
+  esRolRetirado, textoRolRetirado, apartarRetirados, retiradoPedido
 };

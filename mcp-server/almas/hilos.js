@@ -5,12 +5,12 @@
  * nuevo. La continuidad larga no la da el hilo sino la memoria y el diario, que
  * se inyectan cuando el hilo nace (snapshot congelado, RFC §4.2).
  *
- * El archivo es JSON y se lee y escribe con `agents/almacen.js`, que aparta un
+ * El archivo es JSON y se lee y escribe con `lib/almacen.js`, que aparta un
  * archivo ilegible en vez de pisarlo.
  */
 
 const path = require('node:path');
-const { leerJson, guardarJson } = require('../agents/almacen.js');
+const { leerJson, guardarJson } = require('../lib/almacen.js');
 const { dirAlmas, validarClave } = require('./rutas.js');
 
 const VENTANA_MS = 6 * 60 * 60 * 1000;

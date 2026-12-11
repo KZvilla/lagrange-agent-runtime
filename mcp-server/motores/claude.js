@@ -1,5 +1,5 @@
 /**
- * FEAT-072 — El motor `claude`: almas y casts de lectura sobre `claude -p`.
+ * FEAT-072 — El motor `claude`: las almas, la consolidación y los textos sobre `claude -p`.
  *
  * Mismo contrato que `antigravity.js` (FEAT-071 §3.3): `perfiles`, `preflight`,
  * `armar`, `interpretar`. Lo que devuelve `armar` es propio de este motor
@@ -15,8 +15,8 @@
  *   - `--permission-mode default --permission-prompts none`: no hereda el
  *     `auto` del usuario y nadie aprueba nada en headless.
  *   - `sin-tools`: `--tools ""` + la voz del alma como `--system-prompt`.
- *   - `lectura`: `--tools "Read,Grep,Glob" --restricted`.
- *   - `edicion`: no se ofrece.
+ *
+ * BE-192 — `lectura` era de los casts, retirados en 4.0.0; `edicion` nunca se ofreció.
  *
  * El prompt va por stdin, nunca en argv: la línea de comandos de Windows corta
  * en ~32 k y la memoria del alma quedaría visible en la lista de procesos.
@@ -26,10 +26,7 @@ const crypto = require('node:crypto');
 const { CAPACIDADES } = require('./capacidades.js');
 const cupo = require('./cupo.js');
 const fs = require('node:fs');
-const os = require('node:os');
-const path = require('node:path');
 const agente = require('../almas/agente.js');
-const registro = require('../agents/registry.js');
 const { entornoParaClaude } = require('./entorno.js');
 const { verificarPoliticas } = require('./politicas.js');
 const { cuotaDesdeRateLimit } = require('../lib/cuota-rate-limit.js');
@@ -37,18 +34,10 @@ const { nivelesPara, modeloBloqueado } = require('./niveles.js');
 const { claveDeCuenta } = require('./roles.js');
 
 const ID = 'claude';
-const PERFILES = ['sin-tools', 'lectura', 'edicion'];
-const TOOLS_LECTURA = ['Read', 'Grep', 'Glob'];
+const PERFILES = ['sin-tools'];
 
 /** Flags que ningún argv de este motor puede llevar (test §4.1). */
 const PROHIBIDOS = ['--dangerously-skip-permissions', '--allow-dangerously-skip-permissions', 'bypassPermissions', 'auto'];
-
-/** El cuerpo de un `agent.md` sin su frontmatter. */
-function sinFrontmatter(md) {
-  const texto = String(md || '');
-  const m = texto.match(/^---\r?\n[\s\S]*?\r?\n---\r?\n?/);
-  return (m ? texto.slice(m[0].length) : texto).trim();
-}
 
 /** La voz del alma: el mismo cuerpo que agy recibe como `lagrange-alma` (FEAT-166: vive en `almas/agente.js`). */
 const { vozDelAlma } = agente;
@@ -56,9 +45,6 @@ const { vozDelAlma } = agente;
 function validarPedido(pedido) {
   if (!pedido || typeof pedido !== 'object') throw new Error('motor claude: falta el pedido.');
   if (!PERFILES.includes(pedido.perfil)) throw new Error(`motor claude: perfil desconocido "${pedido.perfil}".`);
-  if (pedido.perfil === 'edicion') throw new Error('motor claude: el perfil edicion no se ofrece en claude.');
-  if (pedido.perfil === 'sin-tools' && pedido.cast) throw new Error('motor claude: el perfil sin-tools no admite `cast`.');
-  if (pedido.perfil === 'lectura' && !pedido.cast) throw new Error('motor claude: el perfil lectura necesita `cast`.');
 }
 
 /**
@@ -81,9 +67,6 @@ async function preflight(pedido, contexto = {}) {
   }
   if (!bin.ok) return { ok: false, causa: 'sin-cli', motivo: `el motor claude no está disponible: ${bin.motivo}` };
 
-  if (pedido && pedido.perfil === 'edicion') {
-    return { ok: false, motivo: 'el perfil edicion no se ofrece en claude; un cast con escritura corre en antigravity.' };
-  }
   try {
     validarPedido(pedido);
   } catch (err) {
@@ -99,10 +82,6 @@ async function preflight(pedido, contexto = {}) {
   const politicas = verificarPoliticas(module.exports, pedido, contexto);
   if (!politicas.ok) return politicas;
 
-  if (pedido.perfil === 'lectura') {
-    const cuerpo = cuerpoDelCast(pedido.cast, contexto.homeDir);
-    if (!cuerpo.ok) return { ok: false, motivo: cuerpo.motivo };
-  }
   return { ok: true, bin: bin.bin, configDir: cuenta.configDir };
 }
 
@@ -134,7 +113,7 @@ function resolverCuenta(cuenta, { config = null, env = process.env } = {}) {
 }
 
 /**
- * SEC-018 — Los dos perfiles ofrecidos son sondeados. A diferencia de agy, acá
+ * SEC-018 — El perfil es sondeado. A diferencia de agy, acá
  * la exigencia es incondicional: sin `leerSondas` en el contexto no hay forma
  * de saber si el aislamiento se verificó, y el motor es nuevo. Fail-closed.
  *
@@ -164,36 +143,22 @@ async function exigirSondas(perfil, { leerSondas, dispararSondas, clave = ID } =
   };
 }
 
-/** El cuerpo del `agent.md` de un cast registrado, para `--append-system-prompt-file`. */
-function cuerpoDelCast(cast, homeDir = os.homedir()) {
-  if (!registro.leerRegistro(homeDir).agents[cast]) return { ok: false, motivo: `\`${cast}\` no está registrado como agente persistido.` };
-  const ruta = path.join(registro.dirAgentesAgy(homeDir), cast, 'agent.md');
-  try {
-    return { ok: true, cuerpo: sinFrontmatter(fs.readFileSync(ruta, 'utf8')) };
-  } catch (err) {
-    return { ok: false, motivo: `no se pudo leer el agent.md de \`${cast}\` (${err.message})` };
-  }
-}
-
 /**
- * Pedido → `{ argv, stdin, env, hiloPrevisto, limpiar }`. Solo toca el disco en
- * `lectura`, para el archivo temporal del system prompt que `limpiar()` borra.
+ * Pedido → `{ argv, stdin, env, hiloPrevisto, limpiar }`. No toca el disco.
  *
  * `opciones`: `bin` (el que resolvió el `preflight`; viaja en el spec para el
- * ejecutor), `env` (el del proceso, que se sanea con SEC-019), `homeDir`,
- * `tmpDir`, `uuid` (para los tests) y `cuerpoCast` (solo las sondas: el cuerpo
- * del cast de sonda, que no está registrado).
+ * ejecutor), `env` (el del proceso, que se sanea con SEC-019) y
+ * `uuid` (para los tests).
  *
  * FEAT-085 — `configDir`: la carpeta de la cuenta del pedido, que resolvió el
  * `preflight`. Un pedido con `cuenta` sin carpeta no se arma (segunda barrera:
  * correría con la cuenta heredada). Sin `cuenta`, `configDir` se ignora.
  */
 function armar(pedido, {
-  bin = null, env = process.env, homeDir = os.homedir(), tmpDir = os.tmpdir(), uuid = crypto.randomUUID, cuerpoCast = null,
-  configDir = null
+  bin = null, env = process.env, uuid = crypto.randomUUID, configDir = null
 } = {}) {
   validarPedido(pedido);
-  const { prompt, perfil, cast, modelo, esfuerzo, hilo, formato, aislado, cuenta = null } = pedido;
+  const { prompt, modelo, esfuerzo, hilo, formato, aislado, cuenta = null } = pedido;
   if (!modelo) throw new Error('motor claude: el pedido no trae modelo.');
   // BE-045 — Segunda barrera: no depende de que el modelo haya pasado por `validarRoles`.
   const bloqueado = modeloBloqueado(ID, modelo);
@@ -209,33 +174,22 @@ function armar(pedido, {
   if (nivel) argv.push('--effort', nivel);
   argv.push('--safe-mode', '--strict-mcp-config', '--permission-prompts', 'none', '--permission-mode', 'default');
 
-  let limpiar = () => {};
-  if (perfil === 'sin-tools') {
-    // FEAT-097 — `sistema` (los textos del fallback de agy) reemplaza a la voz
-    // del alma; las tools siguen apagadas igual.
-    const sistema = typeof pedido.sistema === 'string' && pedido.sistema.trim() ? pedido.sistema : vozDelAlma();
-    argv.push('--tools', '', '--system-prompt', sistema);
-    if (aislado && !hilo) argv.push('--no-session-persistence');
-  } else {
-    const cuerpo = cuerpoCast !== null ? { ok: true, cuerpo: cuerpoCast } : cuerpoDelCast(cast, homeDir);
-    if (!cuerpo.ok) throw new Error(`motor claude: ${cuerpo.motivo}`);
-    const dir = fs.mkdtempSync(path.join(tmpDir, 'lagrange-claude-'));
-    const archivo = path.join(dir, `${cast}.md`);
-    fs.writeFileSync(archivo, cuerpo.cuerpo, 'utf8');
-    limpiar = () => { try { fs.rmSync(dir, { recursive: true, force: true }); } catch {} };
-    argv.push('--tools', TOOLS_LECTURA.join(','), '--restricted', '--append-system-prompt-file', archivo);
-  }
+  // FEAT-097 — `sistema` (los textos del fallback de agy) reemplaza a la voz
+  // del alma; las tools siguen apagadas igual.
+  const sistema = typeof pedido.sistema === 'string' && pedido.sistema.trim() ? pedido.sistema : vozDelAlma();
+  argv.push('--tools', '', '--system-prompt', sistema);
+  if (aislado && !hilo) argv.push('--no-session-persistence');
 
   let hiloPrevisto = null;
   if (hilo) {
     argv.push('--resume', hilo);
-  } else if (!(perfil === 'sin-tools' && aislado)) {
+  } else if (!aislado) {
     hiloPrevisto = uuid();
     argv.push('--session-id', hiloPrevisto);
   }
 
   const entorno = entornoParaClaude(env, { configDir: cuenta ? configDir : null });
-  return { bin, argv, stdin: String(prompt || ''), env: entorno, hiloPrevisto, limpiar };
+  return { bin, argv, stdin: String(prompt || ''), env: entorno, hiloPrevisto, limpiar: () => {} };
 }
 
 /**
@@ -413,13 +367,12 @@ async function consultarCupo(contexto = {}) {
 
 module.exports = {
   id: ID,
-  // Los dos ofrecidos exigen sondas vigentes (SEC-018 §3.2); `edicion` no existe acá.
+  // Exige sondas vigentes (SEC-018 §3.2).
   // FEAT-202 S0 — Lo que sabe hacer el motor (`capacidades.js`); `perfiles` es la misma referencia.
   capacidades: CAPACIDADES['claude'],
   perfiles: CAPACIDADES['claude'].perfiles,
   ejecutor: 'ejecutarClaude',
   modeloObligatorio: true,
-  TOOLS_LECTURA,
   PROHIBIDOS,
   preflight,
   consultarCupo,
@@ -430,7 +383,5 @@ module.exports = {
   interpretar,
   interpretarEvento,
   parsearLinea,
-  vozDelAlma,
-  sinFrontmatter,
-  cuerpoDelCast
+  vozDelAlma
 };

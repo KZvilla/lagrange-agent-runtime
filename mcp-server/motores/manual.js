@@ -10,7 +10,7 @@
  *   'cola'     plan / review / audit que resuelven a agy: van por pedido → informe (FEAT-192);
  *   'rechazo'  lanzaría agy y no tiene adónde ir: se frena al entrar, con un aviso.
  *
- * Las herramientas con respaldo (textos, casts, almas, lectura con `fallback_agy`) no se frenan acá: lo resuelven
+ * Las herramientas con respaldo (textos, almas, lectura con `fallback_agy`) no se frenan acá: lo resuelven
  * `respaldo.js` y el `preflight` de antigravity, que también miran el modo manual. Lo mismo las sondas de agy y su
  * cupo (`sondas-antigravity.js`, `lib/cuota-agy.js`).
  *

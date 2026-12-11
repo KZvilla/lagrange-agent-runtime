@@ -23,7 +23,7 @@
 const crypto = require('node:crypto');
 const fs = require('node:fs');
 const { conLock } = require('../almas/archivos.js');
-const { guardarJson } = require('../agents/almacen.js');
+const { guardarJson } = require('./almacen.js');
 const configMotores = require('../motores/config-motores.js');
 const almasRutas = require('../almas/rutas.js');
 const roles = require('../motores/roles.js');
@@ -412,10 +412,12 @@ function aplicarMotores(datos, pedido, { rolesPermitidos, homeDir }) {
     const mismo = (x, y) => canonico(normal(x)) === canonico(normal(y));
     for (const [rol, entrada] of Object.entries(pedido.roles)) {
       if (mismo(entrada, actuales[rol])) continue;
+      if (roles.esRolRetirado(rol)) throw new ErrorAjuste(roles.textoRolRetirado(rol), `motores.roles.${rol}`);
       if (!ROLES_BASE.includes(rol) && !rolesPermitidos.has(rol)) throw new ErrorAjuste(`"${rol}" no es un rol que se pueda editar desde acá`, `motores.roles.${rol}`);
     }
     for (const rol of Object.keys(actuales)) {
-      if (!(rol in pedido.roles)) {
+      // BE-192 — Un rol de `cast` de antes no se muestra: que falte en el pedido no es sacarlo.
+      if (!(rol in pedido.roles) && !roles.esRolRetirado(rol)) {
         const r = configMotores.aplicarRol(salida, rol, null, { homeDir });
         if (!r.ok) throw new ErrorAjuste(r.motivo, `motores.roles.${rol}`);
         salida = r.datos;

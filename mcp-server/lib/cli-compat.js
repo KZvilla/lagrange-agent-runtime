@@ -2,7 +2,7 @@
  * BE-015 — Reglas de compatibilidad entre `--model` y `--effort` del CLI de agy.
  *
  * Son reglas del CLI, no de ningun subsistema: las usan el servidor MCP, el
- * cast de agentes persistidos y el bot de Telegram. Un solo lugar para que el
+ * las almas y el bot de Telegram. Un solo lugar para que el
  * proximo endurecimiento de agy se corrija una vez.
  *
  * El incidente del 2026-09-11: agy empezo a abortar con "--effort is not

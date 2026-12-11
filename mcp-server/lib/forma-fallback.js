@@ -5,7 +5,7 @@
  * `fallback-agy.js`, que la reexporta.
  */
 
-const { RE_CUENTA, rolValido, caminoDeRespaldo, motoresDeRespaldo, generalDeRol } = require('../motores/roles.js');
+const { RE_CUENTA, rolValido, caminoDeRespaldo, motoresDeRespaldo, generalDeRol, esRolRetirado, textoRolRetirado, apartarRetirados } = require('../motores/roles.js');
 
 const RE_FALLBACK = /^claude@([a-z0-9][a-z0-9-]{0,31})$/;
 const FALLBACK_DEEPSEEK = 'deepseek';
@@ -31,7 +31,7 @@ function formaDeFallback(v) {
 const NOMBRE_MOTOR = Object.freeze({ claude: 'claude@<cuenta>', deepseek: 'deepseek', 'opencode-go': 'opencode-go', antigravity: 'antigravity' });
 
 /**
- * FEAT-206 — El motor efectivo de un rol con la tabla `motores.roles` (la herencia de `elegir`: `cast:<x>` → `cast`,
+ * FEAT-206 — El motor efectivo de un rol con la tabla `motores.roles` (la herencia de `elegir`:
  * `alma:<x>` → `alma`, `consolidar:<x>` → `consolidar`). Sin entrada, antigravity.
  */
 function motorEfectivo(roles, rol) {
@@ -48,6 +48,7 @@ function motorEfectivo(roles, rol) {
  * Devuelve `{ ok: true, valor }` o `{ ok: false, motivo }`.
  */
 function validarRespaldoRol(rol, valor, cuentas = [], { roles = null } = {}) {
+  if (esRolRetirado(rol)) return { ok: false, motivo: textoRolRetirado(rol) };
   if (typeof rol !== 'string' || !rolValido(rol)) return { ok: false, motivo: `rol desconocido "${String(rol).slice(0, 80)}"` };
   if (!caminoDeRespaldo(rol)) return { ok: false, motivo: `el rol "${rol}" no tiene respaldo` };
   if (valor === null) return { ok: true, valor: null };
@@ -79,13 +80,15 @@ function validarRespaldoRol(rol, valor, cuentas = [], { roles = null } = {}) {
 /**
  * FEAT-205 — El mapa entero. `estricto` (escritura): todo o nada, `{ ok: false, motivo, rol }` en la primera entrada
  * mala. Tolerante (la carga): se queda con las buenas y deja un aviso por cada una que ignora.
+ * BE-192 — `retirados`: las entradas de `cast`, como estaban, en los dos modos (ver `apartarRetirados`).
  */
 function validarMapaRespaldos(mapa, cuentas = [], { estricto = false, roles = null } = {}) {
-  if (mapa === undefined || mapa === null) return { ok: true, mapa: {}, avisos: [] };
+  if (mapa === undefined || mapa === null) return { ok: true, mapa: {}, avisos: [], retirados: {} };
   if (typeof mapa !== 'object' || Array.isArray(mapa)) return { ok: false, motivo: '`fallback_agy_roles` tiene que ser un objeto { rol: destino | null }', avisos: [] };
+  const { vigentes, retirados } = apartarRetirados(mapa);
   const salida = {};
   const avisos = [];
-  for (const [rol, valor] of Object.entries(mapa)) {
+  for (const [rol, valor] of Object.entries(vigentes)) {
     const r = validarRespaldoRol(rol, valor, cuentas, { roles });
     if (r.ok) { salida[rol] = r.valor; continue; }
     if (estricto) return { ok: false, motivo: r.motivo, rol, avisos };
@@ -98,7 +101,7 @@ function validarMapaRespaldos(mapa, cuentas = [], { estricto = false, roles = nu
     }
     avisos.push(`fallback_agy_roles: ${r.motivo}; se ignora esa entrada`);
   }
-  return { ok: true, mapa: salida, avisos };
+  return { ok: true, mapa: salida, avisos, retirados };
 }
 
 module.exports = { RE_FALLBACK, FALLBACK_DEEPSEEK, FALLBACK_OPENCODE_GO, FALLBACK_ANTIGRAVITY, DESTINOS_VALIDOS_TEXTO, NOMBRE_MOTOR, formaDeFallback, motorEfectivo, validarRespaldoRol, validarMapaRespaldos };

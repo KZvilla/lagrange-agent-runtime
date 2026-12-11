@@ -20,15 +20,14 @@
  *   2. `--agent` con un nombre que agy no resuelve corre con el agente por
  *      defecto, que escribe. `verificar` se llama antes de cada lanzamiento.
  *
- * Como `lagrange-alma`, no se registra en `antigravity-agents.json`: no es un
- * agente casteable.
+ * Como `lagrange-alma`, lo instala Lagrange y no figura en ningún registro.
  */
 
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
-const registro = require('./registry.js');
-const { escribirAtomico } = require('../almas/archivos.js');
+const registro = require('./agentes.js');
+const { escribirAtomico } = require('../../almas/archivos.js');
 
 const AGENTE = 'lagrange-plan';
 

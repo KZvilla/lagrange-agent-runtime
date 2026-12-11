@@ -17,7 +17,7 @@ const crypto = require('node:crypto');
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
-const { leerJson, guardarJson } = require('../agents/almacen.js');
+const { leerJson, guardarJson } = require('../lib/almacen.js');
 const { conLock } = require('../almas/archivos.js');
 
 /** `no-aplica` cuenta como aprobada (p. ej. A3 sin servidores MCP: la vía no existe). */
