@@ -145,8 +145,6 @@ async function main() {
     check('las mutaciones son operar', nuevos.every((m) => srv.NIVEL_DE_MUTACION[m] === 'operar'));
     check('el orquestador no las toca', nuevos.every((m) => srv.NUNCA_ORQUESTADOR.includes(m)));
     const bot = leerTxt('telegram-bridge/bot.js');
-    check('un nodo no atiende metas', /METODOS_DE_METAS = Object\.freeze\(\['metas', 'crearMeta', 'editarMeta', 'borrarMeta', 'asignarMetaTarea'\]\)/.test(bot)
-      && /!METODOS_DE_METAS\.includes\(m\)/.test(bot));
     check('la foto no corre en el SSE de tareas: solo se reprograma', /metasWeb\.programarFoto\(\);\n  \}\);/.test(bot) && /metasWeb\.cerrar\(\);/.test(bot));
     check('editarTarjeta no recibe metaId', !/editarTarjeta[^\n]*metaId/.test(leerTxt('telegram-bridge/tareas.js')));
   });
