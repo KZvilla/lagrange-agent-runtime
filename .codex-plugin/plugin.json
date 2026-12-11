@@ -1,7 +1,7 @@
 {
   "name": "lagrange",
-  "version": "3.15.0",
-  "description": "Delegate planning, implementation, adversarial review, research, voice and persistent-agent work to Google Antigravity CLI (agy).",
+  "version": "4.0.0",
+  "description": "Delegate planning, implementation, adversarial review, research and voice work to Google Antigravity CLI (agy).",
   "author": {
     "name": "KZvilla",
     "email": "krisvilla93@gmail.com",
