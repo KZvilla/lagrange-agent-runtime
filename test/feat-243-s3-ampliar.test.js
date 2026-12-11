@@ -175,6 +175,8 @@ async function main() {
     check('en una sesión de otra alma, sin nombrar el número (F2)', /^El prompt es el de la original\. /.test(deOtra.aviso));
     const larga = await abrir(t, 'plugin:variacion', poner({ caso: 'edicion', instruccion: 'x'.repeat(2000), baseNum: nueva.num }));
     check('el aviso se corta', larga.aviso.length < 400 && larga.aviso.includes('…'));
+    const palabras = await abrir(t, 'plugin:variacion', poner({ caso: 'edicion', instruccion: 'make the night darker, '.repeat(20), baseNum: nueva.num }));
+    check('y en una palabra entera', /darker…|night…|make…|the…/.test(palabras.aviso) && !/,…/.test(palabras.aviso), palabras.aviso.slice(-40));
     const afuera = await abrir(t, 'plugin:variacion', poner({ externo: true, prompt: 'de afuera' }));
     check('de una de afuera: vacía, como antes', afuera.ok && !textos(afuera.grafo).some((x) => x.includes('de afuera')) && !afuera.aviso);
     const mano = await abrir(t, 'plugin:retoque-a-mano', nueva);

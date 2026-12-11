@@ -450,7 +450,7 @@ export function crearTaller({
   function avisoDeCambios(ref, mismaAlma) {
     if (!ref || !ref.cambios.length) return null;
     const que = ref.cambios.join('; ');
-    return `El prompt es el de ${ref.num && mismaAlma ? `la #${ref.num}` : 'la original'}. Después se le cambió: ${que.length > TOPE_CAMBIOS ? `${que.slice(0, TOPE_CAMBIOS).trimEnd()}…` : que.replace(/[.\s]+$/, '')}. Ajustalo.`;
+    return `El prompt es el de ${ref.num && mismaAlma ? `la #${ref.num}` : 'la original'}. Después se le cambió: ${que.length > TOPE_CAMBIOS ? `${que.slice(0, TOPE_CAMBIOS).replace(/\s+\S*$/, '').replace(/[,;:.\s]+$/, '')}…` : que.replace(/[.\s]+$/, '')}. Ajustalo.`;
   }
 
   function armarPlantilla(c, config, catalogo) {
