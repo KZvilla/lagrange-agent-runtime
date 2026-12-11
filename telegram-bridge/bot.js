@@ -2782,6 +2782,7 @@ function instalarPerfilDeAlma(bot, clave, { recibirAdjunto = null } = {}) {
       }
       if (comando === 'charla') return comandoCharla(ctx, match, { almaFija: alma });
       if (comando === 'alma') return comandoAlma(ctx, match, { almaFija: alma });
+      if (COMANDOS_RETIRADOS.includes(comando)) return ctx.reply(RETIRADO);
       return ctx.reply(general);
     }
 
@@ -2860,6 +2861,11 @@ async function otraOVariar(ctx, que) {
 
 /** BE-192 — Lo que contesta un comando o un botón de algo que ya no está. */
 const RETIRADO = 'Se retiró en la versión 4.0.0.';
+/**
+ * La red de nodos, la consola web, los agentes y lo programado: los comandos quedan para decirlo, en lugar de «no
+ * reconocido». También en el bot de un alma.
+ */
+const COMANDOS_RETIRADOS = Object.freeze(['nodo', 'web', 'cast', 'cron']);
 
 export function createBot({
   token = process.env.TELEGRAM_BOT_TOKEN,
@@ -2948,9 +2954,7 @@ _El texto suelto se ejecuta en modo \`plan\` sobre la sesión activa: primero ve
     await sendSafeChunk(ctx, helpText);
   });
 
-  // BE-192 — La red de nodos, la consola web, los agentes y lo programado: los comandos quedan para decirlo, en lugar de
-  // «no reconocido».
-  bot.command(['nodo', 'web', 'cast', 'cron'], (ctx) => ctx.reply(RETIRADO));
+  bot.command([...COMANDOS_RETIRADOS], (ctx) => ctx.reply(RETIRADO));
 
   bot.command('claude', async (ctx) => {
     const rawMatch = ctx.match?.trim() || '';

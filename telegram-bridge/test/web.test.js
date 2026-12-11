@@ -26,8 +26,8 @@ const USUARIO_AJENO = '999888777';
  * Construye un bot cuyas llamadas a la API se capturan en lugar de salir a la
  * red. Un transformer que no llama a `prev` corta la petición en seco.
  */
-function botDePrueba({ allowedUserIds = new Set([USUARIO_OK]), logFile, ahora } = {}) {
-  const bot = createBot({ token: FAKE_TOKEN, allowedUserIds, logFile, ahora });
+function botDePrueba({ allowedUserIds = new Set([USUARIO_OK]), logFile, ahora, vinculo } = {}) {
+  const bot = createBot({ token: FAKE_TOKEN, allowedUserIds, logFile, ahora, vinculo });
   const llamadas = [];
   bot.api.config.use(async (prev, method, payload) => {
     llamadas.push({ method, payload });
@@ -273,6 +273,13 @@ console.log('✔ Test 89 [FEAT-052]: cancelar, cola, agentes y workspace compart
   await bot.handleUpdate(comandoDe('/help', n++));
   const ayuda = textosEnviados(llamadas.slice(antes));
   assert(ayuda.includes('/charla') && !/\/web|\/nodo|consola web/i.test(ayuda), '/help no los ofrece');
+
+  // También en el bot de un alma, que no es para trabajar.
+  const deAlma = botDePrueba({ vinculo: { tipo: 'alma', ref: 'alya' } });
+  await deAlma.bot.handleUpdate(comandoDe('/web', n++));
+  assert.strictEqual(textosEnviados(deAlma.llamadas), 'Se retiró en la versión 4.0.0.', 'en el bot de un alma');
+  await deAlma.bot.handleUpdate(comandoDe('/run x', n++));
+  assert(textosEnviados(deAlma.llamadas).includes('usá el bot general'), 'los demás, al bot general');
 }
 console.log('✔ Test 92 [BE-192]: /web y /nodo dicen que se retiraron');
 
