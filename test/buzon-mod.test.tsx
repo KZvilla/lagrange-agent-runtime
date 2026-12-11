@@ -20,6 +20,8 @@ type Mundo = {
   ubicar: Record<string, unknown> | Array<Record<string, unknown>>
   lotes: Array<MensajeBanda[]>
   huellas: Array<{ mtimeMs: number; size: number } | null>
+  /** BE-193 — Las del `.entregado`; sin ellas, todavía no existe. */
+  entregas?: Array<{ mtimeMs: number; size: number } | null>
   novedades?: unknown
   respuesta?: { ok: boolean; error?: string }
   store?: Record<string, unknown>
@@ -51,8 +53,9 @@ function simular(on: On, mundo: Mundo) {
     }
     return RUN(JSON.stringify({ mensajes: mundo.lotes.length > 1 ? mundo.lotes.shift() : mundo.lotes[0] ?? [] }))
   })
-  on('fs.stat', () => {
-    const h = mundo.huellas.length > 1 ? mundo.huellas.shift() : mundo.huellas[0]
+  on('fs.stat', ($, e) => {
+    const cola = String(e.path).endsWith('.entregado') ? mundo.entregas ?? [null] : mundo.huellas
+    const h = cola.length > 1 ? cola.shift() : cola[0]
     if (!h) return { deny: 'ENOENT' }
     return { value: { kind: 'file' as const, size: h.size, mtimeMs: h.mtimeMs, isLink: false } }
   })
@@ -74,7 +77,7 @@ function simular(on: On, mundo: Mundo) {
   return visto
 }
 
-const UBICADO = { sesion: 's1', jsonl: 'C:/b/s1.jsonl', mod: 'C:/b/s1.mod' }
+const UBICADO = { sesion: 's1', jsonl: 'C:/b/s1.jsonl', entregado: 'C:/b/s1.entregado', mod: 'C:/b/s1.mod' }
 const inicio = { cwd: 'C:/p', surface: 'terminal' as const, isInteractive: true }
 const BANDA = { hasSurvey: false, isWorking: false, maxRows: 20, bodyColumns: 100, scroll: { offset: 0, bodyRows: 20 }, view: {} }
 let montajes = 0
@@ -137,6 +140,37 @@ test('sin cambios en el .jsonl no corre buzon.js en cada tick', async ($, on) =>
   // mod-ubicar y la mirada inicial; ningún mod-mensajes por los ticks sin cambios.
   expect(visto.corridas.filter((m) => m !== 'mod-voz')).toEqual(['mod-ubicar', 'mod-mensajes'])
   expect(visto.submits).toEqual([])
+})
+
+test('BE-193 — cuando Claude lee el mensaje, sale de la banda sin esperar a que llegue otro', async ($, on) => {
+  const reloj = mock.clock(on)
+  const visto = simular(on, { ubicar: UBICADO, lotes: [[msg('m_a', 1, 'ya leído')], []], huellas: [{ mtimeMs: 1, size: 10 }], entregas: [null, null, { mtimeMs: 5, size: 24 }] })
+  await $.session.start(inicio)
+  await reloj.settle()
+  await reloj.advance(3000)
+  expect(await (await montar($)).find({ type: 'Text', text: '  ya leído' })).toBeDefined()
+  await reloj.advance(3000)
+  expect(await (await montar($)).find({ type: 'Text', text: '  ya leído' })).toBeUndefined()
+  await reloj.advance(9000)
+  expect(visto.corridas.filter((m) => m === 'mod-mensajes').length).toBe(2)
+  expect(visto.submits).toEqual([])
+})
+
+test('BE-193 — si Claude lee el que se está respondiendo, el campo sigue; al cancelar, se va', async ($, on) => {
+  const reloj = mock.clock(on)
+  simular(on, { ubicar: UBICADO, lotes: [[msg('m_a', 1, 'a medias')], [msg('m_b', 2, 'el otro')]], huellas: [{ mtimeMs: 1, size: 10 }], entregas: [null, { mtimeMs: 5, size: 24 }] })
+  await $.session.start(inicio)
+  await reloj.settle()
+  await (await montar($)).press({ key: 'buzon-responder' })
+  await reloj.advance(3000)
+  const ui = await montar($)
+  expect(await ui.find({ key: 'buzon-respuesta' })).toBeDefined()
+  expect(await ui.find({ type: 'Text', text: '  a medias' })).toBeDefined()
+  await ui.press({ key: 'buzon-cancelar' })
+  await reloj.settle()
+  const despues = await montar($)
+  expect(await despues.find({ type: 'Text', text: '  a medias' })).toBeUndefined()
+  expect(await despues.find({ type: 'Text', text: '  el otro' })).toBeDefined()
 })
 
 test('«pasar a Claude» manda el aviso sin el texto y lo saca de la banda', async ($, on) => {

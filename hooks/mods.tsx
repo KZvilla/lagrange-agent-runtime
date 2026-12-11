@@ -104,7 +104,7 @@ import { modelosDelPedido, modeloPorDefecto, restantes, bajo, pregunta, decision
 
 // ----------------------------------------------------------------- buzón
 
-type Ubicacion = { sesion: string; jsonl: string; mod: string }
+type Ubicacion = { sesion: string; jsonl: string; entregado?: string; mod: string }
 
 const TICK_BUZON_MS = 3000
 const LATIR_CADA_TICKS = 3
@@ -128,6 +128,12 @@ async function huella($: EngineInterface, ruta: string): Promise<string> {
   }
 }
 
+/** BE-193 — Lo que llega cambia el `.jsonl`; lo que Claude lee, solo el `.entregado`. La banda mira los dos. */
+async function huellaDelBuzon($: EngineInterface, u: Ubicacion): Promise<string> {
+  const llegado = await huella($, u.jsonl)
+  return typeof u.entregado === 'string' ? `${llegado}|${await huella($, u.entregado)}` : llegado
+}
+
 async function latir($: EngineInterface, u: Ubicacion): Promise<void> {
   try { await $.fs.write(u.mod, JSON.stringify({ ts: await $.clock.now() })) } catch {}
 }
@@ -137,7 +143,11 @@ async function traerMensajes($: EngineInterface): Promise<void> {
   const r = await pedirBuzon($, 'mod-mensajes')
   if (!r || !Array.isArray(r.mensajes)) return
   const mensajes = r.mensajes as BandejaBanda['mensajes']
-  await update($, bandeja, (b) => ({ ...b, mensajes }))
+  await update($, bandeja, (b) => {
+    // BE-193 — Si Claude leyó justo el que el usuario está respondiendo, el campo no se le cierra a mitad de escribir.
+    const enCurso = b.respondiendo && !mensajes.some((m) => m.id === b.respondiendo) ? b.mensajes.find((m) => m.id === b.respondiendo) : undefined
+    return { ...b, mensajes: enCurso ? [enCurso, ...mensajes] : mensajes }
+  })
   $.ui.invalidate('ui.render')
   // FEAT-135 — El primer pedido (lo que ya esperaba) es la línea de base.
   const { listos } = await read($, bandeja)
@@ -257,7 +267,7 @@ async function iniciarBuzon($: EngineInterface): Promise<void> {
 
 async function vigilarBuzon($: EngineInterface, ubicacion: Ubicacion): Promise<void> {
     await latir($, ubicacion)
-    let anterior = await huella($, ubicacion.jsonl)
+    let anterior = await huellaDelBuzon($, ubicacion)
     let ticks = 0
     let ocupado = false
     // Lo que ya esperaba antes de que el mod cargara.
@@ -268,7 +278,7 @@ async function vigilarBuzon($: EngineInterface, ubicacion: Ubicacion): Promise<v
       void (async () => {
         ticks += 1
         if (ticks % LATIR_CADA_TICKS === 0) await latir($, ubicacion)
-        const vista = await huella($, ubicacion.jsonl)
+        const vista = await huellaDelBuzon($, ubicacion)
         if (vista !== anterior) {
           anterior = vista
           await traerMensajes($)
@@ -1569,7 +1579,7 @@ export const register: Register = (on) => {
             <Input key="buzon-respuesta" autoFocus label="respuesta:" value={borrador} placeholder={`tu respuesta a ${remitente(mensaje)}`} submitLabel="enviar"
               onInput={(v: string) => { borrador = v }}
               onSubmit={(v: string) => { const t = textoFinal(v, borrador); borrador = ''; void responderDesdeLaBanda($, mensaje.id, t).catch(() => {}) }} />
-            <Button key="buzon-cancelar" dimColor label="cancelar" onPress={() => { borrador = ''; void update($, bandeja, (b) => ({ ...b, respondiendo: null })).then(() => $.ui.invalidate('ui.render')) }} />
+            <Button key="buzon-cancelar" dimColor label="cancelar" onPress={() => { borrador = ''; void update($, bandeja, (b) => ({ ...b, respondiendo: null })).then(() => $.ui.invalidate('ui.render')).then(() => traerMensajes($)).catch(() => {}) }} />
           </Box>
         )}
         {mensaje && !respondiendo && (

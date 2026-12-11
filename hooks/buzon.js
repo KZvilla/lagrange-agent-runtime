@@ -122,7 +122,7 @@ async function main() {
  * FEAT-100 — Lo que pide `hooks/buzon-mod.ts`, en JSON por stdout. La sesión
  * sale del `ppid`: el hijo de `$.process.run` es hijo directo de Claude Code.
  *
- *   mod-ubicar  { sesion, jsonl, mod } con las rutas a vigilar y latir, o
+ *   mod-ubicar  { sesion, jsonl, entregado, mod } con las rutas a vigilar y latir, o
  *               { sesion: null } si esta sesión no tiene buzón.
  *   mod-nuevos  { aviso } con lo nuevo desde lo avisado (la lógica de `stop`),
  *               y lo marca avisado; { aviso: null } si no hay nada.
@@ -138,7 +138,7 @@ function paraElMod(cual) {
   if (!sesion) return responder(cual === 'mod-ubicar' ? { sesion: null } : { aviso: null });
   if (cual === 'mod-ubicar') {
     const r = buzones.rutas(dataDir, sesion);
-    return responder({ sesion, jsonl: r.jsonl, mod: r.mod });
+    return responder({ sesion, jsonl: r.jsonl, entregado: r.entregado, mod: r.mod });
   }
   if (cual === 'mod-mensajes') {
     const pendientes = buzones.pendientesParaAvisar(dataDir, sesion);
