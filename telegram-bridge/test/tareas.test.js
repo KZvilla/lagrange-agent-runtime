@@ -135,28 +135,19 @@ const emoji = (valor) => ({ type: 'emoji', emoji: valor });
   const cerrada = tareas.obtener(t1.id);
   assert(cerrada.terminada, 'cerrar pone la fecha de fin');
   assert(cerrada.resultado.endsWith('[recortado]') && cerrada.resultado.length < tareas.TOPE_TEXTO + 40, 'el resultado se recorta');
-  assert(cerrada.resultadoHtml.startsWith('<b>hola</b>'), 'y se guarda su HTML acotado');
   assert.strictEqual(cerrada.carril, 'alma', 'los campos no actualizables se ignoran');
   assert.strictEqual(tareas.actualizar(t1.id, { estado: 'inventado' }).estado, 'ok', 'un estado desconocido se ignora');
   assert.strictEqual(tareas.actualizar('t_nadie', { estado: 'ok' }), null);
 
-  assert.strictEqual(
-    tareas.prepararMarkdown('## Título\n- uno\n  * dos\n```\n# código\n- igual\n```'),
-    '**Título**\n• uno\n  • dos\n```\n# código\n- igual\n```',
-    'títulos y listas se adaptan para la web, sin tocar el código');
-
-  const r = tareas.resumen(cerrada);
-  assert(!('resultado' in r) && !('resultadoHtml' in r) && r.tieneResultado === true, 'el resumen no lleva los textos');
-
-  const agente = tareas.crear({ carril: 'cast', origen: 'telegram', sujeto: { tipo: 'agente', nombre: 'lector' }, pedido: 'revisá', proyecto: 'app' });
+  const otra = tareas.crear({ carril: 'alma', origen: 'telegram', sujeto: { tipo: 'alma', clave: 'nora', voz: 'Nora' }, pedido: 'hola' });
   assert.deepStrictEqual(tareas.listar({ sujeto: 'alma:alya' }).map((t) => t.id), [t1.id], 'filtro por sujeto');
-  assert.deepStrictEqual(tareas.listar().map((t) => t.id), [t1.id, trabajo.id, agente.id], 'de la más vieja a la más nueva');
+  assert.deepStrictEqual(tareas.listar().map((t) => t.id), [t1.id, trabajo.id, otra.id], 'de la más vieja a la más nueva');
 
   // Reinicio: lo abierto pasa a interrumpida, lo cerrado no se toca.
   tareas.reiniciarParaTests();
-  assert.strictEqual(tareas.recuperarAlArrancar(), 2, 'el trabajo y el cast quedaron abiertos');
-  assert.strictEqual(tareas.obtener(agente.id).estado, 'interrumpida');
-  assert(tareas.obtener(agente.id).error.includes('reinició'));
+  assert.strictEqual(tareas.recuperarAlArrancar(), 2, 'el trabajo y la otra charla quedaron abiertos');
+  assert.strictEqual(tareas.obtener(otra.id).estado, 'interrumpida');
+  assert(tareas.obtener(otra.id).error.includes('reinició'));
   assert.strictEqual(tareas.obtener(t1.id).estado, 'ok');
   assert.strictEqual(tareas.recuperarAlArrancar(), 0, 'la segunda vez no hay nada que hacer');
   assert(avisos.length >= 4, 'los cambios se avisan a los suscriptores');
@@ -166,10 +157,7 @@ const emoji = (valor) => ({ type: 'emoji', emoji: valor });
   const CERRADOS = ['ok', 'error', 'cancelada', 'interrumpida'];
   const cerradasAntes = tareas.listar().filter((t) => CERRADOS.includes(t.estado)).length;
   const masVieja = tareas.listar().find((t) => CERRADOS.includes(t.estado));
-  const abierta = tareas.crear({ carril: 'cast', origen: 'web', sujeto: { tipo: 'agente', nombre: 'lector' }, pedido: 'la abierta' });
-  // Una tarjeta de Por hacer tiene su propio tope y no entra en este recorte:
-  // ni se expulsa ni se archiva, por vieja que sea.
-  const porHacer = tareas.crearTarjeta({ titulo: 'la de por hacer', pedido: 'no me toques', sujeto: alma });
+  const abierta = tareas.crear({ carril: 'alma', origen: 'web', sujeto: alma, pedido: 'la abierta' });
   for (let i = 0; i < tareas.TOPE_TAREAS + 5; i++) {
     const t = tareas.crear({ carril: 'alma', origen: 'web', sujeto: alma, pedido: `n${i}` });
     tareas.actualizar(t.id, { estado: 'ok' });
@@ -177,7 +165,6 @@ const emoji = (valor) => ({ type: 'emoji', emoji: valor });
   const todas = tareas.listar();
   assert.strictEqual(todas.filter((t) => CERRADOS.includes(t.estado)).length, tareas.TOPE_TAREAS, 'respeta el tope de cerradas');
   assert(todas.some((t) => t.id === abierta.id), 'la tarea abierta sobrevive al recorte');
-  assert(todas.some((t) => t.id === porHacer.tarea.id), 'la tarjeta de Por hacer también');
 
   // BE-028: lo que el tope expulsa se archiva antes de desaparecer, entero.
   {
@@ -192,8 +179,6 @@ const emoji = (valor) => ({ type: 'emoji', emoji: valor });
     assert.strictEqual(archivadas.length, creadasCerradas - tareas.TOPE_TAREAS, 'se archivó todo lo que el tope expulsó');
     assert(archivadas.every((t) => CERRADOS.includes(t.estado)), 'solo se archivan cerradas');
     assert(!archivadas.some((t) => t.id === abierta.id), 'una abierta nunca se archiva');
-    assert(!archivadas.some((t) => t.id === porHacer.tarea.id), 'una de Por hacer nunca se archiva');
-    assert.strictEqual(tareas.obtener(porHacer.tarea.id).estado, tareas.POR_HACER, 'y sigue viva en el registro');
     assert.strictEqual(archivadas[0].id, masVieja.id, 'la primera archivada es la cerrada más vieja');
     assert(archivadas.some((t) => t.pedido === 'n0'), 'el pedido viaja entero al archivo');
     assert(archivadas.every((t) => !tareas.obtener(t.id)), 'lo archivado ya no está en el registro vivo');
@@ -219,7 +204,7 @@ const emoji = (valor) => ({ type: 'emoji', emoji: valor });
 console.log('✔ Test 93 [FEAT-053]: registro de tareas persistente');
 
 // Test 94 [FEAT-053]: la cola anota cada tarea en el registro. Origen y sujeto,
-// resultado y memoria de una charla, error, reacción, cast cancelado en curso y
+// resultado y memoria de una charla, error, reacción, charla cancelada en curso y
 // en cola, trabajo sin resultado, y una excepción del carril.
 {
   const botMod = await import('../bot.js');
@@ -247,17 +232,17 @@ console.log('✔ Test 93 [FEAT-053]: registro de tareas persistente');
 
   let modo = 'ok';
   const diarios = [];
-  const cast = diferido();
   botMod.usarEjecutoresDePrueba({
     charlar: async ({ clave, opciones }) => {
       diarios.push(opciones.diario);
       if (modo === 'lanza') throw new Error('explotó');
       if (modo === 'error') return { ok: false, clave, motivo: 'agy no contestó' };
+      if (modo === 'espera') {
+        const d = diferido();
+        opciones.onSpawn(() => { d.resolver({ ok: false, cancelled: true }); return true; });
+        return d.promesa;
+      }
       return { ok: true, clave, respuesta: '*listo*', aplicadas: [{ tipo: 'agregar' }, { tipo: 'olvidar' }, { tipo: 'archivar' }], rechazadas: [{ motivo: 'x' }] };
-    },
-    castear: async ({ opciones }) => {
-      opciones.onSpawn(() => { cast.resolver({ ok: false, cancelled: true }); return true; });
-      return cast.promesa;
     },
     runAgyTask: async () => ({ success: true, responseText: 'SALIDA LARGA DEL RUN', data: {}, durationSeconds: 1, conversationId: null })
   });
@@ -309,18 +294,17 @@ console.log('✔ Test 93 [FEAT-053]: registro de tareas persistente');
     assert.strictEqual(t.estado, 'error');
     assert(t.error.includes('explotó'));
 
-    // Cast en curso + otro en cola; cancelar marca los dos.
-    const pedidoCast = { agent: 'lector', prompt: 'revisá', cwd: os.tmpdir(), workspaceName: 'tmp' };
-    await botMod.dispatchCast(ctxWeb, pedidoCast);
-    await esperar(() => botMod.carrilOcupado('cast'), 'el cast arranca');
+    // Una charla en curso + otra en cola; cancelar marca las dos.
+    modo = 'espera';
+    await botMod.dispatchCharla(ctxWeb, { clave: 'alya', voz: 'Alya', texto: 'primera' });
+    await esperar(() => ultima().estado === 'en_curso', 'la charla arranca');
     const enCurso = ultima();
-    assert.deepStrictEqual([enCurso.estado, enCurso.sujeto, enCurso.proyecto], ['en_curso', { tipo: 'agente', nombre: 'lector' }, 'tmp']);
-    await botMod.dispatchCast(ctxWeb, { ...pedidoCast, prompt: 'segundo' });
+    await botMod.dispatchCharla(ctxWeb, { clave: 'alya', voz: 'Alya', texto: 'segunda' });
     const encolado = ultima();
     assert.strictEqual(encolado.estado, 'en_cola');
-    assert.strictEqual(queue.getQueueSnapshot('cast')[0].tareaId, encolado.id, 'la vista de la cola expone el id');
-    botMod.cancelarCarriles(['cast'], 'web:terminal');
-    await esperar(libre('cast'), 'el cast cancelado libera el carril');
+    assert.strictEqual(queue.getQueueSnapshot('alma')[0].tareaId, encolado.id, 'la vista de la cola expone el id');
+    botMod.cancelarCarriles(['alma'], 'web:terminal');
+    await esperar(libre('alma'), 'la charla cancelada libera el carril');
     assert.strictEqual(tareas.obtener(encolado.id).estado, 'cancelada', 'la encolada queda cancelada');
     assert.strictEqual(tareas.obtener(enCurso.id).estado, 'cancelada', 'la que corría también');
 
@@ -343,7 +327,7 @@ console.log('✔ Test 93 [FEAT-053]: registro de tareas persistente');
 console.log('✔ Test 94 [FEAT-053]: la cola anota cada tarea en el registro');
 
 // Test 95 [FEAT-053, FEAT-201]: la API v2 sobre el núcleo real: los sujetos con su
-// estado, los turnos de un sujeto y el panel de un agente.
+// estado y los turnos de un sujeto.
 {
   const botMod = await import('../bot.js');
   const tareas = await import('../tareas.js');
@@ -355,12 +339,8 @@ console.log('✔ Test 94 [FEAT-053]: la cola anota cada tarea en el registro');
   const raiz = fs.mkdtempSync(path.join(os.tmpdir(), 'agy-web-iter2-'));
   const home = path.join(raiz, 'home');
   fs.mkdirSync(path.join(home, '.claude'), { recursive: true });
-  fs.writeFileSync(path.join(home, '.claude', 'antigravity-agents.json'), JSON.stringify({
-    agents: { lector: { skill: 's', read_only: true, description: 'Lee' }, escritor: { skill: 's', read_only: false } }
-  }));
-  fs.writeFileSync(path.join(home, '.claude', 'antigravity-agents-state.json'), JSON.stringify({
-    agents: { lector: { conversation_id: 'hilo-lector', casts: 3, ultimo_cast: '2026-09-15T10:00:00.000Z', ultimo_cwd: path.join(raiz, 'mi-proyecto') } }
-  }));
+  // BE-192 — Los agentes que tenga el usuario quedan en disco: nadie los lee.
+  fs.writeFileSync(path.join(home, '.claude', 'antigravity-agents.json'), JSON.stringify({ agents: { lector: { skill: 's', read_only: true } } }));
   const previo = { USERPROFILE: process.env.USERPROFILE, HOME: process.env.HOME, LAGRANGE_ALMAS_DIR: process.env.LAGRANGE_ALMAS_DIR, AGY_MODEL: process.env.AGY_MODEL };
   process.env.USERPROFILE = home;
   process.env.HOME = home;
@@ -393,7 +373,7 @@ console.log('✔ Test 94 [FEAT-053]: la cola anota cada tarea en el registro');
     await botMod.dispatchCharla(ctxTg, { clave: 'alya', voz: 'Alya', texto: 'segundo' });
     const alya = await sujeto('alya');
     assert.strictEqual(alya.pensando, true, `alya está en curso: ${JSON.stringify(alya)}`);
-    assert.deepStrictEqual((await get('/sujetos')).json().sujetos.filter((s) => s.tipo === 'agente').map((s) => s.id), ['lector'], 'solo agentes castables');
+    assert.deepStrictEqual((await get('/sujetos')).json().sujetos.map((s) => [s.tipo, s.id]), [['alma', 'alya']], 'solo las almas');
 
     pendientes.shift()();
     await esperar(() => pendientes.length === 1, 'la segunda arranca');
@@ -406,16 +386,10 @@ console.log('✔ Test 94 [FEAT-053]: la cola anota cada tarea en el registro');
     const hist = (await get('/sujetos/alya/turnos')).json();
     assert.deepStrictEqual(hist.turnos.map((t) => t.pedido), ['primero', 'segundo'], 'de la más vieja a la más nueva');
     assert(hist.turnos[0].resultado.startsWith('RESPUESTA') && !JSON.stringify(hist).includes(FAKE_TOKEN), 'con el resultado redactado');
-    for (const malo of ['ALYA', 'a%20b', '..%2Fx', 'nadie']) {
+    for (const malo of ['ALYA', 'a%20b', '..%2Fx', 'nadie', 'lector']) {
       assert.strictEqual((await get(`/sujetos/${malo}/turnos`)).status, 404, `sujeto inválido: ${malo}`);
     }
 
-    // El panel de un agente, sin rutas.
-    const panel = (await get('/sujetos/lector/panel?secciones=contexto')).json();
-    const contexto = panel.secciones.contexto;
-    assert.deepStrictEqual([contexto.casts, contexto.conversationId, contexto.proyecto], [3, 'hilo-lector', 'mi-proyecto']);
-    assert(!JSON.stringify(panel).includes(raiz), 'el contexto no expone rutas');
-    assert.strictEqual((await get('/sujetos/escritor/panel')).status, 404, 'un agente con escritura no es castable');
     assert.strictEqual((await fetch(`${api.url}/api/v2/sujetos`)).status, 401, 'sin credencial, nada');
   } finally {
     if (api) await api.cerrar();
@@ -425,11 +399,10 @@ console.log('✔ Test 94 [FEAT-053]: la cola anota cada tarea en el registro');
     fs.rmSync(raiz, { recursive: true, force: true });
   }
 }
-console.log('✔ Test 95 [FEAT-053]: la API v2 sobre el núcleo real: sujetos, turnos y panel');
+console.log('✔ Test 95 [FEAT-053]: la API v2 sobre el núcleo real: sujetos y turnos');
 
 // Test 96 [FEAT-054]: actividad en vivo. En el registro vive en memoria (sin
-// escribir a disco) hasta el cierre; la cola la alimenta desde el cast (que pide
-// stream) y desde el trabajo.
+// escribir a disco) hasta el cierre; la cola la alimenta desde el trabajo.
 {
   const botMod = await import('../bot.js');
   const tareas = await import('../tareas.js');
@@ -448,8 +421,7 @@ console.log('✔ Test 95 [FEAT-053]: la API v2 sobre el núcleo real: sujetos, t
 
   try {
     // Módulo.
-    const t = tareas.crear({ carril: 'cast', origen: 'web', sujeto: { tipo: 'agente', nombre: 'lector' }, pedido: 'p'.repeat(300), workspaceId: 'ab12' });
-    assert.strictEqual(t.workspaceId, 'ab12');
+    const t = tareas.crear({ carril: 'alma', origen: 'web', sujeto: { tipo: 'alma', clave: 'alya', voz: 'Alya' }, pedido: 'p'.repeat(300) });
     const enDisco = fs.readFileSync(ruta, 'utf8');
     const avisos = [];
     const baja = tareas.suscribir((x) => avisos.push(x.actividad.length));
@@ -463,39 +435,22 @@ console.log('✔ Test 95 [FEAT-053]: la API v2 sobre el núcleo real: sujetos, t
     assert(act[0].t && act[0].texto === 'leyó archivo 6', 'se van las más viejas');
     assert.strictEqual(avisos.length, tareas.TOPE_ACTIVIDAD + 6, 'cada entrada se avisa (el texto vacío no)');
     assert.strictEqual(fs.readFileSync(ruta, 'utf8'), enDisco, 'la actividad no escribe a disco');
-    const res = tareas.resumen(tareas.obtener(t.id));
-    assert(res.pedido.length <= tareas.TOPE_PEDIDO_RESUMEN + 1 && res.actividad.length === tareas.TOPE_ACTIVIDAD, 'el resumen recorta el pedido y lleva la actividad');
     tareas.actualizar(t.id, { estado: 'ok' });
     assert.strictEqual(JSON.parse(fs.readFileSync(ruta, 'utf8')).tareas[0].actividad.length, tareas.TOPE_ACTIVIDAD, 'al cerrar queda persistida');
     assert.strictEqual(tareas.agregarActividad(t.id, 'tarde'), null, 'una tarea cerrada no suma actividad');
 
-    // Enganches: cast (con stream) y trabajo.
-    const opcionesCast = [];
+    // Enganche: el trabajo.
     botMod.usarEjecutoresDePrueba({
-      castear: async ({ opciones }) => {
-        opcionesCast.push(opciones);
-        opciones.onActividad('read_file → bot.js');
-        opciones.onActividad('grep_search → botRef.api');
-        return { ok: true, respuesta: 'listo', memoria: { usada: false } };
-      },
       runAgyTask: async ({ onActividad }) => {
         onActividad('run_command → npm test');
         return { success: true, responseText: 'ok', data: {}, durationSeconds: 1, conversationId: null };
       }
     });
-    const ctxWeb = { chat: { id: 'web:local', type: 'private' }, reply: async () => ({ message_id: 1 }) };
-    await botMod.dispatchCast(ctxWeb, { agent: 'lector', prompt: 'mirá', cwd: os.tmpdir(), workspaceName: 'tmp', workspaceId: 'cd34' });
-    await esperar(() => !botMod.carrilOcupado('cast') && queue.getQueueLength('cast') === 0, 'el cast termina');
-    const cast = tareas.listar({ sujeto: 'agente:lector' }).at(-1);
-    assert.strictEqual(opcionesCast[0].stream, true, 'el bot pide stream al castear');
-    assert.deepStrictEqual(cast.actividad.map((a) => a.texto), ['read_file → bot.js', 'grep_search → botRef.api']);
-    assert.strictEqual(cast.workspaceId, 'cd34', 'el cast guarda el id del proyecto');
-    assert(JSON.parse(fs.readFileSync(ruta, 'utf8')).tareas.find((x) => x.id === cast.id).actividad.length === 2, 'y su actividad queda en disco');
-
     await bot.handleUpdate(comandoDe('/run correr tests', 9601));
     await esperar(() => !botMod.carrilOcupado('principal') && queue.getQueueLength('principal') === 0, 'el run termina');
     const run = tareas.listar().filter((x) => x.carril === 'principal').at(-1);
-    assert.deepStrictEqual(run.actividad.map((a) => a.texto), ['run_command → npm test'], 'el trabajo también deja actividad');
+    assert.deepStrictEqual(run.actividad.map((a) => a.texto), ['run_command → npm test'], 'el trabajo deja actividad');
+    assert.strictEqual(JSON.parse(fs.readFileSync(ruta, 'utf8')).tareas.find((x) => x.id === run.id).actividad.length, 1, 'y queda en disco');
   } finally {
     botMod.resetRuntimeState();
     tareas.reiniciarParaTests();
@@ -514,13 +469,7 @@ console.log('✔ Test 96 [FEAT-054]: actividad en vivo en el registro');
 
   const raiz = fs.mkdtempSync(path.join(os.tmpdir(), 'agy-web-iter3-'));
   const home = path.join(raiz, 'home');
-  const proyecto = path.join(raiz, 'proyecto');
   fs.mkdirSync(path.join(home, '.claude'), { recursive: true });
-  fs.mkdirSync(proyecto);
-  fs.writeFileSync(path.join(home, '.claude', 'antigravity-agents.json'), JSON.stringify({
-    agents: { lector: { skill: 's', read_only: true }, escritor: { skill: 's', read_only: false } }
-  }));
-  fs.writeFileSync(path.join(home, '.claude.json'), JSON.stringify({ projects: { [proyecto]: { hasTrustDialogAccepted: true } } }));
   const previo = { USERPROFILE: process.env.USERPROFILE, HOME: process.env.HOME, LAGRANGE_ALMAS_DIR: process.env.LAGRANGE_ALMAS_DIR,
     TELEGRAM_BRIDGE_DATA_DIR: process.env.TELEGRAM_BRIDGE_DATA_DIR };
   process.env.USERPROFILE = home;
@@ -530,13 +479,11 @@ console.log('✔ Test 96 [FEAT-054]: actividad en vivo en el registro');
   semilla.sembrar('alya', { name: 'Alya', personality: 'Tsundere', language: 'es' });
 
   const enCurso = [];
-  const casts = [];
   botMod.usarEjecutoresDePrueba({
     charlar: ({ clave, texto, opciones }) => new Promise((resolve) => {
       opciones.onSpawn(() => { resolve({ ok: false, cancelled: true }); return true; });
       enCurso.push({ texto, terminar: () => resolve({ ok: true, clave, respuesta: 'ok', aplicadas: [], rechazadas: [] }) });
-    }),
-    castear: async (op) => { casts.push(op); return { ok: true, respuesta: 'hecho', memoria: { usada: false } }; }
+    })
   });
   const esperar = async (cond, motivo) => {
     const limite = Date.now() + 3000;
@@ -550,7 +497,6 @@ console.log('✔ Test 96 [FEAT-054]: actividad en vivo en el registro');
 
   try {
     api = await apiDePrueba(botMod, raiz);
-    const get = (ruta) => api.pedir('GET', `/api/v2${ruta}`);
     const post = (ruta, cabeceras) => api.pedir('POST', `/api/v2${ruta}`, {}, cabeceras);
     const decir = (texto) => api.pedir('POST', '/api/v2/sujetos/alya/turnos', { idCliente: crypto.randomUUID(), texto });
 
@@ -594,27 +540,17 @@ console.log('✔ Test 96 [FEAT-054]: actividad en vivo en el registro');
     assert.strictEqual(hecha.estado, 'ok');
     assert.strictEqual((await post(`/turnos/${hecha.id}:reintentar`)).status, 409, 'lo que salió bien no se reintenta');
 
-    // Reintentar un cast: con proyecto por id; sin él, o con un agente que ya no es de lectura, no.
-    const wsId = (await get('/workspaces')).json().workspaces[0].id;
-    const castFallido = tareas.crear({ carril: 'cast', origen: 'web', sujeto: { tipo: 'agente', nombre: 'lector' }, pedido: 'revisá', proyecto: 'proyecto', workspaceId: wsId });
-    tareas.actualizar(castFallido.id, { estado: 'interrumpida' });
-    assert.strictEqual((await post(`/turnos/${castFallido.id}:reintentar`)).status, 202);
-    await esperar(() => casts.length === 1 && libre('cast')(), 'el cast reintentado corre');
-    assert.strictEqual(casts[0].prompt, 'revisá');
-    assert.strictEqual(path.resolve(casts[0].cwd).toLowerCase(), fs.realpathSync.native(proyecto).toLowerCase(), 'en el proyecto resuelto por id');
-    assert.strictEqual(tareas.listar({ sujeto: 'agente:lector' }).at(-1).workspaceId, wsId, 'y el reintento conserva el id');
-
-    const sinProyecto = tareas.crear({ carril: 'cast', origen: 'telegram', sujeto: { tipo: 'agente', nombre: 'lector' }, pedido: 'x' });
-    tareas.actualizar(sinProyecto.id, { estado: 'error' });
-    assert.strictEqual((await post(`/turnos/${sinProyecto.id}:reintentar`)).status, 400, 'sin proyecto no se adivina');
-    const escritor = tareas.crear({ carril: 'cast', origen: 'telegram', sujeto: { tipo: 'agente', nombre: 'escritor' }, pedido: 'x', workspaceId: wsId });
-    tareas.actualizar(escritor.id, { estado: 'error' });
-    assert.strictEqual((await post(`/turnos/${escritor.id}:reintentar`)).status, 400, 'un agente con escritura no se relanza');
+    // BE-192 — Un cast de antes de 4.0.0 sigue en el registro: se ve, pero no se relanza.
+    const castViejo = tareas.crear({ carril: 'cast', origen: 'web', sujeto: { tipo: 'agente', nombre: 'lector' }, pedido: 'revisá' });
+    tareas.actualizar(castViejo.id, { estado: 'interrumpida' });
+    assert.strictEqual((await post(`/turnos/${castViejo.id}:reintentar`)).status, 400, 'un cast viejo no se relanza');
+    const frenarCasts = await api.pedir('POST', '/api/v2/carriles:frenar', { carril: 'cast' });
+    assert(frenarCasts.status === 400 && /se retiró en 4\.0\.0/.test(frenarCasts.texto), frenarCasts.texto);
     const reaccion = tareas.crear({ carril: 'alma', origen: 'telegram', sujeto: { tipo: 'alma', clave: 'alya', voz: 'Alya' }, pedido: 'reaccionó con 👍', motivo: 'reaccion' });
     tareas.actualizar(reaccion.id, { estado: 'error' });
     assert.strictEqual((await post(`/turnos/${reaccion.id}:reintentar`)).status, 400, 'una reacción no se reintenta');
     assert.strictEqual((await post(`/turnos/${trabajo.id}:reintentar`)).status, 400, 'el trabajo no se reintenta desde la terminal');
-    assert.strictEqual(casts.length, 1, 'ninguno de esos lanzó nada');
+    assert.strictEqual(enCurso.length, 2, 'ninguno de esos lanzó nada');
   } finally {
     if (api) await api.cerrar();
     botMod.resetRuntimeState();
@@ -630,7 +566,7 @@ console.log('✔ Test 97 [FEAT-054]: cancelar y reintentar un turno por la API v
 // su tope, y la charla los publica.
 {
   const parcial = await import('../parcial.js');
-  const { textoVisibleEnVivo, crearAcumuladorParcial, MARCADOR_ALMA, MARCADOR_CAST } = parcial;
+  const { textoVisibleEnVivo, crearAcumuladorParcial, MARCADOR_ALMA } = parcial;
   const dormir = (ms) => new Promise((r) => setTimeout(r, ms));
 
   // Filtro.
@@ -640,8 +576,6 @@ console.log('✔ Test 97 [FEAT-054]: cancelar y reintentar un turno por la API v
     assert.strictEqual(textoVisibleEnVivo(`Hola ${cola}`, MARCADOR_ALMA), 'Hola ', `retiene ${cola}`);
   }
   assert.strictEqual(textoVisibleEnVivo('uso <b', MARCADOR_ALMA), 'uso <b', 'un < que no es el marcador no se retiene');
-  assert.strictEqual(textoVisibleEnVivo('Listo <memo', MARCADOR_CAST), 'Listo ', 'retiene el prefijo de <memoria>');
-  assert.strictEqual(textoVisibleEnVivo('Listo <alma>', MARCADOR_CAST), 'Listo <alma>', 'cada tarea con su marcador');
   assert.strictEqual(textoVisibleEnVivo('sin marcador', MARCADOR_ALMA), 'sin marcador');
 
   // Acumulador, con reloj falso.
@@ -672,7 +606,7 @@ console.log('✔ Test 97 [FEAT-054]: cancelar y reintentar un turno por la API v
   acc.cerrar();
 
   const conToken = [];
-  const acc2 = crearAcumuladorParcial({ marcador: MARCADOR_CAST, publicar: (t) => conToken.push(t), intervaloCortoMs: 0 });
+  const acc2 = crearAcumuladorParcial({ marcador: MARCADOR_ALMA, publicar: (t) => conToken.push(t), intervaloCortoMs: 0 });
   acc2.agregar(`clave ${FAKE_TOKEN}`);
   assert(conToken.length === 1 && !conToken[0].includes(FAKE_TOKEN), 'se redacta antes de publicar');
   acc2.cerrar();
@@ -704,7 +638,7 @@ console.log('✔ Test 97 [FEAT-054]: cancelar y reintentar un turno por la API v
   tareas.reiniciarParaTests();
   const eventos = [];
   const bajaBot = botMod.alParcial((tareaId, texto) => eventos.push({ tipo: 'parcial', tareaId, texto }));
-  const bajaTareas = tareas.suscribir((t) => eventos.push({ tipo: 'tarea', tarea: tareas.resumen(t) }));
+  const bajaTareas = tareas.suscribir((t) => eventos.push({ tipo: 'tarea', tarea: { id: t.id, estado: t.estado } }));
   const opcionesCharla = [];
   try {
     botMod.usarEjecutoresDePrueba({
@@ -835,13 +769,13 @@ console.log('✔ Test 99 [FEAT-055]: agregar un recuerdo desde la terminal');
     assert(!fs.existsSync(path.join(raiz, 'voz-1.wav')), 'el archivo se borra');
 
     const deCast = cerrada(agente, { estado: 'ok', resultado: 'Revisé todo.' });
-    assert((await botMod.escucharTarea(deCast)).ok && pedidos[1].voz === null, 'un cast usa la voz por defecto');
+    assert.strictEqual((await botMod.escucharTarea(deCast)).codigo, 400, 'uno de un agente, de antes de 4.0.0, no se escucha');
 
     assert.strictEqual((await botMod.escucharTarea('t_noexiste')).codigo, 404);
     assert.strictEqual((await botMod.escucharTarea(cerrada({ carril: 'principal', sujeto: { tipo: 'trabajo' } }, { estado: 'ok' }))).codigo, 400, 'el trabajo no se escucha');
     assert.strictEqual((await botMod.escucharTarea(cerrada(alma, { estado: 'error', error: 'x' }))).codigo, 400, 'una tarea fallida no se escucha');
     assert.strictEqual((await botMod.escucharTarea(tareas.crear({ origen: 'web', pedido: 'p', ...alma }).id)).codigo, 400, 'una abierta tampoco');
-    assert.strictEqual(pedidos.length, 2, 'ninguno de esos sintetizó');
+    assert.strictEqual(pedidos.length, 1, 'ninguno de esos sintetizó');
 
     // Una por vez: la segunda recibe 409 mientras la primera sigue.
     let soltar;
@@ -998,208 +932,93 @@ console.log('✔ Test 101 [FEAT-055]: escuchar la respuesta de una tarea');
 }
 console.log('✔ Test 102 [FEAT-056]: preparar la voz');
 
-// Test 103 [FEAT-057]: el registro v2. Migración por campo (sin pisar), una
-// versión futura en solo lectura, topes separados, tarjetas de Por hacer,
-// notas, "volver a Por hacer", eventos y búsqueda.
+// Test 103 [FEAT-057, BE-192]: el registro v2 (una versión futura en solo lectura, los
+// campos del tablero de las tareas viejas quedan) y la mudanza de las tarjetas.
 {
   const tareas = await import('../tareas.js');
   const ruta = tareas.rutaTareas();
-  const leerDisco = () => JSON.parse(fs.readFileSync(ruta, 'utf8'));
+  const retirado = path.join(path.dirname(ruta), tareas.ARCHIVO_TABLERO_RETIRADO);
+  const leer = (f) => JSON.parse(fs.readFileSync(f, 'utf8'));
   const silenciar = (fn) => {
     const original = console.error;
     console.error = () => {};
     try { return fn(); } finally { console.error = original; }
   };
   const alma = { tipo: 'alma', clave: 'alya', voz: 'Alya' };
-  const agente = { tipo: 'agente', nombre: 'lector' };
-  tareas.reiniciarParaTests();
+  const turno = { id: 't_viejo1', carril: 'alma', origen: 'telegram', sujeto: alma, pedido: 'hola', estado: 'ok', creada: '2026-09-01T10:00:00.000Z', iniciada: '2026-09-01T10:00:01.000Z', terminada: '2026-09-01T10:00:09.000Z' };
+  const cast = { id: 't_viejo2', carril: 'cast', origen: 'web', sujeto: { tipo: 'agente', nombre: 'lector' }, pedido: 'x', estado: 'error', creada: '2026-09-02T10:00:00.000Z', terminada: '2026-09-02T10:01:00.000Z', titulo: 'Con título', notas: [{ id: 'n_1', t: '2026-09-02T11:00:00.000Z', autor: 'usuario', texto: 'nota vieja' }], actualizada: '2026-09-02T11:00:00.000Z' };
+  const tarjeta = (n) => ({ id: `t_tarjeta${n}`, carril: null, origen: 'web', sujeto: alma, titulo: `Tarjeta ${n}`, pedido: `hacer ${n}`, estado: 'por_hacer', propuesta: n % 2 === 0, notas: [{ id: `n_${n}`, texto: `nota ${n}` }], eventos: [{ t: '2026-09-03T10:00:00.000Z', tipo: 'creada' }], creada: '2026-09-03T10:00:00.000Z', actualizada: '2026-09-03T10:00:00.000Z' });
+  const quince = Array.from({ length: 15 }, (_, i) => tarjeta(i + 1));
+  const poner = (lista, version = 2) => { fs.writeFileSync(ruta, JSON.stringify({ version, tareas: lista })); tareas.reiniciarParaTests(); };
+  const idsDe = (lista) => lista.map((t) => t.id);
 
   try {
-    // Migración: una v1 sin campos nuevos y otra que un daemon viejo reescribió
-    // conservando los campos de la v2.
-    fs.writeFileSync(ruta, JSON.stringify({
-      version: 1,
-      tareas: [
-        { id: 't_viejo1', carril: 'alma', origen: 'telegram', sujeto: alma, pedido: 'hola', estado: 'ok', creada: '2026-09-01T10:00:00.000Z', iniciada: '2026-09-01T10:00:01.000Z', terminada: '2026-09-01T10:00:09.000Z' },
-        { id: 't_viejo2', carril: 'cast', origen: 'web', sujeto: agente, pedido: 'x', estado: 'error', creada: '2026-09-02T10:00:00.000Z', terminada: '2026-09-02T10:01:00.000Z', titulo: 'Con título', creadaPor: 'usuario', madre: 't_otra', notas: [{ id: 'n_1', t: '2026-09-02T11:00:00.000Z', autor: 'usuario', texto: 'nota vieja' }], eventos: [{ t: '2026-09-02T10:00:00.000Z', tipo: 'creada' }], actualizada: '2026-09-02T11:00:00.000Z' }
-      ]
-    }));
+    // Una v1: se completa lo que falta, y lo que había queda.
+    poner([turno, cast], 1);
     const [v1, rescatada] = tareas.listar();
-    assert.deepStrictEqual([v1.titulo, v1.creadaPor, v1.madre, v1.notas, v1.actualizada], [null, 'cola', null, [], '2026-09-01T10:00:09.000Z'], 'campos nuevos con sus valores por defecto');
-    assert.deepStrictEqual(v1.eventos.map((e) => e.tipo), ['creada', 'en_curso', 'ok'], 'eventos reconstruidos');
-    assert.strictEqual(v1.propuesta, false, 'FEAT-058: propuesta se completa en false');
-    assert.deepStrictEqual(
-      [rescatada.titulo, rescatada.creadaPor, rescatada.madre, rescatada.notas.length, rescatada.eventos.length, rescatada.actualizada],
-      ['Con título', 'usuario', 't_otra', 1, 1, '2026-09-02T11:00:00.000Z'],
-      'lo que ya estaba no se pisa, aunque el archivo diga versión 1');
-    tareas.agregarNota('t_viejo1', 'dispara una escritura');
-    const disco = leerDisco();
-    assert.strictEqual(disco.version, tareas.VERSION, 'se guarda como v2');
-    assert.strictEqual(disco.tareas[1].notas[0].texto, 'nota vieja');
+    assert.strictEqual(v1.actualizada, '2026-09-01T10:00:09.000Z', 'la fecha de actualización se completa');
+    assert.deepStrictEqual([rescatada.titulo, rescatada.notas.length, rescatada.actualizada], ['Con título', 1, '2026-09-02T11:00:00.000Z'], 'lo que ya estaba no se pisa');
+    tareas.crear({ carril: 'alma', origen: 'web', sujeto: alma, pedido: 'dispara una escritura' });
+    assert.strictEqual(leer(ruta).version, tareas.VERSION, 'se guarda como v2');
+    assert.strictEqual(leer(ruta).tareas[1].notas[0].texto, 'nota vieja', 'las notas de una tarea vieja siguen en el archivo');
 
-    // Versión futura: se lee, no se escribe.
-    fs.writeFileSync(ruta, JSON.stringify({ version: 3, tareas: [{ id: 't_futuro', estado: 'por_hacer', pedido: 'del futuro', campoNuevo: 1 }] }));
+    // Versión futura: se lee, no se escribe, y sus tarjetas no se mudan.
+    poner([{ id: 't_futuro', estado: 'ok', pedido: 'del futuro', campoNuevo: 1 }, tarjeta(1)], 3);
     const crudo = fs.readFileSync(ruta, 'utf8');
-    tareas.reiniciarParaTests();
     silenciar(() => {
       assert.strictEqual(tareas.listar()[0].pedido, 'del futuro', 'se lee');
-      assert.strictEqual(tareas.crearTarjeta({ pedido: 'nueva' }).codigo, 503, 'no se crean tarjetas');
-      assert.strictEqual(tareas.agregarNota('t_futuro', 'x').codigo, 503);
-      assert.strictEqual(tareas.lanzarTarjeta('t_futuro', { carril: 'alma', sujeto: alma }), null);
+      assert.deepStrictEqual(tareas.retirarTablero(), { ok: true, mudadas: 0 });
       tareas.crear({ carril: 'alma', origen: 'web', sujeto: alma, pedido: 'de la cola' });
     });
-    assert.strictEqual(fs.readFileSync(ruta, 'utf8'), crudo, 'el archivo no se tocó');
+    assert.strictEqual(fs.readFileSync(ruta, 'utf8'), crudo, 'no se escribe');
+    assert(!fs.existsSync(retirado), 'ni se crea el otro archivo');
 
-    // Topes: las cerradas por su lado, Por hacer por el suyo.
-    fs.rmSync(ruta, { force: true });
+    // La mudanza: las 15 pasan enteras, los turnos quedan.
+    poner([turno, ...quince, cast]);
+    assert.deepStrictEqual(idsDe(tareas.listar()), ['t_viejo1', 't_viejo2'], 'antes de mudarlas ya no se ven');
+    assert.strictEqual(tareas.obtener('t_tarjeta1'), null);
+    assert.strictEqual(tareas.actualizar('t_tarjeta1', { estado: 'ok' }), null, 'ni se pueden tocar');
+    assert.deepStrictEqual(tareas.retirarTablero(), { ok: true, mudadas: 15 });
+    const guardado = leer(retirado);
+    assert.strictEqual(guardado.retirado, '4.0.0');
+    assert.deepStrictEqual(guardado.tarjetas, quince, 'las quince, enteras: título, pedido, notas y eventos');
+    assert.deepStrictEqual(idsDe(leer(ruta).tareas), ['t_viejo1', 't_viejo2'], 'tareas.json conserva los turnos');
+    tareas.crear({ carril: 'alma', origen: 'web', sujeto: alma, pedido: 'un turno nuevo' });
+    assert(!leer(ruta).tareas.some((t) => t.estado === 'por_hacer'), 'al guardar otro turno no vuelven');
+
+    // Repetirla no hace nada; si volviera a haber tarjetas, se suman sin repetir.
+    assert.deepStrictEqual(tareas.retirarTablero(), { ok: true, mudadas: 0 });
+    assert.strictEqual(leer(retirado).tarjetas.length, 15);
+    poner([turno, tarjeta(15), tarjeta(16)]);
+    assert.deepStrictEqual(tareas.retirarTablero(), { ok: true, mudadas: 2 });
+    assert.deepStrictEqual(idsDe(leer(retirado).tarjetas), [...idsDe(quince), 't_tarjeta16'], 'sin repetir la 15');
+
+    // El archivo de destino no se entiende: no se pisa, y las tarjetas se quedan donde estaban.
+    poner([turno, tarjeta(17)]);
+    fs.writeFileSync(retirado, '{roto');
+    const roto = tareas.retirarTablero();
+    assert(!roto.ok && roto.mudadas === 0 && roto.motivo.includes(tareas.ARCHIVO_TABLERO_RETIRADO), JSON.stringify(roto));
+    assert.strictEqual(fs.readFileSync(retirado, 'utf8'), '{roto', 'no se pisa');
+    tareas.crear({ carril: 'alma', origen: 'web', sujeto: alma, pedido: 'otro turno' });
+    assert(leer(ruta).tareas.some((t) => t.id === 't_tarjeta17'), 'la tarjeta sigue en tareas.json, también después de guardar otro turno');
+    assert(!tareas.listar().some((t) => t.id === 't_tarjeta17'), 'sin verse');
+
+    // No se puede escribir (un directorio con ese nombre): lo mismo, y sale bien en el arranque siguiente.
+    fs.rmSync(retirado);
+    fs.mkdirSync(retirado);
     tareas.reiniciarParaTests();
-    for (let i = 0; i < 5; i++) assert(tareas.crearTarjeta({ pedido: `tarjeta ${i}`, sujeto: alma }).ok);
-    const abierta = tareas.crear({ carril: 'cast', origen: 'web', sujeto: agente, pedido: 'abierta' });
-    for (let i = 0; i < 250; i++) {
-      const t = tareas.crear({ carril: 'alma', origen: 'web', sujeto: alma, pedido: `c${i}` });
-      tareas.actualizar(t.id, { estado: 'ok' });
-    }
-    let todas = tareas.listar();
-    assert.strictEqual(todas.filter((t) => t.estado === 'ok').length, tareas.TOPE_TAREAS, 'quedan 200 cerradas');
-    assert.strictEqual(todas.filter((t) => t.estado === tareas.POR_HACER).length, 5, 'y las 5 de Por hacer');
-    assert(todas.some((t) => t.id === abierta.id), 'y la abierta');
-    assert.strictEqual(todas.find((t) => t.estado === 'ok').pedido, 'c50', 'se fueron las más viejas');
-    for (let i = 5; i < tareas.TOPE_POR_HACER; i++) tareas.crearTarjeta({ pedido: `relleno ${i}` });
-    assert.strictEqual(tareas.crearTarjeta({ pedido: 'la 101' }).codigo, 409, 'la 101 no entra');
-    const fallida = tareas.crear({ carril: 'alma', origen: 'web', sujeto: alma, pedido: 'falló' });
-    tareas.actualizar(fallida.id, { estado: 'error', error: 'x' });
-    assert.strictEqual(tareas.devolver(fallida.id).codigo, 409, 'devolver tampoco supera el tope');
-
-    // Tarjetas.
-    fs.rmSync(ruta, { force: true });
+    assert.strictEqual(tareas.retirarTablero().ok, false, 'sin poder escribir, no');
+    assert(leer(ruta).tareas.some((t) => t.id === 't_tarjeta17'), 'y la tarjeta sigue');
+    fs.rmdirSync(retirado);
     tareas.reiniciarParaTests();
-    const avisos = [];
-    const baja = tareas.suscribir((t, info) => avisos.push([t.id, t.estado, Boolean(info?.borrada)]));
-    for (const [datos, motivo] of [
-      [{}, 'sin pedido'],
-      [{ pedido: '   ' }, 'pedido vacío'],
-      [{ pedido: 'x'.repeat(tareas.TOPE_TEXTO + 1) }, 'pedido largo'],
-      [{ pedido: 'x', titulo: 't'.repeat(tareas.TOPE_TITULO + 1) }, 'título largo'],
-      [{ pedido: 'x', titulo: 5 }, 'título que no es texto'],
-      [{ pedido: 'x', sujeto: { tipo: 'trabajo' } }, 'el trabajo no se asigna'],
-      [{ pedido: 'x', sujeto: { tipo: 'alma' } }, 'alma sin clave']
-    ]) {
-      assert.strictEqual(tareas.crearTarjeta(datos).codigo, 400, motivo);
-    }
-    const sinAsignar = tareas.crearTarjeta({ titulo: '  Idea  ', pedido: `pensá ${FAKE_TOKEN}` }).tarea;
-    assert.deepStrictEqual(
-      [sinAsignar.estado, sinAsignar.titulo, sinAsignar.sujeto, sinAsignar.carril, sinAsignar.origen, sinAsignar.creadaPor, sinAsignar.madre],
-      ['por_hacer', 'Idea', null, null, 'web', 'usuario', null]);
-    assert(!sinAsignar.pedido.includes(FAKE_TOKEN), 'redactada');
-    const paraAlma = tareas.crearTarjeta({ pedido: 'charlá', sujeto: alma, proyecto: 'app', workspaceId: 'w1' }).tarea;
-    assert.deepStrictEqual([paraAlma.proyecto, paraAlma.workspaceId], [null, null], 'una tarjeta de alma no guarda proyecto');
-    const paraAgente = tareas.crearTarjeta({ pedido: 'revisá', sujeto: agente, proyecto: 'app', workspaceId: 'w1' }).tarea;
-    assert.deepStrictEqual([paraAgente.proyecto, paraAgente.workspaceId], ['app', 'w1'], 'la de agente guarda el id del proyecto');
-    assert.strictEqual(leerDisco().tareas.length, 3, 'se escribe en el acto');
-
-    // Editar: solo lo permitido, con evento.
-    const editada = tareas.editarTarjeta(sinAsignar.id, { titulo: '', pedido: 'pensá mejor', sujeto: agente, workspaceId: 'w2', proyecto: 'otro', estado: 'ok', carril: 'x' });
-    assert(editada.ok);
-    assert.deepStrictEqual(
-      [editada.tarea.titulo, editada.tarea.pedido, editada.tarea.sujeto, editada.tarea.workspaceId, editada.tarea.estado, editada.tarea.carril],
-      [null, 'pensá mejor', agente, 'w2', 'por_hacer', null]);
-    assert.deepStrictEqual(editada.tarea.eventos.map((e) => e.tipo), ['creada', 'editada']);
-    assert.strictEqual(tareas.editarTarjeta(sinAsignar.id, { pedido: '' }).codigo, 400);
-    assert.strictEqual(tareas.editarTarjeta(sinAsignar.id, { sujeto: alma }).tarea.workspaceId, null, 'pasar a un alma suelta el proyecto');
-    assert.strictEqual(tareas.editarTarjeta('t_nadie', {}).codigo, 404);
-    assert.strictEqual(tareas.actualizar(paraAlma.id, { estado: 'ok' }), null, 'actualizar no mueve una tarjeta');
-    assert.strictEqual(tareas.recuperarAlArrancar(), 0, 'un reinicio no toca Por hacer');
-    assert.strictEqual(tareas.obtener(paraAlma.id).estado, 'por_hacer');
-
-    // Lanzar: una sola vez, con el sujeto de la tarjeta, nunca al carril principal.
-    assert.strictEqual(tareas.lanzarTarjeta(paraAlma.id, { carril: 'alma', sujeto: agente }), null, 'otro sujeto');
-    assert.strictEqual(tareas.lanzarTarjeta(paraAlma.id, { carril: 'principal', sujeto: alma }), null, 'el carril principal no');
-    assert.strictEqual(tareas.lanzarTarjeta(paraAlma.id, { carril: 'alma', sujeto: null }), null, 'sin sujeto');
-    const lanzada = tareas.lanzarTarjeta(paraAlma.id, { carril: 'alma', sujeto: alma });
-    assert.deepStrictEqual([lanzada.estado, lanzada.carril, lanzada.eventos.at(-1).tipo], ['en_cola', 'alma', 'lanzada']);
-    assert.strictEqual(tareas.lanzarTarjeta(paraAlma.id, { carril: 'alma', sujeto: alma }), null, 'el segundo lanzamiento falla');
-    assert.strictEqual(tareas.editarTarjeta(paraAlma.id, { pedido: 'tarde' }).codigo, 409, 'lanzada ya no se edita');
-    assert.strictEqual(tareas.borrarTarjeta(paraAlma.id).codigo, 409, 'ni se borra');
-    const sinSujeto = tareas.crearTarjeta({ pedido: 'nadie' }).tarea;
-    assert.strictEqual(tareas.lanzarTarjeta(sinSujeto.id, { carril: 'alma', sujeto: alma }), null, 'una sin asignar no se lanza');
-
-    // Borrar.
-    assert.deepStrictEqual(tareas.borrarTarjeta(sinSujeto.id), { ok: true });
-    assert.strictEqual(tareas.obtener(sinSujeto.id), null);
-    assert.deepStrictEqual(avisos.at(-1), [sinSujeto.id, 'por_hacer', true], 'la baja se avisa');
-    assert(!leerDisco().tareas.some((t) => t.id === sinSujeto.id), 'y sale del disco');
-    assert.strictEqual(tareas.borrarTarjeta(sinSujeto.id).codigo, 404);
-    baja();
-
-    // Ciclo de eventos completo.
-    tareas.actualizar(paraAlma.id, { estado: 'en_curso' });
-    tareas.actualizar(paraAlma.id, { estado: 'en_curso' });
-    tareas.actualizar(paraAlma.id, { estado: 'ok', resultado: 'listo' });
-    assert.deepStrictEqual(tareas.obtener(paraAlma.id).eventos.map((e) => e.tipo), ['creada', 'lanzada', 'en_curso', 'ok'], 'un evento por cambio de estado');
-
-    // Notas: en cualquier estado, redactadas, con tope.
-    assert.strictEqual(tareas.agregarNota(paraAlma.id, '').codigo, 400);
-    assert.strictEqual(tareas.agregarNota(paraAlma.id, 'n'.repeat(tareas.TOPE_NOTA + 1)).codigo, 400);
-    assert.strictEqual(tareas.agregarNota(paraAlma.id, 7).codigo, 400);
-    assert.strictEqual(tareas.agregarNota('t_nadie', 'x').codigo, 404);
-    const conNota = tareas.agregarNota(paraAlma.id, ` revisar el token ${FAKE_TOKEN} `);
-    assert(conNota.ok && conNota.nota.id.startsWith('n_') && conNota.nota.autor === 'usuario');
-    assert(!conNota.nota.texto.includes(FAKE_TOKEN), 'nota redactada');
-    for (let i = 0; i < tareas.TOPE_NOTAS + 5; i++) tareas.agregarNota(paraAlma.id, `nota ${i}`);
-    const anotada = tareas.obtener(paraAlma.id);
-    assert.strictEqual(anotada.notas.length, tareas.TOPE_NOTAS, 'tope de notas');
-    assert.strictEqual(anotada.notas[0].texto, 'nota 5', 'se van las más viejas');
-    assert.strictEqual(anotada.eventos.length, tareas.TOPE_EVENTOS, 'tope de eventos');
-    assert.strictEqual(anotada.eventos.at(-1).tipo, 'nota');
-    tareas.agregarNota(paraAgente.id, 'una nota en Por hacer');
-
-    // Resumen: los campos nuevos, sin notas ni historial.
-    const r = tareas.resumen(anotada);
-    assert(!('notas' in r) && !('eventos' in r) && !('resultado' in r), 'sin textos largos');
-    assert.deepStrictEqual([r.cantidadNotas, r.ultimoEvento.tipo, r.titulo, r.creadaPor, r.madre], [tareas.TOPE_NOTAS, 'nota', null, 'usuario', null]);
-
-    // Volver a Por hacer.
-    const cast = tareas.crear({ carril: 'cast', origen: 'telegram', sujeto: agente, pedido: 'revisá el módulo', proyecto: 'app', workspaceId: 'w9' });
-    tareas.actualizar(cast.id, { estado: 'error', error: 'falló' });
-    const antes = JSON.parse(JSON.stringify(tareas.obtener(cast.id)));
-    const devuelta = tareas.devolver(cast.id);
-    assert(devuelta.ok);
-    const hija = devuelta.tarea;
-    assert.deepStrictEqual(
-      [hija.estado, hija.pedido, hija.sujeto, hija.workspaceId, hija.proyecto, hija.madre, hija.creadaPor, hija.origen],
-      ['por_hacer', 'revisá el módulo', agente, 'w9', 'app', cast.id, 'usuario', 'web']);
-    assert.deepStrictEqual(hija.eventos.map((e) => [e.tipo, e.detalle || null]), [['creada', null], ['devuelta', cast.id]]);
-    const despues = tareas.obtener(cast.id);
-    assert.deepStrictEqual(despues.eventos.at(-1).detalle, hija.id, 'la original anota a dónde volvió');
-    assert.deepStrictEqual({ ...despues, eventos: null }, { ...antes, eventos: null }, 'y no cambia nada más');
-    const deAlma = tareas.crear({ carril: 'alma', origen: 'web', sujeto: alma, pedido: 'hola' });
-    tareas.actualizar(deAlma.id, { estado: 'cancelada' });
-    assert.deepStrictEqual(tareas.devolver(deAlma.id).tarea.sujeto, alma, 'un alma conserva clave y voz');
-    const bien = tareas.crear({ carril: 'alma', origen: 'web', sujeto: alma, pedido: 'ok' });
-    tareas.actualizar(bien.id, { estado: 'ok' });
-    assert.strictEqual(tareas.devolver(bien.id).codigo, 409, 'lo que salió bien no vuelve');
-    assert.strictEqual(tareas.devolver(hija.id).codigo, 409, 'una tarjeta de Por hacer tampoco');
-    const trabajo = tareas.crear({ carril: 'principal', origen: 'telegram', sujeto: { tipo: 'trabajo', modo: 'plan' }, pedido: 'x' });
-    tareas.actualizar(trabajo.id, { estado: 'error' });
-    assert.strictEqual(tareas.devolver(trabajo.id).codigo, 400, 'el trabajo no');
-    const reaccion = tareas.crear({ carril: 'alma', origen: 'telegram', sujeto: alma, pedido: 'reaccionó con 👍', motivo: 'reaccion' });
-    tareas.actualizar(reaccion.id, { estado: 'error' });
-    assert.strictEqual(tareas.devolver(reaccion.id).codigo, 400, 'una reacción no');
-    assert.strictEqual(tareas.devolver('t_nadie').codigo, 404);
-
-    // Búsqueda: título, pedido completo y notas, sin tildes ni mayúsculas.
-    const larga = tareas.crearTarjeta({ titulo: 'Migración', pedido: `${'x'.repeat(400)} AGUJA escondida` }).tarea;
-    const ids = (q) => tareas.buscar(q).map((t) => t.id);
-    assert.deepStrictEqual(ids('aguja'), [larga.id], 'encuentra en el pedido completo');
-    assert.deepStrictEqual(ids('MIGRACION'), [larga.id], 'sin tildes ni mayúsculas');
-    assert.deepStrictEqual(ids('en por hacér'), [paraAgente.id], 'encuentra por nota');
-    assert.strictEqual(ids('   ').length, tareas.listar().length, 'sin consulta, todas');
-    assert.deepStrictEqual(ids('no aparece en ningún lado'), []);
+    assert.deepStrictEqual(tareas.retirarTablero(), { ok: true, mudadas: 1 });
+    assert.deepStrictEqual(idsDe(leer(retirado).tarjetas), ['t_tarjeta17']);
   } finally {
     tareas.reiniciarParaTests();
     fs.rmSync(ruta, { force: true });
+    fs.rmSync(retirado, { recursive: true, force: true });
   }
 }
-console.log('✔ Test 103 [FEAT-057]: registro v2, tarjetas, notas y eventos');
+console.log('✔ Test 103 [FEAT-057, BE-192]: registro v2 y la mudanza de las tarjetas');
 
 

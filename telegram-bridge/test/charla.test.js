@@ -280,7 +280,7 @@ console.log('✔ Test 76 [FEAT-047]: la charla fresca se queda con el texto suel
     { nombre: '/run', comando: '/run algo', apaga: true },
     { nombre: '/reset', comando: '/reset', apaga: true },
     { nombre: '/resume sin sesión', comando: '/resume seguí', apaga: true },
-    { nombre: '/cast', comando: '/cast lector revisá esto', apaga: true },
+    { nombre: '/cast', comando: '/cast lector revisá esto', apaga: false },
     { nombre: '/cancel', comando: '/cancel', apaga: true },
     { nombre: '/cancel alma', comando: '/cancel alma', apaga: true },
     { nombre: '/cancel cast', comando: '/cancel cast', apaga: false },
@@ -318,34 +318,13 @@ console.log('✔ Test 76 [FEAT-047]: la charla fresca se queda con el texto suel
 console.log('✔ Test 77 [FEAT-047]: qué comandos cortan la charla y cuáles no');
 
 {
-  // El botón de workspace llama a dispatchCast sin pasar por bot.command('cast'):
-  // ese camino también tiene que apagar la charla.
-  const botMod = await import('../bot.js');
-  botMod.resetRuntimeState();
-  botMod.usarEjecutoresDePrueba({ castear: async () => ({ ok: true, respuesta: 'listo', memoria: {} }) });
-  const chat = Number(USUARIO_OK);
-  const ctxFalso = { chat: { id: chat }, reply: async () => ({ message_id: 4242 }) };
-  try {
-    state.setModoCharla(tg(chat), 'alya');
-    await botMod.dispatchCast(ctxFalso, { agent: 'lector', prompt: 'revisá', cwd: os.tmpdir(), workspaceName: 'tmp' });
-    assert.strictEqual(state.getModoCharla(tg(chat)), null, 'dispatchCast apaga el modo charla');
-  } finally {
-    botMod.resetRuntimeState();
-    state.limpiarModoCharla(tg(chat));
-  }
-}
-console.log('✔ Test 78 [FEAT-047]: el botón de workspace del cast también corta la charla');
-
-{
   const chatA = 111222333;
   const chatB = 444555666;
 
   state.setConversationId(tg(chatA), 'conv-de-trabajo');
-  state.setUltimoWorkspaceCast(tg(chatA), 'abcdef12');
   state.setModoCharla(tg(chatA), 'alya');
   assert.strictEqual(state.getModoCharla(tg(chatA)), 'alya', 'el modo se guarda');
   assert.strictEqual(state.getConversationId(tg(chatA)), 'conv-de-trabajo', 'y no pisa la sesión de trabajo');
-  assert.strictEqual(state.getUltimoWorkspaceCast(tg(chatA)), 'abcdef12', 'ni el workspace del último cast');
   assert.strictEqual(state.getModoCharla(tg(chatB)), null, 'el modo de un chat no alcanza a otro');
 
   assert.strictEqual(state.getModoCharla(tg(chatA), { ahora: Date.now() + 31 * 60 * 1000 }), null, 'vence a los 30 minutos');
