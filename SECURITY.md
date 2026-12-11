@@ -24,8 +24,7 @@ Report it privately through GitHub:
 
 A useful report includes:
 
-- the Lagrange version (`telegram_bridge_status` prints it) and the host: Claude Code or Codex, OS, and whether the
-  bridge runs as server or node;
+- the Lagrange version (`telegram_bridge_status` prints it) and the host: Claude Code or Codex, and OS;
 - the component involved (MCP server, Telegram bridge, web console, container executor, hooks/mods…);
 - steps to reproduce, and what an attacker gains: what they need beforehand and what they reach afterwards;
 - a proof of concept if you have one.

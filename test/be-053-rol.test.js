@@ -75,7 +75,7 @@ async function main() {
       const s = r.soloConToken;
       check('solo con token → polling, web según BRIDGE_WEB, sin avisos', s.polling && s.web && !s.fatal && s.token && s.avisos.length === 0);
       check('solo sin ALLOWED_USER_IDS → aviso', r.soloSinUsuarios.avisos.some((a) => /ALLOWED_USER_IDS/.test(a)));
-      check('el .env de un servidor: arranca, con polling, consola y un aviso', !r.viejo.fatal && r.viejo.polling && r.viejo.web && r.viejo.avisos.length === 1 && /BRIDGE_ROL=servidor se ignora/.test(r.viejo.avisos[0]), JSON.stringify(r.viejo));
+      check('el .env de un servidor: arranca, con polling, consola y sus avisos', !r.viejo.fatal && r.viejo.polling && r.viejo.web && r.viejo.avisos.length === 2 && /BRIDGE_ROL=servidor se ignora/.test(r.viejo.avisos[0]) && /BRIDGE_NODO_PERMITE, BRIDGE_NOMBRE_NODO: se ignoran/.test(r.viejo.avisos[1]), JSON.stringify(r.viejo));
       check('y sin BRIDGE_WEB=1 también arranca', !r.viejoSinWeb.fatal && r.viejoSinWeb.polling && r.viejoSinWeb.web === false, JSON.stringify(r.viejoSinWeb));
       check('BRIDGE_ROL=nodo → fatal, sin polling ni token', /se retiró en 4\.0\.0/.test(r.nodo.fatal || '') && !r.nodo.polling && r.nodo.token === null, JSON.stringify(r.nodo));
     });

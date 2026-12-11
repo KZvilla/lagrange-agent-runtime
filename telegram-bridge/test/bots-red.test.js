@@ -823,6 +823,19 @@ console.log('✔ Test 144 [FEAT-091]: varios bots en solo: tabla de leerBots, pe
     prog.borrar(p1.id);
 
     const { bot: general, llamadas } = botDePrueba();
+    await general.handleUpdate(comandoDe('/nodo servidor', 14510));
+    assert(llamadas.some((l) => l.method === 'sendMessage' && /Se retiró en la versión 4\.0\.0/.test(l.payload.text)), '/nodo lo dice');
+    // BE-065 — El chat de un bot extra sale con su nombre, no con su id.
+    const envBots = Object.fromEntries(['TELEGRAM_BOTS', 'TELEGRAM_BOT_ALYA_TOKEN', 'TELEGRAM_BOT_ALYA_VINCULO'].map((k) => [k, process.env[k]]));
+    Object.assign(process.env, { TELEGRAM_BOTS: 'alya', TELEGRAM_BOT_ALYA_TOKEN: '2223334445:AAalmaFakeTokenForTestingOnly', TELEGRAM_BOT_ALYA_VINCULO: 'alma:alya' });
+    try {
+      state.setConversationId({ bot: '2223334445', chat: Number(USUARIO_OK) }, 'conv-145');
+      const canales = botMod.sesionesWeb({ homeDir: raiz }).chats.filter((c) => c.conversationId === 'conv-145').map((c) => c.canal);
+      assert.deepStrictEqual(canales, ['telegram · alya'], `el chat nombra su bot: ${JSON.stringify(canales)}`);
+    } finally {
+      state.clearConversationId({ bot: '2223334445', chat: Number(USUARIO_OK) });
+      for (const [k, v] of Object.entries(envBots)) { if (v === undefined) delete process.env[k]; else process.env[k] = v; }
+    }
     for (const [i, data] of ['nodo:servidor', '@a1:cancelar'].entries()) {
       llamadas.length = 0;
       await general.handleUpdate({
@@ -832,7 +845,7 @@ console.log('✔ Test 144 [FEAT-091]: varios bots en solo: tabla de leerBots, pe
           message: { message_id: 9, date: 0, chat: { id: Number(USUARIO_OK), type: 'private' }, from: { id: Number(BOT_ID_PRUEBA), is_bot: true, first_name: 'bot' }, text: 'q' }
         }
       });
-      assert(llamadas.some((l) => l.method === 'answerCallbackQuery' && /se retiró en 4\.0\.0/.test(l.payload.text)), `${data}: dice que se retiró`);
+      assert(llamadas.some((l) => l.method === 'answerCallbackQuery' && /Se retiró en la versión 4\.0\.0/.test(l.payload.text)), `${data}: dice que se retiró`);
     }
   } finally {
     armado?.cerrar();

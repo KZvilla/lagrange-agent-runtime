@@ -167,8 +167,7 @@ function cabecerasBase(extra = {}) {
 /**
  * FEAT-134 — Rutas de Ajustes: SIEMPRE de este proceso. No están en
  * `rutasApi`, así que no entran en `metodosPermitidos` ni en
- * `NIVEL_DE_MUTACION`: un nodo remoto nunca las ejecuta por RPC, y
- * `/api/n/<nodo>/ajustes` da 404. Pasan por el mismo bloque que las demás
+ * `NIVEL_DE_MUTACION`: la sesión que orquesta no las alcanza. Pasan por el mismo bloque que las demás
  * (sesión, `mutacion` → origen aceptable y cuerpo JSON con tope).
  */
 function rutasLocales(nucleo) {
@@ -177,18 +176,18 @@ function rutasLocales(nucleo) {
     { metodo: 'GET', patron: /^\/api\/ajustes\/perfiles$/, fn: () => nucleo.perfilesAjustes() },
     { metodo: 'POST', patron: /^\/api\/ajustes$/, mutacion: true, fn: ({ cuerpo }) => nucleo.guardarAjustes(cuerpo) },
     { metodo: 'POST', patron: /^\/api\/ajustes\/probar-voz$/, mutacion: true, fn: ({ cuerpo }) => nucleo.probarVoz(cuerpo) },
-    // FEAT-166 — Sale a la red con la key de este proceso: nunca por un nodo.
+    // FEAT-166 — Sale a la red con la key de este proceso: solo local.
     { metodo: 'GET', patron: /^\/api\/deepseek\/saldo$/, fn: () => nucleo.saldoDeepseek() },
     // FEAT-173 — Igual: el cupo sale a la red con la key de este proceso.
     { metodo: 'GET', patron: /^\/api\/motores\/cupo$/, fn: ({ url }) => nucleo.cupoMotor(url.searchParams.get('motor')) },
-    // FEAT-169 F4 — /claude desde la consola: lanzan y matan procesos en esta PC, nunca por un nodo.
+    // FEAT-169 F4 — /claude desde la consola: lanzan y matan procesos en esta PC, solo local.
     { metodo: 'GET', patron: /^\/api\/claude$/, fn: () => nucleo.claude() },
     { metodo: 'GET', patron: /^\/api\/claude\/log$/, fn: ({ url }) => nucleo.logClaude(url.searchParams.get('key'), url.searchParams.get('n')) },
     { metodo: 'POST', patron: /^\/api\/claude\/lanzar$/, mutacion: true, fn: ({ cuerpo }) => nucleo.lanzarClaude(cuerpo) },
     { metodo: 'POST', patron: /^\/api\/claude\/detener$/, mutacion: true, fn: ({ cuerpo }) => nucleo.detenerClaude(cuerpo) },
     { metodo: 'POST', patron: /^\/api\/claude\/limpiar$/, mutacion: true, fn: ({ cuerpo }) => nucleo.limpiarClaude(cuerpo) },
     // FEAT-172 — Una foto para un alma: las almas corren acá (FEAT-090), y 14 MB no viajan por el RPC
-    // de un nodo ni los pide una sesión que orquesta. Es la única ruta con tope propio.
+    // de otra máquina ni los pide una sesión que orquesta. Es la única ruta con tope propio.
     { metodo: 'POST', patron: /^\/api\/almas\/([^/]+)\/foto$/, mutacion: true, topeCuerpo: TOPE_FOTO_BYTES, fn: ({ p, cuerpo }) => nucleo.fotoAlma(p[0], cuerpo) }
   ];
 }

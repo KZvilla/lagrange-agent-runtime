@@ -3606,6 +3606,7 @@ function instalarPerfilDeAlma(bot, clave, { recibirAdjunto = null } = {}) {
         if (imagenes) partes.push(`${imagenes} imagen(es) de ${voz}`);
         return ctx.reply(`🛑 Cancelado: ${partes.join(' y ')}.`);
       }
+      if (comando === 'nodo') return ctx.reply(RETIRADO);
       if (comando === 'otra') return comandoOtra(ctx);
       if (comando === 'variar') return comandoVariar(ctx);
       if (alma.error && (comando === 'charla' || comando === 'alma')) {
@@ -3688,6 +3689,9 @@ async function otraOVariar(ctx, que) {
   };
   return ctx.reply(`🖼️ ${textos[r.codigo] || imgCodigos().mensajeDe(r.codigo)}`);
 }
+
+/** BE-192 — Lo que contesta un comando o un botón de algo que ya no está. */
+const RETIRADO = 'Se retiró en la versión 4.0.0.';
 
 export function createBot({
   token = process.env.TELEGRAM_BOT_TOKEN,
@@ -3778,6 +3782,9 @@ _El texto suelto se ejecuta en modo \`plan\` sobre la sesión activa: primero ve
 
     await sendSafeChunk(ctx, helpText);
   });
+
+  // BE-192 — La red de nodos: el comando queda para decirlo, en lugar de «no reconocido».
+  bot.command('nodo', (ctx) => ctx.reply(RETIRADO));
 
   // FEAT-052 — El link lleva el token de este arranque. Solo abre en la
   // máquina del daemon: el servidor escucha en loopback.
@@ -4257,7 +4264,7 @@ ${status.extraDirs.length > 0 ? `• *Directorios extra:* \`${status.extraDirs.j
     // BE-192 — Un botón de la red de nodos que quedó en el chat.
     if (data.startsWith('nodo:') || data.startsWith('@')) {
       try { await ctx.editMessageReplyMarkup({ reply_markup: undefined }); } catch {}
-      return ctx.answerCallbackQuery({ text: 'La red de nodos se retiró en 4.0.0.' });
+      return ctx.answerCallbackQuery({ text: RETIRADO });
     }
 
     // FEAT-022 — Elección de workspace para un /cast pendiente.
@@ -5641,6 +5648,8 @@ export function planDeArranque(env = process.env) {
   const { error, aviso } = leerRol(env);
   if (error) return { ...plan, fatal: error };
   if (aviso) plan.avisos.push(aviso);
+  const deNodos = Object.keys(env).filter((k) => /^BRIDGE_(NODO_PERMITE|NOMBRE_NODO|NODOS_)/.test(k) && String(env[k] || '').trim()).sort();
+  if (deNodos.length) plan.avisos.push(`${deNodos.join(', ')}: se ignora${deNodos.length > 1 ? 'n' : ''}, era${deNodos.length > 1 ? 'n' : ''} de la red de nodos, retirada en 4.0.0.`);
   const token = String(env.TELEGRAM_BOT_TOKEN || '').trim();
   if (!token) return { ...plan, fatal: FALTA_TOKEN };
   if (parseAllowedUserIds(env.ALLOWED_USER_IDS || '').size === 0) {
