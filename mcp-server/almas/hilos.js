@@ -5,12 +5,12 @@
  * nuevo. La continuidad larga no la da el hilo sino la memoria y el diario, que
  * se inyectan cuando el hilo nace (snapshot congelado, RFC §4.2).
  *
- * El archivo es JSON y se lee y escribe con `agents/almacen.js`, que aparta un
+ * El archivo es JSON y se lee y escribe con `lib/almacen.js`, que aparta un
  * archivo ilegible en vez de pisarlo.
  */
 
 const path = require('node:path');
-const { leerJson, guardarJson } = require('../agents/almacen.js');
+const { leerJson, guardarJson } = require('../lib/almacen.js');
 const { dirAlmas, validarClave } = require('./rutas.js');
 
 const VENTANA_MS = 6 * 60 * 60 * 1000;
@@ -238,7 +238,7 @@ function motorDeHiloDeAlma(conversationId, env = process.env) {
 /**
  * ¿Este `conversation_id` es el hilo de un alma, en cualquier motor?
  *
- * La misma defensa que `castAgentes.esHiloDeAgente`: el bot se niega a retomar
+ * El bot se niega a retomar
  * un hilo así por una vía que no pase por `--agent`, porque correría con el
  * agente por defecto —con escritura— sobre un hilo que nació sin tools. En
  * Claude la barrera ni siquiera queda fijada al hilo: un `--resume` sin los

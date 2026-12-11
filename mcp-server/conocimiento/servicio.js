@@ -1,6 +1,6 @@
 /**
  * FEAT-129 — Lo que el MCP comparte entre la tool `conocimiento`, los puntos
- * de escritura (cast, mensaje) y el refrescador de vistas: la base, el proyecto
+ * de escritura (los mensajes) y el refrescador de vistas: la base, el proyecto
  * del cwd del MCP y las cuentas de Claude de la config ya cargada.
  *
  * Los handoffs se leen de todas las cuentas (`principal` + `motores.cuentas`),
@@ -58,7 +58,7 @@ function crearServicio({ cargarConfig = () => ({}), cwd = process.cwd(), env = p
     refrescador.arrancar();
   }
 
-  /** Punto de escritura de cast y mensaje. Nunca lanza. */
+  /** Punto de escritura de un mensaje. Nunca lanza. */
   function anotarEvento(evento) {
     return eventos.anotar(evento, { env, cwd, cuentas: cuentasConfig() });
   }

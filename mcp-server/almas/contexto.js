@@ -161,7 +161,7 @@ function seccionProfunda(lineas) {
  * charla cuando nace un hilo.
  *
  * FEAT-228 — `traspaso` (`{ texto, creado }`) es la nota que el alma dejó al cerrar su hilo anterior. Llega por
- * parámetro: solo la pasa `charlar` cuando nace un hilo de usuario (nunca la consolidación ni lo programado). Va después
+ * parámetro: solo la pasa `charlar` cuando nace un hilo de usuario (nunca la consolidación ni lo aislado). Va después
  * de lo profundo y antes del diario, y el techo la recorta al final.
  */
 function componerContexto(clave, { conMemoria = false, profundos = [], traspaso = null, ahora = Date.now() } = {}, env = process.env) {

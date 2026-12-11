@@ -156,7 +156,6 @@ async function main() {
     check('alma y alma:<clave>', roles.validarRoles({ alma: e, 'alma:alya': e }, { estricto: true }).ok);
     // FEAT-175 — La consolidación también (antes solo los turnos).
     check('consolidar y consolidar:<clave> también (FEAT-175)', roles.validarRoles({ consolidar: e, 'consolidar:alya': e }, { estricto: true }).ok);
-    check('cast no', !roles.validarRoles({ cast: e }, { estricto: true }).ok);
     check('otro modelo no', !roles.validarRoles({ alma: { ...e, modelo: 'deepseek-flash' } }, { estricto: true }).ok);
     // FEAT-176 — max también (sonda 2026-10-21); otro nivel, no.
     check('low, high y max (FEAT-176)', roles.validarRoles({ alma: { ...e, esfuerzo: 'max' } }, { estricto: true }).ok && niveles.nivelesPara('opencode-go', MODELO).niveles.join() === 'low,high,max'

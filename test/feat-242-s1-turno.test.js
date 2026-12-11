@@ -228,7 +228,7 @@ async function main() {
 
   await group('D10: el bot, el pie y la v2', async () => {
     const bot = await import(pathToFileURL(path.join(RAIZ, 'telegram-bridge', 'bot.js')).href);
-    check('herramientasDeCharla respeta las apagadas', J(bot.herramientasDeCharla({}, { almasHerramientasFuera: ['buscar_memoria'] })) === '["web","link"]' && !bot.herramientasDeCharla({ programado: 'p1' }, {}).length);
+    check('herramientasDeCharla respeta las apagadas', J(bot.herramientasDeCharla({}, { almasHerramientasFuera: ['buscar_memoria'] })) === '["web","link"]');
     const todas = { almasHerramientasFuera: ['buscar_memoria', 'buscar_web', 'leer_link'] };
     check('apagar las tres no apaga la visión', bot.visionDelTurno({}, { vision_propia: true }) !== null && !bot.herramientasDeCharla({}, todas).length);
     check('pedir_imagen apagada: ni la línea', bot.puedePedirImagen({ clave: 'alya' }, {}, { almasHerramientasFuera: ['pedir_imagen'] }) === false);

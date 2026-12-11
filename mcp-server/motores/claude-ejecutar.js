@@ -4,7 +4,7 @@
  *
  * `ejecutarClaude(spec, opciones)` es el ejecutor que declara el motor
  * `claude` (`motor.ejecutor`). Lo inyecta quien llama (el bot, con su
- * cancelación previa al spawn; el MCP en el cast; la consolidación), igual que
+ * cancelación previa al spawn; el MCP; la consolidación), igual que
  * `ejecutar` para agy: una superficie nunca lanza Claude por su cuenta.
  *
  *   spec     = { bin, argv, stdin, env }

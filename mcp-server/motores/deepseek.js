@@ -36,7 +36,6 @@ const CLAVES_DEL_CUERPO = Object.freeze(['model', 'messages', 'thinking', 'reaso
 function validarPedido(pedido) {
   if (!pedido || typeof pedido !== 'object') throw new Error('motor deepseek: falta el pedido.');
   if (pedido.perfil !== 'sin-tools') throw new Error(`motor deepseek: solo ofrece sin-tools (pidió "${pedido.perfil}").`);
-  if (pedido.cast) throw new Error('motor deepseek: no corre casts.');
 }
 
 /**

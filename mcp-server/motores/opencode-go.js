@@ -56,7 +56,6 @@ function validarPedido(pedido) {
     if (!admiteHerramientas(pedido.modelo)) throw new Error(`motor opencode-go: ${pedido.modelo} no corre el perfil charla.`);
     if (pedido.aislado) throw new Error('motor opencode-go: un turno aislado no usa herramientas.');
   } else if (pedido.perfil !== 'sin-tools') throw new Error(`motor opencode-go: solo ofrece sin-tools (pidió "${pedido.perfil}").`);
-  if (pedido.cast) throw new Error('motor opencode-go: no corre casts.');
 }
 
 /** `{ ok: true }` o `{ ok: false, motivo }`: perfil, políticas comunes y que haya key. */

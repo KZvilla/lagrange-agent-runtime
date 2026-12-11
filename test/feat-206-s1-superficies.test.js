@@ -30,10 +30,10 @@ async function main() {
   await group('la escritura: el mapa entero contra los roles que quedan', () => {
     const datos = {
       motores: { cuentas: { trabajo: { configDir: '/x' } }, roles: {} },
-      fallback_agy_roles: { cast: 'claude@trabajo', texto: 'deepseek' }
+      fallback_agy_roles: { alma: 'claude@trabajo', texto: 'deepseek' }
     };
-    const aClaude = configMotores.aplicarRol(datos, 'cast', { motor: 'claude', modelo: 'sonnet' });
-    check('pasar cast a claude con respaldo claude@: 400', !aClaude.ok && /fallback_agy_roles/.test(aClaude.motivo) && /claude/.test(aClaude.motivo), aClaude.motivo);
+    const aClaude = configMotores.aplicarRol(datos, 'alma', { motor: 'claude', modelo: 'sonnet' });
+    check('pasar alma a claude con respaldo claude@: 400', !aClaude.ok && /fallback_agy_roles/.test(aClaude.motivo) && /claude/.test(aClaude.motivo), aClaude.motivo);
     check('el motivo dice cómo limpiar sin borrar el mapa', /fallback_agy_roles entero/.test(aClaude.motivo || ''));
     const aDs = configMotores.aplicarRol(datos, 'texto', { motor: 'deepseek', modelo: 'deepseek-flash' });
     check('pasar texto a deepseek con respaldo deepseek: 400 (mismo motor)', !aDs.ok && /mismo motor/.test(aDs.motivo), aDs.motivo);
@@ -46,9 +46,9 @@ async function main() {
     check('respaldo de review en antigravity: pasa', otro.ok && otro.datos.fallback_agy_roles.review === 'antigravity', otro.motivo);
     const sinRol = configMotores.aplicarRespaldoRol({ motores: { cuentas: {} } }, 'audit', 'antigravity');
     check('audit sin rol (corre en agy) con respaldo antigravity: 400 (mismo motor)', !sinRol.ok && /mismo motor/.test(sinRol.motivo), sinRol.motivo);
-    const viejo = { motores: { cuentas: { trabajo: { configDir: '/x' } }, roles: { cast: { motor: 'claude', modelo: 'sonnet' } } }, fallback_agy_roles: { cast: 'claude@trabajo' } };
+    const viejo = { motores: { cuentas: { trabajo: { configDir: '/x' } }, roles: { alma: { motor: 'claude', modelo: 'sonnet' } } }, fallback_agy_roles: { alma: 'claude@trabajo' } };
     const otroRol = configMotores.aplicarRespaldoRol(viejo, 'texto', 'deepseek');
-    check('un mapa preexistente que ya choca se rechaza al tocar otra entrada', !otroRol.ok && /cast/.test(otroRol.motivo), otroRol.motivo);
+    check('un mapa preexistente que ya choca se rechaza al tocar otra entrada', !otroRol.ok && /alma/.test(otroRol.motivo), otroRol.motivo);
   });
 
   await group('la proyección v2', () => {

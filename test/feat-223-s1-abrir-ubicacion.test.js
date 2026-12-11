@@ -66,7 +66,7 @@ async function main() {
   };
   const afuera = [];
   const galeria = crearGaleria({ cola: { avisarAfuera: (e) => afuera.push(e.tareaId), bytesDelIndice: () => ({ ok: false, codigo: 404 }) }, registro: { tarea: () => null }, leerConfig: () => A.defectos() });
-  const base = { nucleo: {}, cola: {}, ctx: {}, chatTerminal: 'x', registro: { obtener: () => null }, idem: { porId: () => null }, recorte: '' };
+  const base = { nucleo: {}, cola: {}, ctx: {}, registro: { obtener: () => null }, idem: { porId: () => null }, recorte: '' };
   const armar = (extra = {}) => { const log = []; return { log, rutas: rutasMutacionV2({ ...base, imagenes: { galeria }, conGaleria: true, log: (l) => log.push(l), ...extra }) }; };
   const llamar = (tabla, ruta) => {
     const u = new URL(`http://x${ruta}`);

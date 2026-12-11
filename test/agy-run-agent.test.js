@@ -11,7 +11,7 @@ const cp = require('node:child_process');
 const { EventEmitter } = require('node:events');
 const { startServer, removeFixture } = require('./lib/mcp-client');
 const { check, group, report } = require('./lib/assert');
-const registry = require('../mcp-server/agents/registry.js');
+const registry = require('../mcp-server/motores/antigravity/agentes.js');
 
 const texto = (r) => (((r.result || {}).content || [])[0] || {}).text || '';
 const esError = (r) => Boolean(r.result && r.result.isError);
@@ -178,7 +178,7 @@ async function main() {
         }
         return em;
       };
-      const ruta = require.resolve('../mcp-server/agents/registry.js');
+      const ruta = require.resolve('../mcp-server/motores/antigravity/agentes.js');
       delete require.cache[ruta];
       try {
         const fresco = require(ruta);

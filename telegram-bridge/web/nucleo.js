@@ -9,36 +9,28 @@
 
 import { CHAT_WEB_TERMINAL } from './canal.js';
 import { redactarTexto } from './redactar.js';
-import { guardarAdjunto, explicarMotivo, dirAdjuntos, TOPE_ARCHIVO_BYTES } from '../adjuntos.js';
 import { createRequire } from 'node:module';
+import { guardarAdjunto, explicarMotivo, dirAdjuntos, TOPE_ARCHIVO_BYTES } from '../adjuntos.js';
 
-// BE-078 — El texto legible de un aprendizaje (son objetos, no strings).
-const { textoDeAprendizaje } = createRequire(import.meta.url)('../../mcp-server/agents/aprendizaje.js');
 
-// FEAT-079 — Criterio guardado de un agente: cuántas entradas y cuánto texto
-// de cada una llegan a la terminal.
-export const TOPE_CRITERIO = 50;
+const { esRolRetirado, textoRolRetirado } = createRequire(import.meta.url)('../../mcp-server/motores/roles.js');
+
 /** FEAT-237 D7 — El tope del almacén de cuarentena de un alma (`almas/cuarentena.js`). */
 const TOPE_CUARENTENA_ALMA = 100;
-export const TOPE_TEXTO_CRITERIO = 1200;
-const TIPO_CRITERIO = { decision: 'decision', 'user-correction': 'correccion' };
-// FEAT-084 — mcp-memory guarda las correcciones con otro `observation_type`
-// (llegan como `otro`), pero siempre con este prefijo: el texto es lo estable.
-const PREFIJO_CORRECCION = /^\s*User corrected:/i;
-const tipoCriterio = (e) => TIPO_CRITERIO[e.tipo]
-  || (PREFIJO_CORRECCION.test(String(e.contenido ?? '')) ? 'correccion' : 'otro');
+/** Cuánto texto de cada operación en cuarentena llega a la terminal. */
+export const TOPE_TEXTO_CUARENTENA = 1200;
 // FEAT-081 — Resultados de una búsqueda (FEAT-171: en el archivo) y largo de la consulta.
 export const TOPE_PROFUNDA = 10;
 export const TOPE_CONSULTA_PROFUNDA = 500;
 
 export const TOPE_TEXTO = 4096;
-// La web no lanza trabajo en el carril principal, así que tampoco lo cancela:
-// un /run de Telegram no se corta desde el navegador.
-export const CARRILES_WEB = Object.freeze(['cast', 'alma']);
+// La terminal no lanza trabajo en el carril principal, así que tampoco lo cancela:
+// un /run de Telegram no se corta desde acá.
+export const CARRILES_WEB = Object.freeze(['alma']);
 
 const error = (codigo, mensaje) => ({ codigo, ok: false, error: mensaje });
 // FEAT-203 S0 / FEAT-205 — Las reglas generales que la API v2 lista y edita en Roles, además de las intenciones.
-const GENERALES_V2 = Object.freeze(['alma', 'consolidar', 'cast']);
+const GENERALES_V2 = Object.freeze(['alma', 'consolidar']);
 // FEAT-086 — Cuánto se sigue marcando un cambio de resolución de un alias.
 export const CAMBIO_RECIENTE_MS = 7 * 24 * 60 * 60 * 1000;
 const ID_TAREA = /^t_[a-z0-9]{1,40}$/;
@@ -96,8 +88,6 @@ function textoValido(valor) {
  * @param {object} deps.almas            { recuerdos, rutas, hilos, diario } de mcp-server/almas;
  *                                       FEAT-081: `profunda` (almas/profunda.js), opcional;
  *                                       FEAT-171: `archivo` (almas/archivo.js), el que busca
- * @param {Function} deps.workspaces     getKnownWorkspaces
- * @param {Function} deps.ultimoWorkspace getUltimoWorkspaceCast
  * @param {Function} deps.logs           (n) => { aviso } | { encabezado, contenido }
  * @param {Function} deps.sesiones       () => objeto serializable
  * @param {Function} [deps.logDaemon]    FEAT-201 F3: (n) => { aviso } | { contenido }, sin el tope de 100 de `logs`
@@ -106,17 +96,13 @@ function textoValido(valor) {
  *                                       catalogo(), guardarRol(rol, entrada|null), sondasClaude(clave) }
  *                                       (FEAT-085: `cuenta` y `clave` = `claude` o `claude@<cuenta>`)
  *                                       FEAT-086: resoluciones() → { [rol]: { alias, cuenta, modelo, visto_en, anterior, cambio_en } }
- * @param {Function} [deps.criterio]     FEAT-079: (nombre) → Promise<{ ok, entradas, truncado } | { ok: false }>
- *                                       (mcp-server/agents/memoria.js criterioDeAgente)
- * @param {object} [deps.cuarentena]     SEC-021: { listar(nombre) → { ok, entradas }, promover(id, nombre) → Promise<{ ok, motivo }>,
- *                                       descartar(id, nombre) → { ok, motivo } } (mcp-server/agents/cuarentena.js)
  */
 export function crearNucleoWeb({
-  chatId = CHAT_WEB_TERMINAL, bot, almas, workspaces, ultimoWorkspace, logs, sesiones,
+  chatId = CHAT_WEB_TERMINAL, bot, almas, logs, sesiones,
   // FEAT-201 F3 — Las lecturas del diálogo del daemon en la terminal.
   logDaemon = null, chatsTelegram = null,
   // FEAT-053
-  tareas, estadoAgente, nombreAgenteValido,
+  tareas,
   motores = null,
   ahora = Date.now,
   // FEAT-134 — { leer(), guardar(pedido, { rolesPermitidos }), perfiles(), pisadoPorProyecto() }
@@ -124,8 +110,6 @@ export function crearNucleoWeb({
   ajustes = null,
   // FEAT-169 F4 — crearSesionesClaudeWeb (sesiones-claude-web.js).
   claude = null,
-  criterio = null,
-  cuarentena = null,
   // FEAT-166 — { hayKey() → boolean | { key, origen, lectura } (síncrona, sin el valor) } (bot.js).
   deepseek = null,
   // FEAT-173 — { hayKey() → boolean | { key, origen, lectura } (síncrona, sin el valor) } (bot.js).
@@ -163,7 +147,7 @@ export function crearNucleoWeb({
     try { entorno = ajustes.entorno ? ajustes.entorno() : {}; } catch { entorno = {}; }
     return {
       ...estado,
-      rolesEditables: [...new Set(['alma', 'consolidar', 'cast', ...sujetosDeMotor().map((x) => x.rol)])],
+      rolesEditables: [...new Set(['alma', 'consolidar', ...sujetosDeMotor().map((x) => x.rol)])],
       almas: (() => { try { return bot.almasDisponibles().map((a) => ({ clave: a.clave, voz: a.voz || null })); } catch { return []; } })(),
       pisadoPorProyecto: pisado,
       entorno,
@@ -182,14 +166,11 @@ export function crearNucleoWeb({
   // sondas e hilos. Sin cuenta, el id del motor, como antes.
   const claveDeSondas = (e) => (e && e.cuenta ? `${e.motor}@${e.cuenta}` : e ? e.motor : 'antigravity');
 
-  // FEAT-075 — Los roles que la terminal edita: uno por alma y uno por agente
-  // castable. Los generales (`alma`, `cast`, `consolidar`) quedan para
-  // `set_config`. Los agentes con escritura no son castables: no llegan acá.
-  // FEAT-079 — Y la consolidación de la charla de voz de cada alma.
+  // FEAT-075 — Los roles que la terminal edita: uno por alma, y (FEAT-079) la
+  // consolidación de la charla de voz de cada una.
   const sujetosDeMotor = () => [
     ...bot.almasDisponibles().map((a) => ({ rol: `alma:${a.clave}`, general: 'alma', tipo: 'alma', id: a.clave })),
-    ...bot.almasDisponibles().map((a) => ({ rol: `consolidar:${a.clave}`, general: 'consolidar', tipo: 'consolidacion', id: a.clave })),
-    ...bot.agentesCasteables().map((a) => ({ rol: `cast:${a.nombre}`, general: 'cast', tipo: 'agente', id: a.nombre }))
+    ...bot.almasDisponibles().map((a) => ({ rol: `consolidar:${a.clave}`, general: 'consolidar', tipo: 'consolidacion', id: a.clave }))
   ];
 
   // Leer las sondas de claude corre `where.exe` (y la primera vez `claude
@@ -200,9 +181,8 @@ export function crearNucleoWeb({
       const s = motores.sondasClaude(clave);
       if (s.corriendo()) return { estado: 'corriendo', motivo: null };
       const huella = s.huellaActual();
-      const vs = await Promise.all([s.leerSondas('sin-tools', { huella }), s.leerSondas('lectura', { huella })]);
-      const falla = vs.find((v) => !v.ok);
-      return falla ? { estado: 'no-vigentes', motivo: falla.motivo } : { estado: 'vigentes', motivo: null };
+      const v = await s.leerSondas('sin-tools', { huella });
+      return v.ok ? { estado: 'vigentes', motivo: null } : { estado: 'no-vigentes', motivo: v.motivo };
     } catch (err) {
       return { estado: 'no-vigentes', motivo: `no se pudo leer: ${String(err?.message || err).slice(0, 200)}` };
     }
@@ -260,17 +240,13 @@ export function crearNucleoWeb({
     return { ok: true, catalogo: motores.catalogo(extras), sujetos, sondas, apodos, avisos: (config && config.avisos) || [], deepseek: estadoDeepseek(), opencodeGo: estadoOpencodeGo() };
   };
 
-  // `alma:<clave>` o `agente:<nombre>`, validado con las mismas reglas que el
-  // resto del bridge. Devuelve la clave normalizada o `null`.
+  // `alma:<clave>`, validado con las mismas reglas que el resto del bridge.
+  // Devuelve la clave normalizada o `null`.
   const sujetoValido = (crudo) => {
-    const m = /^(alma|agente):(.+)$/.exec(String(crudo ?? ''));
+    const m = /^alma:(.+)$/.exec(String(crudo ?? ''));
     if (!m) return null;
-    if (m[1] === 'alma') {
-      try { almas.rutas.validarClave(m[2]); } catch { return null; }
-    } else if (!nombreAgenteValido(m[2])) {
-      return null;
-    }
-    return `${m[1]}:${m[2]}`;
+    try { almas.rutas.validarClave(m[1]); } catch { return null; }
+    return `alma:${m[1]}`;
   };
 
   // Estado de cada sujeto a partir del registro y de la cola: en curso, en
@@ -283,8 +259,6 @@ export function crearNucleoWeb({
     }
     const porSujeto = new Map();
     for (const t of tareas.listar()) {
-      // Una tarjeta sin lanzar no es actividad del sujeto.
-      if (t.estado === tareas.POR_HACER) continue;
       const clave = tareas.claveSujeto(t.sujeto);
       const previo = porSujeto.get(clave) || {};
       if (t.estado === 'en_curso') previo.enCurso = { desde: t.iniciada, actividad: t.actividad?.at(-1)?.texto || null };
@@ -327,41 +301,6 @@ export function crearNucleoWeb({
     entradas: almas.recuerdos.entradas(modelo).map((e) => ({ id: e.id || null, texto: e.texto }))
   });
 
-  // SEC-021 — La vista de la cuarentena de un agente (la usan las tres operaciones).
-  const vistaCuarentena = (nombre) => {
-    if (!nombreAgenteValido(nombre)) return error(400, 'Nombre de agente inválido.');
-    if (!bot.agentesCasteables().some((a) => a.nombre === nombre)) return error(404, 'No es un agente castable.');
-    if (!cuarentena) return error(503, 'Sin cuarentena.');
-    let r;
-    try { r = cuarentena.listar(nombre); } catch { r = null; }
-    if (!r || !r.ok) return error(503, 'No se pudo leer la cuarentena.');
-    const recortar = (t) => (t.length > TOPE_TEXTO_CRITERIO ? `${t.slice(0, TOPE_TEXTO_CRITERIO)}…` : t);
-    const p = (e) => e.procedencia || {};
-    // BE-164 — `total` cuenta las promovibles; las dañadas (antes de BE-078) van aparte y solo se descartan.
-    const promovible = (e) => e.promovible !== false;
-    const danadas = r.entradas.filter((e) => !promovible(e)).length;
-    return {
-      ok: true,
-      total: r.entradas.length - danadas,
-      danadas,
-      entradas: r.entradas.slice(0, TOPE_CRITERIO).map((e) => ({
-        id: e.id,
-        creada: typeof e.creada === 'string' ? e.creada : null,
-        promoviendo: Boolean(e.promoviendo),
-        promovible: promovible(e),
-        textos: [...(e.decisions || []), ...(e.userCorrections || [])]
-          .map((t) => recortar(redactarTexto(textoDeAprendizaje(t) || '(aprendizaje dañado: descartalo)'))),
-        procedencia: {
-          motor: p(e).motor || null,
-          modeloReal: p(e).modeloReal || null,
-          red: p(e).red || null,
-          herramientasRed: Array.isArray(p(e).herramientasRed) ? p(e).herramientasRed.slice(0, 8) : [],
-          origen: p(e).origen || null
-        }
-      }))
-    };
-  };
-
   // FEAT-237 D7 — La cuarentena de un alma: lo que quiso guardar en un hilo contaminado. El texto viene de un hilo con
   // contenido de afuera: pasa por el redactor y el cliente lo pinta como texto. `antes`/`ahora` son el texto del id al
   // retenerse y el de hoy; `cambio`, si ya no coinciden (al aprobar, esa operación se rechaza).
@@ -369,7 +308,7 @@ export function crearNucleoWeb({
   const textoCuarentena = (t) => {
     if (typeof t !== 'string') return null;
     const r = redactarTexto(t);
-    return r.length > TOPE_TEXTO_CRITERIO ? `${r.slice(0, TOPE_TEXTO_CRITERIO)}…` : r;
+    return r.length > TOPE_TEXTO_CUARENTENA ? `${r.slice(0, TOPE_TEXTO_CUARENTENA)}…` : r;
   };
   const vistaCuarentenaAlma = (clave) => {
     const a = alma(clave);
@@ -526,45 +465,13 @@ export function crearNucleoWeb({
       return { ok: true };
     },
 
-    /** FEAT-201 F1 S0 — `chat`: el chat cuyo favorito se marca (la API v2 pasa el de la terminal). */
-    workspaces({ chat = chatId } = {}) {
-      if (typeof chat !== 'string' || !chat) return error(400, 'Falta el chat.');
-      const favorito = ultimoWorkspace(chat);
-      return {
-        ok: true,
-        workspaces: workspaces().map((w) => ({
-          id: String(w.id),
-          nombre: w.displayName || w.name,
-          favorito: String(w.id) === String(favorito)
-        }))
-      };
-    },
-
-    /**
-     * FEAT-201 F0 S5 — Las validaciones de un cast, compartidas con la API v2 (`dispatchCast` no valida nada). `chat`:
-     * el chat que recuerda el proyecto favorito (la terminal pasa el suyo).
-     */
-    prepararCast({ agente, workspaceId, pedido } = {}, { chat = chatId } = {}) {
-      if (typeof agente !== 'string') return error(400, 'Falta el agente.');
-      const validacion = bot.validarCastDesdeChat(agente);
-      if (!validacion.ok) return error(400, validacion.mensaje);
-      const t = textoValido(pedido);
-      if (!t) return error(400, `El pedido tiene que tener entre 1 y ${TOPE_TEXTO} caracteres.`);
-      if (typeof workspaceId !== 'string' || !workspaceId) return error(400, 'Falta el proyecto.');
-      // Al final: resolver el workspace lo recuerda como favorito, y eso solo
-      // tiene que pasar con un cast que de verdad se lanza.
-      const ws = bot.resolverWorkspaceDeCast(chat, workspaceId);
-      if (!ws) return error(400, 'Proyecto no encontrado o ya no existe en disco.');
-      return { ok: true, cast: { agent: agente, prompt: t, cwd: ws.path, workspaceName: ws.displayName || ws.name, workspaceId: ws.id } };
-    },
-
     cancelar(carril) {
       if (carril !== undefined && carril !== null && !CARRILES_WEB.includes(carril)) {
         return error(400, `Carril desconocido. Válidos: ${CARRILES_WEB.join(', ')}.`);
       }
       const r = bot.cancelarCarriles(carril ? [carril] : [...CARRILES_WEB], chatId);
-      // FEAT-210 §4 — «Frenar» corta también las imágenes (son de las almas): todo o las charlas; frenar los casts, no.
-      const imagenes = (!carril || carril === 'alma') && typeof bot.cancelarImagenes === 'function' ? bot.cancelarImagenes() : 0;
+      // FEAT-210 §4 — «Frenar» corta también las imágenes (son de las almas).
+      const imagenes = typeof bot.cancelarImagenes === 'function' ? bot.cancelarImagenes() : 0;
       return { ok: true, ...r, ...(imagenes ? { imagenes } : {}) };
     },
 
@@ -593,17 +500,16 @@ export function crearNucleoWeb({
       const estados = estadosDeSujetos();
       return {
         ok: true,
-        almas: bot.almasDisponibles().map((a) => ({ ...a, ...(estados.get(`alma:${a.clave}`) || {}) })),
-        agentes: bot.agentesCasteables().map((a) => ({ ...a, ...(estados.get(`agente:${a.nombre}`) || {}) }))
+        almas: bot.almasDisponibles().map((a) => ({ ...a, ...(estados.get(`alma:${a.clave}`) || {}) }))
       };
     },
 
     /** Los turnos de un sujeto, del registro. */
     tareas(sujeto) {
       const clave = sujetoValido(sujeto);
-      if (!clave) return error(400, 'Sujeto inválido: se espera alma:<clave> o agente:<nombre>.');
+      if (!clave) return error(400, 'Sujeto inválido: se espera alma:<clave>.');
       // El historial de la conversación es lo que corrió.
-      return { ok: true, sujeto: clave, tareas: tareas.listar({ sujeto: clave }).filter((t) => t.estado !== tareas.POR_HACER) };
+      return { ok: true, sujeto: clave, tareas: tareas.listar({ sujeto: clave }) };
     },
 
     // ---------------------------------------------------------------- FEAT-055
@@ -632,7 +538,7 @@ export function crearNucleoWeb({
       return { binario: r.audio, tipo: 'audio/wav' };
     },
 
-    // FEAT-056 — Sin clave, la voz por defecto (la de un cast).
+    // FEAT-056 — Sin clave, la voz por defecto.
     async prepararVoz({ clave } = {}) {
       let voz = null;
       if (clave !== undefined && clave !== null && clave !== '') {
@@ -661,10 +567,10 @@ export function crearNucleoWeb({
       let roles = [];
       try { roles = typeof motores.rolesResueltos === 'function' ? motores.rolesResueltos(config) : []; } catch { roles = []; }
       // FEAT-203 S0 — La tabla de Roles: las intenciones más `consolidar` (la regla general de las consolidaciones),
-      // aunque no esté en el archivo. Las reglas de cada sujeto (`alma:<id>`, `consolidar:<id>`, `cast:<nombre>`) no
+      // aunque no esté en el archivo. Las reglas de cada sujeto (`alma:<id>`, `consolidar:<id>`) no
       // van acá: ya están en `sujetos`.
       const intenciones = motores.rolesIntencion || [];
-      // FEAT-205 — Y las reglas generales de las almas (`alma`) y de los casts (`cast`), con su fila en Roles.
+      // FEAT-205 — Y la regla general de las almas (`alma`), con su fila en Roles.
       roles = roles.filter((r) => r && (intenciones.includes(r.rol) || GENERALES_V2.includes(r.rol)));
       for (const general of GENERALES_V2) {
         if (roles.some((r) => r.rol === general)) continue;
@@ -696,15 +602,16 @@ export function crearNucleoWeb({
 
     // `{ rol, motor, modelo, esfuerzo }` o `{ rol, quitar: true }` (vuelve a
     // heredar). Valida estricto con `roles.js`; si no valida, nada se guarda.
-    async guardarMotor(cuerpo, { deV2 = false } = {}) {
+    async guardarMotor(cuerpo) {
       if (!motores) return error(503, 'Sin configuración de motores.');
       const rol = typeof cuerpo?.rol === 'string' ? cuerpo.rol : '';
-      // FEAT-202 S0, FEAT-205 — Los de cada sujeto, los roles por intención y, desde la API v2, las reglas generales.
-      const deIntencion = (deV2 && GENERALES_V2.includes(rol)) || (motores.rolesIntencion ? motores.rolesIntencion.includes(rol) : false);
-      if (!deIntencion && !sujetosDeMotor().some((s) => s.rol === rol)) return error(404, 'No es un rol editable desde acá (alma, su consolidación, agente castable o rol por intención).');
-      // FEAT-205 — `respaldo` (solo API v2): ausente no se toca; `"heredar"`, un destino o `null`. Sin `motor` ni `quitar`,
+      // FEAT-202 S0, FEAT-205 — Los de cada alma, las reglas generales (`alma`, `consolidar`) y los roles por intención.
+      const editable = GENERALES_V2.includes(rol) || (motores.rolesIntencion ? motores.rolesIntencion.includes(rol) : false);
+      if (esRolRetirado(rol)) return { ...error(400, `${textoRolRetirado(rol)}.`), campo: 'rol' };
+      if (!editable && !sujetosDeMotor().some((s) => s.rol === rol)) return error(404, 'No es un rol editable desde acá (alma, su consolidación o rol por intención).');
+      // FEAT-205 — `respaldo`: ausente no se toca; `"heredar"`, un destino o `null`. Sin `motor` ni `quitar`,
       // solo se guarda el respaldo; con los dos, una sola escritura.
-      const conRespaldo = deV2 && cuerpo && Object.prototype.hasOwnProperty.call(cuerpo, 'respaldo');
+      const conRespaldo = cuerpo && Object.prototype.hasOwnProperty.call(cuerpo, 'respaldo');
       const tocaRol = cuerpo.quitar === true || cuerpo.motor !== undefined;
       if (!tocaRol && !conRespaldo) return { ...error(400, 'Falta el motor (o quitar, o respaldo).'), campo: 'motor' };
       const entrada = !tocaRol
@@ -869,95 +776,33 @@ export function crearNucleoWeb({
       };
     },
 
-    contextoAgente(nombre) {
-      if (!nombreAgenteValido(nombre)) return error(400, 'Nombre de agente inválido.');
-      if (!bot.agentesCasteables().some((a) => a.nombre === nombre)) return error(404, 'No es un agente castable.');
-      const ultimoCast = tareas.listar({ sujeto: `agente:${nombre}` }).filter((t) => t.estado === 'ok').at(-1) || null;
-      return {
-        ok: true,
-        nombre,
-        ...estadoAgente(nombre),
-        memoria: ultimoCast ? ultimoCast.memoria : null
-      };
-    },
+    // ---------------------------------------------------------------- FEAT-237 D7
 
-    // FEAT-079 — El criterio que el agente acumuló en mcp-memory (decisiones y
-    // correcciones), de solo lectura. El texto pasa por el mismo redactor que
-    // el visor de reglas; ni el hash ni la sesión salen de acá, y un fallo del
-    // servicio no reenvía su motivo (puede traer detalles del servicio).
-    async criterioAgente(nombre) {
-      if (!nombreAgenteValido(nombre)) return error(400, 'Nombre de agente inválido.');
-      if (!bot.agentesCasteables().some((a) => a.nombre === nombre)) return error(404, 'No es un agente castable.');
-      if (!criterio) return error(503, 'Sin servicio de memoria.');
-      let r = null;
-      try { r = await criterio(nombre); } catch { r = null; }
-      if (!r || !r.ok || !Array.isArray(r.entradas)) return error(503, 'El servicio de memoria no respondió.');
-      const recortar = (t) => (t.length > TOPE_TEXTO_CRITERIO ? `${t.slice(0, TOPE_TEXTO_CRITERIO)}…` : t);
-      return {
-        ok: true,
-        total: r.entradas.length,
-        truncado: Boolean(r.truncado),
-        entradas: r.entradas.slice(0, TOPE_CRITERIO).map((e) => ({
-          tipo: tipoCriterio(e),
-          texto: recortar(redactarTexto(String(e.contenido ?? ''))),
-          usos: Number.isFinite(e.usos) ? e.usos : 0,
-          creado: typeof e.creado === 'string' ? e.creado : null
-        }))
-      };
-    },
-
-    // ---------------------------------------------------------------- SEC-021
-
-    // Lo que el agente aprendió en turnos con red (o sin datos de red), retenido
-    // hasta que el usuario lo promueva. El texto es no confiable: pasa por el
-    // redactor y el cliente lo pinta como texto, nunca como HTML.
-    cuarentenaAgente(nombre) {
-      return vistaCuarentena(nombre);
-    },
-
-    // FEAT-237 D7 — La de un alma. Aprobar y descartar comparten las rutas de los agentes: decide el id (`qa_…`).
     cuarentenaAlma(clave) {
       return vistaCuarentenaAlma(clave);
     },
 
-    async promoverCuarentena(nombre, id) {
-      if (ID_CUARENTENA_ALMA.test(String(id || ''))) {
-        const a = alma(nombre);
-        if (!a) return error(404, 'No existe esa alma.');
-        if (!almas || !almas.cuarentena) return error(503, 'Sin cuarentena.');
-        let r;
-        try { r = almas.cuarentena.promover(a.clave, String(id), { superficie: 'panel' }); } catch (err) { r = { ok: false, motivo: err.message }; }
-        if (!r || !r.ok) return error(409, `No se aprobó: ${String(r?.motivo || 'sin detalle').slice(0, 160)}`);
-        const v = vistaCuarentenaAlma(a.clave);
-        return v.ok ? { ...v, aplicadas: r.aplicadas.length, rechazadas: r.rechazadas.map((x) => ({ op: x.op?.tipo || null, id: x.op?.id || null, motivo: String(x.motivo || '').slice(0, 160) })), nota: r.nota } : v;
-      }
-      if (!nombreAgenteValido(nombre)) return error(400, 'Nombre de agente inválido.');
-      if (!bot.agentesCasteables().some((a) => a.nombre === nombre)) return error(404, 'No es un agente castable.');
-      if (!cuarentena) return error(503, 'Sin cuarentena.');
+    async promoverCuarentena(clave, id) {
+      const a = alma(clave);
+      if (!a) return error(404, 'No existe esa alma.');
+      if (!ID_CUARENTENA_ALMA.test(String(id || ''))) return error(400, 'Id de cuarentena inválido.');
+      if (!almas.cuarentena) return error(503, 'Sin cuarentena.');
       let r;
-      try { r = await cuarentena.promover(String(id || ''), nombre); } catch (err) { r = { ok: false, motivo: err.message }; }
-      // El motivo es nuestro (id, carrera, memoria caída): no trae contenido del servicio.
-      if (!r || !r.ok) return error(409, `No se promovió: ${String(r?.motivo || 'sin detalle').slice(0, 160)}`);
-      return vistaCuarentena(nombre);
+      try { r = almas.cuarentena.promover(a.clave, String(id), { superficie: 'panel' }); } catch (err) { r = { ok: false, motivo: err.message }; }
+      if (!r || !r.ok) return error(409, `No se aprobó: ${String(r?.motivo || 'sin detalle').slice(0, 160)}`);
+      const v = vistaCuarentenaAlma(a.clave);
+      return v.ok ? { ...v, aplicadas: r.aplicadas.length, rechazadas: r.rechazadas.map((x) => ({ op: x.op?.tipo || null, id: x.op?.id || null, motivo: String(x.motivo || '').slice(0, 160) })), nota: r.nota } : v;
     },
 
-    descartarCuarentena(nombre, id) {
-      if (ID_CUARENTENA_ALMA.test(String(id || ''))) {
-        const a = alma(nombre);
-        if (!a) return error(404, 'No existe esa alma.');
-        if (!almas || !almas.cuarentena) return error(503, 'Sin cuarentena.');
-        let r;
-        try { r = almas.cuarentena.descartar(a.clave, String(id), { superficie: 'panel' }); } catch (err) { r = { ok: false, motivo: err.message }; }
-        if (!r || !r.ok) return error(409, `No se descartó: ${String(r?.motivo || 'sin detalle').slice(0, 160)}`);
-        return vistaCuarentenaAlma(a.clave);
-      }
-      if (!nombreAgenteValido(nombre)) return error(400, 'Nombre de agente inválido.');
-      if (!bot.agentesCasteables().some((a) => a.nombre === nombre)) return error(404, 'No es un agente castable.');
-      if (!cuarentena) return error(503, 'Sin cuarentena.');
+    descartarCuarentena(clave, id) {
+      const a = alma(clave);
+      if (!a) return error(404, 'No existe esa alma.');
+      if (!ID_CUARENTENA_ALMA.test(String(id || ''))) return error(400, 'Id de cuarentena inválido.');
+      if (!almas.cuarentena) return error(503, 'Sin cuarentena.');
       let r;
-      try { r = cuarentena.descartar(String(id || ''), nombre); } catch (err) { r = { ok: false, motivo: err.message }; }
+      try { r = almas.cuarentena.descartar(a.clave, String(id), { superficie: 'panel' }); } catch (err) { r = { ok: false, motivo: err.message }; }
       if (!r || !r.ok) return error(409, `No se descartó: ${String(r?.motivo || 'sin detalle').slice(0, 160)}`);
-      return vistaCuarentena(nombre);
+      return vistaCuarentenaAlma(a.clave);
     },
 
     // ---------------------------------------------------------------- FEAT-076

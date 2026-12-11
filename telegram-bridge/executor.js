@@ -35,7 +35,7 @@ const { opcionesDeAgy } = requireCjs('../mcp-server/motores/antigravity/opciones
 const { detectarCortePorTimeout } = requireCjs('../mcp-server/motores/antigravity/corte.js');
 const { terminateTree } = requireCjs('../mcp-server/lib/process-tree.js');
 // BE-072 — El agente de solo lectura con el que corre el modo plan.
-const agentePlan = requireCjs('../mcp-server/agents/agente-plan.js');
+const agentePlan = requireCjs('../mcp-server/motores/antigravity/agente-plan.js');
 export { modeloAdmiteEsfuerzo };
 export const AGENTE_PLAN = agentePlan.AGENTE;
 
@@ -73,7 +73,7 @@ export function resolveAgyBin() {
   return binName;
 }
 
-// Exportado para el cast (FEAT-022): `verificarResuelve` necesita el binario, y
+// Exportado: `verificar` (el agente de `/plan` y el de las almas) necesita el binario, y
 // resolverlo otra vez costaría otro `where.exe` síncrono.
 export const AGY_BIN = resolveAgyBin();
 
@@ -176,11 +176,11 @@ export function offloadLargePrompt(args) {
  * Sin esto, lo que no lleva `--model` hereda el último `/model` que se eligió
  * en una sesión interactiva de agy (se guarda en su settings.json global): así
  * el bot quedó corriendo en Opus sin que nadie lo pidiera. Es el único punto
- * que conoce las variables; los mensajes sueltos y `/cast` pasan por acá, así
+ * que conoce las variables; los mensajes sueltos y las charlas pasan por acá, así
  * que cambiar de proveedor es cambiar esta función.
  */
 export function modeloPorDefecto() {
-  // FEAT-190 — xhigh/max nunca como default: `/cron` congela este valor y lo manda como pedido.
+  // FEAT-190 — xhigh/max nunca como default.
   const effort = process.env.AGY_EFFORT || null;
   return {
     model: process.env.AGY_MODEL || null,
@@ -326,13 +326,12 @@ export async function runAgyTask(options = {}) {
 }
 
 /**
- * FEAT-022 — Ejecuta argumentos ya armados. El cast de un agente persistido los
- * arma en `mcp-server/agents/cast.js` (con `--agent` y `--mode plan`), así que
- * aquí no se añaden guardrails de texto: el `agent.md` es el system prompt, y su
- * allowlist más `--mode plan` son los controles reales.
+ * FEAT-022 — Ejecuta argumentos ya armados. Los del turno de un alma los arma su
+ * motor (`motores/antigravity.js`), así que aquí no se añaden guardrails de
+ * texto: el `agent.md` es el system prompt, y su allowlist es el control real.
  *
  * Mismo spawn que `runAgyTask` —entorno saneado, árbol terminable, prompt largo
- * a fichero— y devuelve la forma que espera `castear()`, que es la de
+ * a fichero— y devuelve la forma que espera el motor, que es la de
  * `executeAgy` del servidor MCP.
  */
 export async function runAgyArgs(cliArgs, {
@@ -346,7 +345,7 @@ export async function runAgyArgs(cliArgs, {
   const problema = validarModeloEsfuerzo(cliArgs);
   if (problema) return { success: false, cancelled: false, data: null, rawOutput: '', error: problema };
 
-  // FEAT-054 — El formato lo deciden los args que arma cast.js: json por
+  // FEAT-054 — El formato lo deciden los args que arma el motor: json por
   // defecto, stream-json cuando el bot quiere ver la actividad del agente.
   const i = cliArgs.indexOf('--output-format');
   const formato = i >= 0 && cliArgs[i + 1] === 'stream-json' ? 'stream-json' : 'json';
@@ -359,9 +358,9 @@ export async function runAgyArgs(cliArgs, {
     // FEAT-055 — El texto del agente mientras lo escribe. Solo existe en stream.
     onTexto: formato === 'stream-json' ? onTexto : null,
     spawnFn,
-    descripcion: `cast, cwd: ${cwd}${formato === 'stream-json' ? ', stream' : ''}`
+    descripcion: `alma, cwd: ${cwd}${formato === 'stream-json' ? ', stream' : ''}`
   });
-  // BE-049 — Casts y charlas de almas: el mismo contrato que `executeAgy` del
+  // BE-049 — Charlas de almas: el mismo contrato que `executeAgy` del
   // servidor MCP (el motor `antigravity` interpreta los dos). Un corte es un
   // fallo con la parte producida en el error, para que el turno cortado no se
   // tome por completo ni entre a la memoria del alma.
@@ -373,7 +372,7 @@ export async function runAgyArgs(cliArgs, {
     success: Boolean(r.success),
     cancelled: Boolean(r.cancelled),
     data: r.data || null,
-    // En stream, la salida cruda es NDJSON: `castear` la usaría como respuesta
+    // En stream, la salida cruda es NDJSON: se usaría como respuesta
     // si `response` viniera vacía, y el usuario vería eventos en vez de texto.
     rawOutput: formato === 'stream-json' ? '' : (r.rawOutput || r.stdout || ''),
     error: r.error || null,
@@ -397,7 +396,7 @@ function lanzarAgy(cliArgs, {
   spawnFn = spawn
 }) {
   const timeoutMs = (timeoutMinutes + 1) * 60 * 1000;
-  // FEAT-191 — En modo manual el bot no lanza agy (mensajes sueltos, /cast, /cron): aviso claro, sin spawn.
+  // FEAT-191 — En modo manual el bot no lanza agy (mensajes sueltos, charlas en agy): aviso claro, sin spawn.
   if (agyModo.enModoManual()) {
     return Promise.resolve({ success: false, manual: true, error: agyModo.MENSAJE, conversationId: null, stdout: '', stderr: '' });
   }

@@ -113,14 +113,13 @@ export function copiarFixture(destino) {
   // FEAT-210: la cola de imágenes y sus proveedores (con las plantillas de ComfyUI).
   copiarDir(path.join(BRIDGE_DIR, 'imagenes'), path.join(codigo, 'imagenes'));
 
-  // FEAT-022: bot.js importa `../mcp-server/agents/` (el cast compartido).
-  // FEAT-043: y los módulos de las almas.
-  // FEAT-071: charla, consolidación y cast arman el argv con el motor.
+  // FEAT-043: los módulos de las almas.
+  // FEAT-071: charla y consolidación arman el argv con el motor.
   // BE-185: sin `lotes` (se retiró en 3.0.0).
   // BE-015/SEC-027/FEAT-069/FEAT-092/BE-123/FEAT-172: todo `mcp-server/lib`
   // completo, para que un módulo nuevo no exija tocar esta lista.
   // FEAT-210: y `mcp-server/imagenes` (la visión, los códigos, el índice).
-  for (const d of ['agents', 'almas', 'motores', 'lib', 'imagenes']) {
+  for (const d of ['almas', 'motores', 'lib', 'imagenes']) {
     copiarDir(path.join(REPO_DIR, 'mcp-server', d), path.join(destino, 'mcp-server', d));
   }
 

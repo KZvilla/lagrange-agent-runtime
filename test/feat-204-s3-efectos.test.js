@@ -283,7 +283,7 @@ async function main() {
     const tareasMod = await importar('telegram-bridge/tareas.js');
     const todas = [
       ...lect.rutasLecturaV2({ nucleo, estadoDeCarriles: () => [], recorte: tareasMod.RECORTE, arranque: 'arr' }),
-      ...mut.rutasMutacionV2({ nucleo, cola: {}, ctx: { chat: { id: 'web:terminal' } }, chatTerminal: 'web:terminal', registro: { obtener: () => null }, idem: null, almacen: { publicar: () => {} }, recorte: tareasMod.RECORTE })
+      ...mut.rutasMutacionV2({ nucleo, cola: {}, ctx: { chat: { id: 'web:terminal' } }, registro: { obtener: () => null }, idem: null, almacen: { publicar: () => {} }, recorte: tareasMod.RECORTE })
     ];
     const llamar = (metodo, ruta, cuerpo = {}) => {
       const u = new URL(`http://x${ruta}`);

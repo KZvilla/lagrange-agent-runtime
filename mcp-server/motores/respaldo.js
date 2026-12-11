@@ -5,17 +5,16 @@
  * agy sigue siendo el principal. `claude@<cuenta>` solo entra si agy no puede
  * (sin cuota, sin instalar o caído) y el usuario lo activó
  * (`fallback_agy: "claude@<cuenta>"`, solo global). Corre por el motor
- * `claude` (FEAT-072/085): sus sondas de aislamiento (`sin-tools`, `lectura`)
+ * `claude` (FEAT-072/085): sus sondas de aislamiento
  * son la compuerta, su freno de cuota aplica, y nunca se pasa a otra cuenta.
  *
  * FEAT-168 — `fallback_agy: "deepseek"` es el otro destino: el motor
  * `deepseek` (FEAT-166, API directa, `sin-tools` por construcción) para los
- * textos, las almas y la consolidación. Los casts no tienen fallback a DeepSeek
- * (el motor no corre casts). FEAT-167 lo usa además para las tools de lectura
+ * textos, las almas y la consolidación. FEAT-167 lo usa además para las tools de lectura
  * (`conFallbackLectura`).
  *
  * FEAT-175 — `fallback_agy: "opencode-go"`: el mismo papel que deepseek
- * (textos, almas y consolidación) sobre el cupo de OpenCode Go, sin casts.
+ * (textos, almas y consolidación) sobre el cupo de OpenCode Go.
  * FEAT-176 — También las tools de lectura (`conFallbackLectura`), tras la
  * sonda del 2026-10-21.
  *
@@ -25,7 +24,7 @@
  * Dos usos:
  *   - `conFallback`: los textos (persona, polish de `say`, guion de `narrate`,
  *     resumen de sesión y su revisión), con la forma de `executeAgy`.
- *   - `conFallbackDeRol`: almas, consolidación y casts, que ya despachan por
+ *   - `conFallbackDeRol`: almas y consolidación, que ya despachan por
  *     motor; el segundo intento reasigna la elección entera (motor, cuenta,
  *     modelo, esfuerzo) para que hilo, uso, diario y procedencia la usen.
  */
@@ -44,20 +43,19 @@ const { RE_CUOTA, RE_SIN_CREDITOS } = require('../lib/patrones-agy.js');
  * (reescribir, pulir, guionar) y la consolidación con el default (`medium`).
  * FEAT-132 (reducido, 2026-10-07, decisión del usuario): el chat de almas
  * también pasa de Sonnet en `low` a Haiku 5.5 en `medium`; probado con Alya,
- * suena bien y el roleo sale mucho más barato. Los casts siguen en Sonnet.
+ * suena bien y el roleo sale mucho más barato.
  */
 const PERFIL = Object.freeze({
   textos: Object.freeze({ modelo: 'claude-haiku-5-5', esfuerzo: 'low' }),
   consolidar: Object.freeze({ modelo: 'claude-haiku-5-5', esfuerzo: null }),
-  alma: Object.freeze({ modelo: 'claude-haiku-5-5', esfuerzo: 'medium' }),
-  cast: Object.freeze({ modelo: 'sonnet', esfuerzo: 'medium' })
+  alma: Object.freeze({ modelo: 'claude-haiku-5-5', esfuerzo: 'medium' })
 });
 
 /**
  * FEAT-168 — El perfil de DeepSeek: siempre `deepseek-flash` (el único que se
  * ofrece). Textos y almas en `low` (lo que hacen Haiku `low` y el implícito del
  * motor); la consolidación en `high`: extraer memoria pesa más que charlar y
- * cuesta centavos. Sin `cast`: el motor no los corre.
+ * cuesta centavos.
  */
 const PERFIL_DEEPSEEK = Object.freeze({
   textos: Object.freeze({ modelo: 'deepseek-flash', esfuerzo: 'low' }),
@@ -400,19 +398,18 @@ function armarEleccionDeDestino(destino, camino, rol) {
  * `{ no: <nota | null>, … }` si no. `eleccion` es la elección que corre de verdad (con `engine: "agy"`, agy).
  *
  *   - un `null` propio o heredado corta todo, también el valor por defecto (decisión 6);
- *   - `!permitido` (un cast que escribe) y un hilo retomado no caen: `cast-solo-lectura`, `hilo-retomado`;
+ *   - un hilo retomado no cae: `hilo-retomado`;
  *   - un `engine` explícito de API corre fijo: `engine`;
  *   - el destino elegido no rige si el camino no lo acepta (`sin-destino-capaz`), si es el mismo motor
  *     (`mismo-motor`) o si va de claude a claude (`claude-a-claude`);
  *   - alma y consolidación en Go sin respaldo elegido reintentan en agy (decisión 7, `origen: 'defecto'`, `amplio`);
  *   - agy como destino no corre en modo manual (`agy-manual`).
  */
-function eleccionDeRespaldo(config, eleccion, camino, { rol = null, permitido = true, hilo = false, manual = null } = {}) {
+function eleccionDeRespaldo(config, eleccion, camino, { rol = null, hilo = false, manual = null } = {}) {
   const o = resolverRespaldo(config, rol);
   const base = { origen: o.origen, desde: o.desde };
   if (!camino || !DESTINOS_POR_CAMINO[camino]) return { ...base, no: null };
   if (o.valor === null && (o.origen === 'rol' || o.origen === 'hereda')) return { ...base, no: null, corta: true };
-  if (!permitido) return { ...base, no: 'cast-solo-lectura' };
   if (hilo) return { ...base, no: 'hilo-retomado' };
   const motorRol = motorDeEleccion(eleccion);
   if (eleccion && eleccion.seleccion === 'engine' && motorRol !== 'antigravity') return { ...base, no: 'engine' };
@@ -793,7 +790,7 @@ function notaDeVia(r) {
   return `${nombreDeVia(r.cuenta, r.via)} (${describirCausa(desde, r.motivo)}${hasta})`;
 }
 
-// ---------------------------------------------------------------- roles (almas, consolidación, casts)
+// ---------------------------------------------------------------- roles (almas, consolidación)
 
 /**
  * `intentar(eleccion)` → `{ resultado, … }`, con `resultado` el neutral del motor (o `{ ok: false, error, preflight:
@@ -802,14 +799,14 @@ function notaDeVia(r) {
  * lo del intento que quedó, más `eleccion` y `fallback` (`null` o `{ motivo, motor, cuenta, cuotaHasta, desde }`).
  */
 async function conFallbackDeRol({
-  config, eleccion, tipo, intentar, estado = null, permitido = true, ahora = Date.now,
+  config, eleccion, tipo, intentar, estado = null, ahora = Date.now,
   log = (l) => process.stderr.write(`${l}\n`), modelo = null, revisarCuota = null,
   refrescarCuota = null, cooldownRefrescos = null, signal = null, rol = null
 }) {
   const desde = motorDeEleccion(eleccion);
   const enAgy = desde === 'antigravity';
   // A8 — La alternativa no depende de `estado`: `estado` solo es la ventana de cuota de agy.
-  const r = eleccionDeRespaldo(config, eleccion, tipo, { rol, permitido });
+  const r = eleccionDeRespaldo(config, eleccion, tipo, { rol });
   const alternativa = r.eleccion || null;
   // FEAT-179 — El grupo del modelo que agy usaría (el del rol o el por defecto); sin grupo, la global.
   const deCuota = modelo || (config && config.defaultModel) || null;
@@ -871,9 +868,9 @@ async function conFallbackDeRol({
 }
 
 /**
- * Para la consola v1: `{ motor, cuenta, hasta }` si un rol que corre en agy hoy iría directo al respaldo (ventana de
+ * Para Ajustes: `{ motor, cuenta, hasta }` si un rol que corre en agy hoy iría directo al respaldo (ventana de
  * cuota de agy abierta), o `null`. FEAT-206 — Solo se sabe de la ventana de agy: un rol en otro motor no se anuncia
- * (la v1 nunca culpa a agy), y el destino sale de `eleccionDeRespaldo` (con el camino del rol).
+ * (nunca se culpa a agy de otro motor), y el destino sale de `eleccionDeRespaldo` (con el camino del rol).
  */
 function fallbackVigente(config, eleccion, estado, ahora = Date.now(), rol = null) {
   if (!estado) return null;
@@ -894,8 +891,8 @@ function fallbackVigente(config, eleccion, estado, ahora = Date.now(), rol = nul
  *   - `destino`: el elegido (o `'antigravity'` con `origen: 'defecto'`, decisión 7), o `null` sin respaldo, con un
  *     destino que el camino no acepta o con una cuenta que no está en `motores.cuentas`.
  *   - `aplica` y `nota`: si rige con el motor efectivo del rol. `aplica: false` con `mismo-motor`, `claude-a-claude`,
- *     `agy-manual` o `sin-destino-capaz`, y sin respaldo (`nota: null`). `hilo-retomado` y `cast-solo-lectura` son
- *     límites de la llamada (`aplica: true`, `limite: true`).
+ *     `agy-manual` o `sin-destino-capaz`, y sin respaldo (`nota: null`). `hilo-retomado` es un
+ *     límite de la llamada (`aplica: true`, `limite: true`).
  *   - `admite`: lo que el selector ofrece (`destinosPosibles`, con `claude@<cuenta>` por cuenta, sin `principal`).
  */
 function respaldoParaVista(config, rol, eleccion = null) {
@@ -913,7 +910,7 @@ function respaldoParaVista(config, rol, eleccion = null) {
     if (!cuentaOk) return { ...sin, origen: r.origen };
     const destino = r.origen === 'defecto' ? 'antigravity' : o.valor;
     if (r.no === 'agy-manual') return { ...sin, destino, origen: r.origen, nota: 'agy-manual' };
-    const limite = camino === 'lectura' ? 'hilo-retomado' : camino === 'cast' ? 'cast-solo-lectura' : null;
+    const limite = camino === 'lectura' ? 'hilo-retomado' : null;
     return { ...sin, destino, origen: r.origen, aplica: true, nota: limite, limite: Boolean(limite) };
   }
   if (r.no === 'mismo-motor' || r.no === 'claude-a-claude') return { ...sin, destino: cuentaOk ? o.valor : null, nota: r.no };
@@ -929,18 +926,17 @@ function respaldoParaVista(config, rol, eleccion = null) {
  *   lectura     conFallbackLectura        el rol en agy; sin suplente con hilo retomado ni con claude
  *   alma        conFallbackDeRol          y en Go, sin respaldo elegido, reintenta en agy (FEAT-173)
  *   consolidar  conFallbackDeRol          ídem
- *   cast        conFallbackDeRol          solo agentes de lectura
  *
  * `opciones` es lo que recibe cada camino, sin cambios. Cada camino se busca en `module.exports` al llamar, así un
  * test que lo reemplace en el módulo lo sigue reemplazando.
  */
-const CAMINOS = Object.freeze({ textos: 'conFallback', lectura: 'conFallbackLectura', alma: 'conFallbackDeRol', consolidar: 'conFallbackDeRol', cast: 'conFallbackDeRol' });
+const CAMINOS = Object.freeze({ textos: 'conFallback', lectura: 'conFallbackLectura', alma: 'conFallbackDeRol', consolidar: 'conFallbackDeRol' });
 
 function conRespaldo(tipo, opciones = {}) {
   const camino = CAMINOS[tipo];
   if (!camino) throw new Error(`respaldo: tipo desconocido "${tipo}"`);
   const fn = module.exports[camino];
-  return fn(tipo === 'alma' || tipo === 'consolidar' || tipo === 'cast' ? { ...opciones, tipo } : opciones);
+  return fn(tipo === 'alma' || tipo === 'consolidar' ? { ...opciones, tipo } : opciones);
 }
 
 module.exports = {

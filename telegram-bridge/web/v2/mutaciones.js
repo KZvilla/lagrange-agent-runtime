@@ -9,7 +9,7 @@
  * Despachan con el ctx del chat `web:terminal`: el origen queda 'terminal' y el
  * modo charla no se mezcla con el de otro chat.
  *
- * Las demás delegan en el núcleo, igual que su ruta v1, y las de memoria avisan
+ * Las demás delegan en el núcleo, y las de memoria avisan
  * `memoria.cambio` cuando salen bien.
  */
 import { turnoDe } from './productores.js';
@@ -67,7 +67,7 @@ export function purgaV2(r) {
 /** `nucleo.*Claude` → la forma de v2, o el error por lista blanca. */
 const deClaudeV2 = (r, forma, opciones) => (r && r.ok !== false && !(Number.isInteger(r.codigo) && r.codigo >= 400) ? forma(r) : errorClaudeV2(r, opciones));
 
-export function rutasMutacionV2({ nucleo, cola, ctx, chatTerminal, registro, idem, almacen = null, recorte, topeTexto = 16384, redactar = (t) => t, imagenes = null, comfy = null, conGaleria = false, taller = null, mostrar = null, topeMostrarMs = 2000, log = () => {} }) {
+export function rutasMutacionV2({ nucleo, cola, ctx, registro, idem, almacen = null, recorte, topeTexto = 16384, redactar = (t) => t, imagenes = null, comfy = null, conGaleria = false, taller = null, mostrar = null, topeMostrarMs = 2000, log = () => {} }) {
   // FEAT-213 — La galería y el proceso de ComfyUI son de este daemon.
   const galeria = conGaleria && imagenes ? imagenes.galeria : null;
   // FEAT-223 — «Abrir la ubicación». `mostrar(ruta)` lanza el explorador (`imagenes/explorador.js`); `null` fuera de
@@ -119,8 +119,6 @@ export function rutasMutacionV2({ nucleo, cola, ctx, chatTerminal, registro, ide
     const s = await nucleo.sujetos();
     const alma = (s.almas || []).find((a) => a.clave === id);
     if (alma) return { tipo: 'alma', id, clave: `alma:${id}`, voz: alma.voz };
-    const agente = (s.agentes || []).find((a) => a.nombre === id);
-    if (agente) return { tipo: 'agente', id, clave: `agente:${id}` };
     return null;
   }
 
@@ -166,28 +164,18 @@ export function rutasMutacionV2({ nucleo, cola, ctx, chatTerminal, registro, ide
       const s = await resolverSujeto(p[0]);
       if (!s) return error(404, 'No existe ese sujeto.');
       if (!RE_ID_CLIENTE.test(String(cuerpo.idCliente || ''))) return error(400, 'Falta idCliente (un UUID).');
-      let cast = null;
-      if (s.tipo === 'agente') {
-        const c = nucleo.prepararCast({ agente: s.id, workspaceId: cuerpo.workspaceId, pedido: cuerpo.texto }, { chat: chatTerminal });
-        if (c.ok === false) return c;
-        cast = c.cast;
-      } else {
-        const t = typeof cuerpo.texto === 'string' ? cuerpo.texto.trim() : '';
-        if (!t || t.length > topeTexto) return error(400, `El mensaje tiene que tener entre 1 y ${topeTexto} caracteres.`);
-        // FEAT-214 — «Que lo prepare el alma».
-        if (cuerpo.taller !== undefined && typeof cuerpo.taller !== 'boolean') return error(400, 'taller tiene que ser true o false.', 'taller');
-        cast = { texto: t, taller: cuerpo.taller === true };
-      }
+      const t = typeof cuerpo.texto === 'string' ? cuerpo.texto.trim() : '';
+      if (!t || t.length > topeTexto) return error(400, `El mensaje tiene que tener entre 1 y ${topeTexto} caracteres.`);
+      // FEAT-214 — «Que lo prepare el alma».
+      if (cuerpo.taller !== undefined && typeof cuerpo.taller !== 'boolean') return error(400, 'taller tiene que ser true o false.', 'taller');
       // Desde acá hasta el despacho, sin await.
       return idempotente(s.clave, String(cuerpo.idCliente), {
-        despachar: (alEncolar) => (s.tipo === 'alma'
-          ? cola.dispatchCharla(ctx, { clave: s.id, voz: s.voz, texto: cast.texto, alEncolar, ...(cast.taller ? { taller: true } : {}) })
-          : cola.dispatchCast(ctx, { ...cast, alEncolar }))
+        despachar: (alEncolar) => cola.dispatchCharla(ctx, { clave: s.id, voz: s.voz, texto: t, alEncolar, ...(cuerpo.taller === true ? { taller: true } : {}) })
       });
     } },
     { metodo: 'POST', topeCuerpo: TOPE_FOTO_CUERPO, patron: /^\/api\/v2\/sujetos\/([^/]+)\/fotos\/?$/, fn: async ({ p, cuerpo }) => {
       const s = await resolverSujeto(p[0]);
-      if (!s || s.tipo !== 'alma') return error(404, 'No existe esa alma.');
+      if (!s) return error(404, 'No existe esa alma.');
       if (!RE_ID_CLIENTE.test(String(cuerpo.idCliente || ''))) return error(400, 'Falta idCliente (un UUID).');
       // FEAT-213 §2 — Una imagen de la galería, por referencia: el turno usa el archivo original. Si es segura lo decide el turno.
       if (cuerpo.referencia !== undefined) {
@@ -386,9 +374,9 @@ export function rutasMutacionV2({ nucleo, cola, ctx, chatTerminal, registro, ide
     { metodo: 'POST', patron: /^\/api\/v2\/sujetos\/([^/]+)\/hilos\/?$/, fn: ({ p }) => nucleo.hiloNuevo(p[0]) },
     // FEAT-202 S6 (D9) — Guarda con la validación de siempre y responde con la vista v2.
     { metodo: 'POST', patron: /^\/api\/v2\/motores\/rol\/?$/, fn: async ({ cuerpo }) => {
-      const r = await nucleo.guardarMotor(cuerpo, { deV2: true });
+      const r = await nucleo.guardarMotor(cuerpo);
       if (!r || r.ok === false) return r;
-      return motoresV2(typeof nucleo.motoresV2 === 'function' ? await nucleo.motoresV2() : r);
+      return motoresV2(await nucleo.motoresV2());
     } },
     // FEAT-203 S0 — Ajustes (motores y general): validación propia, el núcleo y la respuesta proyectada.
     // FEAT-212 — 256 KB: los perfiles propios llevan reglas largas.
@@ -401,7 +389,9 @@ export function rutasMutacionV2({ nucleo, cola, ctx, chatTerminal, registro, ide
     { metodo: 'POST', patron: /^\/api\/v2\/voz:probar$/, fn: ({ cuerpo }) => probarVozV2(nucleo, cuerpo) },
     { metodo: 'POST', patron: /^\/api\/v2\/carriles:frenar$/, fn: ({ cuerpo }) => {
       const carril = cuerpo.carril;
-      if (!['alma', 'cast', 'todos'].includes(carril)) return error(400, 'carril: alma, cast o todos.');
+      // BE-192
+      if (carril === 'cast') return error(400, 'El carril cast se retiró en 4.0.0, con los agentes persistidos.', 'carril');
+      if (!['alma', 'todos'].includes(carril)) return error(400, 'carril: alma o todos.');
       return nucleo.cancelar(carril === 'todos' ? undefined : carril);
     } },
     { metodo: 'POST', patron: /^\/api\/v2\/claude\/sesiones\/?$/, fn: async ({ cuerpo }) => {

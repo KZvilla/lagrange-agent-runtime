@@ -340,7 +340,7 @@ async function main() {
 
     // La API.
     const llamadas = [];
-    const r2 = rutasMutacionV2({ nucleo: {}, cola: {}, ctx: {}, chatTerminal: 'x', registro: { obtener: (id) => registros.get(id) }, idem: { porId: () => null, extras: () => ({}) }, conGaleria: true, imagenes: { galeria, variar: (t, n) => { llamadas.push(['variar', t, n]); return cola.variar(t, n); }, partir: (...a) => { llamadas.push(a); return cola.partir(...a); } } });
+    const r2 = rutasMutacionV2({ nucleo: {}, cola: {}, ctx: {}, registro: { obtener: (id) => registros.get(id) }, idem: { porId: () => null, extras: () => ({}) }, conGaleria: true, imagenes: { galeria, variar: (t, n) => { llamadas.push(['variar', t, n]); return cola.variar(t, n); }, partir: (...a) => { llamadas.push(a); return cola.partir(...a); } } });
     const ir = async (metodo, url, cuerpo = {}) => { for (const x of r2) { const m = x.metodo === metodo && x.patron.exec(url); if (m) return x.fn({ p: m.slice(1), cuerpo, url: new URL(`http://x${url}`) }); } return null; };
     check('POST …:partir', (await ir('POST', '/api/v2/imagenes/alya/t_eeee4/1:partir', { elegida: false })).ok === true && !e('t_eeee4', 1).elegida);
     check('…con su cuerpo', (await ir('POST', '/api/v2/imagenes/alya/t_eeee4/1:partir', {})).codigo === 400 && (await ir('POST', '/api/v2/imagenes/alya/t_zzzz9/1:partir', { elegida: true })).codigo === 404 && (await ir('POST', '/api/v2/imagenes/..%2f/t_eeee4/1:partir', { elegida: true })).codigo === 400);

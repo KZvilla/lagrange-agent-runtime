@@ -16,7 +16,7 @@ const execFileReal = cp.execFile;
 cp.execFile = function (_bin, _args, _opts, cb) {
   if (/taskkill/i.test(String(_bin))) return execFileReal.apply(this, arguments);
   const responder = typeof _opts === 'function' ? _opts : cb;
-  setImmediate(() => responder(null, 'lagrange-alma\nlector\n', ''));
+  setImmediate(() => responder(null, 'lagrange-alma\n', ''));
   return { on() {} };
 };
 
@@ -25,9 +25,7 @@ const niveles = require('../mcp-server/motores/niveles.js');
 const roles = require('../mcp-server/motores/roles.js');
 const usoAgy = require('../mcp-server/lib/uso-agy.js');
 const charla = require('../mcp-server/almas/charla.js');
-const cast = require('../mcp-server/agents/cast.js');
 const consolidar = require('../mcp-server/almas/consolidar.js');
-const registro = require('../mcp-server/agents/registry.js');
 const semilla = require('../mcp-server/almas/semilla.js');
 
 const valorDe = (argv, flag) => argv[argv.indexOf(flag) + 1];
@@ -44,7 +42,7 @@ async function main() {
       check('los alias van primero', cl.slice(0, 3).join() === 'sonnet,opus,haiku');
       check('y siguen los IDs completos', ['claude-sonnet-5', 'claude-opus-5-5', 'claude-opus-5', 'claude-opus-4-8', 'claude-haiku-4-5'].every(id => cl.indexOf(id) > 2), JSON.stringify(cl));
       check('Fable no se ofrece', !cl.some(m => /fable|best/.test(m)));
-      const todos = roles.validarRoles(Object.fromEntries(cl.map((m, i) => [`cast:r${i}`, { motor: 'claude', modelo: m }])), { estricto: true });
+      const todos = roles.validarRoles(Object.fromEntries(cl.map((m, i) => [`alma:r${i}`, { motor: 'claude', modelo: m }])), { estricto: true });
       check('cada uno pasa la validación estricta', todos.ok, todos.motivo);
       check('Opus 5.5 fijado conserva su esfuerzo implícito medium', niveles.nivelesPara('claude', 'claude-opus-5-5').implicito === 'medium');
       check('Haiku 4.5 fijado sigue sin esfuerzo', !niveles.nivelesPara('claude', 'claude-haiku-4-5').admite);
@@ -70,35 +68,32 @@ async function main() {
       check('otro alias: entrada nueva, sin marca', r5['alma:alya'].alias === 'sonnet' && r5['alma:alya'].cambio_en === null && r5['alma:alya'].anterior === null);
       const r6 = usoAgy.actualizarResolucion(r5, { ...base, modelo: 'sonnet', motor: 'claude@trabajo', modeloReal: 'claude-sonnet-4-6', ahora: t2 });
       check('otra cuenta: entrada nueva, sin marca', r6['alma:alya'].cuenta === 'trabajo' && r6['alma:alya'].cambio_en === null);
+      check('BE-192: un cast, retirado, tampoco', usoAgy.actualizarResolucion({}, { ...base, rol: 'cast:lector', modeloReal: 'x' }) === null);
       check('modeloReal igual al pedido no registra', usoAgy.actualizarResolucion({}, { ...base, modeloReal: 'opus' }) === null);
       check('agy no registra', usoAgy.actualizarResolucion({}, { ...base, motor: 'antigravity', modeloReal: 'gemini' }) === null);
       check('un rol inválido no registra', usoAgy.actualizarResolucion({}, { ...base, rol: 'cualquiera', modeloReal: 'x' }) === null
         && usoAgy.actualizarResolucion({}, { ...base, rol: null, modeloReal: 'x' }) === null);
       const llena = {};
       for (let i = 0; i < usoAgy.TOPE_RESOLUCIONES; i++) {
-        llena[`cast:r${i}`] = { alias: 'opus', cuenta: null, modelo: 'm', visto_en: new Date(Date.UTC(2026, 0, 1, 0, 0, i)).toISOString() };
+        llena[`alma:r${i}`] = { alias: 'opus', cuenta: null, modelo: 'm', visto_en: new Date(Date.UTC(2026, 0, 1, 0, 0, i)).toISOString() };
       }
       const conTope = usoAgy.actualizarResolucion(llena, { ...base, modeloReal: 'claude-opus-5-5', ahora: t2 });
-      check('tope: se descarta la vista hace más tiempo', Object.keys(conTope).length === usoAgy.TOPE_RESOLUCIONES && !conTope['cast:r0'] && conTope['alma:alya']);
+      check('tope: se descarta la vista hace más tiempo', Object.keys(conTope).length === usoAgy.TOPE_RESOLUCIONES && !conTope['alma:r0'] && conTope['alma:alya']);
     });
 
     await group('almacén: registra con el lock y sobrevive al reinicio', () => {
       const ruta = path.join(home, '.claude', 'antigravity-usage.json');
       const almacen = usoAgy.crearAlmacenUso({ ruta, stderr: { write() {} } });
-      almacen.registrarLlamada({ tool: 'cast', motor: 'claude', rol: 'cast:lector', modelo: 'sonnet', modeloReal: 'claude-sonnet-5' });
-      check('queda en resoluciones', almacen.leerResoluciones()['cast:lector'].modelo === 'claude-sonnet-5');
-      almacen.registrarLlamada({ tool: 'cast', motor: 'claude', modelo: 'sonnet', modeloReal: 'claude-sonnet-5' });
+      almacen.registrarLlamada({ tool: 'charla', motor: 'claude', rol: 'alma:alya', modelo: 'sonnet', modeloReal: 'claude-sonnet-5' });
+      check('queda en resoluciones', almacen.leerResoluciones()['alma:alya'].modelo === 'claude-sonnet-5');
+      almacen.registrarLlamada({ tool: 'charla', motor: 'claude', modelo: 'sonnet', modeloReal: 'claude-sonnet-5' });
       check('sin rol, el uso se suma igual y no toca resoluciones', Object.keys(almacen.leerResoluciones()).length === 1 && almacen.leer().session.total_calls === 2);
       almacen.reiniciar();
-      check('reiniciar el uso conserva las resoluciones', almacen.leerResoluciones()['cast:lector'] && almacen.leer().session.total_calls === 0);
+      check('reiniciar el uso conserva las resoluciones', almacen.leerResoluciones()['alma:alya'] && almacen.leer().session.total_calls === 0);
     });
 
     await group('superficies: pasan el rol del sujeto', async () => {
       semilla.sembrar('alya', { name: 'Alya', description: 'Estudiante', personality: 'Tsundere', language: 'es' }, { env });
-      const dirSkill = path.join(home, '.gemini', 'config', 'skills', 'revisor');
-      fs.mkdirSync(dirSkill, { recursive: true });
-      fs.writeFileSync(path.join(dirSkill, 'SKILL.md'), '---\nname: revisor\ndescription: skill de prueba\nrisk: low\n---\n\nRevisá.\n', 'utf8');
-      registro.instalarAgente('lector', { skill: 'revisor' }, home);
 
       const ctx = (tabla) => ({ config: { motores: { roles: tabla } }, bin: 'claude-doble', env: {}, leerSondas: async () => ({ ok: true }) });
       const nuncaAgy = async () => { throw new Error('agy no debería correr'); };
@@ -114,16 +109,13 @@ async function main() {
       await charla.charlar({ clave: 'alya', texto: 'hola', agyBin: 'agy', ejecutar: nuncaAgy, ejecutarClaude: cl, homeDir: home, env,
         contextoMotor: ctx({ alma: { motor: 'claude', modelo: 'sonnet' } }), registrarUso: u => usos.push(u) });
       check('charla: rol alma:<clave> (aunque la entrada se herede de alma)', usos[0] && usos[0].rol === 'alma:alya' && usos[0].modelo === 'sonnet' && usos[0].modeloReal === 'claude-sonnet-5', JSON.stringify(usos[0]));
-      await cast.castear({ agent: 'lector', prompt: 'mirá', cwd: home, agyBin: 'agy', ejecutar: nuncaAgy, ejecutarClaude: cl, homeDir: home,
-        contextoMotor: ctx({ cast: { motor: 'claude', modelo: 'sonnet' } }), registrarUso: u => usos.push(u), opciones: { memory: false } });
-      check('cast: rol cast:<nombre>', usos[1] && usos[1].rol === 'cast:lector', JSON.stringify(usos[1]));
       const turnos = [];
       for (let i = 0; i < 3; i++) consolidar.agregarTurno(turnos, { rol: 'usuario', texto: `turno ${i}` });
       consolidar.agregarTurno(turnos, { rol: 'alma', texto: 'respuesta' });
       const archivo = consolidar.volcar({ clave: 'alya', streamId: 'prueba-086', turnos }, env);
       await consolidar.consolidarTodos({ archivo, env, agyBin: 'agy', homeDir: home, ejecutar: nuncaAgy, ejecutarClaude: cl,
         registrarUso: u => usos.push(u), contextoMotor: ctx({ consolidar: { motor: 'claude', modelo: 'sonnet' } }) });
-      check('consolidación: rol consolidar:<clave>', usos[2] && usos[2].rol === 'consolidar:alya', JSON.stringify(usos[2]));
+      check('consolidación: rol consolidar:<clave>', usos[1] && usos[1].rol === 'consolidar:alya', JSON.stringify(usos[1]));
     });
   } finally {
     try { fs.rmSync(raiz, { recursive: true, force: true, maxRetries: 20, retryDelay: 50 }); } catch {}

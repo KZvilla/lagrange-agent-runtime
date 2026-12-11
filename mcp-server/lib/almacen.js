@@ -1,5 +1,6 @@
 /**
- * Lectura y escritura de los JSON de los agentes persistidos.
+ * Lectura y escritura de los JSON de estado (hilos de las almas, tareas, sondas, configuración). Nació con los agentes
+ * persistidos, retirados en 4.0.0 (BE-192); la historia de abajo es de entonces y la regla sigue.
  *
  * POR QUE ESTE MODULO EXISTE
  * --------------------------

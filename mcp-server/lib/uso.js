@@ -186,13 +186,13 @@ function reemplazar(temporal, ruta, contenido, { esperaMs } = {}) {
 }
 
 // FEAT-086 — A qué modelo resolvió el alias de cada rol de claude.
-const RE_ROL_RESOLUCION = /^(alma|consolidar):[a-z0-9][a-z0-9-]{0,63}$|^cast:[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/;
+const RE_ROL_RESOLUCION = /^(alma|consolidar):[a-z0-9][a-z0-9-]{0,63}$/;
 const RE_MOTOR_CLAUDE = /^claude(@([a-z0-9][a-z0-9-]{0,31}))?$/;
 const TOPE_RESOLUCIONES = 200;
 
 /**
  * FEAT-086 — La tabla de resoluciones con este turno sumado (pura). `rol` el del
- * sujeto (`alma:<clave>`, `cast:<nombre>`, `consolidar:<clave>`); `modelo` el
+ * sujeto (`alma:<clave>`, `consolidar:<clave>`); `modelo` el
  * pedido (un alias o un ID); `modeloReal` el que informó Claude.
  *
  *   - Solo claude (`claude` o `claude@<cuenta>`): agy no informa qué modelo corrió.
@@ -285,7 +285,7 @@ function crearAlmacenUso({ ruta = rutaUso(), ahora = () => new Date(), stderr = 
         // Claves abiertas: cualquier tool nueva se suma sola.
         calls_by_tool: {
           run: 0, plan: 0, review: 0, audit: 0, research: 0, summary: 0, narrate: 0, say: 0,
-          charla: 0, cast: 0, consolidar: 0
+          charla: 0, consolidar: 0
         },
         input_tokens: 0, output_tokens: 0, thinking_tokens: 0, cache_read_tokens: 0,
         total_tokens: 0, total_duration_seconds: 0,
@@ -485,7 +485,7 @@ function crearAlmacenUso({ ruta = rutaUso(), ahora = () => new Date(), stderr = 
   /**
    * La firma de siempre (las llamadas de las tools `agy_*` y los lotes): agy.
    * BE-079 — Todas pasan el `duration_seconds` de agy, que también es
-   * acumulado del hilo; las de `registrarLlamada` (cast, charla, consolidar)
+   * acumulado del hilo; las de `registrarLlamada` (charla, consolidar)
    * miden con reloj de pared.
    */
   function registrar(tool, model, effort, conversationId, durationSeconds, usage, isError = false, errorMsg = '') {

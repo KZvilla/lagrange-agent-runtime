@@ -15,7 +15,7 @@ const rutas = require('../mcp-server/almas/rutas.js');
 const archivos = require('../mcp-server/almas/archivos.js');
 const recuerdos = require('../mcp-server/almas/recuerdos.js');
 const semilla = require('../mcp-server/almas/semilla.js');
-const registry = require('../mcp-server/agents/registry.js');
+const registry = require('../mcp-server/motores/antigravity/agentes.js');
 const hilos = require('../mcp-server/almas/hilos.js');
 
 const base = fs.mkdtempSync(path.join(os.tmpdir(), 'identidad-export-'));

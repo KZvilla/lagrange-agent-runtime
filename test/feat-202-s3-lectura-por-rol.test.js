@@ -96,8 +96,6 @@ async function main() {
     check('una elección sin seleccion: rechazo de contrato', parcial.codigo === 'contrato');
     const otroPerfil = await motores.despacharLectura({ eleccion: el, pedido: { ...base, perfil: 'edicion' }, contexto });
     check('otro perfil: rechazo de contrato', otroPerfil.codigo === 'contrato');
-    const cast = await motores.despacharLectura({ eleccion: el, pedido: { ...base, rol: 'cast' }, contexto });
-    check('capacidad: un cast en Go se rechaza', cast.codigo === 'capacidad' && /casts/.test(cast.motivo));
     const noServido = await motores.despacharLectura({ eleccion: el, pedido: base, contexto: { ...contexto, modelosServidos: async () => ({ ok: true, ids: [] }) } });
     check('preflight: Go ya no sirve el modelo', noServido.codigo === 'disponible');
     const iso = await motores.despacharLectura({ eleccion: el, pedido: { ...base, isolation: 'container' }, contexto });

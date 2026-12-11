@@ -16,7 +16,6 @@ const { check, group, report } = require('./lib/assert');
 const niveles = require('../mcp-server/motores/niveles.js');
 const compat = require('../mcp-server/lib/cli-compat.js');
 const roles = require('../mcp-server/motores/roles.js');
-const agy = require('../mcp-server/motores/antigravity.js');
 const agente = require('../mcp-server/almas/agente.js');
 
 const H = 'gemini-4-hydrogen';
@@ -49,8 +48,6 @@ async function main() {
     check('xhigh a pedido explícito se respeta', compat.esfuerzoParaCli({ modelo: H, pedido: 'xhigh' }) === 'xhigh');
     check('sufijado: sin flag', compat.esfuerzoParaCli({ modelo: `${H}-xhigh`, porDefecto: 'medium' }) === null);
 
-    const armado = agy.armar({ prompt: 'x', perfil: 'edicion', cast: 'c', modelo: H });
-    check('motor antigravity (cast) manda --effort medium', armado[armado.indexOf('--effort') + 1] === 'medium', armado);
     const alma = agente.argsBase({ modelo: H });
     check('alma manda --effort low', alma[alma.indexOf('--effort') + 1] === 'low', alma);
   });
@@ -91,19 +88,19 @@ async function main() {
   });
 
   await group('xhigh nunca como default: roles de agy', () => {
-    const entrada = { cast: { motor: 'antigravity', modelo: H, esfuerzo: 'xhigh' } };
+    const entrada = { consolidar: { motor: 'antigravity', modelo: H, esfuerzo: 'xhigh' } };
     const estricto = roles.validarRoles(entrada, { estricto: true });
     check('al escribir se rechaza', estricto.ok === false && /a pedido explícito/.test(estricto.motivo), estricto);
     const carga = roles.validarRoles(entrada);
-    check('al cargar se baja a medium con aviso', carga.ok && carga.roles.cast.esfuerzo === 'medium' && carga.avisos.length === 1, carga);
-    const alto = roles.validarRoles({ cast: { motor: 'antigravity', modelo: H, esfuerzo: 'high' } }, { estricto: true });
-    check('high en un rol de agy sigue valiendo', alto.ok && alto.roles.cast.esfuerzo === 'high');
-    const sinModelo = { cast: { motor: 'antigravity', esfuerzo: 'xhigh' } };
+    check('al cargar se baja a medium con aviso', carga.ok && carga.roles.consolidar.esfuerzo === 'medium' && carga.avisos.length === 1, carga);
+    const alto = roles.validarRoles({ consolidar: { motor: 'antigravity', modelo: H, esfuerzo: 'high' } }, { estricto: true });
+    check('high en un rol de agy sigue valiendo', alto.ok && alto.roles.consolidar.esfuerzo === 'high');
+    const sinModelo = { consolidar: { motor: 'antigravity', esfuerzo: 'xhigh' } };
     const sinModeloEstricto = roles.validarRoles(sinModelo, { estricto: true });
     check('sin modelo ("el de agy") también se rechaza al escribir', sinModeloEstricto.ok === false, sinModeloEstricto);
     const sinModeloCarga = roles.validarRoles(sinModelo);
-    check('sin modelo, al cargar queda sin esfuerzo (decide agy) con aviso', sinModeloCarga.ok && sinModeloCarga.roles.cast.esfuerzo === null && sinModeloCarga.avisos.length === 1, sinModeloCarga);
-    const maxAgy = roles.validarRoles({ cast: { motor: 'antigravity', esfuerzo: 'max' } }, { estricto: true });
+    check('sin modelo, al cargar queda sin esfuerzo (decide agy) con aviso', sinModeloCarga.ok && sinModeloCarga.roles.consolidar.esfuerzo === null && sinModeloCarga.avisos.length === 1, sinModeloCarga);
+    const maxAgy = roles.validarRoles({ consolidar: { motor: 'antigravity', esfuerzo: 'max' } }, { estricto: true });
     check('max en un rol de agy sin modelo se rechaza', maxAgy.ok === false);
     const go = roles.validarRoles({ alma: { motor: 'opencode-go', modelo: niveles.MODELO_OPENCODE_GO, esfuerzo: 'max' } }, { estricto: true });
     check('max de opencode-go no se toca (la guardia es solo de agy)', go.ok && go.roles.alma.esfuerzo === 'max', go);

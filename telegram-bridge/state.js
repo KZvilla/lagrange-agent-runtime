@@ -431,12 +431,6 @@ export function clearConversationId(ref) {
   });
 }
 
-// FEAT-025 — El último workspace sobre el que el chat casteó. Es solo una
-// preferencia de orden del teclado de /cast: nunca decide qué se castea, así
-// que /reset (que reinicia la conversación) no lo borra. Se guarda el `id` de
-// getKnownWorkspaces, que es un hash de la ruta y no cambia entre reinicios.
-const FORMA_ID_WORKSPACE = /^[0-9a-f]{8}$/;
-
 /**
  * FEAT-043 — Registra un mensaje del alma para reconocerlo después: al
  * responderlo (fase 2) o al reaccionarle (fase 4). Lo escribe el bot y, más
@@ -609,26 +603,6 @@ export function limpiarModoCharla(ref) {
     delete state.chats[idStr].modoCharla;
     state.chats[idStr].updatedAt = new Date().toISOString();
   });
-}
-
-/** El id guardado, o `null` si no hay, el chat no existe o no tiene la forma de un id. */
-export function getUltimoWorkspaceCast(ref) {
-  const guardado = loadState().chats?.[claveDeChat(ref)]?.ultimoWorkspaceCast;
-  return typeof guardado === 'string' && FORMA_ID_WORKSPACE.test(guardado) ? guardado : null;
-}
-
-/** Recuerda el workspace de un cast. Un id con otra forma no se escribe. */
-export function setUltimoWorkspaceCast(ref, wsId) {
-  const idStr = claveDeChat(ref);
-  if (typeof wsId !== 'string' || !FORMA_ID_WORKSPACE.test(wsId)) return false;
-  mutateState((state) => {
-    state.chats[idStr] = {
-      ...(state.chats[idStr] || {}),
-      ultimoWorkspaceCast: wsId,
-      updatedAt: new Date().toISOString()
-    };
-  });
-  return true;
 }
 
 // ==============================================================================

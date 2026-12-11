@@ -3,7 +3,7 @@
  *
  *   - cada motor exporta `capacidades`, y `perfiles` es la misma referencia;
  *   - los roles nuevos (`audit`, `run`, `texto`…) se validan por capacidad, en config global y de proyecto;
- *   - lo de siempre no cambia: deepseek y opencode-go corren almas y consolidación, no casts;
+ *   - lo de siempre no cambia: deepseek y opencode-go corren almas y consolidación;
  *   - `elegir` dice de dónde salió la elección;
  *   - las constantes que forzaban a cargar módulos grandes viven en hojas, y no hay ciclos de `require`.
  */
@@ -72,8 +72,11 @@ async function main() {
 
   await group('roles por intención: forma', async () => {
     for (const rol of Object.keys(cap.ROLES_INTENCION)) check(`${rol} es un rol válido`, roles.rolValido(rol) && roles.ROLES_BASE.includes(rol));
-    check('los de siempre siguen', ['alma', 'consolidar', 'cast', 'alma:alya', 'consolidar:alya', 'cast:lagrange-plan'].every(roles.rolValido));
+    check('los de siempre siguen', ['alma', 'consolidar', 'alma:alya', 'consolidar:alya'].every(roles.rolValido));
     check('uno inventado, no', !roles.rolValido('auditar') && !roles.rolValido('audit:x'));
+    // BE-192 — Los agentes se retiraron en 4.0.0, y con ellos su rol.
+    check('cast ya no es un rol', !roles.rolValido('cast') && !roles.rolValido('cast:lagrange-plan') && roles.esRolRetirado('cast') && roles.esRolRetirado('cast:x') && !roles.esRolRetirado('castor'));
+    check('y ningún motor lo corre', Object.values(cap.CAPACIDADES).every((c) => c.casts === false));
   });
 
   await group('roles por intención: qué motor puede', async () => {
@@ -84,8 +87,7 @@ async function main() {
     const audit = v({ audit: GO });
     // S2 — La lectura de opencode-go va por modelo: deepseek-v4.1-flash la tiene verificada (FEAT-176).
     check('audit en opencode-go con deepseek-v4.1-flash: lectura verificada, vale (S2)', audit.ok, audit.motivo);
-    // FEAT-206 — claude corre la lectura solo dentro de un cast: un rol de lectura en claude se rechaza.
-    check('audit en claude: se rechaza (la lectura de claude necesita un cast)', !v({ audit: { motor: 'claude', modelo: 'sonnet' } }, { estricto: true }).ok);
+    check('audit en claude: se rechaza (no tiene el perfil lectura)', !v({ audit: { motor: 'claude', modelo: 'sonnet' } }, { estricto: true }).ok);
     const agy = v({ audit: { motor: 'antigravity' } });
     check('audit en antigravity: lectura solo declarada, se rechaza y dice que sin entrada ya corre ahí', !agy.ok && /solo declarado/.test(agy.motivo) && /sin entrada en motores.roles/.test(agy.motivo), agy.motivo);
     const run = v({ run: { motor: 'claude', modelo: 'sonnet' } });
@@ -96,14 +98,12 @@ async function main() {
     const voz = v({ voz: { motor: 'claude', modelo: 'haiku' } });
     check('voz en claude: sin stream', !voz.ok && /no tiene stream/.test(voz.motivo), voz.motivo);
     const research = v({ research: { motor: 'claude', modelo: 'sonnet' } });
-    check('research en claude: sin red', !research.ok && /no tiene red/.test(research.motivo), research.motivo);
+    check('research en claude: sin el perfil lectura', !research.ok && /no tiene el perfil lectura/.test(research.motivo), research.motivo);
   });
 
   await group('lo de siempre no cambia', async () => {
     const v = (tabla) => roles.validarRoles(tabla, { estricto: true });
     check('almas y consolidación en Go y en DeepSeek', v({ alma: GO, 'alma:alya': GO, consolidar: GO, 'consolidar:alya': DS }).ok);
-    check('cast en Go o DeepSeek: no', !v({ cast: GO }).ok && !v({ 'cast:x': DS }).ok);
-    check('cast en antigravity y en claude: sí (los caminos de hoy aceptan declarado)', v({ cast: { motor: 'antigravity' }, 'cast:x': { motor: 'claude', modelo: 'sonnet' } }).ok);
     check('alma en antigravity', v({ alma: { motor: 'antigravity' } }).ok);
   });
 
@@ -112,7 +112,7 @@ async function main() {
     check('aplicarRol guarda texto', r.ok && r.roles.texto && r.roles.texto.motor === 'opencode-go', JSON.stringify(r));
     const r2 = aplicarRol(r.datos, 'texto', null);
     check('y lo quita', r2.ok && !r2.roles.texto);
-    check('aplicarRol rechaza un cast en Go (S2: sin casts)', !aplicarRol({}, 'cast', GO).ok);
+    check('aplicarRol rechaza cast: se retiró', !aplicarRol({}, 'cast', GO).ok);
 
     const home = fs.mkdtempSync(path.join(os.tmpdir(), 'feat202-home-'));
     const proyecto = fs.mkdtempSync(path.join(os.tmpdir(), 'feat202-proy-'));

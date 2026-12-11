@@ -72,8 +72,8 @@ async function main() {
     try { deepseek.armar({ perfil: 'sin-tools', prompt: 'x', modelo: 'deepseek-v4-pro', clave: 'alya' }, { env }); } catch { lanzo = true; }
     check('otro modelo: no se arma', lanzo);
     lanzo = false;
-    try { deepseek.armar({ perfil: 'lectura', cast: 'x', prompt: 'x', modelo: 'deepseek-flash' }, { env }); } catch { lanzo = true; }
-    check('lectura/cast: no se arma', lanzo);
+    try { deepseek.armar({ perfil: 'lectura', prompt: 'x', modelo: 'deepseek-flash' }, { env }); } catch { lanzo = true; }
+    check('con tools: no se arma', lanzo);
   });
 
   await group('interpretar', async () => {
@@ -192,7 +192,6 @@ async function main() {
   await group('config: solo almas, solo flash, solo global', async () => {
     check('alma en deepseek vale', roles.validarRoles({ 'alma:alya': { motor: 'deepseek', modelo: 'deepseek-flash' } }, { estricto: true }).ok);
     check('consolidar en deepseek vale', roles.validarRoles({ consolidar: { motor: 'deepseek', modelo: 'deepseek-flash' } }, { estricto: true }).ok);
-    check('cast en deepseek: rechazado', !roles.validarRoles({ cast: { motor: 'deepseek', modelo: 'deepseek-flash' } }, { estricto: true }).ok);
     check('otro modelo: rechazado', !roles.validarRoles({ alma: { motor: 'deepseek', modelo: 'deepseek-v4-pro' } }, { estricto: true }).ok);
     check('con cuenta: rechazado', !roles.validarRoles({ alma: { motor: 'deepseek', modelo: 'deepseek-flash', cuenta: 'trabajo' } }, { estricto: true }).ok);
     const sinModelo = roles.validarRoles({ alma: { motor: 'deepseek' } }, { estricto: true });
@@ -206,7 +205,7 @@ async function main() {
     fs.mkdirSync(path.join(home, '.claude'), { recursive: true });
     fs.mkdirSync(path.join(proyecto, '.claude'), { recursive: true });
     fs.writeFileSync(path.join(home, '.claude', 'antigravity.json'), JSON.stringify({ motores: { roles: { 'alma:alya': { motor: 'deepseek', modelo: 'deepseek-flash' } } } }));
-    fs.writeFileSync(path.join(proyecto, '.claude', 'antigravity.json'), JSON.stringify({ motores: { roles: { 'alma:nyo': { motor: 'deepseek', modelo: 'deepseek-flash' }, cast: { motor: 'claude', modelo: 'sonnet' } } } }));
+    fs.writeFileSync(path.join(proyecto, '.claude', 'antigravity.json'), JSON.stringify({ motores: { roles: { 'alma:nyo': { motor: 'deepseek', modelo: 'deepseek-flash' }, consolidar: { motor: 'claude', modelo: 'sonnet' } } } }));
     const viejo = { HOME: process.env.HOME, USERPROFILE: process.env.USERPROFILE };
     process.env.HOME = home; process.env.USERPROFILE = home;
     try {
@@ -217,7 +216,7 @@ async function main() {
       const conProyecto = loadConfig(proyecto);
       check('del proyecto se descarta el rol deepseek, con aviso', !conProyecto.motores.roles['alma:nyo']
         && conProyecto.avisos.some((a) => /alma:nyo/.test(a) && /global/.test(a)));
-      check('el resto de la tabla del proyecto sigue', conProyecto.motores.roles.cast && conProyecto.motores.roles.cast.motor === 'claude');
+      check('el resto de la tabla del proyecto sigue', conProyecto.motores.roles.consolidar && conProyecto.motores.roles.consolidar.motor === 'claude');
     } finally {
       for (const [k, v] of Object.entries(viejo)) { if (v === undefined) delete process.env[k]; else process.env[k] = v; }
     }

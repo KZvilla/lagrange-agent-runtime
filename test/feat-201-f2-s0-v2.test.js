@@ -81,7 +81,7 @@ async function main() {
   const redactarV2 = (t) => t.split(SECRETO_RESUELTO).join('[REDACTED]');
   const rutas = [
     ...lect.rutasLecturaV2({ nucleo, estadoDeCarriles: () => [], recorte: tareasMod.RECORTE, arranque: 'arr', redactar: redactarV2 }),
-    ...mut.rutasMutacionV2({ nucleo, cola: {}, ctx: {}, chatTerminal: 'web:terminal', registro: { obtener: () => null }, idem: {}, recorte: tareasMod.RECORTE, redactar: redactarV2 })
+    ...mut.rutasMutacionV2({ nucleo, cola: {}, ctx: {}, registro: { obtener: () => null }, idem: {}, recorte: tareasMod.RECORTE, redactar: redactarV2 })
   ];
   const llamar = async (metodo, ruta, cuerpo = {}) => {
     const url = new URL(`http://x${ruta}`);

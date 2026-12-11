@@ -9,7 +9,7 @@
  * modelo, que es el vector de inyección persistente del RFC §6. Degradar al
  * agente por defecto pondría `write_to_file` del otro lado de ese texto.
  *
- * `ejecutar` se inyecta, como en `agents/cast.js`: el bot pasa `runAgyArgs` y
+ * `ejecutar` se inyecta: el bot pasa `runAgyArgs` y
  * los tests un doble, así que este módulo se prueba sin lanzar agy. El argv lo
  * arma el motor (FEAT-071) a partir del perfil `sin-tools`.
  */
@@ -436,7 +436,7 @@ async function ejecutarAfuera(clave, pedido, { env, hilo, textoUsuario, externoD
 }
 
 /**
- * Un pedido que este turno no ofrecía (la web apagada, una reacción, algo programado) y que es TODA la respuesta: sin
+ * Un pedido que este turno no ofrecía (la web apagada, una reacción) y que es TODA la respuesta: sin
  * esto el turno quedaba vacío. No se ejecuta; el alma recibe por qué y contesta en la pasada 2, como con un pedido que
  * no pasa las validaciones. Con prosa alrededor, el pedido se ignora como siempre y vale la prosa.
  */
@@ -1008,7 +1008,7 @@ async function charlar({
       hiloAnterior = hilos.hiloGuardado(clave, { env, motor: claveHilo });
       if (hiloAnterior) causaAnterior = 'ventana';
     }
-    // FEAT-228 — Nace un hilo de usuario: qué hilo se fue y la nota que entra. Lo programado y lo fresco no cierran nada ni
+    // FEAT-228 — Nace un hilo de usuario: qué hilo se fue y la nota que entra. Lo aislado y lo fresco no cierran nada ni
     // reciben nota. FEAT-237 D6a — El cierre ya no corre acá: si el hilo viejo califica, `alNacer` devuelve el pendiente,
     // que se guarda con el turno (`registrarTurno`) y corre después, al frente del carril del alma.
     if (!turno && !hilo && !opciones.fresco && !opciones.aislado && alNacer === null) {
@@ -1193,9 +1193,8 @@ async function charlar({
     // FEAT-060 — Un turno AISLADO no deja rastro en el hilo activo del alma.
     // `fresco` no alcanza para decidirlo: `/charla nuevo` también es fresco y ahí
     // el hilo nuevo SÍ tiene que pasar a ser el del usuario. Lo aislado es otra
-    // cosa: un trabajo que corre solo, de madrugada, que no puede quedarse con la
-    // conversación. Sin esto, el siguiente `/charla` del usuario retomaba el hilo
-    // del trabajo programado.
+    // cosa: un turno suelto, que no puede quedarse con la conversación. Sin esto, el
+    // siguiente `/charla` del usuario retomaba ese hilo.
     // FEAT-237 D6a — El cierre pendiente se guarda con el turno que hizo nacer el hilo, solo si es de este motor: si el
     // turno terminó en el respaldo, el hilo viejo queda como estaba y se cierra cuando su motor vuelva.
     const pendiente = !turno && !hilo && alNacer && alNacer.cierrePendiente && alNacer.cierrePendiente.claveHilo === claveHilo ? alNacer.cierrePendiente : null;

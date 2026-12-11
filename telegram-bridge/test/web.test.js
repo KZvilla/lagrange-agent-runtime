@@ -128,7 +128,7 @@ const emoji = (valor) => ({ type: 'emoji', emoji: valor });
 }
 console.log('✔ Test 87 [FEAT-052]: la salida de la terminal imita a bot.api y su ctx es acotado');
 
-// Test 88 [FEAT-052]: una charla o un cast despachados desde la terminal salen por
+// Test 88 [FEAT-052]: una charla despachada desde la terminal sale por
 // su canal y NUNCA por la API de Telegram. Los de Telegram siguen como antes.
 {
   const botMod = await import('../bot.js');
@@ -155,12 +155,12 @@ console.log('✔ Test 87 [FEAT-052]: la salida de la terminal imita a bot.api y 
     },
     async editMessageText(chatId, ref, texto) { eventos.push({ tipo: 'progreso', chatId, ref, texto }); return true; }
   };
+  let falla = false;
   botMod.conectarCanalWeb(canal);
   botMod.usarEjecutoresDePrueba({
-    charlar: async ({ clave }) => ({ ok: true, clave, respuesta: 'Hola desde la web.', aplicadas: [{ tipo: 'agregar' }], rechazadas: [] }),
-    castear: async () => ({ ok: false, error: 'agente roto' })
+    charlar: async ({ clave }) => (falla ? { ok: false, error: 'motor roto', motivo: 'motor roto' }
+      : { ok: true, clave, respuesta: 'Hola desde la web.', aplicadas: [{ tipo: 'agregar' }], rechazadas: [] })
   });
-  const cast = { agent: 'lector', prompt: 'revisá', cwd: os.tmpdir(), workspaceName: 'tmp' };
 
   try {
     const ctxWeb = crearCtxWeb(canal);
@@ -175,20 +175,22 @@ console.log('✔ Test 87 [FEAT-052]: la salida de la terminal imita a bot.api y 
     const respuesta = eventos.find((e) => e.texto?.includes('Hola desde la web'));
     assert.strictEqual(state.getReaccionable(respuesta.seq, CHAT_WEB_TERMINAL), null, 'la terminal no registra reaccionables');
 
-    // 2. Cast que falla: el error sale por notifyChat, también al canal.
-    await botMod.dispatchCast(ctxWeb, cast);
-    await esperar(() => eventos.some((e) => e.texto?.includes('agente roto')), 'llega el error del cast');
-    await esperar(() => !botMod.carrilOcupado('cast'), 'el carril cast se libera');
+    // 2. Charla que falla: el error también va al canal.
+    falla = true;
+    await botMod.dispatchCharla(ctxWeb, { clave: 'alya', voz: 'Alya', texto: 'otra' });
+    await esperar(() => eventos.some((e) => e.texto?.includes('motor roto')), 'llega el error de la charla');
+    await esperar(() => !botMod.carrilOcupado('alma'), 'el carril alma se libera');
     assert.strictEqual(llamadas.length, 0, 'nada de lo web tocó la API de Telegram');
 
     // 3. Canal desconectado: lo que no pasa por ctx se descarta, no se desvía a Telegram.
     botMod.conectarCanalWeb(null);
-    await botMod.dispatchCast(ctxWeb, cast);
-    await esperar(() => !botMod.carrilOcupado('cast') && queue.getQueueLength('cast') === 0, 'el cast termina');
+    await botMod.dispatchCharla(ctxWeb, { clave: 'alya', voz: 'Alya', texto: 'tercera' });
+    await esperar(() => !botMod.carrilOcupado('alma') && queue.getQueueLength('alma') === 0, 'la charla termina');
     assert.strictEqual(llamadas.length, 0, 'sin canal web, tampoco se usa la API de Telegram');
 
     // 4. Un chat de Telegram sigue saliendo por su API aunque la web esté conectada.
     botMod.conectarCanalWeb(canal);
+    falla = false;
     const antes = eventos.length;
     const ctxTg = {
       chat: { id: Number(USUARIO_OK), type: 'private' },
@@ -205,19 +207,11 @@ console.log('✔ Test 87 [FEAT-052]: la salida de la terminal imita a bot.api y 
 console.log('✔ Test 88 [FEAT-052]: la cola enruta la salida por chat, sin fugas a Telegram');
 
 // Test 89 [FEAT-052]: las piezas que Telegram y la API v2 comparten. Cancelar por
-// carril, la vista de la cola (con la voz de una charla encolada, que /queue
-// mostraba como `undefined`), agentes castables y workspace por id.
+// carril y la vista de la cola (con la voz de una charla encolada, que /queue
+// mostraba como `undefined`).
 {
   const botMod = await import('../bot.js');
   botMod.resetRuntimeState();
-  const home = fs.mkdtempSync(path.join(os.tmpdir(), 'agy-web-home-'));
-  fs.mkdirSync(path.join(home, '.claude'), { recursive: true });
-  fs.writeFileSync(path.join(home, '.claude', 'antigravity-agents.json'), JSON.stringify({
-    agents: {
-      lector: { skill: 's', read_only: true, description: 'Lee y opina' },
-      escritor: { skill: 's', read_only: false }
-    }
-  }));
   const esperar = async (cond, motivo) => {
     const limite = Date.now() + 3000;
     while (!cond()) {
@@ -235,8 +229,6 @@ console.log('✔ Test 88 [FEAT-052]: la cola enruta la salida por chat, sin fuga
   const ctx = { chat: { id: 'web:terminal', type: 'private' }, reply: async () => ({ message_id: 1 }) };
 
   try {
-    assert.deepStrictEqual(botMod.agentesCasteables(home), [{ nombre: 'lector', descripcion: 'Lee y opina' }], 'solo los read-only');
-    assert.strictEqual(botMod.resolverWorkspaceDeCast('web:terminal', 'no-existe'), null, 'un id desconocido no resuelve');
 
     await botMod.dispatchCharla(ctx, { clave: 'alya', voz: 'Alya', texto: 'primero' });
     await esperar(() => botMod.carrilOcupado('alma'), 'la charla arranca');
@@ -248,23 +240,22 @@ console.log('✔ Test 88 [FEAT-052]: la cola enruta la salida por chat, sin fuga
     assert.strictEqual(alma.pendientes[0].voz, 'Alya', 'la charla encolada conserva su voz');
     assert(!('ctx' in alma.enCurso) && !('prompt' in alma.enCurso), 'sin handles vivos ni prompt completo');
 
-    assert.deepStrictEqual(botMod.cancelarCarriles(['cast']), { abortados: [], descartadas: 0 }, 'otro carril no toca la charla');
+    assert.deepStrictEqual(botMod.cancelarCarriles(['principal']), { abortados: [], descartadas: 0 }, 'otro carril no toca la charla');
     assert.deepStrictEqual(botMod.cancelarCarriles(['alma', 'inventado'], 'web:terminal'), { abortados: ['alma'], descartadas: 1 });
     assert.strictEqual(cancelados, 1);
     assert.strictEqual(state.getModoCharla('web:terminal'), null, 'cancelar la charla apaga el modo de quien canceló');
     await esperar(() => !botMod.carrilOcupado('alma'), 'el carril se libera');
   } finally {
     botMod.resetRuntimeState();
-    fs.rmSync(home, { recursive: true, force: true });
   }
 }
-console.log('✔ Test 89 [FEAT-052]: cancelar, cola, agentes y workspace compartidos');
+console.log('✔ Test 89 [FEAT-052]: cancelar y cola compartidos');
 
 // Test 92 [BE-192]: lo retirado contesta una línea, y no sale en /help.
 {
   const { bot, llamadas } = botDePrueba();
   let n = 9200;
-  for (const comando of ['/web', '/nodo']) {
+  for (const comando of ['/web', '/nodo', '/cast lector revisá esto', '/cast', '/cron', '/cron nueva cada 2h | alya | x', '/cancel cast']) {
     const antes = llamadas.length;
     await bot.handleUpdate(comandoDe(comando, n++));
     assert.strictEqual(textosEnviados(llamadas.slice(antes)), 'Se retiró en la versión 4.0.0.', comando);
@@ -272,7 +263,7 @@ console.log('✔ Test 89 [FEAT-052]: cancelar, cola, agentes y workspace compart
   const antes = llamadas.length;
   await bot.handleUpdate(comandoDe('/help', n++));
   const ayuda = textosEnviados(llamadas.slice(antes));
-  assert(ayuda.includes('/charla') && !/\/web|\/nodo|consola web/i.test(ayuda), '/help no los ofrece');
+  assert(ayuda.includes('/charla') && !/\/web|\/nodo|\/cast|\/cron|consola web/i.test(ayuda), '/help no los ofrece');
 
   // También en el bot de un alma, que no es para trabajar.
   const deAlma = botDePrueba({ vinculo: { tipo: 'alma', ref: 'alya' } });
@@ -281,7 +272,7 @@ console.log('✔ Test 89 [FEAT-052]: cancelar, cola, agentes y workspace compart
   await deAlma.bot.handleUpdate(comandoDe('/run x', n++));
   assert(textosEnviados(deAlma.llamadas).includes('usá el bot general'), 'los demás, al bot general');
 }
-console.log('✔ Test 92 [BE-192]: /web y /nodo dicen que se retiraron');
+console.log('✔ Test 92 [BE-192]: /web, /nodo, /cast y /cron dicen que se retiraron');
 
 // Test 142 [BE-052, BE-192]: dos daemons en la misma PC (Windows + WSL mirrored)
 // comparten el loopback. Cada uno tiene su puerto; ocupado, se prueban los

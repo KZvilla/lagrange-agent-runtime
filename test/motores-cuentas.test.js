@@ -2,7 +2,7 @@
  * FEAT-085 — Cuenta de Claude por rol: `motores.cuentas` (solo carpetas, nunca
  * credenciales) y `cuenta` en un rol de claude. Cubre la validación, el
  * entorno del hijo, el preflight, el armado, las sondas por cuenta y las
- * superficies (charla, cast, consolidación): hilos, uso y cuota bajo
+ * superficies (charla, consolidación): hilos, uso y cuota bajo
  * `claude@<cuenta>`.
  *
  * Nunca lanza el `claude` real ni agy: `execFile` se parchea antes de requerir
@@ -17,7 +17,7 @@ const execFileReal = cp.execFile;
 cp.execFile = function (_bin, _args, _opts, cb) {
   if (/taskkill/i.test(String(_bin))) return execFileReal.apply(this, arguments);
   const responder = typeof _opts === 'function' ? _opts : cb;
-  setImmediate(() => responder(null, 'lagrange-alma\nlector\n', ''));
+  setImmediate(() => responder(null, 'lagrange-alma\n', ''));
   return { on() {} };
 };
 
@@ -32,10 +32,7 @@ const sondasClaude = require('../mcp-server/motores/sondas-claude.js');
 const sondas = require('../mcp-server/motores/sondas.js');
 const charla = require('../mcp-server/almas/charla.js');
 const consolidar = require('../mcp-server/almas/consolidar.js');
-const cast = require('../mcp-server/agents/cast.js');
 const hilos = require('../mcp-server/almas/hilos.js');
-const estadoAgentes = require('../mcp-server/agents/estado.js');
-const registro = require('../mcp-server/agents/registry.js');
 const semilla = require('../mcp-server/almas/semilla.js');
 const usoAgy = require('../mcp-server/lib/uso-agy.js');
 
@@ -79,8 +76,8 @@ async function main() {
       check('un nombre inválido se rechaza', !roles.validarCuentas({ 'Trabajo!': { configDir: cuentaDir } }, { homeDir: home }).ok);
       check('sin sección, vacío', roles.validarCuentas(undefined).ok);
 
-      const conCuenta = roles.validarRoles({ 'cast:lector': { motor: 'claude', modelo: 'sonnet', cuenta: 'trabajo' } });
-      check('un rol de claude con cuenta pasa y la conserva', conCuenta.ok && conCuenta.roles['cast:lector'].cuenta === 'trabajo');
+      const conCuenta = roles.validarRoles({ 'alma:alya': { motor: 'claude', modelo: 'sonnet', cuenta: 'trabajo' } });
+      check('un rol de claude con cuenta pasa y la conserva', conCuenta.ok && conCuenta.roles['alma:alya'].cuenta === 'trabajo');
       const sinCuenta = roles.validarRoles({ alma: { motor: 'claude', modelo: 'sonnet' } });
       check('sin cuenta, la entrada no gana la clave (igual que antes)', sinCuenta.ok && !('cuenta' in sinCuenta.roles.alma));
       const agy = roles.validarRoles({ alma: { motor: 'antigravity', cuenta: 'trabajo' } });
@@ -95,9 +92,9 @@ async function main() {
     await group('config-motores: escritura y la web', () => {
       const m = configMotores.fusionarMotores({}, {
         cuentas: { trabajo: { configDir: cuentaDir } },
-        roles: { 'cast:lector': { motor: 'claude', modelo: 'sonnet', cuenta: 'trabajo' } }
+        roles: { 'alma:alya': { motor: 'claude', modelo: 'sonnet', cuenta: 'trabajo' } }
       }, { homeDir: home });
-      check('cuentas y un rol que la usa se guardan juntos', m.cuentas.trabajo.configDir === cuentaDir && m.roles['cast:lector'].cuenta === 'trabajo');
+      check('cuentas y un rol que la usa se guardan juntos', m.cuentas.trabajo.configDir === cuentaDir && m.roles['alma:alya'].cuenta === 'trabajo');
       let error = null;
       try { configMotores.fusionarMotores({}, { roles: { alma: { motor: 'claude', modelo: 'sonnet', cuenta: 'trabajo' } } }, { homeDir: home }); } catch (e) { error = e.message; }
       check('un rol con cuenta inexistente no se guarda', /no está en `motores.cuentas`/.test(error || ''), error);
@@ -108,13 +105,13 @@ async function main() {
       check('el proyecto valida contra las cuentas de la global', proyecto.roles.alma.cuenta === 'trabajo');
 
       fs.writeFileSync(path.join(home, '.claude', 'antigravity.json'), JSON.stringify({ motores: m }));
-      const r1 = configMotores.guardarRol('cast:lector', { motor: 'claude', modelo: 'opus', esfuerzo: null }, { homeDir: home });
-      check('la web cambia el modelo y la cuenta se conserva', r1.ok && r1.roles['cast:lector'].modelo === 'opus' && r1.roles['cast:lector'].cuenta === 'trabajo', JSON.stringify(r1));
-      const r2 = configMotores.guardarRol('cast:lector', { motor: 'antigravity', modelo: null, esfuerzo: null }, { homeDir: home });
-      check('pasar a antigravity la suelta (no aplica)', r2.ok && !('cuenta' in r2.roles['cast:lector']), JSON.stringify(r2));
-      configMotores.guardarRol('cast:lector', { motor: 'claude', modelo: 'sonnet', cuenta: 'trabajo' }, { homeDir: home });
-      const r3 = configMotores.guardarRol('cast:lector', { motor: 'claude', modelo: 'sonnet', cuenta: null }, { homeDir: home });
-      check('cuenta: null la quita', r3.ok && !('cuenta' in r3.roles['cast:lector']), JSON.stringify(r3));
+      const r1 = configMotores.guardarRol('alma:alya', { motor: 'claude', modelo: 'opus', esfuerzo: null }, { homeDir: home });
+      check('la web cambia el modelo y la cuenta se conserva', r1.ok && r1.roles['alma:alya'].modelo === 'opus' && r1.roles['alma:alya'].cuenta === 'trabajo', JSON.stringify(r1));
+      const r2 = configMotores.guardarRol('alma:alya', { motor: 'antigravity', modelo: null, esfuerzo: null }, { homeDir: home });
+      check('pasar a antigravity la suelta (no aplica)', r2.ok && !('cuenta' in r2.roles['alma:alya']), JSON.stringify(r2));
+      configMotores.guardarRol('alma:alya', { motor: 'claude', modelo: 'sonnet', cuenta: 'trabajo' }, { homeDir: home });
+      const r3 = configMotores.guardarRol('alma:alya', { motor: 'claude', modelo: 'sonnet', cuenta: null }, { homeDir: home });
+      check('cuenta: null la quita', r3.ok && !('cuenta' in r3.roles['alma:alya']), JSON.stringify(r3));
       const guardado = JSON.parse(fs.readFileSync(path.join(home, '.claude', 'antigravity.json'), 'utf8'));
       check('ningún campo de credencial llegó al archivo', !/token|sk-ant|oauth/i.test(JSON.stringify(guardado)));
     });
@@ -228,7 +225,7 @@ async function main() {
       check('BE-083: barre projects de la cuenta y no el de la por defecto', !fs.existsSync(rastroCuenta) && fs.existsSync(rastroDefecto));
       const guardado = sondas.leerResultados(home);
       check('los resultados quedan bajo claude@trabajo', guardado['claude@trabajo'] && guardado['claude@trabajo']['sin-tools'] && !guardado.claude, JSON.stringify(Object.keys(guardado)));
-      check('C0 corre primera en cada perfil', Object.keys(corrida.entradas['sin-tools'].sondas)[0] === 'C0' && Object.keys(corrida.entradas.lectura.sondas)[0] === 'C0');
+      check('C0 corre primera', Object.keys(corrida.entradas['sin-tools'].sondas)[0] === 'C0');
       check('la huella suma la carpeta', guardado['claude@trabajo']['sin-tools'].huella.configDir === cuentaDir);
       const v = await ctx.leerSondas('sin-tools');
       check('vigentes para esa cuenta', v.ok, v.motivo);
@@ -244,10 +241,6 @@ async function main() {
 
     await group('superficies: hilo, uso y cuota bajo claude@trabajo', async () => {
       semilla.sembrar('alya', { name: 'Alya', description: 'Estudiante', personality: 'Tsundere', language: 'es' }, { env });
-      const dirSkill = path.join(home, '.gemini', 'config', 'skills', 'revisor');
-      fs.mkdirSync(dirSkill, { recursive: true });
-      fs.writeFileSync(path.join(dirSkill, 'SKILL.md'), '---\nname: revisor\ndescription: skill de prueba\nrisk: low\n---\n\nRevisá.\n', 'utf8');
-      registro.instalarAgente('lector', { skill: 'revisor' }, home);
 
       const cfg = (rolesTabla) => ({ motores: { cuentas: { trabajo: { configDir: cuentaDir } }, roles: rolesTabla } });
       const ctx = (rolesTabla) => ({ config: cfg(rolesTabla), bin: 'claude-doble', env: {}, leerSondas: async () => ({ ok: true }) });
@@ -279,27 +272,17 @@ async function main() {
       check('sin cuenta no retoma el hilo de la cuenta', r2.ok && !r2.continuado && !specs[1].argv.includes('--resume') && !('CLAUDE_CONFIG_DIR' in specs[1].env));
       hilos.olvidarHilo('alya', env);
 
-      const usosCast = [];
-      const c = await cast.castear({
-        agent: 'lector', prompt: 'mirá', cwd: home, agyBin: 'agy', ejecutar: nuncaAgy, ejecutarClaude: cl, homeDir: home,
-        contextoMotor: ctx({ 'cast:lector': { motor: 'claude', modelo: 'sonnet', cuenta: 'trabajo' } }),
-        registrarUso: u => usosCast.push(u), opciones: { memory: false }
-      });
-      const specCast = specs[specs.length - 1];
-      check('cast con cuenta: carpeta en el hijo', c.ok && specCast.env.CLAUDE_CONFIG_DIR === cuentaDir, c.error);
-      check('hilo del cast bajo claude@trabajo', estadoAgentes.hiloDe('lector', home, { motor: 'claude@trabajo' }) === c.conversationId && !estadoAgentes.hiloDe('lector', home, { motor: 'claude' }));
-      check('uso del cast con la clave de la cuenta', usosCast[0] && usosCast[0].motor === 'claude@trabajo');
       const lanzadosAntes = specs.length;
-      const fallido = await cast.castear({
-        agent: 'lector', prompt: 'x', cwd: home, agyBin: 'agy', ejecutar: nuncaAgy, ejecutarClaude: cl, homeDir: home,
-        contextoMotor: ctx({ 'cast:lector': { motor: 'claude', modelo: 'sonnet', cuenta: 'fantasma' } }), opciones: { memory: false }
+      const fallido = await charla.charlar({
+        clave: 'alya', texto: 'x', agyBin: 'agy', ejecutar: nuncaAgy, ejecutarClaude: cl, homeDir: home, env,
+        contextoMotor: ctx({ 'alma:alya': { motor: 'claude', modelo: 'sonnet', cuenta: 'fantasma' } })
       });
-      check('cast con cuenta inexistente: no se lanza, con motivo', !fallido.ok && /no está en motores.cuentas/.test(fallido.error) && specs.length === lanzadosAntes);
+      check('charla con cuenta inexistente: no se lanza, con motivo', !fallido.ok && /no está en motores.cuentas/.test(fallido.motivo) && specs.length === lanzadosAntes, fallido.motivo);
 
       // La consolidación: aislada (sin hilo), pero con la cuenta.
       const rutaUso = path.join(home, '.claude', 'antigravity-usage.json');
       const almacen = usoAgy.crearAlmacenUso({ ruta: rutaUso, stderr: { write() {} } });
-      almacen.registrarLlamada({ tool: 'cast', motor: 'claude@trabajo', usage: { total_tokens: 3 }, cuota: { ventana_5h: 0.4 } });
+      almacen.registrarLlamada({ tool: 'charla', motor: 'claude@trabajo', usage: { total_tokens: 3 }, cuota: { ventana_5h: 0.4 } });
       check('uso-agy: la cuota queda bajo claude@trabajo', almacen.leerCuota('claude@trabajo') && almacen.leerCuota('claude@trabajo').ventana_5h === 0.4 && !almacen.leerCuota('claude'));
       const resumen = usoAgy.resumenUso({ ruta: rutaUso });
       check('uso-agy: el resumen por motor no descarta la clave con cuenta', resumen && resumen.porMotor && resumen.porMotor['claude@trabajo'], JSON.stringify(resumen && resumen.porMotor));

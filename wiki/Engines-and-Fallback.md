@@ -29,7 +29,9 @@ A **role** is a recurring kind of work outside the `agy_*` tools:
 |---|---|
 | `alma`, `alma:<soul>` | A Soul's chat |
 | `consolidar`, `consolidar:<soul>` | Turning a voice chat into memory |
-| `cast`, `cast:<agent>` | A persistent read-only agent |
+
+> `cast` and `cast:<agent>` (persistent agents) were retired in 4.0.0. Entries an older configuration has are ignored on
+> load and kept when something else is saved; asking for one is refused.
 
 **Intention roles (2.5.0 and later).** `audit`, `review`, `plan`, `research`, `run`, `texto`, `imagen` and `voz` name
 the work a tool does. An engine takes a role only if it has the profile the role needs (`lectura` for `audit`,
@@ -80,7 +82,7 @@ when that engine cannot answer, like any other role (before 2.15.0 it never did)
 
 #### DeepSeek and OpenCode Go roles
 
-A Soul or its consolidation can also run on DeepSeek or OpenCode Go. Casts only run on agy or a Claude account.
+A Soul or its consolidation can also run on DeepSeek or OpenCode Go.
 Both are global-only: a project file that defines `motores.roles` replaces the whole table, and a role on a
 third-party engine is dropped with a warning. See [[Configuration#global-only-keys]]. The keys live only in the bridge
 `.env` (`DEEPSEEK_API_KEY`, `OPENCODE_GO_API_KEY`), never in `antigravity.json` or a child environment. A key can
@@ -94,13 +96,13 @@ also be a KeePassXC reference in that `.env`; see [[Configuration#secrets-in-kee
   (5-hour, weekly, monthly). If Go cannot answer, the role's fallback applies (since 2.15.0); with no fallback of its
   own, the turn is repeated once on agy with the bot's model (see below). The evaluation closed on 2026-11-10 after 10.3 days of continuous use; Go proved
   useful and remains available. Since 3.11.1 (BE-191, which closes FEAT-174) the Souls' isolated mediator runs on Go too.
-- **Effort:** `low` (default), `high` or `max`; casts never run on either engine.
+- **Effort:** `low` (default), `high` or `max`.
 
 #### Claude roles
 
-A role on `claude` must name its model. A Soul runs with **zero tools**; a read-only cast gets `Read, Grep, Glob`.
+A role on `claude` must name its model. A Soul runs with **zero tools**.
 Every launch repeats `--safe-mode --strict-mcp-config --permission-mode default`, never inherits `auto` mode, sends
-the prompt on stdin and strips the parent environment. Five short probes must pass for the installed Claude Code and
+the prompt on stdin and strips the parent environment. Two short probes (three with an account) must pass for the installed Claude Code and
 Lagrange versions before the role runs; until then it is refused, never silently moved. `motores.claude.bin` wins
 over `PATH`; an npm `.cmd` shim is rejected. The quota brake (`freno_cuota`, see [Quota and the brake](#quota-and-the-brake))
 refuses scheduled/background work above the configured utilization; your own requests are never braked. Desktop
@@ -118,7 +120,7 @@ allow-list: each engine with its capabilities, availability as a code, quota, mo
 and the resolved role table, saying for each role whether it comes from your configuration or the default. A reason
 is a code with Lagrange's own text, never the provider's message, a folder or the name of a key variable.
 
-Since 2.12.0 each role (and each soul, consolidation and cast) also says which engine, model and effort it accepts
+Since 2.12.0 each role (and each soul and consolidation) also says which engine, model and effort it accepts
 (`admiten`), computed with the same validator that saves it, so the terminal only offers what would be accepted; agy
 is never listed (a role without a rule already runs on agy). The role table has the intent roles plus `consolidar`,
 which can now be saved through the API too, and the view carries the global fallback destination
@@ -151,10 +153,10 @@ covered agy.
 
 | Destination | Covers | Model and effort |
 |---|---|---|
-| `"claude@<account>"` | Texts, Soul chat, consolidation, read-only casts | Haiku 5.5 for texts (`low`), Souls (`medium`) and consolidation; Sonnet `medium` for casts |
+| `"claude@<account>"` | Texts, Soul chat, consolidation | Haiku 5.5 for texts (`low`), Souls (`medium`) and consolidation |
 | `"deepseek"` | Texts, Soul chat, consolidation, and `plan` / `review` / `audit` | `deepseek-flash`; `low` for texts and chat, `high` for consolidation and plans, `max` for reviews and audits |
 | `"opencode-go"` | Same as `deepseek` | `deepseek-v4.1-flash`, same efforts |
-| `"antigravity"` | Everything above, casts included | agy with its default model; never in manual mode |
+| `"antigravity"` | Everything above | agy with its default model; never in manual mode |
 
 When an engine "cannot" is a closed list, carried as a structured cause, never guessed from the error text (agy keeps
 its patterns):
@@ -210,27 +212,26 @@ Also **global only**.
 ```jsonc
 {
   "fallback_agy": "deepseek",
-  "fallback_agy_roles": { "audit": "opencode-go", "alma:alya": "claude@trabajo", "cast": null }
+  "fallback_agy_roles": { "audit": "opencode-go", "alma:alya": "claude@trabajo", "consolidar": null }
 }
 ```
 
 - **Inheritance** follows the engine roles: `alma:<x>` → `alma` → `fallback_agy`, `consolidar:<x>` → `consolidar` →
-  `fallback_agy`, `cast:<x>` → `cast` → `fallback_agy`. `texto`, `audit`, `review` and `plan` go straight to
+  `fallback_agy`. `texto`, `audit`, `review` and `plan` go straight to
   `fallback_agy`.
-- **`null` means "no fallback for this role"**, even with a global one, and it also cuts the inheritance (`"cast":
-  null` leaves every cast without one).
+- **`null` means "no fallback for this role"**, even with a global one, and it also cuts the inheritance
+  (`"consolidar": null` leaves every soul's consolidation without one).
 - **What each role accepts** is what its path can run:
 
   | Role | Accepts |
   |---|---|
   | `texto`, `alma`, `alma:<x>`, `consolidar`, `consolidar:<x>` | `"claude@<account>"`, `"deepseek"`, `"opencode-go"`, `"antigravity"` |
   | `audit`, `review`, `plan` | `"deepseek"`, `"opencode-go"`, `"antigravity"` |
-  | `cast`, `cast:<x>` | `"claude@<account>"`, `"antigravity"` (read-only casts only) |
   | `research`, `run`, `imagen`, `voz` | none |
 
   A `claude@<account>` must be in `motores.cuentas` and cannot be `principal`. Writing an entry a role does not
   accept fails (terminal, `set_config`, Ajustes); a hand-written one is ignored on load with a warning.
-- **The engine is the role's effective one** (with inheritance: `cast:<x>` takes `cast`'s engine). Writing a
+- **The engine is the role's effective one** (with inheritance: `alma:<x>` takes `alma`'s engine). Writing a
   fallback that is that same engine, or a `claude@` for a role on claude, fails, also when it is the role that
   changes (`set_config`, Motores → Roles, Ajustes). To clear one entry, send the whole map with that role set to
   `null`, or pick another fallback in the terminal: Ajustes does not edit this map. On load, such an entry is kept
@@ -238,10 +239,10 @@ Also **global only**.
 - **`null` also stops the agy retry** of a Soul or consolidation on `opencode-go`.
 - **The rules above still hold:** a resumed thread never falls back, and an explicit API `engine` on an `audit` /
   `review` / `plan` call runs that engine and never falls back (`engine: "agy"` keeps agy's fallback).
-- **`audit`, `review` and `plan` cannot be fixed on claude** (since 2.15.0): claude only reads inside a cast. A
+- **`audit`, `review` and `plan` cannot be fixed on claude** (since 2.15.0): claude has no reading profile. A
   hand-written entry is dropped on load with a warning, and the rest of `motores.roles` stays.
-- **Where to set it:** Lagrange Terminal, Motores → Roles (one selector per row, including "Almas (todas)" and
-  "Casts (todos)"), or `set_config` with the whole map (`fallback_agy_roles`, or `null` to drop it). The quota
+- **Where to set it:** Lagrange Terminal, Motores → Roles (one selector per row, including "Almas (todas)"),
+  or `set_config` with the whole map (`fallback_agy_roles`, or `null` to drop it). The quota
   message points to Roles when the role has its own rule.
 
 ## Why it is shaped like this

@@ -1,7 +1,7 @@
 /**
  * FEAT-072 — Registro de motores, elección por rol y despacho.
  *
- * Las superficies (charla, consolidación, cast) no preguntan "¿es claude?":
+ * Las superficies (charla, consolidación, textos) no preguntan "¿es claude?":
  * resuelven el motor del rol, le piden `preflight` y `armar`, y entregan lo
  * armado al ejecutor que el motor declara (`motor.ejecutor`). Si ese ejecutor
  * no fue inyectado, rechazan: una superficie nunca lanza un CLI por su cuenta.
@@ -30,8 +30,7 @@ function motorPorId(id) {
 
 /**
  * `{ motor, modelo, esfuerzo }` para un rol (`alma`, `alma:<clave>`,
- * `consolidar`, `consolidar:<clave>`, `cast`, `cast:<nombre>`). `cast:<nombre>` gana sobre `cast`,
- * `alma:<clave>` sobre `alma` (FEAT-075) y `consolidar:<clave>` sobre `consolidar` (FEAT-079), por entrada completa: el rol propio
+ * `consolidar`, `consolidar:<clave>`). `alma:<clave>` gana sobre `alma` (FEAT-075) y `consolidar:<clave>` sobre `consolidar` (FEAT-079), por entrada completa: el rol propio
  * no hereda campos sueltos del general. Sin configuración, o con una sección
  * inválida (que `loadConfig` ya descartó), es `antigravity` sin modelo ni
  * esfuerzo propios: lo de siempre.
@@ -39,7 +38,6 @@ function motorPorId(id) {
 function elegir(config, rol) {
   const tabla = (config && config.motores && config.motores.roles) || {};
   let entrada = tabla[rol] || null;
-  if (!entrada && rol.startsWith('cast:')) entrada = tabla.cast || null;
   if (!entrada && rol.startsWith('alma:')) entrada = tabla.alma || null;
   if (!entrada && rol.startsWith('consolidar:')) entrada = tabla.consolidar || null;
   const motor = (entrada && motorPorId(entrada.motor)) || antigravity;
@@ -254,7 +252,7 @@ const EXCEPCIONES_AGY = Object.freeze({
 
 /**
  * FEAT-202 S6 (D8) — La puerta de agy de las tools: `run` y `research` sin rol, `plan`/`review`/`audit` en agy (host y
- * contenedor), los textos (`say`, `narrate`, su pulido, `session_summary`) y los casts. Cada lanzamiento declara su
+ * contenedor), los textos (`say`, `narrate`, su pulido, `session_summary`). Cada lanzamiento declara su
  * herramienta y su perfil de antigravity (`sin-tools`, `lectura`, `edicion`), y en modo manual nunca lanza: devuelve el
  * error con la forma de `executeAgy`, sin llamar a `lanzar`.
  *

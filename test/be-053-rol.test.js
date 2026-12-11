@@ -179,24 +179,6 @@ async function main() {
       check('lock sin datos de arranque → vivo, como antes', r.legado === 'vivo', r.legado);
     });
 
-    await group('Programaciones sin destino: se posponen sin contar fallo', () => {
-      const r = enHijo(`
-        const botMod = await import(${url('bot.js')});
-        const prog = await import(${url('programaciones.js')});
-        const f = (h) => new Date(2026, 8, 26, h, 0);
-        const p = prog.crear({ titulo: 'guardia', pedido: 'p', sujeto: { tipo: 'alma', clave: 'alya', voz: 'Alya' }, horario: 'cada 1h', origen: 'web', ahora: () => f(1) }).programacion;
-        const res = await botMod.dispararProgramacion(p, { ahora: () => f(3) });
-        const despues = prog.obtener(p.id);
-        console.log('RESULTADO ' + JSON.stringify({ res, despues }));
-      `, { dataDir: nuevoDir('prog') });
-      check('se ejecuta', !r.error, r.error);
-      if (r.error) return;
-      check('sin canal web ni ALLOWED_USER_IDS → "sin destino"', r.res.ok === false && r.res.motivo === 'sin destino', JSON.stringify(r.res));
-      check('no cuenta fallo', (r.despues.fallosSeguidos || 0) === 0);
-      check('queda el motivo "no hay a quién avisarle"', JSON.stringify(r.despues).includes('no hay a quién avisarle'));
-      check('no cuenta disparo', (r.despues.disparos || 0) === 0);
-    });
-
     await group('Consulta de los instaladores (paths.js --informe-env)', () => {
       const datos = nuevoDir('informe');
       const envNodo = path.join(datos, '.env');

@@ -12,7 +12,7 @@
 
 const fs = require('node:fs');
 const configMotores = require('../motores/config-motores.js');
-const { guardarJson } = require('../agents/almacen.js');
+const { guardarJson } = require('../lib/almacen.js');
 const { conLock } = require('./archivos.js');
 const { normalizarApagadaPor } = require('./web-config.js');
 const { redactSecrets } = require('../spoken-text.js');

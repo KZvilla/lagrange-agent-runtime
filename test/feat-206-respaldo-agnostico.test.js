@@ -98,7 +98,6 @@ async function main() {
     check('alma en Go con el global en Go: también el valor por defecto', respaldo.eleccionDeRespaldo(C('opencode-go'), almaGo, 'alma', { rol: 'alma:ana', manual: false }).origen === 'defecto');
     check('alma en Go con alma: null heredado: corta todo', respaldo.eleccionDeRespaldo(C('deepseek', { alma: null }), almaGo, 'alma', { rol: 'alma:ana', manual: false }).corta === true);
     check('texto en Go sin respaldo: no hay valor por defecto', !respaldo.eleccionDeRespaldo(C(null), almaGo, 'textos', { rol: 'texto', manual: false }).eleccion);
-    check('un cast que escribe no cae', respaldo.eleccionDeRespaldo(C('claude@trabajo'), motores.elegir(null, 'cast:x'), 'cast', { rol: 'cast:x', permitido: false }).no === 'cast-solo-lectura');
     check('destinosPosibles: audit en Go ofrece deepseek y antigravity', JSON.stringify(respaldo.destinosPosibles('audit', enGo)) === '["deepseek","antigravity"]');
     check('destinosPosibles: audit en agy ofrece deepseek y opencode-go', JSON.stringify(respaldo.destinosPosibles('audit', null)) === '["deepseek","opencode-go"]');
   });
@@ -168,24 +167,23 @@ async function main() {
   });
 
   await group('claude no corre un rol de lectura', () => {
-    check('faltaParaRol lo rechaza', /lectura de claude necesita un cast/.test(capacidades.faltaParaRol('claude', 'audit', 'sonnet') || ''));
-    check('un cast en claude sigue valiendo', capacidades.faltaParaRol('claude', 'cast', 'sonnet') === null);
+    check('faltaParaRol lo rechaza', /claude no tiene el perfil lectura/.test(capacidades.faltaParaRol('claude', 'audit', 'sonnet') || ''));
     const carga = roles.validarRoles({ review: { motor: 'claude', modelo: 'sonnet' }, alma: { motor: 'opencode-go', modelo: 'deepseek-v4.1-flash' } });
     check('la carga saca solo esa entrada, con aviso', carga.ok && !carga.roles.review && carga.roles.alma && carga.avisos.some((a) => /review/.test(a)));
     const escritura = roles.validarRoles({ review: { motor: 'claude', modelo: 'sonnet' } }, { estricto: true });
-    check('la escritura la rechaza', !escritura.ok && /lectura de claude/.test(escritura.motivo));
+    check('la escritura la rechaza', !escritura.ok && /no tiene el perfil lectura/.test(escritura.motivo));
   });
 
   await group('la validación usa el motor efectivo del rol', () => {
-    const rolesTabla = { cast: { motor: 'claude', modelo: 'sonnet' }, review: { motor: 'deepseek', modelo: 'deepseek-flash' } };
+    const rolesTabla = { alma: { motor: 'claude', modelo: 'sonnet' }, review: { motor: 'deepseek', modelo: 'deepseek-flash' } };
     check('antigravity es un destino válido', forma.formaDeFallback('antigravity').motor === 'antigravity' && forma.validarRespaldoRol('texto', 'antigravity', []).ok);
-    const e1 = forma.validarRespaldoRol('cast:lector', 'claude@trabajo', ['trabajo'], { roles: rolesTabla });
-    check('cast:lector hereda claude de cast: claude@trabajo no (claude-a-claude)', !e1.ok && e1.regla === 'claude-a-claude');
+    const e1 = forma.validarRespaldoRol('alma:ana', 'claude@trabajo', ['trabajo'], { roles: rolesTabla });
+    check('sin roles (la forma sola): pasa', forma.validarRespaldoRol('alma:ana', 'claude@trabajo', ['trabajo']).ok);
+    check('alma:ana hereda claude de alma: claude@trabajo no (claude-a-claude)', !e1.ok && e1.regla === 'claude-a-claude');
     check('el 400 dice cómo limpiar sin borrar el mapa', /fallback_agy_roles entero/.test(e1.motivo));
     check('review en deepseek con respaldo deepseek: mismo motor', forma.validarRespaldoRol('review', 'deepseek', [], { roles: rolesTabla }).regla === 'mismo-motor');
-    check('sin roles (la forma sola): pasa', forma.validarRespaldoRol('cast:lector', 'claude@trabajo', ['trabajo']).ok);
-    const t = forma.validarMapaRespaldos({ 'cast:lector': 'claude@trabajo', review: 'deepseek' }, ['trabajo'], { roles: rolesTabla });
-    check('la carga conserva las dos (no rigen) y avisa claude a claude', t.ok && t.mapa['cast:lector'] && t.mapa.review && t.avisos.length === 1);
+    const t = forma.validarMapaRespaldos({ 'alma:ana': 'claude@trabajo', review: 'deepseek' }, ['trabajo'], { roles: rolesTabla });
+    check('la carga conserva las dos (no rigen) y avisa claude a claude', t.ok && t.mapa['alma:ana'] && t.mapa.review && t.avisos.length === 1);
     check('el texto de los destinos nombra antigravity', /"antigravity"/.test(forma.DESTINOS_VALIDOS_TEXTO));
   });
 
@@ -226,7 +224,7 @@ async function main() {
       { fallbackAgy: 'opencode-go', motores: { cuentas: {}, roles: { alma: { motor: 'opencode-go', modelo: 'deepseek-v4.1-flash' } } } },
       { motores: { cuentas: {}, roles: { plan: { motor: 'antigravity' } } } }
     ];
-    const notas = cfgs.flatMap((c) => ['audit', 'alma:ana', 'plan', 'texto', 'cast'].map((r) => respaldo.respaldoParaVista(c, r).nota));
+    const notas = cfgs.flatMap((c) => ['audit', 'alma:ana', 'plan', 'texto'].map((r) => respaldo.respaldoParaVista(c, r).nota));
     check('respaldoParaVista no emite notas viejas', !notas.some((n) => viejas.includes(n)), JSON.stringify(notas));
 
     // La escritura sobre una config con audit en claude (que la carga ya saca) conserva el resto.
@@ -240,7 +238,7 @@ async function main() {
   await group('auditoría de la implementación, ronda 2', () => {
     // La matriz: motor efectivo × destino × camino. Cae exactamente cuando el camino acepta el destino y no es el
     // mismo motor; un alma o consolidación en Go con destino Go cae a agy por defecto (decisión 7).
-    const ROL_DE = { textos: 'texto', lectura: 'audit', alma: 'alma:ana', consolidar: 'consolidar:ana', cast: 'cast:x' };
+    const ROL_DE = { textos: 'texto', lectura: 'audit', alma: 'alma:ana', consolidar: 'consolidar:ana' };
     const fallas = [];
     for (const camino of Object.keys(roles.DESTINOS_POR_CAMINO)) {
       for (const motorRol of ['antigravity', 'claude', 'deepseek', 'opencode-go']) {
@@ -262,7 +260,7 @@ async function main() {
     check('la matriz motor × destino × camino', fallas.length === 0, fallas.slice(0, 5).join(' | '));
     const src = fs.readFileSync(path.join(MCP, 'index.js'), 'utf8');
     check('el resumen fallido no culpa a agy si el rol corre en otro motor', /fbResumen\.via !== 'agy' && fbResumen\.via !== 'antigravity'/.test(src));
-    check('notaDeVia de un cast que cayó a agy', respaldo.notaDeVia({ motivo: 'sin-cli', motor: 'antigravity', desde: 'claude', via: 'antigravity' }) === 'Antigravity (claude sin CLI)', respaldo.notaDeVia({ motivo: 'sin-cli', desde: 'claude', via: 'antigravity' }));
+    check('notaDeVia de un alma en claude que cayó a agy', respaldo.notaDeVia({ motivo: 'sin-cli', motor: 'antigravity', desde: 'claude', via: 'antigravity' }) === 'Antigravity (claude sin CLI)', respaldo.notaDeVia({ motivo: 'sin-cli', desde: 'claude', via: 'antigravity' }));
   });
 
   process.exit(report() ? 0 : 1);

@@ -5,14 +5,14 @@
  * inyectan enteros. Cuando se llenan, el alma rechaza por `tope` o olvida para
  * hacer lugar, y ese recuerdo se perdía. Acá va una copia buscable de todo lo
  * que el alma supo, en un store propio (`almas`) para no mezclarse con la
- * memoria de agy ni la de los casts.
+ * memoria de agy.
  *
  * Sin umbral de relevancia: `memory_search` filtra por store y tags pero no
  * devuelve puntaje, y la REST que sí lo da no filtra (plan-almas-fase-6 §2).
  * Por eso se piden pocos resultados y la sección que los muestra avisa que
  * pueden no venir al caso.
  *
- * Misma regla de oro que `agents/memoria.js`: NUNCA lanza. Un servicio caído
+ * Misma regla de oro que `lib/cliente-memoria.js`: NUNCA lanza. Un servicio caído
  * deja al alma con sus archivos, como antes de esta fase.
  *
  * FEAT-171 — Legado. Las almas ya no buscan acá ni guardan copias nuevas: lo
@@ -23,7 +23,7 @@
  */
 
 const path = require('node:path');
-const { ClienteMemoria, descubrirConfig, textoDeResultado } = require('../agents/memoria.js');
+const { ClienteMemoria, descubrirConfig, textoDeResultado } = require('../lib/cliente-memoria.js');
 const { escanear } = require('./escaneo.js');
 const recuerdos = require('./recuerdos.js');
 const rutas = require('./rutas.js');

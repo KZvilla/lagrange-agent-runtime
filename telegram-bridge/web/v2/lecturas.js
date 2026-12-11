@@ -3,12 +3,10 @@
  * las acompañan (salud y sesiones de Claude remoto).
  *
  * Las que tienen agregado en el contrato (sujetos, turnos, carriles, sesiones
- * remotas, salud) se devuelven con esa forma. Las demás delegan en el núcleo y
- * devuelven lo mismo que su ruta v1: un test lo compara fila por fila.
+ * remotas, salud) se devuelven con esa forma. Las demás delegan en el núcleo.
  *
- * El id de un sujeto en v2 es su clave (alma) o su nombre (agente). Si un alma
- * y un agente se llamaran igual, gana el alma: es lo que hace la terminal al
- * resolver `sujeto:<id>`.
+ * El id de un sujeto en v2 es la clave de su alma. BE-192 — Los agentes
+ * persistidos se retiraron en 4.0.0: no hay sujetos de ese tipo.
  */
 import { turnoDe, carrilesDe, nivelDe, TOPE_LINEA } from './productores.js';
 import { RE_CLAVE_SESION_CLAUDE } from '../../claude-launcher.js';
@@ -16,10 +14,7 @@ import { motoresV2, cupoV2 } from './motores.js';
 import { leerAjustesV2, perfilesVozV2 } from './ajustes.js';
 
 const RE_ID = /^[a-z0-9][a-z0-9._-]{0,63}$/;
-const SECCIONES = Object.freeze({
-  alma: ['memoria', 'hilo', 'diario', 'cuarentena'],
-  agente: ['contexto', 'criterio', 'cuarentena']
-});
+const SECCIONES = Object.freeze(['memoria', 'hilo', 'diario', 'cuarentena']);
 const TOPE_TURNOS = 50;
 const INTERVALO_CLAUDE_MS = 5000;
 const PAUSA_SALUD_MS = 5 * 60 * 1000;
@@ -27,12 +22,8 @@ const INTERVALO_SALUD_MS = 5000;
 
 const error = (codigo, texto) => ({ codigo, ok: false, error: texto });
 
-export function sujetoV2(s, tipo) {
-  const enCurso = Boolean(s.enCurso);
-  if (tipo === 'alma') {
-    return { tipo, id: String(s.clave), nombre: String(s.voz || s.clave), voz: s.voz ? String(s.voz) : null, ultimaActividad: s.ultima || null, pensando: enCurso };
-  }
-  return { tipo, id: String(s.nombre), nombre: String(s.nombre), voz: null, ultimaActividad: s.ultima || null, pensando: enCurso };
+export function sujetoV2(s) {
+  return { tipo: 'alma', id: String(s.clave), nombre: String(s.voz || s.clave), voz: s.voz ? String(s.voz) : null, ultimaActividad: s.ultima || null, pensando: Boolean(s.enCurso) };
 }
 
 // FEAT-201 F2 — Una ruta no se recorta (cortada sería otra carpeta): la que pasa del tope sale null.
@@ -146,19 +137,12 @@ export function saludV2({ recolector, arranque, version, secretos = null, proces
   };
 }
 
-/** F1 S0 — Un workspace con la forma del agregado `workspace`. */
-export function workspaceV2(w) {
-  return { id: String(w.id).slice(0, 200), nombre: String(w.nombre ?? w.id).slice(0, 200), favorito: w.favorito === true };
-}
-
-export function rutasLecturaV2({ nucleo, estadoDeCarriles, recorte, extras = null, recolector = null, arranque, version = null, secretos = null, chatTerminal = null, redactar = (t) => t, idem = null }) {
+export function rutasLecturaV2({ nucleo, estadoDeCarriles, recorte, extras = null, recolector = null, arranque, version = null, secretos = null, redactar = (t) => t, idem = null }) {
   async function resolverSujeto(id) {
     if (!RE_ID.test(String(id))) return null;
     const s = await nucleo.sujetos();
     const alma = (s.almas || []).find((a) => a.clave === id);
     if (alma) return { tipo: 'alma', id, clave: `alma:${id}`, datos: alma };
-    const agente = (s.agentes || []).find((a) => a.nombre === id);
-    if (agente) return { tipo: 'agente', id, clave: `agente:${id}`, datos: agente };
     return null;
   }
 
@@ -166,10 +150,8 @@ export function rutasLecturaV2({ nucleo, estadoDeCarriles, recorte, extras = nul
     memoria: (id) => nucleo.memoria(id),
     hilo: (id) => nucleo.hiloAlma(id),
     diario: (id) => nucleo.diarioAlma(id),
-    contexto: (id) => nucleo.contextoAgente(id),
-    criterio: (id) => nucleo.criterioAgente(id),
-    // FEAT-237 D7 — La de un alma o la de un agente (SEC-021), según el sujeto.
-    cuarentena: (id, tipo) => (tipo === 'alma' ? nucleo.cuarentenaAlma(id) : nucleo.cuarentenaAgente(id))
+    // FEAT-237 D7
+    cuarentena: (id) => nucleo.cuarentenaAlma(id)
   };
 
   return [
@@ -180,7 +162,7 @@ export function rutasLecturaV2({ nucleo, estadoDeCarriles, recorte, extras = nul
     } },
     { metodo: 'GET', patron: /^\/api\/v2\/sujetos\/?$/, fn: async () => {
       const s = await nucleo.sujetos();
-      return { ok: true, sujetos: [...(s.almas || []).map((a) => sujetoV2(a, 'alma')), ...(s.agentes || []).map((a) => sujetoV2(a, 'agente'))] };
+      return { ok: true, sujetos: (s.almas || []).map(sujetoV2) };
     } },
     { metodo: 'GET', patron: /^\/api\/v2\/sujetos\/([^/]+)\/turnos\/?$/, fn: async ({ p, url }) => {
       const s = await resolverSujeto(p[0]);
@@ -200,30 +182,23 @@ export function rutasLecturaV2({ nucleo, estadoDeCarriles, recorte, extras = nul
     { metodo: 'GET', patron: /^\/api\/v2\/sujetos\/([^/]+)\/panel\/?$/, fn: async ({ p, url }) => {
       const s = await resolverSujeto(p[0]);
       if (!s) return error(404, 'No existe ese sujeto.');
-      const validas = SECCIONES[s.tipo];
-      const pedidas = (url.searchParams.get('secciones') || validas.join(',')).split(',').map((x) => x.trim()).filter(Boolean);
-      const desconocidas = pedidas.filter((x) => !validas.includes(x));
-      if (desconocidas.length) return error(400, `Secciones de ${s.tipo}: ${validas.join(', ')}.`);
+      const pedidas = (url.searchParams.get('secciones') || SECCIONES.join(',')).split(',').map((x) => x.trim()).filter(Boolean);
+      const desconocidas = pedidas.filter((x) => !SECCIONES.includes(x));
+      if (desconocidas.length) return error(400, `Secciones de ${s.tipo}: ${SECCIONES.join(', ')}.`);
       // Un fallo de sección no tumba las demás.
       const secciones = {};
       await Promise.all(pedidas.map(async (x) => {
-        try { secciones[x] = await seccion[x](s.id, s.tipo); } catch (err) { secciones[x] = { ok: false, error: String(err?.message || err).slice(0, 300) }; }
+        try { secciones[x] = await seccion[x](s.id); } catch (err) { secciones[x] = { ok: false, error: String(err?.message || err).slice(0, 300) }; }
       }));
       return { ok: true, sujeto: { tipo: s.tipo, id: s.id }, secciones };
     } },
     { metodo: 'GET', patron: /^\/api\/v2\/sujetos\/([^/]+)\/archivo\/?$/, fn: async ({ p, url }) => {
       const s = await resolverSujeto(p[0]);
-      if (!s || s.tipo !== 'alma') return error(404, 'No existe esa alma.');
+      if (!s) return error(404, 'No existe esa alma.');
       return nucleo.buscarProfunda(s.id, url.searchParams.get('q'));
     } },
-    // F1 S0 — El favorito es el del chat de la terminal.
-    { metodo: 'GET', patron: /^\/api\/v2\/workspaces\/?$/, fn: () => {
-      const r = nucleo.workspaces({ chat: chatTerminal });
-      if (!r || r.ok === false) return r;
-      return { ok: true, workspaces: (r.workspaces || []).map(workspaceV2) };
-    } },
     // FEAT-202 S6 (D9) — Por la proyección con lista blanca: ya no es la forma v1.
-    { metodo: 'GET', patron: /^\/api\/v2\/motores\/?$/, fn: async () => motoresV2(await (typeof nucleo.motoresV2 === 'function' ? nucleo.motoresV2() : nucleo.motores())) },
+    { metodo: 'GET', patron: /^\/api\/v2\/motores\/?$/, fn: async () => motoresV2(await nucleo.motoresV2()) },
     { metodo: 'GET', patron: /^\/api\/v2\/motores\/cupo\/?$/, fn: async ({ url }) => cupoV2(await nucleo.cupoMotor(url.searchParams.get('motor'))) },
     // FEAT-203 S0 — Ajustes (motores y general), por la proyección con lista blanca de `ajustes.js`. Local, sin nivel.
     { metodo: 'GET', patron: /^\/api\/v2\/ajustes\/?$/, fn: () => leerAjustesV2(nucleo) },

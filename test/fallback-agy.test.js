@@ -34,9 +34,6 @@ const consolidar = require(path.join(MCP, 'almas', 'consolidar.js'));
 const hilos = require(path.join(MCP, 'almas', 'hilos.js'));
 const diario = require(path.join(MCP, 'almas', 'diario.js'));
 const semilla = require(path.join(MCP, 'almas', 'semilla.js'));
-const cast = require(path.join(MCP, 'agents', 'cast.js'));
-const registro = require(path.join(MCP, 'agents', 'registry.js'));
-const estadoAgentes = require(path.join(MCP, 'agents', 'estado.js'));
 
 const CUOTA = 'Antigravity error: "Individual quota reached. Please upgrade your subscription to increase your limits. Resets in 50h19m22s.". AGY_ERROR: {"status":"RESOURCE_EXHAUSTED","error_code":429}';
 const borrar = (d) => { try { fs.rmSync(d, { recursive: true, force: true, maxRetries: 20, retryDelay: 50 }); } catch {} };
@@ -223,7 +220,7 @@ function dobleClaude(respuesta = {}) {
       }
       // BE-120 — Haiku 5.5: textos en low, consolidación con el default del modelo.
       check('Haiku 5.5: textos low, consolidar por defecto', fb.PERFIL.textos.modelo === 'claude-haiku-5-5' && fb.PERFIL.textos.esfuerzo === 'low' && fb.PERFIL.consolidar.esfuerzo === null && niveles.nivelesPara('claude', fb.PERFIL.textos.modelo).niveles.includes('low'));
-      check('alma en Haiku 5.5 medium (FEAT-132), cast en Sonnet medium', fb.PERFIL.alma.modelo === 'claude-haiku-5-5' && fb.PERFIL.alma.esfuerzo === 'medium' && fb.PERFIL.cast.modelo === 'sonnet' && fb.PERFIL.cast.esfuerzo === 'medium');
+      check('alma en Haiku 5.5 medium (FEAT-132)', fb.PERFIL.alma.modelo === 'claude-haiku-5-5' && fb.PERFIL.alma.esfuerzo === 'medium');
 
       const idx = fs.readFileSync(path.join(MCP, 'index.js'), 'utf8');
       check('set_config: schema con el patrón claude@<cuenta> | deepseek | opencode-go | antigravity (FEAT-168/175/206)', /fallback_agy: \{\s*type: \['string', 'null'\],\s*pattern: '\^\(claude@\[a-z0-9\]\[a-z0-9-\]\{0,31\}\|deepseek\|opencode-go\|antigravity\)\$'/.test(idx));
@@ -363,11 +360,6 @@ function dobleClaude(respuesta = {}) {
 
     // --- Roles --------------------------------------------------------------
     semilla.sembrar('alya', { name: 'Alya', description: 'Estudiante', personality: 'Tsundere', language: 'es' }, { env });
-    const dirSkill = path.join(home, '.gemini', 'config', 'skills', 'revisor');
-    fs.mkdirSync(dirSkill, { recursive: true });
-    fs.writeFileSync(path.join(dirSkill, 'SKILL.md'), '---\nname: revisor\ndescription: skill de prueba\nrisk: low\n---\n\nRevisá con cuidado.\n', 'utf8');
-    registro.instalarAgente('lector', { skill: 'revisor' }, home);
-    registro.instalarAgente('escritor', { skill: 'revisor', readOnly: false }, home);
     const ctxRol = (extra = {}) => ({ config: CONFIG, ...sondasOk, fallback: estadoFalso(), ...extra });
 
     await group('FEAT-097 — elegir marca el rol fijo', () => {
@@ -376,9 +368,8 @@ function dobleClaude(respuesta = {}) {
       // FEAT-206 — Un rol fijo también cae (sea cual sea su motor); lo que no cae lo dice la nota.
       check('eleccionDeRespaldo: rol fijo en agy → cae', Boolean(fb.eleccionDeRespaldo(CONFIG, { motor: antigravity, fijo: true }, 'alma').eleccion));
       check('eleccionDeRespaldo: rol en claude con destino claude@ → claude-a-claude', fb.eleccionDeRespaldo(CONFIG, { motor: claude, fijo: false }, 'alma').no === 'claude-a-claude');
-      check('eleccionDeRespaldo: no permitido → cast-solo-lectura', fb.eleccionDeRespaldo(CONFIG, { motor: antigravity, fijo: false }, 'cast', { permitido: false }).no === 'cast-solo-lectura');
-      const e = fb.eleccionDeRespaldo(CONFIG, { motor: antigravity, fijo: false }, 'cast').eleccion;
-      check('eleccionDeRespaldo: cast → claude, sonnet, medium, cuenta', e && e.motor.id === 'claude' && e.modelo === 'sonnet' && e.esfuerzo === 'medium' && e.cuenta === 'trabajo' && e.fallback);
+      const e = fb.eleccionDeRespaldo(CONFIG, { motor: antigravity, fijo: false }, 'alma').eleccion;
+      check('eleccionDeRespaldo: alma → claude, Haiku 5.5, medium, cuenta', e && e.motor.id === 'claude' && e.modelo === 'claude-haiku-5-5' && e.esfuerzo === 'medium' && e.cuenta === 'trabajo' && e.fallback);
     });
 
     await group('FEAT-097 — charla: agy sin cuota → claude@trabajo (Haiku 5.5, medium)', async () => {
@@ -447,31 +438,9 @@ function dobleClaude(respuesta = {}) {
       check('la procedencia anota fallback: true', /"tipo":"consolidacion".*"fallback":true/.test(crudo));
     });
 
-    await group('FEAT-097 — cast: read-only con fallback, read/write sin', async () => {
-      const agy = agyCon({ success: false, error: CUOTA });
-      const cl = dobleClaude({ texto: 'Revisé el archivo.' });
-      const usos = [];
-      const r = await cast.castear({
-        agent: 'lector', prompt: 'revisá', cwd: home, agyBin: 'agy', ejecutar: agy.fn, ejecutarClaude: cl, homeDir: home,
-        registrarUso: (u) => usos.push(u), contextoMotor: ctxRol(), opciones: { memory: false, model: 'gemini-3.8-flash' }
-      });
-      const spec = cl.llamadas[0] && cl.llamadas[0].spec;
-      check('respondió claude', r.ok && r.motor === 'claude' && r.cuenta === 'trabajo' && r.fallback && r.fallback.cuenta === 'trabajo', JSON.stringify(r).slice(0, 300));
-      check('Sonnet con esfuerzo medium, perfil lectura', spec && valorDe(spec.argv, '--model') === 'sonnet' && valorDe(spec.argv, '--effort') === 'medium' && valorDe(spec.argv, '--tools') === 'Read,Grep,Glob');
-      check('el hilo del agente queda en claude@trabajo', estadoAgentes.hiloDe('lector', home, { motor: 'claude@trabajo' }) === r.conversationId);
-      check('uso: agy y claude@trabajo', usos.length === 2 && usos[1].motor === 'claude@trabajo');
-
-      const cl2 = dobleClaude();
-      const rw = await cast.castear({
-        agent: 'escritor', prompt: 'cambiá', cwd: home, agyBin: 'agy', ejecutar: agyCon({ success: false, error: CUOTA }).fn, ejecutarClaude: cl2, homeDir: home,
-        contextoMotor: ctxRol(), opciones: { memory: false }
-      });
-      check('cast read/write: sin fallback', !rw.ok && cl2.llamadas.length === 0 && !rw.fallback);
-    });
-
     // FEAT-205 (auditoría de la implementación, F3) — Los llamadores reales pasan su rol: sin respaldo global y con una
     // regla solo para ese rol, el pedido cae a claude@trabajo únicamente si el rol llega bien.
-    await group('FEAT-205 — charla, consolidación y cast pasan su rol al respaldo', async () => {
+    await group('FEAT-205 — charla y consolidación pasan su rol al respaldo', async () => {
       const soloRol = (mapa) => ({ motores: CONFIG.motores, fallbackAgy: null, fallbackAgyRoles: mapa });
 
       const cl = dobleClaude({ texto: 'Hola desde la cuenta.' });
@@ -496,14 +465,6 @@ function dobleClaude(respuesta = {}) {
         contextoMotor: ctxRol({ config: soloRol({ 'consolidar:alya': 'claude@trabajo' }) }) });
       check('consolidación: la regla de consolidar:alya la lleva a claude@trabajo', res.length === 1 && res[0].ok && clC.llamadas.length === 1, JSON.stringify(res).slice(0, 300));
 
-      const clK = dobleClaude({ texto: 'Revisé.' });
-      const k = await cast.castear({ agent: 'lector', prompt: 'revisá', cwd: home, agyBin: 'agy', ejecutar: agyCon({ success: false, error: CUOTA }).fn, ejecutarClaude: clK, homeDir: home,
-        contextoMotor: ctxRol({ config: soloRol({ 'cast:lector': 'claude@trabajo' }) }), opciones: { memory: false, model: 'gemini-3.8-flash' } });
-      check('cast: la regla de cast:lector la lleva a claude@trabajo', k.ok && k.motor === 'claude' && k.cuenta === 'trabajo', JSON.stringify(k).slice(0, 300));
-      const clK0 = dobleClaude();
-      const k0 = await cast.castear({ agent: 'lector', prompt: 'revisá', cwd: home, agyBin: 'agy', ejecutar: agyCon({ success: false, error: CUOTA }).fn, ejecutarClaude: clK0, homeDir: home,
-        contextoMotor: ctxRol({ config: soloRol({ cast: null }) }), opciones: { memory: false, model: 'gemini-3.8-flash' } });
-      check('cast: un null en la general corta (no hay global)', !k0.ok && clK0.llamadas.length === 0);
     });
 
     // F3 — Las dos llamadas de index.js corren dentro del servidor MCP: se fija el rol en el fuente.
@@ -571,7 +532,6 @@ function dobleClaude(respuesta = {}) {
       for (const [tipo, p] of Object.entries(fb.PERFIL_DEEPSEEK)) {
         check(`PERFIL_DEEPSEEK.${tipo}: deepseek-flash con un nivel que admite`, niveles.modeloBloqueado('deepseek', p.modelo) === null && niveles.nivelesPara('deepseek', p.modelo).niveles.includes(p.esfuerzo));
       }
-      check('PERFIL_DEEPSEEK sin cast', !('cast' in fb.PERFIL_DEEPSEEK));
     });
 
     await group('FEAT-168 — textos: agy sin cuota → DeepSeek en low, sin tools ni hilo', async () => {
@@ -608,23 +568,18 @@ function dobleClaude(respuesta = {}) {
       check('sin ejecutarDeepseek: lo dice el aviso', sinEjecutor.via === 'agy' && /el motor deepseek no está disponible/.test(sinEjecutor.aviso || ''));
     });
 
-    await group('FEAT-168 — roles: alma y consolidación a DeepSeek, casts no', async () => {
+    await group('FEAT-168 — roles: alma y consolidación a DeepSeek', async () => {
       const ds = motores.motorPorId('deepseek');
       const ea = fb.eleccionDeRespaldo(CONFIG_DS, { motor: antigravity, fijo: false }, 'alma').eleccion;
       check('alma → deepseek-flash low, sin cuenta', ea && ea.motor === ds && ea.modelo === 'deepseek-flash' && ea.esfuerzo === 'low' && ea.cuenta === null && ea.fallback);
       const ec = fb.eleccionDeRespaldo(CONFIG_DS, { motor: antigravity, fijo: false }, 'consolidar').eleccion;
       check('consolidar → deepseek-flash high', ec && ec.motor === ds && ec.esfuerzo === 'high');
-      check('cast → sin-destino-capaz', fb.eleccionDeRespaldo(CONFIG_DS, { motor: antigravity, fijo: false }, 'cast').no === 'sin-destino-capaz');
       check('rol fijo en agy → también cae a deepseek (FEAT-206)', (fb.eleccionDeRespaldo(CONFIG_DS, { motor: antigravity, fijo: true }, 'alma').eleccion || {}).motor === ds);
       const estado = estadoFalso();
       estado.abrirVentana(Date.now() + 3600_000);
       const v = fb.fallbackVigente(CONFIG_DS, motores.elegir(CONFIG_DS, 'alma:alya'), estado);
       check('fallbackVigente con deepseek', v && v.motor === 'deepseek' && v.cuenta === null);
-      check('fallbackVigente: un cast con deepseek no anuncia fallback', fb.fallbackVigente(CONFIG_DS, motores.elegir(CONFIG_DS, 'cast:lector'), estado, Date.now(), 'cast:lector') === null);
       check('fallbackVigente: consolidar con deepseek sí', fb.fallbackVigente(CONFIG_DS, motores.elegir(CONFIG_DS, 'consolidar'), estado, Date.now(), 'consolidar').motor === 'deepseek');
-      const ec2 = estadoFalso();
-      ec2.abrirVentana(Date.now() + 3600_000);
-      check('fallbackVigente: un cast con claude@ sigue anunciándolo', fb.fallbackVigente(CONFIG, motores.elegir(CONFIG, 'cast:lector'), ec2, Date.now(), 'cast:lector').cuenta === 'trabajo');
       const bot = fs.readFileSync(path.join(__dirname, '..', 'telegram-bridge', 'bot.js'), 'utf8');
       check('el bot le pasa el rol', /fb\.fallbackVigente\(config, motoresMod\(\)\.elegir\(config, rol\), fb\.crearEstado\(usoBot\(\)\), Date\.now\(\), rol\)/.test(bot));
 
@@ -660,7 +615,7 @@ function dobleClaude(respuesta = {}) {
       const archivos = [
         path.join(MCP, 'lib', 'fallback-agy.js'), path.join(MCP, 'index.js'), path.join(MCP, 'lib', 'config.js'),
         path.join(MCP, 'motores', 'sondas-antigravity.js'), path.join(MCP, 'almas', 'charla.js'), path.join(MCP, 'almas', 'consolidar.js'),
-        path.join(MCP, 'agents', 'cast.js'), path.join(raiz, 'telegram-bridge', 'bot.js')
+        path.join(raiz, 'telegram-bridge', 'bot.js')
       ];
       const conCodex = archivos.filter((a) => /fallback-codex|fallbackCodex|conFallbackCodex|LAGRANGE_CODEX_BIN|gpt-6-luna/.test(fs.readFileSync(a, 'utf8')));
       check('ninguna referencia a Codex en el camino del fallback', conCodex.length === 0, conCodex.join(', '));

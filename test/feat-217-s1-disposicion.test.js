@@ -340,7 +340,7 @@ async function main() {
   await group('Las rutas v2 y los ajustes', async () => {
     cfg = config();
     const t = armar();
-    const rutas = rutasMutacionV2({ nucleo: {}, cola: {}, ctx: {}, chatTerminal: 'x', registro: {}, idem: { porId: () => null }, recorte: '', imagenes: {}, taller: () => t });
+    const rutas = rutasMutacionV2({ nucleo: {}, cola: {}, ctx: {}, registro: {}, idem: { porId: () => null }, recorte: '', imagenes: {}, taller: () => t });
     const ruta = (metodo, p) => rutas.find((x) => x.metodo === metodo && x.patron.test(p));
     const llamar = (metodo, p, cuerpo = {}) => { const r = ruta(metodo, p); return r.fn({ p: r.patron.exec(p).slice(1).map(decodeURIComponent), cuerpo, url: new URL(`http://x${p}`) }); };
     const n = await llamar('POST', '/api/v2/taller:abrir', { alma: 'alya', ventana, plantilla: 'plugin:nueva' });

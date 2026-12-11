@@ -401,7 +401,6 @@ async function main() {
     // FEAT-226 — El tope del pedido pasó a 900.
     check('normaliza: el pedido al tope de 900', g.imagenes[0].pedido.length === 900);
     check('avisa con cambioImagen', avisos.some((a) => a.id === t.id && a.info.cambioImagen === true));
-    check('resumen proyecta { n, estado }', JSON.stringify(tareas.resumen(g).imagenes) === JSON.stringify([{ n: 1, estado: 'generando' }]));
     tareas.actualizar(t.id, { imagenes: [1, 2, 3, 4, 5].map((n) => ({ n, estado: 'lista' })) });
     check('tope de 4 entradas', tareas.obtener(t.id).imagenes.length === 4);
     tareas.actualizar(t.id, { imagenes: [{ n: 0, estado: 'lista' }, { n: 2, estado: 'rara' }] });
@@ -667,7 +666,6 @@ async function main() {
     check('fotoDelTurno: fotos_seguras apagado ignora la marca', bot.fotoDelTurno({ ...foto, segura: true }, config({ fotos_seguras: false })).segura === false);
     check('fotoDelTurno: sin marca ni reconocida → de afuera', bot.fotoDelTurno(foto, cfg, { reconocer: () => null }).segura === false);
     check('puedePedirImagen: no en una reacción', bot.puedePedirImagen({ clave: 'alya', diario: { tipo: 'reaccion' } }, cfg) === false);
-    check('puedePedirImagen: no en lo programado', bot.puedePedirImagen({ clave: 'alya', programado: 'p1' }, cfg) === false);
     check('puedePedirImagen: apagadas → no', bot.puedePedirImagen({ clave: 'alya' }, config({ activas: false })) === false);
     check('puedePedirImagen: un turno normal con un proveedor → sí', bot.puedePedirImagen({ clave: 'alya' }, config({ orden: ['comfyui'] })) === true);
   });
@@ -851,7 +849,7 @@ async function main() {
       probar: async (url) => ({ ok: true, codigo: 'ok', mensaje: 'ComfyUI responde.', url })
     };
     const idem = { porId: () => null };
-    const rutas = rutasMutacionV2({ nucleo: {}, cola: {}, ctx: {}, chatTerminal: 'x', registro: tareas, idem, recorte: '\n…', imagenes });
+    const rutas = rutasMutacionV2({ nucleo: {}, cola: {}, ctx: {}, registro: tareas, idem, recorte: '\n…', imagenes });
     const llamar = async (metodo, url, cuerpo = {}) => {
       const u = new URL(`http://x${url}`);
       const r = rutas.find((x) => x.metodo === metodo && x.patron.test(u.pathname));
@@ -874,7 +872,7 @@ async function main() {
     const prueba = await llamar('POST', '/api/v2/imagenes:probar', { url: 'http://127.0.0.1:9999' });
     check('imagenes:probar pasa la url del cuerpo', prueba.ok && prueba.url === 'http://127.0.0.1:9999');
     check('imagenes:probar con url que no es texto: 400', (await llamar('POST', '/api/v2/imagenes:probar', { url: 5 })).codigo === 400);
-    const sinImagenes = rutasMutacionV2({ nucleo: {}, cola: {}, ctx: {}, chatTerminal: 'x', registro: tareas, idem, recorte: '\n…' });
+    const sinImagenes = rutasMutacionV2({ nucleo: {}, cola: {}, ctx: {}, registro: tareas, idem, recorte: '\n…' });
     const r503 = sinImagenes.find((x) => x.patron.test('/api/v2/imagenes:probar'));
     check('sin imágenes en el proceso: 503', (await r503.fn({ p: [], cuerpo: {} })).codigo === 503);
     // Por el router de v2 de verdad: el `codigo` de texto de probar no es el estado HTTP (era el «Error interno»).
@@ -884,7 +882,7 @@ async function main() {
       const TOKEN = 't'.repeat(40);
       const salidas = [];
       for (const r of [{ ok: true, codigo: 'ok', mensaje: 'ComfyUI responde.', vramLibre: 5 }, { ok: false, codigo: 'no-responde', mensaje: 'ComfyUI no responde en esa dirección.' }]) {
-        const mut = rutasMutacionV2({ nucleo: {}, cola: {}, ctx: {}, chatTerminal: 'x', registro: tareas, idem, recorte: '', imagenes: { ...imagenes, probar: async () => r } });
+        const mut = rutasMutacionV2({ nucleo: {}, cola: {}, ctx: {}, registro: tareas, idem, recorte: '', imagenes: { ...imagenes, probar: async () => r } });
         const atender = crearAtenderV2({ token: TOKEN, tokenCoincide: (a, b) => a === b, capacidades: () => ({ ok: true }), rutasExtra: mut });
         const req = Readable.from([Buffer.from(JSON.stringify({ url: 'http://127.0.0.1:8188' }))]);
         req.method = 'POST'; req.headers = { authorization: `Bearer ${TOKEN}`, 'content-type': 'application/json' }; req.socket = { remotePort: 1 };
@@ -904,13 +902,13 @@ async function main() {
       const real = crearN({ bot: { almasDisponibles: () => [{ clave: 'alya', voz: 'Alya' }] } });
       const despachos = [];
       const nucleoFoto = {
-        sujetos: async () => ({ almas: [{ clave: 'alya', voz: 'Alya' }], agentes: [] }),
+        sujetos: async () => ({ almas: [{ clave: 'alya', voz: 'Alya' }] }),
         validarFoto: (c, b) => real.validarFoto(c, b),
         guardarFoto: () => ({ ok: true, ruta: path.join(tmp, 'foto.png') })
       };
       const colaFoto = { dispatchCharla: async (ctx, o) => { const t = tareas.crear({ carril: 'alma', origen: 'web', sujeto: { tipo: 'alma', clave: 'alya' }, pedido: 'x' }); despachos.push(o); o.alEncolar(t.id); return { ok: true }; } };
       const idemFoto = crearIdempotencia({ registro: tareas });
-      const rutasFoto = rutasMutacionV2({ nucleo: nucleoFoto, cola: colaFoto, ctx: {}, chatTerminal: 'x', registro: tareas, idem: idemFoto, recorte: '\n…' });
+      const rutasFoto = rutasMutacionV2({ nucleo: nucleoFoto, cola: colaFoto, ctx: {}, registro: tareas, idem: idemFoto, recorte: '\n…' });
       const rutaFoto = rutasFoto.find((x) => x.metodo === 'POST' && x.patron.test('/api/v2/sujetos/alya/fotos'));
       const mandar = (cuerpo) => rutaFoto.fn({ p: ['alya'], cuerpo });
       const b64 = PNG.toString('base64');
@@ -940,7 +938,6 @@ async function main() {
     const nucleo = crearNucleoWeb({ bot: { cancelarCarriles: () => ({ cancelados: [] }), cancelarImagenes: () => { cortes++; return 1; } } });
     check('Frenar todo corta las imágenes', nucleo.cancelar().imagenes === 1 && cortes === 1);
     check('Frenar las charlas corta las imágenes', nucleo.cancelar('alma').imagenes === 1 && cortes === 2);
-    check('Frenar los casts no las toca', !('imagenes' in nucleo.cancelar('cast')) && cortes === 2);
     check('guardar Ajustes con imagenes llama al gancho', nucleoFuente.includes('bot.alGuardarImagenes()'));
   });
 

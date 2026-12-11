@@ -12,7 +12,7 @@ const os = require('node:os');
 const path = require('node:path');
 const roles = require('./roles.js');
 const rutaGlobal = require('../lib/ruta-config-global.js');
-const { leerJson, guardarJson } = require('../agents/almacen.js');
+const { leerJson, guardarJson } = require('../lib/almacen.js');
 const { conLock } = require('../almas/archivos.js');
 const { validarRespaldoRol, validarMapaRespaldos } = require('../lib/forma-fallback.js');
 
@@ -42,9 +42,12 @@ function fusionarMotores(actual, nuevo, { homeDir = os.homedir(), nombresCuentas
   for (const [clave, valor] of Object.entries(nuevo)) {
     if (clave === 'cuentas') continue;
     if (clave === 'roles') {
+      // BE-192 — Los de `cast` no se piden; los que había quedan como estaban, sin regir.
+      const retirado = roles.retiradoPedido(valor, salida.roles);
+      if (retirado) throw new Error(`${roles.textoRolRetirado(retirado)}: no se guarda.`);
       const r = roles.validarRoles(valor, { estricto: true, cuentas: nombres });
       if (!r.ok) throw new Error(r.motivo);
-      salida.roles = r.roles;
+      salida.roles = { ...r.roles, ...roles.apartarRetirados(salida.roles).retirados };
       continue;
     }
     // FEAT-166 — Un motor sin nada que configurar no tiene sección.
@@ -65,7 +68,7 @@ function fusionarMotores(actual, nuevo, { homeDir = os.homedir(), nombresCuentas
       if (!b.ok) throw new Error(b.motivo);
       motor.bin = b.bin;
     }
-    // Son la misma perilla: la última escrita gana y borra a la otra (Ajustes de la consola todavía escribe el alias).
+    // Son la misma perilla: la última escrita gana y borra a la otra.
     for (const [claveFreno, otra] of [['freno_cuota_5h', 'freno_cuota'], ['freno_cuota', 'freno_cuota_5h']]) {
       if (valor[claveFreno] === undefined) continue;
       const f = valor[claveFreno];
@@ -77,7 +80,7 @@ function fusionarMotores(actual, nuevo, { homeDir = os.homedir(), nombresCuentas
   }
   // Quitar una cuenta (sin tocar `roles`) no puede dejar un rol apuntándola.
   if (nuevo.cuentas !== undefined && nuevo.roles === undefined && salida.roles) {
-    const huerfano = Object.entries(salida.roles).find(([, r]) => r && r.cuenta && !nombres.includes(r.cuenta));
+    const huerfano = Object.entries(salida.roles).find(([rol, r]) => !roles.esRolRetirado(rol) && r && r.cuenta && !nombres.includes(r.cuenta));
     if (huerfano) throw new Error(`el rol "${huerfano[0]}" usa la cuenta "${huerfano[1].cuenta}", que se quitaría de \`motores.cuentas\`.`);
   }
   return salida;
@@ -117,6 +120,8 @@ function leerParaModificar(ruta) {
   return { ok: true, datos: leido.datos };
 }
 
+const rolNoVale = (rol) => (roles.esRolRetirado(rol) ? roles.textoRolRetirado(rol) : `rol desconocido "${rol}"`);
+
 /**
  * FEAT-134 — Lo de `guardarRol` sin I/O: aplica UN rol (o lo quita, con
  * `entrada === null`) sobre `datos` (el JSON global ya leído) y devuelve
@@ -124,7 +129,7 @@ function leerParaModificar(ruta) {
  * Ajustes la usa para varios roles dentro de un solo lock y una sola escritura.
  */
 function aplicarRol(datos, rol, entrada, { homeDir = homeDeConfig(), validarRespaldo = true } = {}) {
-  if (typeof rol !== 'string' || !roles.rolValido(rol)) return { ok: false, motivo: `rol desconocido "${rol}"` };
+  if (typeof rol !== 'string' || !roles.rolValido(rol)) return { ok: false, motivo: rolNoVale(rol) };
   // Lo ya guardado se normaliza como en la carga (un esfuerzo que el modelo no
   // admite, escrito a mano, no bloquea editar otro sujeto); lo nuevo, estricto.
   const guardados = roles.validarRoles(datos.motores && typeof datos.motores === 'object' ? datos.motores.roles : undefined);
@@ -158,7 +163,7 @@ function aplicarRol(datos, rol, entrada, { homeDir = homeDeConfig(), validarResp
     return { ok: false, motivo: err.message };
   }
   // FEAT-206 — Lo que la carga sacó de lo guardado (p. ej. `audit` en claude) se informa: la escritura lo deja fuera.
-  return { ok: true, datos: { ...datos, motores }, roles: motores.roles, avisos: guardados.avisos || [] };
+  return { ok: true, datos: { ...datos, motores }, roles: roles.apartarRetirados(motores.roles).vigentes, avisos: guardados.avisos || [] };
 }
 
 /**
@@ -172,7 +177,7 @@ function aplicarRespaldoRol(datos, rol, valor) {
     ? datos.fallback_agy_roles : {};
   const mapa = { ...previo };
   if (valor === 'heredar') {
-    if (!roles.rolValido(rol)) return { ok: false, motivo: `rol desconocido "${rol}"` };
+    if (!roles.rolValido(rol)) return { ok: false, motivo: rolNoVale(rol) };
     // Un rol sin camino de respaldo (research, run, imagen, voz) no tiene qué heredar: es el mismo 400 que un destino.
     if (!roles.caminoDeRespaldo(rol)) return { ok: false, motivo: `el rol "${rol}" no tiene respaldo` };
     delete mapa[rol];
@@ -203,7 +208,7 @@ function aplicarRespaldoRol(datos, rol, valor) {
  * aparta: la web no puede tirar la configuración del usuario por un JSON roto.
  */
 function guardarRol(rol, entrada, { homeDir = homeDeConfig(), respaldo } = {}) {
-  if (typeof rol !== 'string' || !roles.rolValido(rol)) return { ok: false, motivo: `rol desconocido "${rol}"` };
+  if (typeof rol !== 'string' || !roles.rolValido(rol)) return { ok: false, motivo: rolNoVale(rol) };
   // FEAT-205 — `entrada === undefined`: no se toca el rol (solo el respaldo). Los dos, o ninguno: un solo `guardarJson`.
   if (entrada === undefined && respaldo === undefined) return { ok: false, motivo: 'nada que guardar', campo: 'motor' };
   const ruta = rutaConfigGlobal(homeDir);
@@ -227,7 +232,11 @@ function guardarRol(rol, entrada, { homeDir = homeDeConfig(), respaldo } = {}) {
         datos = r.datos;
       }
       guardarJson(ruta, datos);
-      return { ok: true, roles: tabla || ((datos.motores && datos.motores.roles) || {}), respaldos: datos.fallback_agy_roles || {}, avisos };
+      return {
+        ok: true, avisos,
+        roles: tabla || roles.apartarRetirados(datos.motores && datos.motores.roles).vigentes,
+        respaldos: roles.apartarRetirados(datos.fallback_agy_roles).vigentes
+      };
     });
   } catch (err) {
     if (err && err.code === 'ELOCK') return { ok: false, motivo: err.message };

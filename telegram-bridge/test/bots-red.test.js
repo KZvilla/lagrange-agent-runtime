@@ -111,7 +111,7 @@ const emoji = (valor) => ({ type: 'emoji', emoji: valor });
 {
   const executor = await import('../executor.js');
   const { spawn: spawnReal } = await import('node:child_process');
-  // runAgyTask pide stream-json y el cast (runAgyArgs) json: el falso responde
+  // runAgyTask pide stream-json y las almas (runAgyArgs) json: el falso responde
   // en el formato que piden los args, como agy.
   const script = (conAviso) => [
     'const final={status:"SUCCESS",response:"mitad de la respuesta",conversation_id:"cid-corte"};',
@@ -128,14 +128,14 @@ const emoji = (valor) => ({ type: 'emoji', emoji: valor });
   assert(r.responseText.endsWith('mitad de la respuesta'), 'con la parte producida después del aviso');
   assert.strictEqual(r.conversationId, 'cid-corte', 'y el hilo para seguir');
 
-  const rCast = await executor.runAgyArgs(['--model', 'gemini-3.8-flash-low', '-p', 'x'], { spawnFn: conAviso });
-  // Casts y almas: mismo contrato que executeAgy del MCP (el motor interpreta los dos).
-  assert.strictEqual(rCast.success, false, 'un cast cortado es un fallo: no entra a la memoria del alma');
-  assert.strictEqual(rCast.parcial, true);
-  assert(rCast.error.startsWith('⚠️ Respuesta incompleta') && rCast.error.endsWith('mitad de la respuesta'), rCast.error);
+  const rAlma = await executor.runAgyArgs(['--model', 'gemini-3.8-flash-low', '-p', 'x'], { spawnFn: conAviso });
+  // Almas: mismo contrato que executeAgy del MCP (el motor lo interpreta).
+  assert.strictEqual(rAlma.success, false, 'un turno cortado es un fallo: no entra a la memoria del alma');
+  assert.strictEqual(rAlma.parcial, true);
+  assert(rAlma.error.startsWith('⚠️ Respuesta incompleta') && rAlma.error.endsWith('mitad de la respuesta'), rAlma.error);
   const { createRequire } = await import('node:module');
   const motorAgy = createRequire(import.meta.url)('../../mcp-server/motores/antigravity.js');
-  const neutro = motorAgy.interpretar(rCast, { modelo: 'gemini-3.8-flash-low' });
+  const neutro = motorAgy.interpretar(rAlma, { modelo: 'gemini-3.8-flash-low' });
   assert(!neutro.ok && neutro.error.includes('mitad de la respuesta') && neutro.hilo === 'cid-corte', 'el motor lo ve como fallo con la parte y el hilo');
 
   const control = await executor.runAgyTask({ prompt: 'x', model: 'gemini-3.8-flash-low', spawnFn: sinAviso });
@@ -170,10 +170,10 @@ const emoji = (valor) => ({ type: 'emoji', emoji: valor });
   assert(rV15Silencioso.responseText.startsWith('⚠️ Respuesta incompleta: agy cortó por tiempo (15m0s).'), rV15Silencioso.responseText);
   assert(rV15Silencioso.responseText.endsWith('mitad de la respuesta'));
 
-  const rCastV15 = await executor.runAgyArgs(['--model', 'gemini-3.8-flash-low', '-p', 'x'], { spawnFn: conV15 });
-  assert.strictEqual(rCastV15.success, false, '1.5.0 en un cast: un corte es un fallo');
-  assert.strictEqual(rCastV15.parcial, true);
-  assert(rCastV15.error.startsWith('⚠️ Respuesta incompleta') && rCastV15.error.endsWith('mitad de la respuesta'), rCastV15.error);
+  const rAlmaV15 = await executor.runAgyArgs(['--model', 'gemini-3.8-flash-low', '-p', 'x'], { spawnFn: conV15 });
+  assert.strictEqual(rAlmaV15.success, false, '1.5.0 en un alma: un corte es un fallo');
+  assert.strictEqual(rAlmaV15.parcial, true);
+  assert(rAlmaV15.error.startsWith('⚠️ Respuesta incompleta') && rAlmaV15.error.endsWith('mitad de la respuesta'), rAlmaV15.error);
 }
 console.log('✔ Test 140 [BE-049]: el bridge avisa cuando agy corta por --print-timeout');
 
@@ -254,15 +254,13 @@ console.log('✔ Test 141 [BE-050]: el lock de state.json espera un EPERM transi
   // 3. Aislamiento: mismo chat, dos bots.
   state.setConversationId(deA, 'conv-A');
   state.setModoCharla(deA, 'alya');
-  state.setUltimoWorkspaceCast(deA, 'aaaaaaaa');
   assert.strictEqual(state.getConversationId(deB), null, 'B no ve el hilo de A');
   assert.strictEqual(state.getModoCharla(deB), null, 'ni su modo charla');
-  assert.strictEqual(state.getUltimoWorkspaceCast(deB), null, 'ni su último workspace');
   state.setConversationId(deB, 'conv-B');
   state.clearConversationId(deB);
   state.limpiarModoCharla(deB);
-  assert.deepStrictEqual([state.getConversationId(deA), state.getModoCharla(deA), state.getUltimoWorkspaceCast(deA)],
-    ['conv-A', 'alya', 'aaaaaaaa'], 'lo que hace B no toca a A');
+  assert.deepStrictEqual([state.getConversationId(deA), state.getModoCharla(deA)],
+    ['conv-A', 'alya'], 'lo que hace B no toca a A');
   state.limpiarModoCharla(deA);
 
   // 4. Migración de chats: de una vez, idempotente, gana la clave nueva.
@@ -326,7 +324,7 @@ console.log('✔ Test 141 [BE-050]: el lock de state.json espera un EPERM transi
 
   // 8. Fuente: ninguna llamada de bot.js a una función de chat recibe el id suelto.
   const fuente = fs.readFileSync(new URL('../bot.js', import.meta.url), 'utf8').replace(/\r\n/g, '\n');
-  const sueltas = fuente.match(/\b(getConversationId|setConversationId|clearConversationId|setModoCharla|getModoCharla|limpiarModoCharla|getUltimoWorkspaceCast|setUltimoWorkspaceCast|resolverWorkspaceDeCast)\((ctx\.chat\.id|chatId)\b/g)
+  const sueltas = fuente.match(/\b(getConversationId|setConversationId|clearConversationId|setModoCharla|getModoCharla|limpiarModoCharla)\((ctx\.chat\.id|chatId)\b/g)
     || [];
   const reaccSueltas = fuente.match(/\b(registrarReaccionable|getReaccionable|tomarReaccionable)\([^;]*?,\s*(ctx\.chat\.id|chatId)\)/g) || [];
   assert.deepStrictEqual([...sueltas, ...reaccSueltas], [], 'bot.js no pasa ctx.chat.id ni chatId a state.js');
@@ -366,13 +364,11 @@ console.log('✔ Test 141 [BE-050]: el lock de state.json espera un EPERM transi
 console.log('✔ Test 143 [BE-051]: estado de Telegram por (bot, chat), migración y convivencia con un notify.js anterior');
 
 // Test 144 [FEAT-091]: varios bots en solo (pasos 1-4). leerBots y su tabla de
-// validación, salida por el bot del pedido, perfil del bot de alma, destino de
-// las programaciones, aviso de la consola por el bot del alma y el arranque de
-// un bot extra que se cae.
+// validación, salida por el bot del pedido, perfil del bot de alma y el arranque
+// de un bot extra que se cae.
 {
   const botMod = await import('../bot.js');
   const bots = await import('../bots.js');
-  const prog = await import('../programaciones.js');
   const tareas = await import('../tareas.js');
   const cola = await import('../queue.js');
   const ALMA_TOKEN = '2223334445:AAalmaFakeTokenForTestingOnly';
@@ -453,8 +449,6 @@ console.log('✔ Test 143 [BE-051]: estado de Telegram por (bot, chat), migraci�
   const aAlma = async (texto) => { await almaBot.handleUpdate(comandoDe(texto, id++)); };
   const raiz = fs.mkdtempSync(path.join(os.tmpdir(), 'agy-bots-'));
 
-  prog.reiniciarParaTests();
-  for (const p of prog.listar()) prog.borrar(p.id);
   try {
     // 4-6. Perfil del bot de alma: texto libre → su alma, sin /charla previo.
     await aAlma('hola, ¿cómo estás?');
@@ -464,7 +458,12 @@ console.log('✔ Test 143 [BE-051]: estado de Telegram por (bot, chat), migraci�
     assert(!textos(deGeneral).includes('soy alya'), 'no por el general');
     assert(state.getModoCharla({ bot: BOT_ID_PRUEBA, chat: Number(USUARIO_OK) }) === null, 'el modo charla del general no se toca');
 
-    for (const cmd of ['/run algo', '/cast lector revisá', '/plan x', '/cron']) {
+    for (const cmd of ['/cast lector revisá', '/cron']) {
+      deAlma.length = 0;
+      await aAlma(cmd);
+      assert.strictEqual(textos(deAlma), 'Se retiró en la versión 4.0.0.', cmd);
+    }
+    for (const cmd of ['/run algo', '/plan x']) {
       deAlma.length = 0;
       await aAlma(cmd);
       assert(textos(deAlma).includes('Este bot es de Alya. Para trabajar, usá el bot general.'), `${cmd} responde el perfil: ${textos(deAlma)}`);
@@ -504,37 +503,6 @@ console.log('✔ Test 143 [BE-051]: estado de Telegram por (bot, chat), migraci�
     assert(textos(deHuerfano).includes('Ya no tengo un alma llamada «fantasma»'), 'alma borrada: se avisa');
     assert.strictEqual(charlas.length, 2, 'y no se charla ni se trabaja');
 
-    // 11-12. Programaciones: /cron nueva guarda destino; se dispara por ese bot.
-    const f = (h) => new Date(2026, 8, 18, h, 0, 0, 0);
-    const esperarVacio = async () => {
-      const limite = Date.now() + 3000;
-      while (Date.now() < limite && (cola.getQueueLength('programado') > 0 || botMod.carrilOcupado('programado'))) await new Promise((r) => setTimeout(r, 5));
-      await new Promise((r) => setTimeout(r, 30));
-    };
-    await general.handleUpdate(comandoDe('/cron nueva cada 2h | alya | ¿algo raro?', id++));
-    const creada = prog.listar().find((p) => p.pedido === '¿algo raro?');
-    assert.deepStrictEqual(creada?.destino, { bot: BOT_ID_PRUEBA, chat: Number(USUARIO_OK) }, '/cron nueva guarda el bot y el chat donde se pidió');
-    prog.borrar(creada.id);
-
-    const sujeto = { tipo: 'alma', clave: 'alya', voz: 'Alya' };
-    const conDestino = prog.crear({ titulo: 'por alya', pedido: 'p1', sujeto, horario: 'cada 1h', origen: 'telegram', destino: { bot: ALMA_ID, chat: USUARIO_OK }, ahora: () => f(1) }).programacion;
-    assert.deepStrictEqual(conDestino.destino, { bot: ALMA_ID, chat: Number(USUARIO_OK) });
-    assert.strictEqual(prog.crear({ titulo: 'x', pedido: 'p', sujeto, horario: 'cada 1h', origen: 'web', destino: { bot: ALMA_ID, chat: 1 }, ahora: () => f(1) }).programacion.destino, undefined, 'destino solo en las de Telegram');
-    for (const p of prog.listar()) if (p.id !== conDestino.id) prog.borrar(p.id);
-    deAlma.length = 0; deGeneral.length = 0;
-    await botMod.pasoDelReloj({ ahora: () => f(2) });
-    await esperarVacio();
-    assert(textos(deAlma).includes('soy alya'), `con destino, el resultado sale por ese bot: ${textos(deAlma)}`);
-    assert(!textos(deGeneral).includes('soy alya'), 'y no por el general');
-    prog.borrar(conDestino.id);
-
-    const sinDestino = prog.crear({ titulo: 'vieja', pedido: 'p2', sujeto, horario: 'cada 1h', origen: 'telegram', ahora: () => f(3) }).programacion;
-    deAlma.length = 0; deGeneral.length = 0;
-    await botMod.pasoDelReloj({ ahora: () => f(4) });
-    await esperarVacio();
-    assert(textos(deGeneral).includes('soy alya') && !textos(deAlma).includes('soy alya'), 'sin destino, por el general, como antes');
-    prog.borrar(sinDestino.id);
-
     // 4.2. Un bot extra que no arranca queda caído y se reintenta.
     let intentos = 0;
     await botMod.arrancarBotExtra({ nombre: 'alya', botId: ALMA_ID }, {
@@ -550,21 +518,18 @@ console.log('✔ Test 143 [BE-051]: estado de Telegram por (bot, chat), migraci�
     assert.strictEqual(intentos, 2, 'se reintentó después de caer');
   } finally {
     botMod.resetRuntimeState();
-    for (const p of prog.listar()) prog.borrar(p.id);
-    prog.reiniciarParaTests();
     tareas.reiniciarParaTests();
     for (const [k, v] of Object.entries(envPrevio)) { if (v === undefined) delete process.env[k]; else process.env[k] = v; }
     delete process.env.LAGRANGE_ALMAS_DIR;
     for (const d of [raiz, almasDir]) { try { fs.rmSync(d, { recursive: true, force: true }); } catch {} }
   }
 }
-console.log('✔ Test 144 [FEAT-091]: varios bots en solo: tabla de leerBots, perfil de alma, destino de programaciones y aviso por el bot del alma');
+console.log('✔ Test 144 [FEAT-091]: varios bots en solo: tabla de leerBots, perfil de alma y reintento del que se cae');
 
 // Test 145 [FEAT-089]: el núcleo sin HTTP (§6.1). BE-192 — Lo de servidor y nodo se retiró en 4.0.0; un botón de la
 // red que quedó en un chat lo dice.
 {
   const botMod = await import('../bot.js');
-  const prog = await import('../programaciones.js');
   const tareas = await import('../tareas.js');
 
   const almasDir = fs.mkdtempSync(path.join(os.tmpdir(), 'almas-red-'));
@@ -574,8 +539,6 @@ console.log('✔ Test 144 [FEAT-091]: varios bots en solo: tabla de leerBots, pe
   const raiz = fs.mkdtempSync(path.join(os.tmpdir(), 'agy-red-'));
   const logFile = path.join(raiz, 'daemon.log');
   botMod.resetRuntimeState();
-  prog.reiniciarParaTests();
-  for (const p of prog.listar()) prog.borrar(p.id);
   let armado = null;
   try {
     // armarNucleo conecta la salida del chat de la terminal, sin HTTP, y cerrar la desconecta.
@@ -592,13 +555,13 @@ console.log('✔ Test 144 [FEAT-091]: varios bots en solo: tabla de leerBots, pe
     Object.assign(process.env, { TELEGRAM_BOTS: 'alya', TELEGRAM_BOT_ALYA_TOKEN: '2223334445:AAalmaFakeTokenForTestingOnly', TELEGRAM_BOT_ALYA_VINCULO: 'alma:alya' });
     try {
       state.setConversationId({ bot: '2223334445', chat: Number(USUARIO_OK) }, 'conv-145');
-      const canales = botMod.sesionesWeb({ homeDir: raiz }).chats.filter((c) => c.conversationId === 'conv-145').map((c) => c.canal);
+      const canales = botMod.sesionesWeb().chats.filter((c) => c.conversationId === 'conv-145').map((c) => c.canal);
       assert.deepStrictEqual(canales, ['telegram · alya'], `el chat nombra su bot: ${JSON.stringify(canales)}`);
     } finally {
       state.clearConversationId({ bot: '2223334445', chat: Number(USUARIO_OK) });
       for (const [k, v] of Object.entries(envBots)) { if (v === undefined) delete process.env[k]; else process.env[k] = v; }
     }
-    for (const [i, data] of ['nodo:servidor', '@a1:cancelar'].entries()) {
+    for (const [i, data] of ['nodo:servidor', '@a1:cancelar', 'cast_ws:0a1b2c3d:cccccccc', 'cast_cancel:0a1b2c3d'].entries()) {
       llamadas.length = 0;
       await general.handleUpdate({
         update_id: 14501 + i,
@@ -612,14 +575,12 @@ console.log('✔ Test 144 [FEAT-091]: varios bots en solo: tabla de leerBots, pe
   } finally {
     armado?.cerrar();
     botMod.resetRuntimeState();
-    for (const p of prog.listar()) prog.borrar(p.id);
-    prog.reiniciarParaTests();
     tareas.reiniciarParaTests();
     delete process.env.LAGRANGE_ALMAS_DIR;
     for (const d of [raiz, almasDir]) { try { fs.rmSync(d, { recursive: true, force: true }); } catch {} }
   }
 }
-console.log('✔ Test 145 [FEAT-089]: núcleo sin HTTP, y los botones viejos de la red de nodos');
+console.log('✔ Test 145 [FEAT-089]: núcleo sin HTTP, y los botones viejos de la red de nodos y de los casts');
 
 // Test 146 [BE-072]: el plan corre con el agente de solo lectura y sin skip, y
 // «Ejecutar cambios» abre un hilo nuevo con el texto del plan. Medido en agy
@@ -629,8 +590,8 @@ console.log('✔ Test 145 [FEAT-089]: núcleo sin HTTP, y los botones viejos de 
 {
   const executor = await import('../executor.js');
   const botMod = await import('../bot.js');
-  const agentePlan = (await import('../../mcp-server/agents/agente-plan.js')).default;
-  const registro = (await import('../../mcp-server/agents/registry.js')).default;
+  const agentePlan = (await import('../../mcp-server/motores/antigravity/agente-plan.js')).default;
+  const registro = (await import('../../mcp-server/motores/antigravity/agentes.js')).default;
   const { spawn: spawnReal } = await import('node:child_process');
 
   // 1. El agent.md: exactamente las tools de lectura, ninguna de escritura.

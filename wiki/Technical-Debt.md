@@ -13,7 +13,7 @@ Priorities and statuses follow [[Contributing]] (P0–P3; `Proposed`, `In Progre
 | ID | Item | Priority | Status | Why it matters | Trigger / next step |
 |---|---|---|---|---|---|
 | BE-012 | Sandbox mount cleanup | P3 | Mitigated | Sandbox can leave mounts behind on Windows; audits force it off. | Reopen if a default workflow needs `sandbox: true` on Windows. |
-| FEAT-129 | Knowledge format: phases 2–3 | P3 | Deferred | Souls and casts still split memory between old and new stores. | Reopen when the knowledge-format specification advances. |
+| FEAT-129 | Knowledge format: phases 2–3 | P3 | Deferred | Souls still split memory between old and new stores. | Reopen when the knowledge-format specification advances. |
 | FEAT-050 | Watch: controlled editing | P3 | Deferred | Watch remains read-only. | Reopen after the four controlled-edit operations are specified and tested. |
 | BE-020 / FEAT-046 | Souls: voice for reactions and deep search | P3 | Deferred | Reactions are text-only and deep search is limited. | Reopen when a real operational need appears. |
 | FEAT-006 | Codex packaging as a fallback | P3 | Deferred | Codex is kept as a fallback, without new packaging work. | Reopen if Codex becomes a supported distribution channel again. |

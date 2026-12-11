@@ -108,41 +108,43 @@ const updateDeReaccion = ({
 
 const emoji = (valor) => ({ type: 'emoji', emoji: valor });
 // ==============================================================================
-// Rama feat/bot-carril-cast: FEAT-026, un carril de casts al lado del principal.
+// FEAT-026, FEAT-045: un carril de charlas al lado del principal. (Los casts y su
+// carril se retiraron en 4.0.0, BE-192.)
 // ==============================================================================
 
-// Test 59 [FEAT-026]: una cola por carril. Con [run, cast] esperando, el cast
+// Test 59 [FEAT-026]: una cola por carril. Con [run, charla] esperando, la charla
 // sale por su carril aunque el run esté primero: con una sola cola y un
-// shift(), quedaba bloqueado detrás (head-of-line).
+// shift(), quedaba bloqueada detrás (head-of-line).
 {
   queue.clearQueue();
   const run = { prompt: 'run', mode: 'accept-edits' };
-  const cast = { prompt: 'cast', mode: 'cast', kind: 'cast', agent: 'lector' };
+  const charla = { prompt: 'charla', mode: 'alma', kind: 'alma', clave: 'alya', voz: 'Alya' };
   assert.strictEqual(queue.enqueueTask(run), 1, 'posición dentro del carril principal');
-  assert.strictEqual(queue.enqueueTask(cast), 1, 'posición dentro del carril de casts');
+  assert.strictEqual(queue.enqueueTask(charla), 1, 'posición dentro del carril de charlas');
   assert.strictEqual(run.carril, 'principal');
-  assert.strictEqual(cast.carril, 'cast');
+  assert.strictEqual(charla.carril, 'alma');
   assert.strictEqual(queue.getQueueLength(), 2, 'sin carril: el total');
-  assert.strictEqual(queue.getQueueLength('cast'), 1);
+  assert.strictEqual(queue.getQueueLength('alma'), 1);
 
   const todo = queue.getQueueSnapshot();
-  assert.deepStrictEqual(todo.map((t) => t.carril), ['principal', 'cast'], 'snapshot: primero el principal');
-  assert.strictEqual(todo[1].agent, 'lector', 'el snapshot trae el agente del cast');
-  assert.strictEqual(todo[1].kind, 'cast');
-  assert.strictEqual(queue.getQueueSnapshot('cast').length, 1, 'snapshot de un solo carril');
+  assert.deepStrictEqual(todo.map((t) => t.carril), ['principal', 'alma'], 'snapshot: primero el principal');
+  assert.strictEqual(todo[1].voz, 'Alya', 'el snapshot trae la voz de la charla');
+  assert.strictEqual(todo[1].kind, 'alma');
+  assert.strictEqual(queue.getQueueSnapshot('alma').length, 1, 'snapshot de un solo carril');
 
-  assert.strictEqual(queue.dequeueTask('cast'), cast, 'el cast sale aunque el run esté antes');
+  assert.strictEqual(queue.dequeueTask('alma'), charla, 'la charla sale aunque el run esté antes');
   assert.strictEqual(queue.getQueueLength('principal'), 1, 'y el run sigue en su cola');
-  queue.enqueueTask({ ...cast });
-  assert.strictEqual(queue.clearQueue('cast'), 1, 'vaciar un carril');
+  queue.enqueueTask({ ...charla });
+  assert.strictEqual(queue.clearQueue('alma'), 1, 'vaciar un carril');
   assert.strictEqual(queue.getQueueLength(), 1, 'deja el otro intacto');
   assert.strictEqual(queue.clearQueue(), 1);
   assert.throws(() => queue.dequeueTask('otro'), /Carril desconocido/);
+  assert.throws(() => queue.dequeueTask('cast'), /Carril desconocido/, 'el de casts ya no existe');
 }
 console.log('✔ Test 59 [FEAT-026]: una cola por carril, sin head-of-line blocking');
 
-// Test 60 [FEAT-026]: un cast arranca mientras un /run sigue en curso, un
-// segundo cast espera al primero, y /cancel cast corta solo su carril. Con
+// Test 60 [FEAT-026]: una charla arranca mientras un /run sigue en curso, la
+// segunda espera a la primera, y /cancel alma corta solo su carril. Con
 // ejecutores falsos: la rama de ejecución real lanza agy.
 {
   const botMod = await import('../bot.js');
@@ -162,73 +164,59 @@ console.log('✔ Test 59 [FEAT-026]: una cola por carril, sin head-of-line block
   const run = diferido();
   let runIniciado = 0;
   let cancelRun = 0;
-  let llamadasCastear = 0;
-  let cancelCast = 0;
-  const opcionesDelCast = [];
+  let llamadasCharlar = 0;
+  let cancelCharla = 0;
+  const opcionesDeCharla = [];
   botMod.usarEjecutoresDePrueba({
     runAgyTask: async ({ onSpawn }) => {
       runIniciado++;
       onSpawn(() => { cancelRun++; run.resolver({ success: false, cancelled: true }); return true; });
       return run.promesa;
     },
-    castear: async ({ opciones }) => {
-      llamadasCastear++;
-      opcionesDelCast.push(opciones);
+    charlar: async ({ opciones }) => {
+      llamadasCharlar++;
+      opcionesDeCharla.push(opciones);
       const d = diferido();
-      opciones.onSpawn(() => { cancelCast++; d.resolver({ ok: false, cancelled: true }); return true; });
+      opciones.onSpawn(() => { cancelCharla++; d.resolver({ ok: false, cancelled: true }); return true; });
       return d.promesa;
     }
   });
   assert.strictEqual(botMod.ejecutoresSonLosReales(), false, 'los ejecutores falsos están puestos');
 
-  const avisosCast = [];
-  const ctxCast = {
+  const avisos = [];
+  const ctx = {
     chat: { id: Number(USUARIO_OK) },
-    reply: async (t) => { avisosCast.push(t); return { message_id: 900 + avisosCast.length }; }
+    reply: async (t) => { avisos.push(t); return { message_id: 900 + avisos.length }; }
   };
-  const cast = { agent: 'lector', prompt: 'revisá el último commit', cwd: os.tmpdir(), workspaceName: 'tmp' };
+  const charla = { clave: 'alya', voz: 'Alya', texto: 'hola' };
 
   try {
     await bot.handleUpdate(comandoDe('/run correr la suite completa', 800));
     await esperarQue(() => runIniciado === 1, 'el run arranca');
 
-    // BE-015: el cast toma modelo y esfuerzo del .env, no del `/model` de agy.
-    const modeloPrevio = process.env.AGY_MODEL;
-    const effortPrevio = process.env.AGY_EFFORT;
-    process.env.AGY_MODEL = 'gemini-3.8-flash';
-    process.env.AGY_EFFORT = 'high';
-    try {
-      await botMod.dispatchCast(ctxCast, cast);
-      await esperarQue(() => llamadasCastear === 1, 'el cast arranca');
-    } finally {
-      if (modeloPrevio === undefined) delete process.env.AGY_MODEL; else process.env.AGY_MODEL = modeloPrevio;
-      if (effortPrevio === undefined) delete process.env.AGY_EFFORT; else process.env.AGY_EFFORT = effortPrevio;
-    }
-    assert.strictEqual(opcionesDelCast[0].model, 'gemini-3.8-flash', 'el cast recibe AGY_MODEL del .env');
-    assert.strictEqual(opcionesDelCast[0].effortPorDefecto, 'high', 'y AGY_EFFORT como esfuerzo por defecto, no como pedido');
-    assert.strictEqual(opcionesDelCast[0].effort, undefined, 'el esfuerzo del .env nunca se trata como pedido explícito');
-    assert.strictEqual(opcionesDelCast[0].soloLectura, true, 'sin perder soloLectura');
-    assert(cancelRun === 0 && botMod.carrilOcupado('principal'), 'el cast arrancó CON el run todavía en curso');
-    assert(avisosCast[0].includes('Casteando'), 'y su aviso no dice que está esperando');
+    await botMod.dispatchCharla(ctx, charla);
+    await esperarQue(() => llamadasCharlar === 1, 'la charla arranca');
+    assert(cancelRun === 0 && botMod.carrilOcupado('principal'), 'la charla arrancó CON el run todavía en curso');
+    assert(avisos[0].includes('Pensando'), 'y su aviso no dice que está esperando');
 
-    // Sin espera a propósito: dispatchCast ya dejó el cast en su cola y el
-    // carril está ocupado, así que no hay nada asíncrono que pudiera arrancarlo.
-    await botMod.dispatchCast(ctxCast, { ...cast, prompt: 'segundo pedido' });
-    assert.strictEqual(llamadasCastear, 1, 'el segundo cast no arranca: uno a la vez por carril');
-    assert(avisosCast[1].includes('Ya hay un cast en curso') && avisosCast[1].includes('#2'), 'y su aviso lo dice');
-    assert.strictEqual(queue.getQueueLength('cast'), 1, 'queda en la cola de casts');
+    // Sin espera a propósito: dispatchCharla ya la dejó en su cola y el
+    // carril está ocupado, así que no hay nada asíncrono que pudiera arrancarla.
+    await botMod.dispatchCharla(ctx, { ...charla, texto: 'segundo mensaje' });
+    assert.strictEqual(llamadasCharlar, 1, 'la segunda no arranca: una a la vez por carril');
+    assert(avisos[1].includes('Hay otra charla en curso') && avisos[1].includes('#2'), 'y su aviso lo dice');
+    assert.strictEqual(queue.getQueueLength('alma'), 1, 'queda en la cola de charlas');
 
     llamadas.length = 0;
     await bot.handleUpdate(comandoDe('/queue', 801));
     const vista = textosEnviados(llamadas);
-    assert(vista.includes('Principal') && vista.includes('Casts') && vista.includes('lector'), '/queue muestra los dos carriles');
+    assert(vista.includes('Principal') && vista.includes('Alya'), '/queue muestra los dos carriles');
 
     llamadas.length = 0;
-    await bot.handleUpdate(comandoDe('/cancel cast', 802));
-    assert(cancelCast === 1 && cancelRun === 0, '/cancel cast corta el cast y no el run');
-    assert.strictEqual(queue.getQueueLength('cast'), 0, 'y vacía la cola de casts');
-    assert(textosEnviados(llamadas).includes('cast en curso abortado'), 'el mensaje dice qué se cortó');
-    await esperarQue(() => !botMod.carrilOcupado('cast'), 'el carril de casts queda libre');
+    await bot.handleUpdate(comandoDe('/cancel alma', 802));
+    assert(cancelCharla === 1 && cancelRun === 0, '/cancel alma corta la charla y no el run');
+    assert.strictEqual(queue.getQueueLength('alma'), 0, 'y vacía la cola de charlas');
+    assert(textosEnviados(llamadas).includes('abortad'), 'el mensaje dice qué se cortó');
+    await esperarQue(() => !botMod.carrilOcupado('alma'), 'el carril de charlas queda libre');
     assert(botMod.carrilOcupado('principal'), 'y el run sigue en curso');
 
     llamadas.length = 0;
@@ -237,7 +225,8 @@ console.log('✔ Test 59 [FEAT-026]: una cola por carril, sin head-of-line block
 
     llamadas.length = 0;
     await bot.handleUpdate(comandoDe('/cancel CAST', 804));
-    assert(textosEnviados(llamadas).includes('No hay ningún cast'), 'sin cast: su propio mensaje, y el argumento se normaliza');
+    assert.strictEqual(textosEnviados(llamadas), 'Se retiró en la versión 4.0.0.', 'el de los casts, retirado, y el argumento se normaliza');
+    assert.strictEqual(cancelRun, 0, 'sin cortar nada');
 
     llamadas.length = 0;
     await bot.handleUpdate(comandoDe('/cancel', 805));
@@ -253,7 +242,7 @@ console.log('✔ Test 59 [FEAT-026]: una cola por carril, sin head-of-line block
   }
   assert.strictEqual(botMod.ejecutoresSonLosReales(), true, 'resetRuntimeState vuelve a los ejecutores reales');
 }
-console.log('✔ Test 60 [FEAT-026]: el cast corre al lado del run, uno a la vez, y /cancel cast corta solo su carril');
+console.log('✔ Test 60 [FEAT-026]: la charla corre al lado del run, una a la vez, y /cancel alma corta solo su carril');
 
 // Test 61 [FEAT-026]: /status informa cada carril por separado.
 {
@@ -261,17 +250,7 @@ console.log('✔ Test 60 [FEAT-026]: el cast corre al lado del run, uno a la vez
   resetRuntimeState();
   await bot.handleUpdate(comandoDe('/status', 810));
   const estado = textosEnviados(llamadas);
-  assert(estado.includes('Cola principal') && estado.includes('Cola de casts'), '/status muestra los dos carriles');
+  assert(estado.includes('Cola principal') && estado.includes('Cola de charla') && !estado.includes('casts'), '/status muestra los dos carriles');
   resetRuntimeState();
 }
 console.log('✔ Test 61 [FEAT-026]: /status muestra los dos carriles');
-
-// Test 62 [FEAT-026]: el aviso de un cast encolado da la razón correcta.
-{
-  assert(avisoDeDespacho({ habiaTareaEnCurso: false, posEnCola: 1, mode: 'cast' }).includes('Casteando'), 'cast sin espera');
-  const encolado = avisoDeDespacho({ habiaTareaEnCurso: true, posEnCola: 1, mode: 'cast' });
-  assert(encolado.includes('Ya hay un cast en curso') && encolado.includes('#2'), 'cast detrás de otro cast');
-  assert(!encolado.includes('Antigravity está ocupado'), 'no culpa al carril principal');
-}
-console.log('✔ Test 62 [FEAT-026]: el aviso de un cast encolado nombra al otro cast');
-

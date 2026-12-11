@@ -58,7 +58,7 @@ function motoresFalsos(config, guardados = []) {
 async function nucleoCon({ config, home, guardados }) {
   const { crearNucleoWeb } = await importar('telegram-bridge/web/nucleo.js');
   return crearNucleoWeb({
-    bot: { almasDisponibles: () => [{ clave: 'ana', voz: 'Ana' }], agentesCasteables: () => [{ nombre: 'lector' }] },
+    bot: { almasDisponibles: () => [{ clave: 'ana', voz: 'Ana' }] },
     almas: {}, workspaces: () => [], ultimoWorkspace: () => null, logs: () => ({}), sesiones: () => ({}),
     motores: motoresFalsos(config, guardados),
     ajustes: {
@@ -75,7 +75,7 @@ async function rutas(nucleo) {
   const mut = await importar('telegram-bridge/web/v2/mutaciones.js');
   const tareasMod = await importar('telegram-bridge/tareas.js');
   const lecturas = lect.rutasLecturaV2({ nucleo, estadoDeCarriles: () => [], recorte: tareasMod.RECORTE, arranque: 'arr' });
-  const mutaciones = mut.rutasMutacionV2({ nucleo, cola: {}, ctx: { chat: { id: 'web:terminal' } }, chatTerminal: 'web:terminal', registro: { obtener: () => null }, idem: null, almacen: { publicar: () => {} }, recorte: tareasMod.RECORTE });
+  const mutaciones = mut.rutasMutacionV2({ nucleo, cola: {}, ctx: { chat: { id: 'web:terminal' } }, registro: { obtener: () => null }, idem: null, almacen: { publicar: () => {} }, recorte: tareasMod.RECORTE });
   return async (metodo, ruta, cuerpo = {}) => {
     const r = [...lecturas, ...mutaciones].find((x) => x.metodo === metodo && x.patron.test(ruta));
     return r.fn({ p: [], cuerpo, url: new URL(`http://x${ruta}`) });
@@ -92,7 +92,7 @@ async function main() {
     }
     const run = admitenDe('run');
     check('run: solo opencode-go con los tres modelos', run.length === 1 && run[0].motor === 'opencode-go' && JSON.stringify(run[0].modelos.map((m) => m.id).sort()) === JSON.stringify(Object.keys(niveles.MODELOS_GO).sort()), JSON.stringify(run));
-    const todos = Object.keys(ROLES_INTENCION).concat(['consolidar', 'alma:ana', 'consolidar:ana', 'cast:lector']);
+    const todos = Object.keys(ROLES_INTENCION).concat(['consolidar', 'alma:ana', 'consolidar:ana']);
     const conAgy = todos.filter((r) => admitenDe(r).some((m) => m.motor === 'antigravity'));
     check('agy no entra en ningún rol', conAgy.length === 0, conAgy.join(','));
     const ds = admitenDe('audit').find((m) => m.motor === 'deepseek');
@@ -128,8 +128,6 @@ async function main() {
     check('con cuentas: cada par y cada esfuerzo pasa validarRoles estricto', malosConCuentas.length === 0, malosConCuentas.slice(0, 5).join(' | '));
     const glm = admitenDe('audit').find((m) => m.motor === 'opencode-go').modelos.find((x) => x.id === 'glm-5.3');
     check('un esfuerzo fuera de `esfuerzos` no valida', glm.esfuerzos.length === 0 && !validarRoles({ audit: { motor: 'opencode-go', modelo: 'glm-5.3', esfuerzo: 'high' } }, { estricto: true }).ok);
-    const cast = admitenDe('cast:lector');
-    check('un cast: solo claude (los motores sin casts no entran)', cast.length === 1 && cast[0].motor === 'claude', JSON.stringify(cast.map((m) => m.motor)));
   });
 
   await group('GET /api/v2/motores: roles, admiten y respaldo', async () => {
@@ -139,8 +137,7 @@ async function main() {
         cuentas: { trabajo: { configDir: '/home/x/.claude-work' } },
         roles: {
           audit: { motor: 'opencode-go', modelo: 'deepseek-v4.1-flash', esfuerzo: null },
-          'alma:ana': { motor: 'deepseek', modelo: 'deepseek-flash', esfuerzo: null },
-          'cast:lector': { motor: 'claude', modelo: 'sonnet', esfuerzo: null }
+          'alma:ana': { motor: 'deepseek', modelo: 'deepseek-flash', esfuerzo: null }
         }
       }
     };
@@ -155,8 +152,7 @@ async function main() {
     check('audit sale de config con su admiten', v.roles.find((r) => r.rol === 'audit').origen === 'config' && Array.isArray(v.roles.find((r) => r.rol === 'audit').admiten));
     check('research: admiten vacío', JSON.stringify(v.roles.find((r) => r.rol === 'research').admiten) === '[]');
     const sujetos = Object.fromEntries(v.sujetos.map((s) => [s.rol, s]));
-    check('cada sujeto trae admiten', ['alma:ana', 'consolidar:ana', 'cast:lector'].every((r) => sujetos[r] && Array.isArray(sujetos[r].admiten)), Object.keys(sujetos).join(','));
-    check('el cast solo admite claude', sujetos['cast:lector'].admiten.every((m) => m.motor === 'claude'));
+    check('cada sujeto trae admiten', ['alma:ana', 'consolidar:ana'].every((r) => sujetos[r] && Array.isArray(sujetos[r].admiten)), Object.keys(sujetos).join(','));
     check('respaldo.destino: claude@trabajo', v.respaldo && v.respaldo.destino === 'claude@trabajo', JSON.stringify(v.respaldo));
     const json = JSON.stringify(v);
     check('sin configDir ni avisos', !/configDir|\.claude-work|avisos/.test(json));
