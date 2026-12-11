@@ -134,7 +134,7 @@ async function main() {
         const r5 = await s.requestCrudo('tools/call', { name, arguments: {} });
         check(`${name}: se retiró en 4.0.0`, esError(r5) && /se retiró en 4\.0\.0/.test(texto(r5)), texto(r5));
       }
-      for (const [clave, valor] of [['orquestacion_modo', 'operar'], ['fanout_statusline', false], ['fanout_control', true], ['fanout_progress_log', true]]) {
+      for (const [clave, valor] of [['orquestacion_modo', 'operar'], ['fanout_statusline', false], ['fanout_control', true], ['fanout_progress_log', true], ['fanout_stop_check_interval_ms', 2000]]) {
         const r6 = await s.requestCrudo('tools/call', { name: 'set_config', arguments: { [clave]: valor } });
         check(`set_config ${clave}: se retiró en 4.0.0`, esError(r6) && /se retiró en 4\.0\.0/.test(texto(r6)), texto(r6));
       }

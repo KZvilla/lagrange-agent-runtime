@@ -223,8 +223,6 @@ function aplicarTimeout(config, parsed) {
   else config.avisos.push(`timeout_minutes = ${JSON.stringify(parsed.timeout_minutes)} se ignora: tiene que ser un entero de 1 a ${TIMEOUT_MAX}`);
 }
 
-/** FEAT-162 — Los modos del orquestador: solo leer y operar, pedir permiso para ejecutar, o todo (YOLO). */
-
 /**
  * FEAT-169 — `sesiones_claude`: qué carpetas ofrece `/claude` además de las de
  * confianza de cada cuenta, cuáles oculta, con qué cuenta y modo abre cada una
@@ -353,7 +351,6 @@ function loadConfig(cwd = process.cwd()) {
     // FEAT-133 — `identidad_sesion` cruda, solo de la config global. La valida
     // quien la usa (`identidad-sesion.js`), igual que el statusline.
     identidadSesion: null,
-    // FEAT-162 — Qué puede hacer una sesión que orquesta la consola: operar | pedir | yolo. Solo global.
     // FEAT-194 — Despertar automático para recoger informes del modo manual. Solo global.
     agyAutoRecoger: false,
     // FEAT-228 — Al cerrar un hilo, el alma deja una nota para el siguiente. Prendido por defecto; solo global.
