@@ -38,7 +38,9 @@ owned by a Voicebox profile: the voice is the sound, the Soul is the identity an
   the Soul and returns a description framed as data. A search brings only snippets; when they stop short of what was asked (since 2.22.0),
   the mediator says which result looks like it has the rest and the code reads that page whole (one more call).
 - **Outside content taints the thread.** Once a thread has seen a photo, search result or page, it writes no memory
-  and touches no board until it is renewed. The mark is in `<soul>/contaminados.json` and fails closed.
+  until it is renewed. The mark is in `<soul>/contaminados.json` and fails closed.
+- **Souls no longer see the board** (since 3.15.0). They used to get a summary of it in every message and could propose
+  cards or leave notes. A thread from before may still repeat that format: it is removed from the reply and never applied.
 - **What a tainted thread wanted to keep waits in quarantine** (since 3.11.0). Its memory operations, and the note
   and operations of its closing turn, go to `<soul>/cuarentena.json` instead of being dropped. You approve or discard
   each entry in the Soul panel of Desktop or with `/alma aprobar <id>` / `/alma descartar <id>` on Telegram; until
@@ -50,7 +52,7 @@ owned by a Voicebox profile: the voice is the sound, the Soul is the identity an
   in the old thread to write itself a note: where things stood, what was left pending, in its own voice, up to about
   1200 characters, or `nada`. A tainted thread also closes, toward the quarantine. The note goes into the new thread's context once, under «Dónde quedó el hilo anterior»,
   and is kept in `<soul>/traspaso.json`. That closing turn is a single try on the same engine, with no fallback,
-  tools, board, images or memory block; a thread of fewer than two turns or a fallback turn gets no note. Turn it off with `almas_traspaso: false` in the global configuration. The terminal shows the cut and the
+  tools, images or memory block; a thread of fewer than two turns or a fallback turn gets no note. Turn it off with `almas_traspaso: false` in the global configuration. The terminal shows the cut and the
   note; on Telegram, the reply's footer only marks a thread that changed by itself.
 
 ## Names and keys
@@ -114,8 +116,8 @@ when it is ready: Telegram sends it as a photo (`🖼️ <n> · <case>`), the te
 - **From an image:** replying with text to an image of hers, or asking for «otra parecida», starts from it; ComfyUI can be
   started on its own when it is needed: [[Image Models]].
 - **Safe photos:** a photo marked safe (`#segura` in the Telegram caption, the «Es segura» box in the terminal) or
-  recognised as one of the Soul's own images (by `sha256`, also of the JPEG Telegram returned) does not mark the thread as outside content: memory and
-  the board stay open, and a vision model describes it in full. The risk of a hidden instruction in a marked photo is
+  recognised as one of the Soul's own images (by `sha256`, also of the JPEG Telegram returned) does not mark the thread as outside content: memory
+  stays open, and a vision model describes it in full. The risk of a hidden instruction in a marked photo is
   yours.
 - **Controls:** `/cancel imagen` cuts what is queued, `/otra` replying to an image makes another version, `/variar` a variation of it, and
   everything turns off from Ajustes → Imágenes (Desktop or the phone console): on/off, provider order, per Soul,

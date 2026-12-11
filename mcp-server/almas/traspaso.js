@@ -91,8 +91,8 @@ function cortarNota(texto, tope = MAX_NOTA) {
 /** La nota que sale de la respuesta: saneada, sin bloques (no se aplican), recortada. `null` si no hay o dijo «nada». */
 function notaDeRespuesta(texto) {
   // Primero salen los bloques (el saneado neutraliza sus etiquetas y quedarían a la vista), después se sanea.
-  const sinTablero = bloqueTablero.extraerBloque(String(texto || '')).respuesta;
-  const limpia = sanearParaInyeccion(bloque.extraerBloque(sinTablero).respuesta).trim();
+  const sinTablero = bloqueTablero.quitarTablero(texto);
+  const limpia = sanearParaInyeccion(bloqueTablero.limpiarSueltos(bloque.extraerBloque(sinTablero).respuesta)).trim();
   if (!limpia || /^nada[.!…]*$/i.test(limpia)) return null;
   return cortarNota(limpia);
 }
@@ -157,7 +157,7 @@ async function cerrarHilo({ clave, viejo, motivo, motor, claveHilo, pre, modelo,
   });
   if (!resultado.ok) return { fallo: resultado.cancelado ? 'cancelado' : (resultado.error || 'sin detalle'), cancelado: Boolean(resultado.cancelado), modeloReal: resultado.modeloReal };
   const operaciones = maxOperaciones
-    ? bloque.extraerBloque(bloqueTablero.extraerBloque(String(resultado.texto || '')).respuesta, { conTema: true, maxOperaciones }).operaciones
+    ? bloque.extraerBloque(bloqueTablero.quitarTablero(resultado.texto), { conTema: true, maxOperaciones }).operaciones
     : [];
   return { nota: notaDeRespuesta(resultado.texto), operaciones, modeloReal: resultado.modeloReal };
 }

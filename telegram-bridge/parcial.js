@@ -10,17 +10,26 @@
  * `extraerBloque` / `extraerAprendizaje`.
  */
 
+import { createRequire } from 'node:module';
 import { redactSecrets } from './policy.js';
+
+const { limpiarSueltos } = createRequire(import.meta.url)('../mcp-server/almas/bloque-tablero.js');
 
 // Los marcadores exactos que buscan `mcp-server/almas/bloque.js` y
 // `mcp-server/agents/aprendizaje.js`. Una variante (`<ALMA>`) tampoco se
 // extrae al final, así que en vivo tampoco se oculta.
 export const MARCADOR_ALMA = '<alma>';
 export const MARCADOR_CAST = '<memoria>';
-// FEAT-058 — Un alma cierra con dos bloques: el del tablero y el de memoria.
+// BE-192 — Las almas ya no ven el tablero, pero un hilo de antes puede repetir su bloque: se sigue ocultando.
 export const MARCADORES_ALMA = Object.freeze(['<tablero>', MARCADOR_ALMA]);
 // FEAT-059 — Un cast de orquestación cierra con el bloque del tablero.
 export const MARCADORES_CAST = Object.freeze(['<tablero>', MARCADOR_CAST]);
+
+// BE-192 — Un sub-bloque del tablero suelto, fuera de su bloque: mientras llega su apertura, la cola se retiene.
+const APERTURAS_SUELTAS = Object.freeze(['<nota ', '<propuesta ']);
+const APERTURA_A_MEDIAS = /<(?:nota|propuesta)\s+[a-z]*\s*$/i;
+// Solo se mira el final: sobre el texto entero, una tira larga de espacios tardaba.
+const LARGO_A_MEDIAS = 48;
 
 export const INTERVALO_CORTO_MS = 300;
 export const INTERVALO_LARGO_MS = 1000;
@@ -37,24 +46,32 @@ export const TOPE_ACUMULADO = 32 * 1024;
  * última, así que el bloque real siempre queda dentro de lo oculto. Si el
  * texto termina en un prefijo del marcador (`<`, `<al`), esa cola se retiene
  * hasta saber si sigue el marcador.
+ *
+ * BE-192 — `<tablero>` corta sin distinguir mayúsculas. Un `<nota tarjeta=…>` o `<propuesta para=…>` suelto no corta: se
+ * quita cuando se cierra, y lo que viene después se ve.
  */
 export function textoVisibleEnVivo(acumulado, marcador) {
-  const texto = String(acumulado ?? '');
+  // BE-192 — Primero los sub-bloques sueltos: si uno trajera un `<alma>` adentro, cortar antes congelaría el resto.
+  const texto = limpiarSueltos(String(acumulado ?? ''), { enVivo: true });
   // FEAT-058 — Con varios marcadores: corta en el primero que aparezca, y la
   // cola que se retiene es la más larga que sea prefijo de cualquiera.
   const marcadores = Array.isArray(marcador) ? marcador : [marcador];
   let corte = -1;
   for (const m of marcadores) {
-    const i = texto.indexOf(m);
+    const i = m === '<tablero>' ? texto.search(/<tablero>/i) : texto.indexOf(m);
     if (i >= 0 && (corte === -1 || i < corte)) corte = i;
   }
   if (corte >= 0) return texto.slice(0, corte);
+  const fin = texto.toLowerCase();
   let cola = 0;
-  for (const m of marcadores) {
+  for (const m of [...marcadores, ...APERTURAS_SUELTAS]) {
     for (let n = Math.min(m.length - 1, texto.length); n > cola; n--) {
-      if (texto.endsWith(m.slice(0, n))) { cola = n; break; }
+      if (fin.endsWith(m.slice(0, n))) { cola = n; break; }
     }
   }
+  const final = texto.slice(-LARGO_A_MEDIAS);
+  const aMedias = final.search(APERTURA_A_MEDIAS);
+  if (aMedias >= 0) cola = Math.max(cola, final.length - aMedias);
   return texto.slice(0, texto.length - cola);
 }
 

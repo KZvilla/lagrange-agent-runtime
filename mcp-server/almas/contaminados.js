@@ -4,8 +4,8 @@
  * La descripción de una foto, los resultados de una búsqueda o una página
  * quedan en el historial del hilo (del proveedor en agy/Claude, `hilo-local.js`
  * en DeepSeek). Una inyección puede actuar en cualquier turno siguiente, así
- * que la marca es del HILO: mientras dure, el alma no escribe memoria ni toca el
- * tablero. Se va sola cuando el hilo se renueva, porque el nuevo tiene otro id.
+ * que la marca es del HILO: mientras dure, el alma no escribe memoria.
+ * Se va sola cuando el hilo se renueva, porque el nuevo tiene otro id.
  *
  *   <dir del alma>/contaminados.json
  *   { "<conversationId>": { desde, motivos: ['foto'], nivel: 'externa', tokens: ['potus', …], fuentes: ['https://…'] } }

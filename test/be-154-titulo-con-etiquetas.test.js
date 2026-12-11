@@ -25,11 +25,8 @@ group('BE-154 — el marcador cerrado como etiqueta', () => {
 });
 
 group('BE-154 — la plantilla no usa ángulos para los marcadores', () => {
-  const consigna = tablero.instruccionDeCierre();
-  check('las almas ven [título corto]', consigna.includes('[título corto]') && !consigna.includes('<título corto>'));
-  check('la plantilla devuelta tal cual sigue sin producir nada', tablero.extraerBloque(`Hola.\n${consigna}`).operaciones.length === 0);
   const fuente = require('fs').readFileSync(require.resolve('../mcp-server/agents/orquestador.js'), 'utf8');
-  check('la orquestación también', fuente.includes("'[título corto]'") && !fuente.includes('<título corto>'));
+  check('la orquestación', fuente.includes("'[título corto]'") && !fuente.includes('<título corto>'));
   check('el módulo de la orquestación carga', typeof orquestador === 'object');
 });
 

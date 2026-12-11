@@ -91,7 +91,6 @@ import {
 } from './claude-launcher.js';
 import { esChatWeb, crearCanalWeb, crearCtxWeb, CHAT_WEB_LOCAL, CHAT_WEB_TERMINAL } from './web/canal.js';
 import * as programaciones from './programaciones.js';
-import * as barrido from './barrido.js';
 import { adjuntoDelMensaje, guardarAdjunto, explicarMotivo, dirAdjuntos, TOPE_ARCHIVO_BYTES } from './adjuntos.js';
 import { crearServidorWeb, puertoWebPorDefecto, metodosPermitidos } from './web/servidor.js';
 import { crearAlmacenEventos } from './web/v2/almacen-eventos.js';
@@ -125,8 +124,6 @@ const registroAgentes = requireCjs('../mcp-server/agents/registry.js');
 const estadoAgentes = requireCjs('../mcp-server/agents/estado.js');
 // FEAT-069 — Qué versión de agy corre y si hay una nueva. Informa; no actualiza.
 const { crearProveedores } = requireCjs('../mcp-server/lib/proveedores.js');
-// FEAT-064 — Solo para LISTAR los worktrees sin integrar. El barrido no borra.
-const worktrees = requireCjs('../mcp-server/worktrees.js');
 // FEAT-043 — Los módulos de las almas: identidad, memoria y el turno de charla.
 const almasRutas = requireCjs('../mcp-server/almas/rutas.js');
 // FEAT-211 — La voz por fragmentos. Se carga al primer pedido: importar bot.js no la necesita.
@@ -148,7 +145,7 @@ const almasArchivo = requireCjs('../mcp-server/almas/archivo.js');
 const almasCuarentenaMod = requireCjs('../mcp-server/almas/cuarentena.js');
 // `promover` aplica con las mismas reglas que un turno (`aplicarOperaciones`), que se le pasa: el módulo no carga `charla.js`.
 const almasCuarentena = { ...almasCuarentenaMod, promover: (clave, id, opciones = {}) => almasCuarentenaMod.promover(clave, id, { ...opciones, aplicar: almasCharla.aplicarOperaciones }) };
-// FEAT-058 — El bloque del tablero y el diario donde queda lo que hizo el alma.
+// El bloque del tablero (lo usa la orquestación de la consola) y el diario donde queda lo que hizo el alma.
 const almasBloqueTablero = requireCjs('../mcp-server/almas/bloque-tablero.js');
 const almasDiario = requireCjs('../mcp-server/almas/diario.js');
 // FEAT-059 — El pedido que convierte un cast en una orquestación.
@@ -1076,7 +1073,6 @@ function cierreDeCharla(turno) {
   if (turno.sinAlma) return { estado: 'error', error: 'No hay alma para esa voz.' };
   if (!turno.ok) return { estado: 'error', error: turno.motivo || 'El alma no pudo contestar.', ...motor };
   const cuenta = (tipo) => (turno.aplicadas || []).filter((a) => a.tipo === tipo).length;
-  const tb = turno.tableroAplicado;
   return {
     ...motor,
     estado: 'ok',
@@ -1089,10 +1085,6 @@ function cierreDeCharla(turno) {
       olvido: cuenta('olvidar'),
       archivo: cuenta('archivar'),
       rechazos: (turno.rechazadas || []).length,
-      // FEAT-058
-      ...(tb && (tb.propuestas || tb.notas || tb.rechazos.length)
-        ? { tablero: { propuestas: tb.propuestas, notas: tb.notas, rechazos: tb.rechazos.length } }
-        : {}),
       // FEAT-172 — Lo que pidió, si vio una foto y si el hilo quedó bloqueado:
       // la consola lo muestra igual que el pie de Telegram.
       ...(turno.herramienta ? { herramienta: pick(turno.herramienta, CAMPOS_HERRAMIENTA) } : {}),
@@ -1471,15 +1463,6 @@ async function processTaskQueue(carril) {
     // esa vía correría con el agente por defecto, con escritura.
     if (task.kind === 'alma') {
       parcial = crearParcialDeTarea(task, MARCADORES_ALMA);
-      // FEAT-058 — El tablero que ve en este turno. Una reacción no lo lleva.
-      let vistaTablero = null;
-      if (almasEnTablero() && task.diario?.tipo !== 'reaccion') {
-        try {
-          vistaTablero = resumenTableroParaAlma(task.clave, { excluir: task.tareaId });
-        } catch (err) {
-          console.error(`[tablero] No se pudo armar el resumen: ${redactSecrets(err.message)}`);
-        }
-      }
       let canceladoAntesDelSpawn = false;
       // FEAT-210 §2.2 — El `signal` del turno: la visión de una foto segura (y el mediador) lo escuchan.
       const controlTurno = new AbortController();
@@ -1544,8 +1527,7 @@ async function processTaskQueue(carril) {
           onReinicio: (pedido) => parcial?.reiniciar(pedido?.noOfrecido ? ESTADO_DE_PEDIDO.noOfrecido : (ESTADO_DE_PEDIDO[pedido?.tipo] || ESTADO_DE_PEDIDO.archivo)),
           // FEAT-055 — Stream para mostrar la respuesta mientras se escribe.
           stream: true,
-          onTexto: (texto) => parcial?.agregar(texto),
-          tablero: vistaTablero ? vistaTablero.texto : undefined
+          onTexto: (texto) => parcial?.agregar(texto)
         }
       });
       // FEAT-237 D6a — Si este turno hizo nacer un hilo, el cierre del viejo va al frente del carril (antes que un turno 2
@@ -1555,18 +1537,6 @@ async function processTaskQueue(carril) {
       if (task.imagenPerdida) turno.imagenPerdida = true;
       // FEAT-214 — «Que lo prepare el alma», con el taller y su opción prendidos.
       if (task.taller && configImagenes.taller && configImagenes.taller.activo && configImagenes.taller.prepara_alma) turno.taller = true;
-      // FEAT-058 — Antes de cerrar la tarea, para que el cierre lleve los conteos.
-      // Sin resumen (apagado o reacción) el bloque se ignora.
-      if (turno.ok && vistaTablero) {
-        turno.tableroAplicado = aplicarTableroDeAlma({
-          clave: task.clave,
-          superficie: esChatWeb(chatId) ? 'web' : 'telegram',
-          idsVistos: vistaTablero.ids,
-          nodosVistos: vistaTablero.nodos,
-          operaciones: turno.tablero?.operaciones || [],
-          sobrantes: turno.tablero?.sobrantes || 0
-        });
-      }
       // Antes de cerrar la tarea: un parcial pendiente no puede llegar después
       // de la respuesta final.
       parcial?.cerrar();
@@ -1914,154 +1884,6 @@ export async function lanzarTarjetaWeb(tarjetaId, ctx) {
     return { ok: false, codigo: 400, error: 'Asigná la tarjeta a un alma o a un agente antes de lanzarla.' };
   }
   return r.ok ? { ok: true } : { ok: false, codigo: 409, error: 'La tarjeta ya se lanzó.' };
-}
-
-// ==============================================================================
-// FEAT-064 — El barrido
-// ==============================================================================
-
-/** Dónde queda el informe y cuándo fue el último barrido. */
-/** Techo de espera de cada `git` del barrido. */
-export const TIMEOUT_GIT_BARRIDO_MS = 5000;
-
-export function rutaBarrido() {
-  return path.join(path.dirname(registroTareas.rutaTareas()), 'barridos');
-}
-
-/**
- * Junta el inventario que el barrido mira. Todo lo lento y lo que puede fallar
- * está acá; `barrido.js` solo razona.
- *
- * Cada fuente va en su propio try: que el diario de un alma no se pueda leer no
- * puede dejar sin barrido a las tarjetas.
- */
-async function inventarioParaBarrido() {
-  const inv = { tareas: [], almas: [], agentes: [], worktrees: [] };
-
-  try {
-    inv.tareas = registroTareas.listar();
-  } catch (err) {
-    console.error(`[barrido] No se pudo leer el registro: ${redactSecrets(err.message)}`);
-  }
-
-  try {
-    for (const { clave } of almasDisponibles()) {
-      // La última línea del diario es la actividad más reciente del alma: la
-      // escribe el código en cada interacción, así que es fiel.
-      const ultimas = almasDiario.ultimas(clave, 1);
-      let recuerdos = null;
-      try {
-        recuerdos = almasRecuerdos.entradas(almasRecuerdos.leer(almasRutas.rutasDe(clave).memoria, 'm')).length;
-      } catch {}
-      inv.almas.push({
-        clave,
-        ultimaActividad: ultimas.length ? ultimas[0].ts : null,
-        recuerdos
-      });
-    }
-  } catch (err) {
-    console.error(`[barrido] No se pudieron leer las almas: ${redactSecrets(err.message)}`);
-  }
-
-  try {
-    for (const { nombre } of agentesCasteables()) {
-      const estado = estadoAgentes.estadoDe(nombre);
-      inv.agentes.push({ nombre, ultimoCast: estado?.ultimo_cast || null, casts: estado?.casts || 0 });
-    }
-  } catch (err) {
-    console.error(`[barrido] No se pudieron leer los agentes: ${redactSecrets(err.message)}`);
-  }
-
-  // Los worktrees sucios de cada proyecto conocido. Solo se listan: ver el
-  // encabezado de `barrido.js`.
-  try {
-    for (const ws of getKnownWorkspaces()) {
-      try {
-        // Con timeout: un repo en un recurso caído no puede congelar el bot.
-        const r = await worktrees.inspeccionarWorktrees(ws.path, undefined, { timeoutMs: TIMEOUT_GIT_BARRIDO_MS });
-        for (const sucio of r?.sucios || []) inv.worktrees.push(sucio);
-      } catch {}
-    }
-  } catch (err) {
-    console.error(`[barrido] No se pudieron inspeccionar los worktrees: ${redactSecrets(err.message)}`);
-  }
-
-  return inv;
-}
-
-/**
- * Corre el barrido y deja el informe. Devuelve `{ corrio, resultado, ruta }`.
- *
- * No borra nada, nunca. Lo único que escribe fuera del informe es UNA tarjeta
- * en Por hacer que lo enlaza, y solo si encontró algo.
- */
-export async function correrBarrido({ ahora = () => new Date(), forzar = false } = {}) {
-  const dir = rutaBarrido();
-  const marcador = path.join(dir, 'ultimo.json');
-  const momento = ahora();
-
-  let marca = {};
-  try {
-    marca = JSON.parse(fs.readFileSync(marcador, 'utf8')) || {};
-  } catch {}
-  const ultimo = marca.ultimo || null;
-
-  if (!forzar) {
-    // Desde cuándo existe esto. La primera versión usaba la tarea más vieja del
-    // registro, y con eso una instalación SIN tarjetas no barría nunca —por
-    // muchos worktrees sucios y agentes olvidados que juntara—. Ahora el propio
-    // marcador guarda `desde` la primera vez que se lo mira, así que el umbral
-    // no depende de que el usuario haya usado el tablero.
-    let desde = marca.desde || null;
-    if (!desde) {
-      desde = momento.toISOString();
-      try {
-        fs.mkdirSync(dir, { recursive: true });
-        fs.writeFileSync(marcador, JSON.stringify({ ...marca, desde }, null, 2), 'utf8');
-      } catch (err) {
-        console.error(`[barrido] No se pudo anotar desde cuándo mirar: ${redactSecrets(err.message)}`);
-      }
-    }
-    if (!barrido.deberiaCorrer({ ultimo, primeraVez: desde, ahora: momento })) return { corrio: false };
-  }
-
-  const resultado = barrido.analizar(await inventarioParaBarrido(), momento);
-  const nombre = `${momento.toISOString().slice(0, 10)}-${momento.getTime().toString(36)}`;
-  const rutaInforme = path.join(dir, `${nombre}.md`);
-
-  try {
-    fs.mkdirSync(dir, { recursive: true });
-    fs.writeFileSync(rutaInforme, barrido.informe(resultado), 'utf8');
-    fs.writeFileSync(marcador, JSON.stringify({ ...marca, desde: marca.desde || momento.toISOString(), ultimo: momento.toISOString(), total: resultado.total }, null, 2), 'utf8');
-  } catch (err) {
-    console.error(`[barrido] No se pudo escribir el informe: ${redactSecrets(err.message)}`);
-    return { corrio: true, resultado, ruta: null };
-  }
-
-  // Una sola tarjeta, y solo si hay algo. Diez tarjetas de mantenimiento tapan
-  // lo que un alma quería decirte.
-  let tarjeta = null;
-  if (resultado.total > 0) {
-    try {
-      // `crearTarjeta` NO lanza ante un error de dominio: devuelve
-      // `{ ok: false, codigo, error }` (el tablero lleno, por ejemplo). Un
-      // try/catch solo, sin mirar el valor, se tragaba el fallo y esta función
-      // decía que había dejado la tarjeta.
-      const r = registroTareas.crearTarjeta({
-        titulo: `${barrido.PREFIJO_TARJETA} ${barrido.resumenCorto(resultado)}`,
-        pedido: `El barrido encontró ${resultado.total} cosa(s) para mirar. No se borró nada.
-
-Informe: ${rutaInforme}`
-      });
-      if (r?.ok) tarjeta = r.tarea;
-      else console.error(`[barrido] No se pudo dejar la tarjeta: ${r?.error || 'sin motivo'}. El informe igual quedó en ${rutaInforme}`);
-    } catch (err) {
-      console.error(`[barrido] No se pudo dejar la tarjeta: ${redactSecrets(err.message)}`);
-    }
-  }
-
-  console.log(`[barrido] ${resultado.total} hallazgo(s). Informe en ${rutaInforme}`);
-  return { corrio: true, resultado, ruta: rutaInforme, tarjeta };
 }
 
 // ==============================================================================
@@ -3063,128 +2885,9 @@ function almaDeMensajeRespondido(respondido, idDelBot, ref) {
   return resuelta.error ? { desconocida: m[1].trim() } : resuelta;
 }
 
-// ==============================================================================
-// FEAT-058 — Almas en el tablero
-// ==============================================================================
-//
-// Un alma ve un resumen del tablero en cada turno y puede proponer tarjetas o
-// anotar las que vio. Regla: un alma propone, el usuario lanza. Nada de acá
-// encola: una propuesta queda en Por hacer hasta que el usuario la lance.
-
-export const TOPE_TARJETAS_RESUMEN = 12;
+// Las notas que lleva el resumen de una tarjeta en la consola.
 const TOPE_NOTAS_RESUMEN = 3;
 const TOPE_NOTA_RESUMEN = 200;
-const TOPE_LINEA_RESUMEN = 110;
-const ESTADO_EN_RESUMEN = Object.freeze({
-  por_hacer: 'Por hacer', en_cola: 'en cola', en_curso: 'trabajando',
-  ok: 'terminada', error: 'con error', cancelada: 'cancelada', interrumpida: 'interrumpida'
-});
-
-/** `LAGRANGE_ALMAS_TABLERO=0` lo apaga: el resumen cuesta tokens en cada turno. */
-export function almasEnTablero(env = process.env) {
-  return String(env.LAGRANGE_ALMAS_TABLERO ?? '').trim() !== '0';
-}
-
-const enUnaLinea = (texto, tope) => {
-  const plano = String(texto ?? '').replace(/\s+/g, ' ').trim();
-  return plano.length > tope ? `${plano.slice(0, tope - 1)}…` : plano;
-};
-
-/**
- * Lo que un alma ve del tablero: primero lo suyo (asignado o propuesto por
- * ella), después lo abierto y lo último terminado. Sin resultados, y con
- * notas solo en sus tarjetas. Devuelve el texto (lo encuadra y sanea
- * `bloque-tablero.contextoDelTablero`) y los ids mostrados, que son los
- * únicos que puede anotar en este turno.
- */
-export function resumenTableroParaAlma(clave, { excluir = null, replicas = replicasRed, red = servidorRed } = {}) {
-  const propia = `alma:${clave}`;
-  const esSuya = (t) => (t.sujeto?.tipo === 'alma' && t.sujeto.clave === clave) || t.creadaPor === propia;
-  const abierta = (t) => t.estado === registroTareas.POR_HACER || registroTareas.ESTADOS_ABIERTOS.includes(t.estado);
-  const porFecha = (a, b) => String(b.actualizada || b.creada || '').localeCompare(String(a.actualizada || a.creada || ''));
-  // FEAT-090 §6.6 — Más las tarjetas de los nodos, desde sus réplicas: sin
-  // pedirles nada durante el turno.
-  const remotas = [];
-  if (replicas && red) {
-    for (const n of red.listaNodos()) {
-      for (const r of replicas.de(n.id).tareas) remotas.push({ ...r, notas: r.notasRecientes || [], _nodo: { id: n.id, nombre: n.nombre, conectado: n.conectado } });
-    }
-  }
-  const todas = [...registroTareas.listar(), ...remotas].filter((t) => t.id !== excluir && t.motivo !== 'reaccion');
-
-  const elegidas = [];
-  const sumar = (lista) => {
-    for (const t of lista) {
-      if (elegidas.length >= TOPE_TARJETAS_RESUMEN) return;
-      if (!elegidas.includes(t)) elegidas.push(t);
-    }
-  };
-  sumar(todas.filter((t) => esSuya(t) && abierta(t)).sort(porFecha));
-  sumar(todas.filter((t) => esSuya(t) && !abierta(t)).sort(porFecha).slice(0, 3));
-  sumar(todas.filter(abierta).sort(porFecha));
-  sumar(todas.filter((t) => !abierta(t)).sort(porFecha).slice(0, 3));
-
-  const quien = (t) => {
-    if (!t.sujeto) return 'sin asignar';
-    if (t.sujeto.tipo === 'alma') return t.sujeto.clave === clave ? 'para vos' : `para ${t.sujeto.voz || t.sujeto.clave}`;
-    if (t.sujeto.tipo === 'agente') return `agente ${t.sujeto.nombre}`;
-    return 'trabajo de Telegram';
-  };
-  const deQuien = (a) => (a === 'usuario' ? 'del usuario' : a === propia ? 'tuya' : `del alma ${String(a).replace(/^alma:/, '')}`);
-
-  const lineas = [];
-  const ids = new Set();
-  // FEAT-090 §6.6 — De qué nodo es cada id mostrado (los ids son únicos entre nodos).
-  const nodos = new Map();
-  let largo = 0;
-  for (const t of elegidas) {
-    const partes = [t.id, ESTADO_EN_RESUMEN[t.estado] || t.estado];
-    if (t.propuesta) partes.push(t.creadaPor === propia ? 'propuesta tuya' : 'propuesta');
-    partes.push(quien(t));
-    if (t.proyecto) partes.push(`proyecto ${t.proyecto}`);
-    if (t._nodo) partes.push(`en ${t._nodo.nombre}${t._nodo.conectado ? '' : ' (sin conexión)'}`);
-    partes.push(enUnaLinea(t.titulo || t.pedido, TOPE_LINEA_RESUMEN));
-    const bloqueDeTarjeta = [`- ${partes.join(' · ')}`];
-    if (esSuya(t)) {
-      for (const n of (t.notas || []).slice(-TOPE_NOTAS_RESUMEN)) {
-        bloqueDeTarjeta.push(`  - nota ${deQuien(n.autor)}: ${enUnaLinea(n.texto, TOPE_NOTA_RESUMEN)}`);
-      }
-    }
-    const texto = bloqueDeTarjeta.join('\n');
-    if (largo + texto.length + 1 > almasBloqueTablero.MAX_RESUMEN) break;
-    lineas.push(texto);
-    ids.add(t.id);
-    if (t._nodo) nodos.set(t.id, t._nodo.id);
-    largo += texto.length + 1;
-  }
-  return { texto: lineas.join('\n'), ids, nodos };
-}
-
-// `para="yo"` es la misma alma; un agente tiene que ser castable, y su
-// proyecto se busca por nombre exacto. Lo que no resuelve queda sin asignar:
-// el usuario lo corrige en la web.
-function asignacionDePropuesta(clave, { para, proyecto }) {
-  const nada = { sujeto: null, proyecto: null, workspaceId: null };
-  const nombre = String(para || '').trim();
-  if (/^(yo|vos|m[ií])$/i.test(nombre)) {
-    const alma = almasDisponibles().find((a) => a.clave === clave);
-    return alma ? { ...nada, sujeto: { tipo: 'alma', clave, voz: alma.voz } } : nada;
-  }
-  if (!nombre || !validarCastDesdeChat(nombre).ok) return nada;
-  const ws = proyectoPorNombre(proyecto);
-  // FEAT-090 §6.6 — Si el proyecto no está acá y está en UN solo nodo
-  // conectado, la propuesta nace ahí. En cualquier otro caso, acá sin proyecto.
-  if (!ws && proyecto && replicasRed && servidorRed) {
-    const buscado = String(proyecto).trim().toLowerCase();
-    const con = servidorRed.listaNodos().filter((n) => n.conectado).map((n) => ({ n, w: replicasRed.de(n.id).workspaces.find((x) => [x.displayName, x.name].some((v) => String(v || '').toLowerCase() === buscado)) })).filter((x) => x.w);
-    if (con.length === 1) return { sujeto: { tipo: 'agente', nombre }, proyecto: con[0].w.displayName || con[0].w.name, workspaceId: String(con[0].w.id), nodo: con[0].n.id };
-  }
-  return {
-    sujeto: { tipo: 'agente', nombre },
-    proyecto: ws ? ws.displayName || ws.name : null,
-    workspaceId: ws ? String(ws.id) : null
-  };
-}
 
 // Un proyecto conocido por su nombre exacto (sin mayúsculas), o `null` si no
 // hay uno solo.
@@ -3300,78 +3003,6 @@ export async function partirTarjetaWeb(tarjetaId, { agente, workspaceId = null }
 }
 
 /**
- * Aplica lo que el alma pidió en su bloque `<tablero>`. Nunca lanza ni
- * encola. Devuelve `{ propuestas, notas, rechazos }` para el pie de la
- * respuesta; cada cosa queda en el diario del alma (los rechazos, sin el
- * contenido).
- */
-export function aplicarTableroDeAlma({ clave, superficie = 'telegram', idsVistos = new Set(), nodosVistos = new Map(), operaciones = [], sobrantes = 0 } = {}) {
-  const r = { propuestas: 0, notas: 0, rechazos: [] };
-  if (!almasEnTablero()) return r;
-  const anotar = (entrada) => {
-    try {
-      almasDiario.anotar(clave, { superficie, ...entrada });
-    } catch (err) {
-      console.error(`[tablero] No se pudo anotar el diario de ${clave}: ${redactSecrets(err.message)}`);
-    }
-  };
-  const rechazar = (motivo) => {
-    r.rechazos.push(motivo);
-    anotar({ tipo: 'tablero:rechazo', motivo });
-  };
-  for (let i = 0; i < sobrantes; i++) rechazar('tope por turno');
-
-  for (const cruda of operaciones) {
-    const v = almasBloqueTablero.validarOperacion(cruda);
-    if (!v.ok) { rechazar(v.motivo); continue; }
-    const op = v.op;
-    try {
-      if (op.tipo === 'proponer') {
-        const asignada = asignacionDePropuesta(clave, op);
-        // FEAT-090 §6.6 — Al nodo del proyecto, con `operar` de ese nodo. El
-        // resultado llega después: queda en el diario como siempre.
-        if (asignada.nodo) {
-          const { nodo, ...resto } = asignada;
-          const nombreNodo = servidorRed.nombreDe(nodo) || nodo;
-          r.propuestas++;
-          servidorRed.rpc(nodo, 'proponerTarjetaDeAlma', [{ clave, titulo: op.titulo, pedido: op.pedido, ...resto }]).then((res) => {
-            if (res?.ok === false) anotar({ tipo: 'tablero:rechazo', motivo: res.codigo === 403 ? `${nombreNodo} no permite operar` : `${nombreNodo}: ${res.error || 'no se pudo proponer'}` });
-            else anotar({ tipo: 'tablero:propuesta', id: res?.id, resumen: op.titulo, nodo: nombreNodo });
-          }).catch(() => {});
-          continue;
-        }
-        const res = registroTareas.proponerTarjeta({ clave, titulo: op.titulo, pedido: op.pedido, ...asignada });
-        if (!res.ok) { rechazar(res.rechazo || 'no se pudo proponer'); continue; }
-        r.propuestas++;
-        anotar({ tipo: 'tablero:propuesta', id: res.tarea.id, resumen: op.titulo });
-      } else if (op.tipo === 'nota') {
-        if (!idsVistos.has(op.tarjeta)) { rechazar('una tarjeta que no vio'); continue; }
-        // FEAT-090 §6.6 — Una nota va al nodo de la tarjeta; sin conexión, se rechaza.
-        const nodoDeTarjeta = nodosVistos.get(op.tarjeta);
-        if (nodoDeTarjeta && servidorRed) {
-          const nombreNodo = servidorRed.nombreDe(nodoDeTarjeta) || nodoDeTarjeta;
-          if (!servidorRed.conectado(nodoDeTarjeta)) { rechazar(`${nombreNodo} sin conexión`); continue; }
-          r.notas++;
-          servidorRed.rpc(nodoDeTarjeta, 'anotarDeAlma', [op.tarjeta, op.texto, clave]).then((res) => {
-            if (res?.ok === false) anotar({ tipo: 'tablero:rechazo', motivo: res.codigo === 403 ? `${nombreNodo} no permite operar` : `${nombreNodo}: ${res.error || 'no se pudo anotar'}` });
-            else anotar({ tipo: 'tablero:nota', id: op.tarjeta, resumen: op.texto, nodo: nombreNodo });
-          }).catch(() => {});
-          continue;
-        }
-        const res = registroTareas.agregarNota(op.tarjeta, op.texto, `alma:${clave}`);
-        if (!res.ok) { rechazar(res.codigo === 404 ? 'la tarjeta ya no existe' : 'no se pudo anotar'); continue; }
-        r.notas++;
-        anotar({ tipo: 'tablero:nota', id: op.tarjeta, resumen: op.texto });
-      }
-    } catch (err) {
-      console.error(`[tablero] ${clave}: ${redactSecrets(err.message)}`);
-      rechazar('error al aplicar');
-    }
-  }
-  return r;
-}
-
-/**
  * Encola un turno de charla en su carril. No toca la sesión de trabajo del chat:
  * el hilo del alma lo resuelve `charlar()` desde su propio estado.
  */
@@ -3438,13 +3069,6 @@ export function pieDeMemoria(turno) {
   if (idos.length) partes.push(`quiso mover ${idos.join(', ')} (ya no ${idos.length === 1 ? 'está' : 'están'} en su memoria)`);
   if (rechazos.length) partes.push(`no guardó ${rechazos.length} (${[...new Set(rechazos.map((r) => r.motivo))].join(', ')})`);
 
-  // FEAT-058 — Lo que hizo en el tablero, en su propia línea.
-  const tb = turno.tableroAplicado;
-  const tablero = [];
-  if (tb?.propuestas) tablero.push(`propuso ${tb.propuestas} ${tb.propuestas === 1 ? 'tarjeta' : 'tarjetas'} (lanzalas desde el tablero)`);
-  if (tb?.notas) tablero.push(`anotó ${tb.notas}`);
-  if (tb?.rechazos?.length) tablero.push(`el tablero no tomó ${tb.rechazos.length} (${[...new Set(tb.rechazos)].join(', ')})`);
-
   const lineas = [];
   // FEAT-172 — Lo que pidió antes de contestar, a la vista.
   // FEAT-242 D10 — Con herramientas nativas, una línea por cada una.
@@ -3472,12 +3096,11 @@ export function pieDeMemoria(turno) {
   // FEAT-237 D7 — Lo que quiso guardar no se tira: queda en su cuarentena hasta que lo revises.
   if (turno.retenido?.id) lineas.push('🔒 este hilo trajo contenido de afuera: lo que quiso recordar quedó en cuarentena (revisalo con /alma)');
   else if ((turno.rechazadas || []).some((r) => /no se pudo retener/.test(String(r?.motivo || '')))) lineas.push('🔒 este hilo trajo contenido de afuera y la cuarentena no se pudo escribir: lo que quiso recordar se descartó');
-  else if (turno.bloqueado?.length) lineas.push('🔒 este hilo trajo contenido de afuera: lo que quiera recordar queda en cuarentena y no toca el tablero hasta /charla nuevo');
+  else if (turno.bloqueado?.length) lineas.push('🔒 este hilo trajo contenido de afuera: lo que quiera recordar queda en cuarentena hasta /charla nuevo');
   // FEAT-228 — El hilo que cambió solo (el pedido ya lo contesta `/charla nuevo`). La nota de traspaso no sale por acá.
   if (turno.hiloInfo?.nuevo && turno.hiloInfo.motivo === 'ventana') lineas.push('🧵 hilo nuevo (6 h sin charla)');
   else if (turno.hiloInfo?.nuevo && turno.hiloInfo.motivo === 'tope') lineas.push('🧵 hilo nuevo (el anterior se llenó)');
   if (partes.length) lineas.push(`🧠 ${partes.join(' · ')}`);
-  if (tablero.length) lineas.push(`📋 ${tablero.join(' · ')}`);
   const motor = etiquetaDeMotor(turno);
   if (motor) lineas.push(`⚙️ ${motor}`);
   return lineas.length ? `\n\n—\n${lineas.join('\n')}` : '';
@@ -4349,8 +3972,8 @@ async function subirPendientesSinCandado({ cliente = clienteRed, dir = null, log
 
 /**
  * FEAT-090 §6.4 — El resumen de una tarjeta más, si la propuso un alma, sus
- * últimas notas (con los topes de `resumenTableroParaAlma`): así el alma lee lo
- * que el usuario le contestó aunque la tarjeta esté en otro nodo.
+ * últimas notas (con su tope).
+ *
  */
 export function conNotasRecientes(resumenTarjeta, tarjeta) {
   if (!/^alma:/.test(tarjeta?.creadaPor || '')) return resumenTarjeta;
@@ -7228,30 +6851,17 @@ async function main() {
     console.error(`[imagenes] No se pudo revisar al arrancar: ${redactSecrets(err.message)}`);
   }
 
-  // FEAT-064 — El barrido. No necesita el reloj: le alcanza con mirar cuándo
-  // fue la última vez. Va diferido para no meterle disco al arranque.
-  // Se revisa cada seis horas, no una sola vez al arrancar: un daemon que corre
-  // meses sin reiniciarse no volvería a barrer nunca. Quien decide si toca es
-  // el umbral de adentro, no este intervalo.
-  const revisarBarrido = () => {
-    correrBarrido().catch((err) => {
-      console.error(`[barrido] falló: ${redactSecrets(err?.stack || err?.message || String(err))}`);
-    });
-  };
-  setTimeout(revisarBarrido, 30_000).unref?.();
-  setInterval(revisarBarrido, 6 * 60 * 60 * 1000).unref?.();
-
   // SEC-018 — Si agy o Lagrange cambiaron desde la última verificación del
   // aislamiento del alma, se verifica ya, en segundo plano, y no en el primer
-  // mensaje del usuario. Diferido como el barrido.
+  // mensaje del usuario. Diferido, para no competir con el arranque.
   setTimeout(() => {
     sondasBot().dispararSiHaceFalta().catch((err) => {
       console.error(`[sondas] no se pudo comprobar la vigencia: ${redactSecrets(err?.message || String(err))}`);
     });
   }, 20_000).unref?.();
 
-  // FEAT-237 D6a — Los cierres que quedaron pendientes (un reinicio a mitad de uno, o antes de que corriera), diferidos como
-  // el barrido: no compiten con el arranque.
+  // FEAT-237 D6a — Los cierres que quedaron pendientes (un reinicio a mitad de uno, o antes de que corriera), diferidos: no
+  // compiten con el arranque.
   setTimeout(() => {
     const n = encolarCierresPendientes();
     if (n) {

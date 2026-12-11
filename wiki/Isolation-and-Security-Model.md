@@ -83,7 +83,7 @@ Photos, web searches and pages reach a Soul only through an isolated mediator th
 and the Soul sees a description framed as data. The mediator is a one-shot call to `deepseek-v4.1-flash` on OpenCode
 Go (since 3.11.1) with a fixed system prompt and no tools; it sends image bytes only while the vision probe is valid.
 The search and the page fetch themselves are DeepSeek's tool APIs. A thread that has seen outside content is
-**tainted**: it touches no board, and what the Soul wants to remember waits in its quarantine until the user approves or
+**tainted**: what the Soul wants to remember waits in its quarantine until the user approves or
 discards it (since 3.11.0).
 
 ## Secrets

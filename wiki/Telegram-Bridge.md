@@ -111,7 +111,7 @@ files.
 
 The console has three columns: Souls and read-only agents on the left; the conversation with the selected Soul or
 agent in the center; memory, context and project rules on the right. Around them: live activity, live reply,
-*listen*, *prepare voice*, auto-read, settings (`/ajustes`), the board (`/tablero`), schedules (`/cron`), the sweep,
+*listen*, *prepare voice*, auto-read, settings (`/ajustes`), the board (`/tablero`), schedules (`/cron`),
 attachments, search and filters, split-into-cards, and the command palette (`Ctrl+K`). The history comes from
 `tareas.json`, written only by the daemon; only Telegram tokens are redacted, so treat it like the conversations
 `agy` already stores.
