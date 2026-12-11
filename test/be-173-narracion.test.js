@@ -59,7 +59,7 @@ function deps(extra = {}) {
     opcionesDeEjecucion: () => ({}),
     recordUsage: (...args) => llamadas.usage.push(args),
     emitNarration: async (opciones) => { llamadas.emision.push(['audio', opciones]); return { ok: true, localPlayed: false, speakRes: null, telegramDelivered: false, telegramError: null }; },
-    emitTextOnly: async (opciones) => { llamadas.emision.push(['texto', opciones]); return { ok: true, telegramDelivered: false, telegramError: null, vozServidor: false }; },
+    emitTextOnly: async (opciones) => { llamadas.emision.push(['texto', opciones]); return { ok: true, telegramDelivered: false, telegramError: null }; },
     camposEmision: () => ({ motor: null, proveedor: null, muestra: null, omniUrl: null, classTemperature: null }),
     argsNarracion: async () => ({ cliArgs: ['-p', 'x'], conAgente: false, motivo: null }),
     reescribirEnPersona: async () => ({ texto: 'persona', aplicado: false, duracion: 0, error: null, conAgente: false, motivo: null, escritoPor: 'agy' }),
@@ -95,7 +95,7 @@ async function main() {
     const r = await manejarNarracion('say', { text: 'Hola mundo', voice: 'Alya', modo: 'charla' }, d);
     check('sale por formatTextOnlyOutput', /Texto conservado sin audio/.test(r.content[0].text) && /Estado de entrega:\*\* `text-only`/.test(r.content[0].text), r.content[0].text);
     check('conserva el motivo y el origen', /provider_unavailable/.test(r.content[0].text) && /Origen del guión/.test(r.content[0].text), r.content[0].text);
-    check('pasa voz, modo e idioma a la emisión', d.llamadas.emision[0][1].voz === 'Alya' && d.llamadas.emision[0][1].modo === 'charla' && d.llamadas.emision[0][1].idioma === 'es', JSON.stringify(d.llamadas.emision[0][1]));
+    check('la emisión recibe el texto y el motivo', d.llamadas.emision[0][1].spokenText === 'Hola mundo' && d.llamadas.emision[0][1].reason === 'provider_unavailable', JSON.stringify(d.llamadas.emision[0][1]));
   });
 
   await group('BE-173: say, pulido y persona', async () => {

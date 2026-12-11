@@ -717,10 +717,6 @@ async function main() {
     const bot = await importar('telegram-bridge/bot.js');
     const caps = bot.capacidadesV2({ leerConfig: () => cfg });
     check('true, y válida en el contrato', caps.capacidades.tallerBiblioteca === true && esquema.validar(contrato, 'capacidades', caps).length === 0);
-    bot.usarRedParaTests({ rol: 'nodo' });
-    const nodo = bot.capacidadesV2({ leerConfig: () => cfg });
-    check('en un nodo, false (como taller)', nodo.capacidades.tallerBiblioteca === false && nodo.capacidades.taller === false && esquema.validar(contrato, 'capacidades', nodo).length === 0);
-    bot.usarRedParaTests({ rol: 'solo' });
     check('una capacidad que no es booleana se rechaza', esquema.validar(contrato, 'capacidades', { ...caps, capacidades: { ...caps.capacidades, tallerBiblioteca: 'si' } }).length > 0);
   });
 

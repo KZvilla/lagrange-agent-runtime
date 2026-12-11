@@ -65,9 +65,9 @@ function origenAceptable(req, { origenes = [] } = {}) {
   }
 }
 
-/** ¿Es una IP de loopback? Todo 127.0.0.0/8, o ::1. */
+/** ¿Es una IP de loopback? Todo 127.0.0.0/8 (también mapeada en IPv6, `::ffff:127.0.0.1`), o ::1. */
 function esLoopback(ip) {
-  const m = /^(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})$/.exec(String(ip));
+  const m = /^(?:::ffff:)?(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})$/i.exec(String(ip));
   if (m && m.slice(1).every((x) => Number(x) <= 255)) return Number(m[1]) === 127;
   return String(ip).toLowerCase() === '::1';
 }

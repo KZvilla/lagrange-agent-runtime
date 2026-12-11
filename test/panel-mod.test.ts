@@ -166,7 +166,7 @@ test('el emoji sigue al peor uso y el Pane pinta por umbral, sin el emoji', asyn
 // FEAT-105 — Las secciones nuevas sobreviven al refresco (sesion.refrescar
 // arma la foto clave por clave) y salen en el comando y en el panel.
 const NUEVAS = {
-  agentes: { estado: 'ok' as const, sesiones: [{ nodo: 'casa', nombre: 'spica', proyecto: 'repo', desde: '2026-10-02T21:50:00Z', silenciada: false }, { nodo: 'wsl', nombre: 'otra', proyecto: null, desde: '2026-10-02T22:40:00Z', silenciada: true }] },
+  agentes: { estado: 'ok' as const, sesiones: [{ nodo: 'local', nombre: 'spica', proyecto: 'repo', desde: '2026-10-02T21:50:00Z', silenciada: false }, { nodo: 'local', nombre: 'otra', proyecto: null, desde: '2026-10-02T22:40:00Z', silenciada: true }] },
   // FEAT-127 — Las activas: nombre, superficie (si hay) y hace cuánto, contado con el reloj del mod.
   almas: { pendientes: 2, cuarentena: 1, recientes: [{ nombre: 'Alya', superficie: 'web', ts: AHORA - 3 * 3600_000 }, { nombre: 'Bananero', superficie: null, ts: AHORA - 20 * 60_000 }] },
   worktrees: [{ nombre: 'be-093', vacia: true }, { nombre: 'feat-x', vacia: false }]
@@ -178,7 +178,7 @@ test('las secciones nuevas sobreviven al refresco y salen en el comando y en el 
   await $.session.start(inicio)
   await reloj.settle()
   const texto = String(((await $.command.run(COMANDO)) as { text?: string }).text)
-  for (const t of ['**Agentes**', 'casa/spica · repo · desde', 'wsl/otra · ? · desde', '(no recibe)', '**Almas**', '2 pendientes de consolidar · 1 en cuarentena', 'Alya · web · hace 3 h', 'Bananero · hace 20 min', '**Guardas**', 'ninguna', '**Worktrees huérfanos**', 'be-093 (vacía)', 'feat-x']) {
+  for (const t of ['**Agentes**', 'spica · repo · desde', 'otra · ? · desde', '(no recibe)', '**Almas**', '2 pendientes de consolidar · 1 en cuarentena', 'Alya · web · hace 3 h', 'Bananero · hace 20 min', '**Guardas**', 'ninguna', '**Worktrees huérfanos**', 'be-093 (vacía)', 'feat-x']) {
     expect(texto).toContain(t)
   }
   const ui = await $.ui.mount({ plugin: 'lagrange', surface: 'terminal', component: 'Pane', requestId: 'lagrange', props: { title: 'Lagrange', isFocused: false, bodyColumns: 120 } })
@@ -222,50 +222,50 @@ test('las columnas de la cuota quedan alineadas y el relleno no lleva color', as
 
 // ----------------------------------------------------------------- FEAT-121
 
-test('red: un nodo que se cae avisa una vez; al volver, otra; el panel cerrado no corre la foto', async ($, on) => {
+test('red: el daemon que deja de responder avisa una vez; al volver, otra; sin dato no decide; el panel cerrado no corre la foto', async ($, on) => {
   const reloj = mock.clock(on, { now: 1_000_000 })
-  const mundo: Mundo = { archivos: [], red: { estado: 'ok', local: { nombre: 'pc', rol: 'servidor', version: '1.5.0', desde: null }, servidor: null, nodos: [{ nombre: 'casa-wsl', conectado: false, version: '1.5.0', ultimaConexion: null }], carriles: [{ carril: 'principal', enCurso: false, enCola: 2 }] } }
+  const viva = { estado: 'ok', local: { nombre: 'local', rol: 'solo', version: '4.0.0', desde: null }, carriles: [{ carril: 'principal', enCurso: false, enCola: 2 }] }
+  const mundo: Mundo = { archivos: [], red: viva }
   const visto = simular(on, mundo)
   await $.session.start(inicio)
   await reloj.settle()
   await reloj.advance(21_000)
-  expect(visto.toasts).toEqual(['🌐 El nodo casa-wsl está desconectado'])
+  expect(visto.toasts).toEqual([])
+  mundo.red = { estado: 'sin-enlace' }
   await reloj.advance(5 * 60_000)
-  expect(visto.toasts.length).toBe(1)
-  mundo.red = { estado: 'ok', local: { nombre: 'pc', rol: 'servidor', version: '1.5.0', desde: null }, servidor: null, nodos: [{ nombre: 'casa-wsl', conectado: true, version: '1.5.0', ultimaConexion: null }], carriles: [{ carril: 'principal', enCurso: false, enCola: 2 }] }
   await reloj.advance(5 * 60_000)
-  expect(visto.toasts).toEqual(['🌐 El nodo casa-wsl está desconectado', '🌐 El nodo casa-wsl volvió'])
-  expect(visto.corridas).toEqual([])
-  expect(visto.redes).toBe(3)
-})
-
-test('red: otra versión avisa una vez y no tiene «volvió»; sin dato no decide; sin daemon avisa', async ($, on) => {
-  const reloj = mock.clock(on, { now: 1_000_000 })
-  const mundo: Mundo = { archivos: [], red: { estado: 'ok', local: { nombre: 'pc', rol: 'servidor', version: '1.5.0', desde: null }, servidor: null, nodos: [{ nombre: 'casa-wsl', conectado: true, version: '1.4.1', ultimaConexion: null }], carriles: [{ carril: 'principal', enCurso: false, enCola: 2 }] } }
-  const visto = simular(on, mundo)
-  await $.session.start(inicio)
-  await reloj.settle()
-  await reloj.advance(21_000)
-  expect(visto.toasts).toEqual(['🌐 casa-wsl corre Lagrange 1.4.1 y este daemon 1.5.0'])
+  expect(visto.toasts).toEqual(['🔌 El daemon de Lagrange no responde'])
   mundo.red = null
   await reloj.advance(5 * 60_000)
   expect(visto.toasts.length).toBe(1)
-  mundo.red = { estado: 'sin-enlace' }
+  mundo.red = viva
   await reloj.advance(5 * 60_000)
-  expect(visto.toasts.at(-1)).toBe('🔌 El daemon de Lagrange no responde')
-  expect(visto.toasts.length).toBe(2)
+  expect(visto.toasts).toEqual(['🔌 El daemon de Lagrange no responde', '🔌 El daemon de Lagrange volvió'])
+  expect(visto.corridas).toEqual([])
+  expect(visto.redes).toBe(5)
 })
 
-test('red: el panel muestra el bloque Red con nodos, versión y colas', async ($, on) => {
+// BE-192 — Un daemon anterior a 4.0.0 todavía manda sus nodos: no se muestran ni se avisan.
+test('red: los nodos que mande un daemon anterior se ignoran', async ($, on) => {
   const reloj = mock.clock(on, { now: 1_000_000 })
-  const visto = simular(on, { archivos: [], foto: { ...FOTO, red: { estado: 'ok', local: { nombre: 'pc', rol: 'servidor', version: '1.5.0', desde: null }, servidor: null, nodos: [{ nombre: 'casa-wsl', conectado: false, version: '1.4.1', ultimaConexion: null }], carriles: [{ carril: 'principal', enCurso: false, enCola: 2 }] } } })
+  const red = { estado: 'ok', local: { nombre: 'pc', rol: 'servidor', version: '3.15.0', desde: null }, servidor: null, nodos: [{ nombre: 'casa-wsl', conectado: false, version: '1.4.1', ultimaConexion: null }], carriles: [] }
+  const visto = simular(on, { archivos: [], red, foto: { ...FOTO, red } })
+  await $.session.start(inicio)
+  await reloj.settle()
+  await reloj.advance(21_000)
+  expect(visto.toasts).toEqual([])
+  expect(String(((await $.command.run(COMANDO)) as { text?: string }).text).includes('casa-wsl')).toBe(false)
+})
+
+test('red: el panel muestra el bloque Daemon con la versión y las colas', async ($, on) => {
+  const reloj = mock.clock(on, { now: 1_000_000 })
+  const visto = simular(on, { archivos: [], foto: { ...FOTO, red: { estado: 'ok', local: { nombre: 'local', rol: 'solo', version: '1.5.0', desde: null }, carriles: [{ carril: 'principal', enCurso: false, enCola: 2 }] } } })
   await $.session.start(inicio)
   await reloj.settle()
   const r = await $.command.run(COMANDO)
   const texto = String((r as { text?: string }).text)
-  expect(texto).toContain('**Red**')
-  expect(texto).toContain('pc · servidor · 1.5.0')
-  expect(texto).toContain('○ casa-wsl · 1.4.1 · desconectado')
+  expect(texto).toContain('**Daemon**')
+  expect(texto).toContain('Lagrange 1.5.0')
   expect(texto).toContain('principal 2')
   expect(visto.abiertos).toEqual(['lagrange'])
 })

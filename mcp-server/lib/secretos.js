@@ -191,15 +191,14 @@ async function resolver(valor, {
 /**
  * D6 — Al empezar `main()` del daemon: reemplaza en `env` las referencias de los
  * tokens de Telegram y de `LAGRANGE_MEMORY_TOKEN`. No toca las keys de motores.
- * `omitir(nombre)` deja afuera variables (en un nodo, los tokens de Telegram).
  * Devuelve `{ resueltas: [variable], fallidas: [{ variable, motivo, codigo }] }`.
  */
-async function resolverArranque(env = process.env, { cliente = keepassxc, omitir = () => false } = {}) {
+async function resolverArranque(env = process.env, { cliente = keepassxc } = {}) {
   const resueltas = [];
   const fallidas = [];
   for (const [nombre, valor] of Object.entries(env)) {
     if (!esReferencia(valor) || !esCredencial(nombre)) continue;
-    if (KEYS_DE_MOTORES.includes(nombre.toUpperCase()) || omitir(nombre)) continue;
+    if (KEYS_DE_MOTORES.includes(nombre.toUpperCase())) continue;
     const r = await resolver(valor, { variable: nombre, cliente, usarCache: false, env });
     if (r.valor) { env[nombre] = r.valor; resueltas.push(nombre); }
     else fallidas.push({ variable: nombre, motivo: r.motivo, codigo: r.codigo });
@@ -223,11 +222,11 @@ const dormir = (ms) => new Promise((ok) => setTimeout(ok, ms));
  * escribe en el log; F2 lo deja en `arranque.json`).
  */
 async function resolverArranqueEsperando(env = process.env, {
-  cliente = keepassxc, omitir = () => false, alEsperar = () => {}, esperar = dormir, desbloqueoMs = 10 * 60 * 1000
+  cliente = keepassxc, alEsperar = () => {}, esperar = dormir, desbloqueoMs = 10 * 60 * 1000
 } = {}) {
   const resueltas = [];
   for (let intento = 0; ; intento++) {
-    const r = await resolverArranque(env, { cliente, omitir });
+    const r = await resolverArranque(env, { cliente });
     resueltas.push(...r.resueltas);
     if (!r.fallidas.length) return { resueltas, fallidas: [] };
     const definitivo = r.fallidas.find((f) => !ESPERABLES.includes(f.codigo));

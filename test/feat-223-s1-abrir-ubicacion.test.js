@@ -179,17 +179,16 @@ async function main() {
     const s = await llamar(sin.rutas, `/api/v2/imagenes/${clave}/${a.id}/1:mostrar`);
     check('sin explorador: 503 sin-explorador', s.codigo === 503 && s.motivo === 'sin-explorador');
     const nodo = rutasMutacionV2({ ...base, imagenes: { galeria }, conGaleria: false, mostrar: async () => ({ ok: true }) });
-    check('en un nodo: 503 de la galería', (await llamar(nodo, `/api/v2/imagenes/${clave}/${a.id}/1:mostrar`)).codigo === 503);
+    check('sin galería: 503', (await llamar(nodo, `/api/v2/imagenes/${clave}/${a.id}/1:mostrar`)).codigo === 503);
 
     const caps = (o) => bot.capacidadesV2({ leerConfig: () => A.defectos(), ...o }).capacidades;
-    check('mostrarImagen: Windows y no nodo', caps({ rol: 'solo', plataforma: 'win32' }).mostrarImagen === true && caps({ rol: 'principal', plataforma: 'win32' }).mostrarImagen === true);
-    check('mostrarImagen: false en un nodo o fuera de Windows', caps({ rol: 'nodo', plataforma: 'win32' }).mostrarImagen === false && caps({ rol: 'solo', plataforma: 'linux' }).mostrarImagen === false && caps({ rol: 'solo', plataforma: 'darwin' }).mostrarImagen === false);
-    check('comfyuiProceso sigue igual con la plataforma inyectada', caps({ rol: 'solo', plataforma: 'linux' }).comfyuiProceso === false && caps({ rol: 'nodo', plataforma: 'win32' }).galeria === false);
-    for (const o of [{ rol: 'solo', plataforma: 'win32' }, { rol: 'nodo', plataforma: 'linux' }]) {
-      check(`las capacidades valen contra el contrato (${o.rol}, ${o.plataforma})`, esquema.validar(contrato, 'capacidades', bot.capacidadesV2({ leerConfig: () => A.defectos(), ...o })).length === 0);
+    check('mostrarImagen: solo en Windows', caps({ plataforma: 'win32' }).mostrarImagen === true && caps({ plataforma: 'linux' }).mostrarImagen === false && caps({ plataforma: 'darwin' }).mostrarImagen === false);
+    check('comfyuiProceso sigue igual con la plataforma inyectada', caps({ plataforma: 'linux' }).comfyuiProceso === false && caps({ plataforma: 'win32' }).galeria === true);
+    for (const plataforma of ['win32', 'linux']) {
+      check(`las capacidades valen contra el contrato (${plataforma})`, esquema.validar(contrato, 'capacidades', bot.capacidadesV2({ leerConfig: () => A.defectos(), plataforma })).length === 0);
     }
     check('el contrato declara mostrarImagen', JSON.stringify(contrato).includes('"mostrarImagen"'));
-    const sinClave = bot.capacidadesV2({ leerConfig: () => A.defectos(), rol: 'solo', plataforma: 'win32' });
+    const sinClave = bot.capacidadesV2({ leerConfig: () => A.defectos(), plataforma: 'win32' });
     sinClave.capacidades.otraQueNoExiste = true;
     check('una capacidad que el contrato no declara no vale (additionalProperties)', esquema.validar(contrato, 'capacidades', sinClave).length > 0);
   });

@@ -204,11 +204,9 @@ async function main() {
     } finally { await cerrar(servidor); }
   });
 
-  await grupo('HTTP activo: un colector sin clientes y sin rutas/RPC de nodo', async () => {
-    const s = fake(); let rpc = 0;
-    const red = { servidorNodos: { existeNodo: () => true, cerrar() {}, listaNodos: () => [] },
-      nucleoRemoto() { rpc++; throw Error('No debe consultar RPC'); } };
-    const servidor = crearServidorWeb({ nucleo: nucleo(), token, red, rendimiento: s.opciones });
+  await grupo('HTTP activo: un colector sin clientes y sin rutas por nodo', async () => {
+    const s = fake();
+    const servidor = crearServidorWeb({ nucleo: nucleo(), token, rendimiento: s.opciones });
     await escuchar(servidor); const puerto = servidor.address().port; const auth = { 'x-lagrange-token': token };
     try {
       assert.equal(s.timers, 1); s.paso();
@@ -216,7 +214,7 @@ async function main() {
       assert(lecturas.every((r) => r.status === 200 && r.json().enabled && r.json().muestras.length === 2));
       assert.equal(s.timers, 1); assert.equal(lecturas[0].json().muestras.at(-1).cpu.porcentaje, 150);
       for (const ruta of ['/api/n/local/rendimiento', '/api/n/remoto/rendimiento', '/api/rendimiento/extra']) assert.equal((await pedir(puerto, ruta, auth)).status, 404);
-      assert.equal(rpc, 0); assert(!metodosPermitidos().has('rendimiento')); assert.equal(nivelDe('rendimiento'), null);
+      assert(!metodosPermitidos().has('rendimiento')); assert.equal(nivelDe('rendimiento'), null);
     } finally { await cerrar(servidor); }
     assert.equal(s.cancelados, 1); assert.equal(s.disables, 1); servidor.close(() => {});
     assert.equal(s.cancelados, 1); assert.equal(s.disables, 1);
