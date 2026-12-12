@@ -350,6 +350,18 @@ function resolverPlantillaTaller(perfil, nombre) {
 const NOMBRE_AMPLIAR = 'taller/ampliar';
 const plantillaAmpliar = () => JSON.parse(fs.readFileSync(path.join(DIR_PLANTILLAS, `${NOMBRE_AMPLIAR}.json`), 'utf8'));
 
+/**
+ * FEAT-246 — «Restaurar ▸» del taller: dos plantillas que, como «Ampliar», no pasan por `leerFlujo` ni por un perfil SDXL.
+ * - «Fiel» (`taller/restaurar`): SeedVR2 3B, con la entrada agrandada con lanczos a `hires_ancho`×`hires_alto` (S0). Los
+ *   pesos van fijos en el grafo. Marcadores: `foto`, `hires_ancho`, `hires_alto`.
+ * - «Reparar defectos» (`taller/reparar`): la edición de Qwen-Image 2.1 sin los huecos de LoRA. Marcadores: los de carga del
+ *   perfil (`unet`, `clip_1`, `vae`), el muestreo, `semilla`, `negativo`, `instruccion` y `foto`.
+ */
+const NOMBRE_RESTAURAR = 'taller/restaurar';
+const NOMBRE_REPARAR = 'taller/reparar';
+const plantillaRestaurar = () => JSON.parse(fs.readFileSync(path.join(DIR_PLANTILLAS, `${NOMBRE_RESTAURAR}.json`), 'utf8'));
+const plantillaReparar = () => JSON.parse(fs.readFileSync(path.join(DIR_PLANTILLAS, `${NOMBRE_REPARAR}.json`), 'utf8'));
+
 /** Saca los huecos de LoRA que no se usan (los que siguen a los primeros `usados`) y reconecta lo que colgaba de ellos. */
 function puentear(flujo, huecos, usados) {
   const fuera = new Set(huecos.slice(usados));
@@ -699,7 +711,7 @@ function literalesFaltantes(flujo, catalogo) {
 }
 
 module.exports = {
-  NOMBRE_AMPLIAR, plantillaAmpliar, DENY, DIR_PLANTILLAS, TOPE_FLUJO, CASOS_PROPIOS, COMUNES, DEL_CASO, ENTEROS, DECIMALES, MAX_HUECOS,
+  NOMBRE_AMPLIAR, plantillaAmpliar, NOMBRE_RESTAURAR, NOMBRE_REPARAR, plantillaRestaurar, plantillaReparar, DENY, DIR_PLANTILLAS, TOPE_FLUJO, CASOS_PROPIOS, COMUNES, DEL_CASO, ENTEROS, DECIMALES, MAX_HUECOS,
   marcadoresDe, esPlantilla, formaDeFlujo, formaDeGrafo, rutaDeFicha, salidasDe, cargasDe, cargaCoincide, inyectados, inyectaModelo, validarFicha, leerFlujo,
   plantillaDe, flujoPropio, resolverFlujo, PLANTILLAS_TALLER, resolverPlantillaTaller, puentear, marcadorFaltante, aplicarMarcadores, ramaDeMascara, faltantes,
   TOPE_FLUJOS, TOPE_NODOS_DE_TEXTO, formaDePara, resumenDeGrafo, validarPropia, nodosDeTexto, flujoDePropia, agregarHuecos, familiaDe, literalesFaltantes

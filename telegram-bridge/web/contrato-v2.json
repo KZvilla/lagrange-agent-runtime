@@ -141,6 +141,10 @@
               "type": "boolean",
               "description": "FEAT-243 — true si el taller tiene la plantilla «Ampliar» (plugin:ampliar): saca al doble una imagen que ya existe."
             },
+            "tallerRestaurar": {
+              "type": "boolean",
+              "description": "FEAT-246 — true si el taller tiene «Restaurar» (plugin:restaurar, SeedVR2; plugin:reparar, Qwen-Image 2.1) y la forma archivo de :abrir (una foto del disco en lugar de base)."
+            },
             "tallerBiblioteca": {
               "type": "boolean",
               "description": "FEAT-219 — true si el taller tiene su biblioteca: GET /taller/workflows, la forma workflow de :abrir, las propias con workflow, renombrar, duplicar, carpetas y exportar a ComfyUI."
