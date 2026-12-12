@@ -1548,13 +1548,16 @@ async function despacharAviso(clave, aviso, { alCerrar, texto }) {
   });
 }
 
+/** FEAT-245 (impl R1 F1) — Si un envío en trozos salió entero: `notifyChat` devuelve `null` por cada trozo rechazado. */
+export const salioElEnvio = (enviados) => Array.isArray(enviados) && enviados.length > 0 && enviados.every(Boolean);
+
 /** FEAT-244 D3 — El texto de un aviso sin modelo (falló, llegó tarde o se cortó). */
 async function notificarAviso(clave, texto) {
   const destino = destinoDeAviso(clave);
   if (!destino) { console.error(`[avisos] Sin destino para el aviso de ${clave}: no hay bot ni chat.`); return null; }
-  // FEAT-245 D4 — El reloj mira si salió (`modo: "texto"` lo necesita): `true` al mandarlo, `null` sin destino.
-  await replyWithSmartChunks(ctxSintetico(destino), texto);
-  return true;
+  // FEAT-245 D4 — El reloj mira si salió (`modo: "texto"` lo necesita). `notifyChat` nunca lanza: ante un rechazo de
+  // Telegram devuelve `null`, que `replyWithSmartChunks` deja en su lista (impl R1 F1). Salió si salieron todos los trozos.
+  return salioElEnvio(await replyWithSmartChunks(ctxSintetico(destino), texto));
 }
 
 /** El chat de Telegram del dueño del bridge. Es de un solo usuario. */

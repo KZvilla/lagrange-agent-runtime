@@ -378,7 +378,7 @@ async function main() {
     check('el contrato rechaza una regla fuera del enum', !valida({ ok: true, pendientes: [], avisos: [{ ...ig, repite: { cada: 'año', hora: '09:00' } }] }));
     const caps = contrato.agregados ? contrato.agregados.capacidades.properties.capacidades.properties : null;
     const fuenteBot = leerFuente('telegram-bridge/bot.js');
-    check('R1 F13: avisosAMano en el contrato y en capacidadesV2', caps && caps.avisosAMano && /avisosAMano: true \}/.test(fuenteBot));
+    check('R1 F13: avisosAMano en el contrato (capacidadesV2 se prueba en «impl R1»)', caps && caps.avisosAMano && fuenteBot.includes('avisosAMano: true'));
   });
 
   await group('D7: el hilo de lo que anota el alma en un hilo nuevo', async () => {
@@ -414,6 +414,56 @@ async function main() {
     check('con el ajuste apagado: la definición sin repite y la llamada rechazada', !prog(g2).parameters.properties.repite && t2.herramientas[0].rechazo === PH.REPETIDOS_APAGADOS, J(t2.herramientas));
     const f = leerFuente('mcp-server/almas/charla.js');
     check('R2 F8: el hilo del motor manda', /hilo: hiloDelBucle \|\| hilo/.test(f));
+  });
+
+  await group('impl R1: lo que encontró la primera auditoría', async () => {
+    const { crearReloj } = await import(pathToFileURL(path.join(TB, 'avisos-reloj.js')).href);
+    const { replyWithSmartChunks } = await import(pathToFileURL(path.join(TB, 'formatter.js')).href);
+    const bot = await import(pathToFileURL(path.join(TB, 'bot.js')).href);
+    // F1 — Un rechazo de Telegram (`notifyChat` devuelve null, no lanza) no cuenta como mandado.
+    const ctxQue = (r) => ({ reply: async () => r });
+    check('F1: con Telegram rechazando, el envío no salió', !bot.salioElEnvio(await replyWithSmartChunks(ctxQue(null), 'hola')));
+    check('… y con el mensaje mandado, sí', bot.salioElEnvio(await replyWithSmartChunks(ctxQue({ message_id: 1 }), 'hola')));
+    check('… un trozo perdido de varios tampoco', !bot.salioElEnvio([{ message_id: 1 }, null]) && !bot.salioElEnvio([]) && !bot.salioElEnvio(null));
+    // F2 — «en 2h» con segundos: la primera vez es esa, no la del día siguiente.
+    const conSeg = AHORA + 30500;
+    const r = PH.ejecutar('programar_aviso', { cuando: 'en 2h', texto: 'la pastilla', repite: 'diario' }, { clave: 'vera', env, ahora: conSeg, hilo: null, externo: null });
+    const a = P.listar('vera', env).avisos.find((x) => x.texto === 'la pastilla');
+    check('F2: «en 2h» con segundos y diario: la primera es en 2 h', a && local(a.cuando) === '2026-12-12 01:40' && /en 1 h 59 min/.test(r.texto), `${a && local(a.cuando)} · ${r.texto}`);
+    check('F2: lo mismo para un aviso a mano', local(P.agendar('vera', { cuando: new Date(conSeg + 7200000), texto: 'a mano', por: 'usuario', repite: { cada: 'semana', dias: [new Date(conSeg + 7200000).getDay()], hora: '01:40' } }, env, conSeg).item.cuando) === '2026-12-12 01:40');
+    // F3 — Un cierre con 404 no queda reintentándose para siempre.
+    const c = 'reloj';
+    const P404 = { ...P, cerrarVez: () => ({ ok: false, codigo: 404, motivo: 'no hay un aviso a99' }) };
+    let t = AHORA;
+    const reloj = crearReloj({ claves: () => [c], pendientes: P404, ahora: () => t, log: { error: () => {} }, vozDe: () => 'Reloj', notificar: async () => true, despachar: async () => ({ ok: true, tareaId: null }) });
+    const m = P.agendar(c, { cuando: new Date(AHORA + 3600000), texto: 'un 404', por: 'usuario', modo: 'texto' }, env, AHORA);
+    t = Date.parse(m.item.cuando) + 1000;
+    await reloj.pasada();
+    check('F3: un 404 al cerrar no se encola', reloj.cierresPendientes() === 0);
+    P.cerrarVez(c, m.item.id, { estado: 'hecho' }, env, t);
+    // F4 — La capacidad, llamando a capacidadesV2.
+    const caps = bot.capacidadesV2();
+    const esquema = await import(pathToFileURL(path.join(TB, 'web', 'v2', 'esquema.js')).href);
+    const e = esquema.validar(esquema.cargarContrato(), 'capacidades', caps);
+    check('F4: capacidadesV2 trae avisosAMano y valida contra el contrato', caps.capacidades.avisosAMano === true && (Array.isArray(e) ? !e.length : !e), J(e));
+    // F5 — El que está escribiendo cuenta para el tope.
+    const ct = 'tope5';
+    sembrar(ct);
+    const ids = [];
+    for (let i = 0; i < 20; i += 1) ids.push(P.agendar(ct, { cuando: new Date(AHORA + 3600000), texto: `t${i}` }, env, AHORA).item.id);
+    P.cancelarAviso(ct, ids[0], {}, env, AHORA);
+    P.agendar(ct, { cuando: new Date(AHORA + 600000), texto: 'escribe' }, env, AHORA);
+    const esc = P.listar(ct, env).avisos.find((x) => x.texto === 'escribe');
+    P.marcarDisparando(ct, esc.id, env, AHORA + 600000);
+    check('F5: 19 activos y uno escribiendo: el 21 da 409', P.agendar(ct, { cuando: new Date(AHORA + 3600000), texto: 'el 21' }, env, AHORA).codigo === 409);
+    // F6 — Un modo texto cortado por un reinicio no se manda dos veces.
+    const notif = [];
+    const t6 = P.agendar(c, { cuando: new Date(AHORA + 3600000), texto: 'una vez sola', por: 'usuario', modo: 'texto', repite: { cada: 'dia', hora: local(new Date(AHORA + 3600000)).slice(11) } }, env, AHORA);
+    P.marcarDisparando(c, t6.item.id, env, Date.parse(t6.item.cuando));
+    const nuevoReloj = crearReloj({ claves: () => [c], pendientes: P, ahora: () => Date.parse(t6.item.cuando) + 5000, log: { error: () => {} }, vozDe: () => 'Reloj', notificar: async (k, x) => { notif.push(x); return true; }, despachar: async () => ({ ok: true }) });
+    const n = await nuevoReloj.recuperar();
+    const x6 = P.listar(c, env).avisos.find((y) => y.id === t6.item.id);
+    check('F6: recuperar cierra esa vez sin mandar el texto otra vez, y la serie sigue', n === 1 && !notif.length && x6.estado === 'activo' && x6.ultima.estado === 'fallido' && /puede que no haya llegado/.test(x6.ultima.detalle), J(x6));
   });
 
   await group('/pendientes y el wiki', async () => {

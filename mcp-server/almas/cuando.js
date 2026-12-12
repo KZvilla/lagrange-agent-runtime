@@ -132,8 +132,11 @@ function siguiente(repite, despuesDe) {
   return null;
 }
 
-/** La primera vez de una regla que arranca en `fecha`: `fecha` misma si la cumple, si no la que viene (D1). */
-const primeraVez = (repite, fecha) => siguiente(repite, new Date(fecha.getTime() - 1));
+/**
+ * La primera vez de una regla que arranca en `fecha`: `fecha` misma si la cumple, si no la que viene (D1). Se compara al
+ * minuto: «en 2h» trae los segundos del pedido, y la vez de las 01:40:00 no tiene que quedar atrás de las 01:40:30 (impl R1 F2).
+ */
+const primeraVez = (repite, fecha) => siguiente(repite, new Date(Math.floor(fecha.getTime() / 60000) * 60000 - 1));
 
 /** «todos los lunes», «de lunes a viernes», «los martes y jueves», «todos los días», «todos los meses el 15». */
 function describir(repite, { conHora = true } = {}) {

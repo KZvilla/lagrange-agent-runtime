@@ -179,7 +179,8 @@ function borrar(clave, id, env = process.env, ahora = Date.now()) {
 
 // ── Avisos ────────────────────────────────────────────────────────────────────────────────────────────────────────
 
-const vivos = (lista) => lista.filter((x) => x.estado === 'activo' || x.estado === 'espera-ok');
+/** Los que cuentan para el tope: también el que está escribiendo ahora (impl R1 F5 de FEAT-245). */
+const vivos = (lista) => lista.filter((x) => VIVOS.includes(x.estado));
 
 const MODOS = Object.freeze(['alma', 'texto']);
 /** FEAT-245 D4 — Los avisos de antes no tienen `por` ni `modo`: son del alma y los escribe ella. */

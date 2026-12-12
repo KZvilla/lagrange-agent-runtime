@@ -98,7 +98,8 @@ export function crearReloj({ claves = () => rutasReal().listarClaves(), pendient
     const r = pendientes.cerrarVez(clave, id, { estado, detalle }, undefined, t);
     if (!r.ok) {
       log.error?.(`[avisos] No se pudo cerrar ${clave}/${id}: ${r.motivo}`);
-      if (r.codigo !== 409) cierresPendientes.set(`${clave}/${id}`, { clave, id, estado, detalle });
+      // Solo lo que puede andar después (el archivo tomado o ilegible); un 404 o un 409 no se arreglan solos (impl R1 F3).
+      if (r.codigo === 503 || r.codigo >= 500) cierresPendientes.set(`${clave}/${id}`, { clave, id, estado, detalle });
     }
     return r;
   };
@@ -154,7 +155,7 @@ export function crearReloj({ claves = () => rutasReal().listarClaves(), pendient
   const reintentarCierres = () => {
     for (const [k, c] of cierresPendientes) {
       const r = pendientes.cerrarVez(c.clave, c.id, { estado: c.estado, detalle: c.detalle }, undefined, ahora());
-      if (r.ok || r.codigo === 409) cierresPendientes.delete(k);
+      if (r.ok || (r.codigo >= 400 && r.codigo < 500)) cierresPendientes.delete(k);
     }
   };
 
@@ -191,6 +192,13 @@ export function crearReloj({ claves = () => rutasReal().listarClaves(), pendient
     for (const clave of claves()) {
       for (const a of leerAvisos(clave)) {
         if (a.estado !== 'disparando' || enVuelo.has(`${clave}/${a.id}`)) continue;
+        // FEAT-245 (impl R1 F6) — Uno en `modo: "texto"` se manda apenas pasa a `disparando`: si el reinicio lo cortó, lo más
+        // probable es que ya haya salido. Se cierra sin mandarlo otra vez (mandarlo dos veces es lo que no puede pasar).
+        if (pendientes.modoDe(a) === 'texto') {
+          const r = pendientes.cerrarVez(clave, a.id, { estado: 'fallido', detalle: 'se reinició el daemon mientras lo mandaba: puede que no haya llegado' }, undefined, ahora());
+          if (r.ok) n += 1;
+          continue;
+        }
         const r = pendientes.cerrarVez(clave, a.id, { estado: 'fallido', detalle: 'se reinició el daemon durante el turno' }, undefined, ahora());
         if (r.ok) { n += 1; await avisar(clave, textoSinModelo(vozDe(clave), a, 'se cortó al reiniciarse el daemon')); }
       }
