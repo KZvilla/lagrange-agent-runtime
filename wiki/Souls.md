@@ -105,13 +105,17 @@ never required: nothing is injected into the prompt, the Soul looks at its list 
   `lun,mie,vie` (also full day names, "todos los lunes", "los martes y jueves"), `semanal` or `mensual` — at the hour of
   `cuando`. It is one reminder (`a3`) that reschedules itself after each time; missed times do not pile up (one late
   text, then the next future time), a failed time does not stop it, and cancelling it stops the series. Cutting one
-  turn (`/cancel`) only skips that time. On the 31st of a short month it falls on the last day. `almas_avisos_repetidos:
+  turn (`/cancel`) only skips that time. On the 31st of a short month it falls on the last day. If a time does not exist
+  because the clock jumps forward (daylight saving), that time goes an hour later and the next one is back at its hour.
+  `almas_avisos_repetidos:
   false` stops the Soul from scheduling repeating ones (you still can, from Desktop).
 - **Reminders by hand** (since 4.3.0, capability `avisosAMano`): `POST …/avisos` and `PATCH …/avisos/aN` on the v2 API
   create and edit them (text, `cuando` as `AAAA-MM-DD HH:MM`, `repite` as `{ cada, dias?, dia? }` and `modo`). With
   `modo: "texto"` the text arrives as is, without a model turn. Editing does not approve one that waits for your OK.
 - **A reminder is never lost:** if the turn fails, the daemon was off for less than 6 hours, or the turn was cut by a
   restart, you still get the text without a model. More than 6 hours late, it is marked late and the text is sent.
+  The one exception: a `modo: "texto"` reminder cut by a restart while it was being sent is marked failed ("may not have
+  arrived") and not sent again, so you never get it twice.
   A reminder turn cannot schedule another one, does not reopen the chat window and cannot be retried.
 - `/pendientes [soul]` on Telegram lists both, with buttons to close, review, approve, discard or cancel. Desktop
   shows them in the Soul panel (capability `pendientesAlma`, event `pendientes.cambio`).

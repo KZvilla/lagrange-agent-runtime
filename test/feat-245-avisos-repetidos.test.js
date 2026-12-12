@@ -239,9 +239,12 @@ async function main() {
     await reloj.pasada();
     const otro = nuevo();
     check('recuperar: esa vez fallida, el texto y reagendado', (await otro.recuperar()) === 1 && /se cortó al reiniciarse/.test(notificados.at(-1)) && avisoDe(c, a.item.id).estado === 'activo' && avisoDe(c, a.item.id).ultima.estado === 'fallido');
-    // /cancel del turno de una vez.
+    // /cancel del turno de una vez: con un reloj nuevo (el anterior todavía lo tiene en vuelo), y el turno en curso de verdad.
     t = Date.parse(avisoDe(c, a.item.id).cuando) + 1000;
-    await reloj.pasada();
+    const tercero = nuevo();
+    const d1 = despachados.length;
+    await tercero.pasada();
+    check('impl R2 F1: esa vez se despacha y queda escribiendo', despachados.length === d1 + 1 && avisoDe(c, a.item.id).estado === 'disparando');
     const n1 = notificados.length;
     await despachados.at(-1).o.alCerrar({ estado: 'cancelado' });
     check('R1 F9: cortar el turno corta esa vez, sin texto, y la serie sigue', notificados.length === n1 && avisoDe(c, a.item.id).estado === 'activo' && avisoDe(c, a.item.id).ultima.estado === 'cancelado');

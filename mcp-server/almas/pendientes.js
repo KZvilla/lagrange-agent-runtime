@@ -348,13 +348,9 @@ function cerrarVez(clave, id, { estado, detalle = null } = {}, env = process.env
 }
 
 /** El final de un aviso: `hecho`, `fallido`, `cancelado` o `tarde`. Solo desde un estado vivo. */
-function cerrarAviso(clave, id, { estado, detalle = null } = {}, env = process.env, ahora = Date.now()) {
-  if (!['hecho', 'fallido', 'cancelado', 'tarde'].includes(estado)) return error(400, `estado inválido: ${estado}`);
-  return conAviso(clave, id, (item) => {
-    if (!VIVOS.includes(item.estado)) return error(409, `${item.id} ya terminó (${item.estado})`);
-    terminar(item, estado, detalle, ahora);
-    return null;
-  }, env, ahora);
+/** FEAT-245 (impl R2 F5) — Es `cerrarVez`: así un llamador futuro no corta una serie sin querer. */
+function cerrarAviso(clave, id, opciones = {}, env = process.env, ahora = Date.now()) {
+  return cerrarVez(clave, id, opciones, env, ahora);
 }
 
 /** Todo junto, para el panel, `/pendientes` y la API: los pendientes y los avisos. Lanza si algo no se puede leer. */
