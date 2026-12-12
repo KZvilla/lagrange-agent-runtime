@@ -378,6 +378,9 @@ export function rutasMutacionV2({ nucleo, cola, ctx, registro, idem, almacen = n
     { metodo: 'DELETE', patron: /^\/api\/v2\/sujetos\/([^/]+)\/pendientes\/(p\d{1,6})$/, fn: ({ p }) => nucleo.borrarPendiente(p[0], p[1]) },
     { metodo: 'POST', patron: /^\/api\/v2\/sujetos\/([^/]+)\/pendientes\/(p\d{1,6}):(cerrar|reabrir|revisar)$/, fn: ({ p }) => nucleo.accionPendiente(p[0], p[1], p[2]) },
     { metodo: 'POST', patron: /^\/api\/v2\/sujetos\/([^/]+)\/avisos\/(a\d{1,6}):(aprobar|descartar|cancelar)$/, fn: ({ p }) => nucleo.accionAviso(p[0], p[1], p[2]) },
+    // FEAT-245 D5 — Avisos a mano: crear y editar.
+    { metodo: 'POST', patron: /^\/api\/v2\/sujetos\/([^/]+)\/avisos\/?$/, fn: ({ p, cuerpo }) => nucleo.crearAviso(p[0], cuerpo || {}) },
+    { metodo: 'PATCH', patron: /^\/api\/v2\/sujetos\/([^/]+)\/avisos\/(a\d{1,6})$/, fn: ({ p, cuerpo }) => nucleo.editarAviso(p[0], p[1], cuerpo || {}) },
     // FEAT-202 S6 (D9) — Guarda con la validación de siempre y responde con la vista v2.
     { metodo: 'POST', patron: /^\/api\/v2\/motores\/rol\/?$/, fn: async ({ cuerpo }) => {
       const r = await nucleo.guardarMotor(cuerpo);

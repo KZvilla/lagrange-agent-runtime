@@ -55,6 +55,15 @@ const numeroDeAviso = numeroCon('a');
 const MAX_PENDIENTE = 300;
 const MAX_NOTA = 200;
 const MAX_CUANDO = 40;
+/** FEAT-245 D3 — `repite` lo interpreta `cuando.js` (`repeticion`): acá solo se recorta. */
+const MAX_REPITE = 60;
+const FRASE_REPITE = ' Si te pide que se repita, `repite`: "diario", "lun-vie", "lun,mie,vie", "semanal" o "mensual"; la hora es la de `cuando`.';
+const DESC_AVISO = 'Agenda un aviso: a esa hora le escribís al usuario. Solo cuando te lo pide o lo acuerdan. `cuando`: "en 20m", "en 2h", "en 3d" o la fecha y hora, "2026-12-12 09:00".';
+const FIN_AVISO = ' Devuelve el número (a3) y la hora exacta: confirmásela.';
+const ARGS_AVISO = {
+  cuando: { type: 'string', description: '"en 20m", "en 2h", "en 3d" o "AAAA-MM-DD HH:MM".' },
+  texto: { type: 'string', description: 'De qué le avisás, en pocas palabras.' }
+};
 
 const HERRAMIENTAS = Object.freeze({
   buscar_memoria: Object.freeze({
@@ -150,12 +159,15 @@ const HERRAMIENTAS = Object.freeze({
     limpiar: (a) => {
       const cuando = texto(a.cuando, MAX_CUANDO);
       const t = texto(a.texto, MAX_PENDIENTE);
-      return cuando && t ? { cuando, texto: t } : null;
+      // FEAT-245 (R1 F1) — `repite` se conserva aunque esté apagado: el ejecutor lo ve y lo rechaza, no se pierde callado.
+      const repite = texto(a.repite, MAX_REPITE);
+      return cuando && t ? { cuando, texto: t, ...(repite ? { repite } : {}) } : null;
     },
-    linea: (a) => `aviso: ${a.cuando} · ${a.texto}`,
-    definicion: fn('programar_aviso', 'Agenda un aviso: a esa hora le escribís al usuario. Solo cuando te lo pide o lo acuerdan. `cuando`: "en 20m", "en 2h", "en 3d" o la fecha y hora, "2026-12-12 09:00". Devuelve el número (a3) y la hora exacta: confirmásela.', {
-      cuando: { type: 'string', description: '"en 20m", "en 2h", "en 3d" o "AAAA-MM-DD HH:MM".' },
-      texto: { type: 'string', description: 'De qué le avisás, en pocas palabras.' }
+    linea: (a) => `aviso: ${a.cuando} · ${a.texto}${a.repite ? ` · repite ${a.repite}` : ''}`,
+    // FEAT-245 D3 — Con los avisos que se repiten prendidos (por defecto). Apagados, `DEFINICION_SIN_REPITE`.
+    definicion: fn('programar_aviso', `${DESC_AVISO}${FRASE_REPITE}${FIN_AVISO}`, {
+      ...ARGS_AVISO,
+      repite: { type: 'string', description: 'Solo si pide que se repita: "diario", "lun-vie", "lun,mie,vie", "semanal" o "mensual".' }
     }, ['cuando', 'texto'])
   }),
   cancelar_aviso: Object.freeze({
@@ -211,8 +223,15 @@ function tiposDeLaConfig(config, { imagenes = false } = {}) {
   return NOMBRES.filter((n) => !fuera.includes(n)).map((n) => HERRAMIENTAS[n].tipo).filter((t) => !(sinWeb && (t === 'web' || t === 'link')) && (imagenes || !DE_IMAGEN.includes(t)));
 }
 
-/** Las definiciones de esos tipos, como van en `tools`. */
-const definicionesDe = (tipos) => NOMBRES.filter((n) => tipos.includes(HERRAMIENTAS[n].tipo)).map((n) => {
+/** FEAT-245 D3 — `programar_aviso` con `almas_avisos_repetidos: false`: la de FEAT-244, sin `repite`. */
+const DEFINICION_SIN_REPITE = fn('programar_aviso', `${DESC_AVISO}${FIN_AVISO}`, ARGS_AVISO, ['cuando', 'texto']);
+
+/**
+ * Las definiciones de esos tipos, como van en `tools`. FEAT-245 — `repetidos` sale de los ajustes (nunca del turno), así
+ * la lista sigue estable (FEAT-242 D5).
+ */
+const definicionesDe = (tipos, { repetidos = true } = {}) => NOMBRES.filter((n) => tipos.includes(HERRAMIENTAS[n].tipo)).map((n) => {
+  if (n === 'programar_aviso' && !repetidos) return DEFINICION_SIN_REPITE;
   const d = HERRAMIENTAS[n].definicion;
   return n === 'buscar_web' && !tipos.includes('link') ? { ...d, function: { ...d.function, description: `${d.function.description} ${SIN_LEER}` } } : d;
 });
@@ -224,4 +243,7 @@ const imagenDeArgs = ({ escena, cambio, desde }) => ({
 /** La inversa, para un pedido que el alma escribió en texto (D4.6). */
 const argsDeImagen = (l) => (l.nums || l.desdeFoto || l.desdeAnterior ? { cambio: l.texto, desde: l.nums || (l.desdeFoto ? 'foto' : 'anterior') } : { escena: l.texto });
 
-module.exports = { HERRAMIENTAS, NOMBRES, APAGABLES, DE_IMAGEN, DE_PENDIENTES, MAX_CONSULTA, MAX_IMAGEN, ANOTADA, SIN_LEER, imagenDeArgs, argsDeImagen, definida, nombreDeTipo, limpiarArgs, lineaDe, normalizarFuera, tiposDeLaConfig, definicionesDe };
+/** FEAT-245 D3 — Si el alma puede agendar avisos que se repiten: `almas_avisos_repetidos`, prendido salvo `false`. */
+const repetidosDeLaConfig = (config) => !(config && config.almasAvisosRepetidos === false);
+
+module.exports = { repetidosDeLaConfig, DEFINICION_SIN_REPITE, HERRAMIENTAS, NOMBRES, APAGABLES, DE_IMAGEN, DE_PENDIENTES, MAX_CONSULTA, MAX_IMAGEN, ANOTADA, SIN_LEER, imagenDeArgs, argsDeImagen, definida, nombreDeTipo, limpiarArgs, lineaDe, normalizarFuera, tiposDeLaConfig, definicionesDe };

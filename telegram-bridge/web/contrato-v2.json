@@ -156,6 +156,10 @@
             "pendientesAlma": {
               "type": "boolean",
               "description": "FEAT-244 — true si el alma tiene pendientes y avisos: la sección pendientes del panel, GET/POST …/pendientes, PATCH y DELETE …/pendientes/pN, …/pendientes/pN:cerrar|reabrir|revisar, …/avisos/aN:aprobar|descartar|cancelar y el evento pendientes.cambio."
+            },
+            "avisosAMano": {
+              "type": "boolean",
+              "description": "FEAT-245 — true si los avisos de un alma se crean y se editan a mano (POST …/avisos, PATCH …/avisos/aN), pueden repetirse (repite) y escribirse sin turno (modo texto); los avisos del agregado pendientes traen por, modo, repite, veces y ultima."
             }
           }
         },
@@ -1144,6 +1148,102 @@
                 "type": "string",
                 "nullable": true,
                 "maxLength": 40
+              },
+              "por": {
+                "type": "string",
+                "enum": [
+                  "alma",
+                  "usuario"
+                ],
+                "description": "FEAT-245 — Quién lo agendó. Los de antes, alma."
+              },
+              "modo": {
+                "type": "string",
+                "enum": [
+                  "alma",
+                  "texto"
+                ],
+                "description": "FEAT-245 D4 — alma: a la hora corre un turno; texto: llega el texto tal cual, sin turno."
+              },
+              "repite": {
+                "type": "object",
+                "nullable": true,
+                "additionalProperties": false,
+                "required": [
+                  "cada",
+                  "hora"
+                ],
+                "description": "FEAT-245 D1 — La regla de un aviso que se repite; null si es de una vez. La hora sale de cuando.",
+                "properties": {
+                  "cada": {
+                    "type": "string",
+                    "enum": [
+                      "dia",
+                      "semana",
+                      "mes"
+                    ]
+                  },
+                  "dias": {
+                    "type": "array",
+                    "items": {
+                      "type": "integer",
+                      "minimum": 0,
+                      "maximum": 6
+                    },
+                    "description": "0 = domingo … 6 = sábado (cada semana)."
+                  },
+                  "dia": {
+                    "type": "integer",
+                    "minimum": 1,
+                    "maximum": 31,
+                    "description": "El día del mes (cada mes); si el mes no lo tiene, el último."
+                  },
+                  "hora": {
+                    "type": "string",
+                    "maxLength": 5,
+                    "description": "HH:MM, hora local."
+                  }
+                }
+              },
+              "veces": {
+                "type": "integer",
+                "minimum": 0,
+                "description": "FEAT-245 — Cuántas veces ya corrió uno que se repite."
+              },
+              "ultima": {
+                "type": "object",
+                "nullable": true,
+                "additionalProperties": false,
+                "required": [
+                  "en",
+                  "cuando",
+                  "estado"
+                ],
+                "description": "FEAT-245 D2 — Cómo terminó la última vez de uno que se repite.",
+                "properties": {
+                  "en": {
+                    "type": "string",
+                    "maxLength": 40
+                  },
+                  "cuando": {
+                    "type": "string",
+                    "maxLength": 40
+                  },
+                  "estado": {
+                    "type": "string",
+                    "enum": [
+                      "hecho",
+                      "fallido",
+                      "cancelado",
+                      "tarde"
+                    ]
+                  },
+                  "detalle": {
+                    "type": "string",
+                    "nullable": true,
+                    "maxLength": 400
+                  }
+                }
               }
             }
           }

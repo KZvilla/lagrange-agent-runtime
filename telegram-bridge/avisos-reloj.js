@@ -19,8 +19,11 @@ import { createRequire } from 'node:module';
 const requireCjs = createRequire(import.meta.url);
 
 export const INTERVALO_MS = 30_000;
+const CORTADO = Symbol('cortado');
 /** Pasado esto de su hora, la consigna dice que llega tarde. */
 export const TOLERANCIA_MS = 5 * 60_000;
+/** FEAT-245 (R2 F9) — Un envío que no resuelve no bloquea la pasada: pasado esto cuenta como no mandado. */
+export const CORTE_ENVIO_MS = 30_000;
 
 const pendientesReal = () => requireCjs('../mcp-server/almas/pendientes.js');
 const rutasReal = () => requireCjs('../mcp-server/almas/rutas.js');
@@ -35,12 +38,24 @@ export function textoTarde(voz, aviso, cuando = cuandoReal()) {
   return `⏰ ${voz || 'Tu alma'} no pudo avisarte a tiempo (era para ${cuando.corto(new Date(aviso.cuando))}): «${aviso.texto}»`;
 }
 
-/** La consigna del turno: lo que el alma lee. No es algo que dijo el usuario (R2 F8). */
+/** FEAT-245 D4 — Lo que llega en `modo: "texto"`: el texto tal cual, sin turno. */
+export function textoSolo(aviso) {
+  return `⏰ ${aviso.texto}`;
+}
+
+/**
+ * La consigna del turno: lo que el alma lee. No es algo que dijo el usuario (R2 F8). FEAT-245 — Uno que se repite dice la
+ * regla (así no lo trata como algo nuevo) y uno del usuario dice que lo pidió él, no que lo agendó ella (R1 F5).
+ */
 export function consigna(aviso, ahora = Date.now(), cuando = cuandoReal()) {
   const de = cuando.corto(new Date(aviso.creado));
   const para = cuando.corto(new Date(aviso.cuando));
   const tarde = ahora - Date.parse(aviso.cuando) > TOLERANCIA_MS ? ` Llega tarde: era para ${para}.` : '';
-  return `[Aviso que agendaste el ${de} para ${para}: «${aviso.texto}». Escribile al usuario.${tarde}]`;
+  const delUsuario = aviso.por === 'usuario';
+  let cabeza;
+  if (aviso.repite) cabeza = `Aviso que se repite (${cuando.describir(aviso.repite)}), ${delUsuario ? 'que te pidió el usuario' : `agendado el ${de}`}`;
+  else cabeza = delUsuario ? `Aviso que te pidió el usuario para ${para}` : `Aviso que agendaste el ${de} para ${para}`;
+  return `[${cabeza}: «${aviso.texto}». Escribile al usuario.${tarde}]`;
 }
 
 /**
@@ -52,7 +67,7 @@ export function consigna(aviso, ahora = Date.now(), cuando = cuandoReal()) {
  * @param {(clave: string) => string|null} [d.vozDe]
  * @param {() => number} [d.ahora]
  */
-export function crearReloj({ claves = () => rutasReal().listarClaves(), pendientes = pendientesReal(), despachar, notificar, vozDe = () => null, ahora = Date.now, log = console } = {}) {
+export function crearReloj({ claves = () => rutasReal().listarClaves(), pendientes = pendientesReal(), despachar, notificar, vozDe = () => null, ahora = Date.now, log = console, corteEnvioMs = CORTE_ENVIO_MS } = {}) {
   let timer = null;
   let corriendo = false;
   const enVuelo = new Set();
@@ -60,8 +75,32 @@ export function crearReloj({ claves = () => rutasReal().listarClaves(), pendient
   // `disparando` hasta el próximo reinicio y ahí se mandaría otra vez su texto.
   const cierresPendientes = new Map();
 
+  /**
+   * Manda un texto sin modelo. Devuelve si salió: `false` o `null` de `notificar` (no hay a quién), una excepción o el
+   * corte de 30 s cuentan como no mandado (FEAT-245, R1 F7 y R2 F9).
+   */
   const avisar = async (clave, texto) => {
-    try { await notificar(clave, texto); } catch (err) { log.error?.(`[avisos] No se pudo mandar el aviso de ${clave}: ${err?.message || err}`); }
+    let reloj = null;
+    try {
+      const corte = new Promise((ok) => { reloj = setTimeout(() => ok(CORTADO), corteEnvioMs); reloj.unref?.(); });
+      const r = await Promise.race([Promise.resolve().then(() => notificar(clave, texto)), corte]);
+      if (r === CORTADO) { log.error?.(`[avisos] El aviso de ${clave} no salió en ${corteEnvioMs / 1000} s.`); return false; }
+      return r !== false && r !== null;
+    } catch (err) {
+      log.error?.(`[avisos] No se pudo mandar el aviso de ${clave}: ${err?.message || err}`);
+      return false;
+    } finally {
+      if (reloj) clearTimeout(reloj);
+    }
+  };
+  /** FEAT-245 — El cierre de una vez. Si no se pudo escribir, se reintenta en cada pasada salvo que ya haya terminado (R2 F9). */
+  const cerrar = (clave, id, estado, detalle, t = ahora()) => {
+    const r = pendientes.cerrarVez(clave, id, { estado, detalle }, undefined, t);
+    if (!r.ok) {
+      log.error?.(`[avisos] No se pudo cerrar ${clave}/${id}: ${r.motivo}`);
+      if (r.codigo !== 409) cierresPendientes.set(`${clave}/${id}`, { clave, id, estado, detalle });
+    }
+    return r;
   };
   const leerAvisos = (clave) => {
     try { return pendientes.leer(clave, 'avisos').lista; } catch (err) {
@@ -78,11 +117,8 @@ export function crearReloj({ claves = () => rutasReal().listarClaves(), pendient
       hecho = true;
       enVuelo.delete(`${clave}/${aviso.id}`);
       const final = estado === 'hecho' || estado === 'cancelado' ? estado : 'fallido';
-      const r = pendientes.cerrarAviso(clave, aviso.id, { estado: final, detalle: motivo }, undefined, ahora());
-      if (!r.ok) {
-        log.error?.(`[avisos] No se pudo cerrar ${clave}/${aviso.id}: ${r.motivo}`);
-        if (r.codigo === 503) cierresPendientes.set(`${clave}/${aviso.id}`, { clave, id: aviso.id, estado: final, detalle: motivo });
-      }
+      // FEAT-245 (R1 F9) — Uno que se repite: esto cierra **esta vez**; la serie sigue.
+      cerrar(clave, aviso.id, final, motivo);
       // Un cancelado no se manda: el usuario pidió cortar.
       if (final === 'fallido') await avisar(clave, textoSinModelo(vozDe(clave), aviso, motivo ? `no pudo escribirte: ${motivo}` : 'no pudo escribirte'));
     };
@@ -94,6 +130,17 @@ export function crearReloj({ claves = () => rutasReal().listarClaves(), pendient
     const m = pendientes.marcarDisparando(clave, aviso.id, undefined, ahora());
     if (!m.ok) return; // 503: lock tomado, a la pasada siguiente. 409: otro lo tomó o ya no está activo.
     enVuelo.add(id);
+    // FEAT-245 D4 (R1 F7) — `modo: "texto"`: el texto tal cual, sin turno ni freno de cupo. Ya está en `disparando`, así
+    // que un cierre que no se pudo escribir no lo vuelve a mandar en la pasada siguiente.
+    if (pendientes.modoDe(m.item) === 'texto') {
+      try {
+        const ok = await avisar(clave, textoSolo(m.item));
+        cerrar(clave, aviso.id, ok ? 'hecho' : 'fallido', ok ? null : 'no hay a quién avisarle');
+      } finally {
+        enVuelo.delete(id);
+      }
+      return;
+    }
     const alCerrar = alCerrarDe(clave, m.item);
     try {
       const r = await despachar(clave, m.item, { alCerrar, texto: consigna(m.item, ahora()) });
@@ -106,8 +153,8 @@ export function crearReloj({ claves = () => rutasReal().listarClaves(), pendient
 
   const reintentarCierres = () => {
     for (const [k, c] of cierresPendientes) {
-      const r = pendientes.cerrarAviso(c.clave, c.id, { estado: c.estado, detalle: c.detalle }, undefined, ahora());
-      if (r.ok || r.codigo !== 503) cierresPendientes.delete(k);
+      const r = pendientes.cerrarVez(c.clave, c.id, { estado: c.estado, detalle: c.detalle }, undefined, ahora());
+      if (r.ok || r.codigo === 409) cierresPendientes.delete(k);
     }
   };
 
@@ -123,7 +170,8 @@ export function crearReloj({ claves = () => rutasReal().listarClaves(), pendient
         for (const a of leerAvisos(clave)) {
           if (a.estado !== 'activo' || Date.parse(a.cuando) > t) continue;
           if (t - Date.parse(a.cuando) > pendientes.TARDE_MS) {
-            const r = pendientes.cerrarAviso(clave, a.id, { estado: 'tarde', detalle: 'el daemon no estaba a esa hora' }, undefined, t);
+            // FEAT-245 D2 — Uno que se repite se reagenda para la próxima vez futura: un solo texto, por más días perdidos.
+            const r = pendientes.cerrarVez(clave, a.id, { estado: 'tarde', detalle: 'el daemon no estaba a esa hora' }, undefined, t);
             if (r.ok) await avisar(clave, textoTarde(vozDe(clave), a));
             continue;
           }
@@ -143,7 +191,7 @@ export function crearReloj({ claves = () => rutasReal().listarClaves(), pendient
     for (const clave of claves()) {
       for (const a of leerAvisos(clave)) {
         if (a.estado !== 'disparando' || enVuelo.has(`${clave}/${a.id}`)) continue;
-        const r = pendientes.cerrarAviso(clave, a.id, { estado: 'fallido', detalle: 'se reinició el daemon durante el turno' }, undefined, ahora());
+        const r = pendientes.cerrarVez(clave, a.id, { estado: 'fallido', detalle: 'se reinició el daemon durante el turno' }, undefined, ahora());
         if (r.ok) { n += 1; await avisar(clave, textoSinModelo(vozDe(clave), a, 'se cortó al reiniciarse el daemon')); }
       }
     }

@@ -102,7 +102,8 @@ async function correr({
     const reloj = setTimeout(() => { tarde = true; control.abort(); }, Math.max(0, CORTE_MS - (ahora() - inicio)));
     try {
       // La carrera: no todos los ejecutores escuchan el `signal` (la búsqueda de DeepSeek tiene su propio corte).
-      const r = await Promise.race([new Promise((ok) => ok(ejecutar(nombre, args, { signal: control.signal }))).catch(() => rechazo(h.tipo, args, 'falló')), abortada]);
+      // FEAT-245 D7 — El hilo que ya devolvió el motor: en un hilo nuevo, quien llama todavía no lo tiene.
+      const r = await Promise.race([new Promise((ok) => ok(ejecutar(nombre, args, { signal: control.signal, hilo }))).catch(() => rechazo(h.tipo, args, 'falló')), abortada]);
       // Cortada: lo que traiga después se pierde (y lo que ya gastó, por ejemplo el mediador, queda anotado en el uso).
       if (tarde || !r) return { ...rechazo(h.tipo, args, 'no llegó a tiempo'), rechazada: false, args };
       return { ...r, args };

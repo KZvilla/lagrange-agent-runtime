@@ -100,7 +100,16 @@ never required: nothing is injected into the prompt, the Soul looks at its list 
 - **Reminders** live in `<soul>/avisos.json`. The Soul writes when as `en 20m`, `en 2h`, `en 3d` or `AAAA-MM-DD HH:MM`
   (local time); anything else is rejected, and the reply tells it the exact time so it can confirm it with you. At
   that time the daemon starts a normal chat turn and the Soul writes to you on Telegram (its own bot, or the general
-  one). One-time only, at most 20 pending. A reminder scheduled in a thread with outside content waits for your OK.
+  one). At most 20 pending. A reminder scheduled in a thread with outside content waits for your OK.
+- **Repeating reminders** (since 4.3.0): `programar_aviso` takes an optional `repite` — `diario`, `lun-vie`,
+  `lun,mie,vie` (also full day names, "todos los lunes", "los martes y jueves"), `semanal` or `mensual` — at the hour of
+  `cuando`. It is one reminder (`a3`) that reschedules itself after each time; missed times do not pile up (one late
+  text, then the next future time), a failed time does not stop it, and cancelling it stops the series. Cutting one
+  turn (`/cancel`) only skips that time. On the 31st of a short month it falls on the last day. `almas_avisos_repetidos:
+  false` stops the Soul from scheduling repeating ones (you still can, from Desktop).
+- **Reminders by hand** (since 4.3.0, capability `avisosAMano`): `POST …/avisos` and `PATCH …/avisos/aN` on the v2 API
+  create and edit them (text, `cuando` as `AAAA-MM-DD HH:MM`, `repite` as `{ cada, dias?, dia? }` and `modo`). With
+  `modo: "texto"` the text arrives as is, without a model turn. Editing does not approve one that waits for your OK.
 - **A reminder is never lost:** if the turn fails, the daemon was off for less than 6 hours, or the turn was cut by a
   restart, you still get the text without a model. More than 6 hours late, it is marked late and the text is sent.
   A reminder turn cannot schedule another one, does not reopen the chat window and cannot be retried.
