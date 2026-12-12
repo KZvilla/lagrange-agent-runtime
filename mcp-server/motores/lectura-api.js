@@ -102,6 +102,11 @@ const RE_ENV = /^\.env(\..*)?$/i;
 // recibe `TOOL_CERRADA` y lo único que puede hacer es escribir.
 const MARGEN_FINAL = 5;
 const AVISO_FINAL = 'FINAL STEPS: the tools are now closed. Write the complete final report now, in the requested format, with what you have already read. Do not call any more tools.';
+/** BE-195 — Las tools que leen código: `list_files` solo lista nombres. Un `grep` sin coincidencias no vio código (R2 F2). */
+const TOOLS_QUE_LEEN = Object.freeze(['read_file', 'grep']);
+const SIN_COINCIDENCIAS = 'Sin coincidencias.';
+/** Si la salida de una tool trajo código: no es un error (`ERROR:`, con los dos puntos: R2 F1) ni un grep vacío. */
+const trajoCodigo = (nombre, salida) => TOOLS_QUE_LEEN.includes(nombre) && typeof salida === 'string' && !salida.startsWith('ERROR:') && salida !== SIN_COINCIDENCIAS;
 const TOOL_CERRADA = 'ERROR: the tools are closed; write the final report now with what you have already read.';
 
 /**
@@ -285,7 +290,7 @@ async function correrTool(raiz, permitidos, nombre, args, { grep = grepEnWorker 
       if (f.error) return `ERROR: ${f.error}`;
       const r = await grep({ raiz, archivos: f.lista, pattern: args.pattern, ignoreCase: Boolean(args.ignore_case) });
       if (r.error) return `ERROR: ${r.error}`;
-      return r.salida.length ? r.salida.join('\n') : 'Sin coincidencias.';
+      return r.salida.length ? r.salida.join('\n') : SIN_COINCIDENCIAS;
     }
     return `ERROR: tool desconocida "${nombre}" (hay list_files, read_file y grep).`;
   } catch (err) {
@@ -346,8 +351,9 @@ function ajustesDeCorrida(motor, modelo, esfuerzo, { sinSonda = false, homeDir, 
 
 /**
  * El bucle de tool calls sobre `raiz` (una instantánea ya armada). Devuelve
- * `{ ok, texto, error, cancelado, uso, pasos, herramientas, archivos,
- * modeloReal, duracion, motor }`. `ejecutar`, `leer`, `fetchImpl` y `grep` se
+ * `{ ok, texto, error, cancelado, uso, pasos, herramientas, lecturas, archivos,
+ * modeloReal, duracion, motor }`. BE-195 — `lecturas`: los `read_file` y `grep` que corrieron y no devolvieron `ERROR:`
+ * (`herramientas` cuenta también las llamadas inválidas o rechazadas, y `list_files`, que no lee código). `ejecutar`, `leer`, `fetchImpl` y `grep` se
  * inyectan en los tests. FEAT-176 — `motor`: `deepseek` (default) u `opencode-go`.
  * FEAT-202 S2 — `modelo` (solo Go): uno de la tabla. `sinSonda` lo usa la sonda misma, que todavía no tiene resultado.
  */
@@ -372,11 +378,12 @@ async function revisarConLectura({
   const total = Object.fromEntries(CAMPOS_USO.map((k) => [k, 0]));
   let pasos = 0;
   let herramientas = 0;
+  let lecturas = 0;
   let avisado = false;
   let ultimoPrompt = 0;
   let modeloReal = ajustes.modelo;
   const fin = (extra) => ({
-    ok: false, texto: '', error: null, cancelado: false, uso: { ...total }, pasos, herramientas, archivos: permitidos.size,
+    ok: false, texto: '', error: null, cancelado: false, uso: { ...total }, pasos, herramientas, lecturas, archivos: permitidos.size,
     modeloReal, motor, duracion: (ahora() - inicio) / 1000, ...extra
   });
 
@@ -424,9 +431,11 @@ async function revisarConLectura({
       if (avisado) salida = toolCerrada;
       else herramientas += 1;
       if (salida === undefined) {
+        const nombreTool = protocolo.nombreDe(tc);
         salida = correrUna
-          ? await correrUna(protocolo.nombreDe(tc), args)
-          : await correrTool(raiz, permitidos, protocolo.nombreDe(tc), args, grep ? { grep } : {});
+          ? await correrUna(nombreTool, args)
+          : await correrTool(raiz, permitidos, nombreTool, args, grep ? { grep } : {});
+        if (trajoCodigo(nombreTool, salida)) lecturas += 1;
       }
       messages.push(protocolo.mensajeTool(tc, salida.slice(0, MAX_SALIDA)));
     }
@@ -490,5 +499,5 @@ async function revisarRepo({ repo, denyPaths = [], tmp, modoSnapshot = null, max
 module.exports = {
   MODELO: MODELO_DEEPSEEK, MOTORES, motorDeLectura, CLAVES_DEL_CUERPO, MAX_PASOS, MARGEN_FINAL, TOPE_CONTEXTO, AVISO_FINAL, TOOL_CERRADA, PREFIJO, TOOLS, GREP_MS,
   listarPermitidos, normalizar, resolver, correrTool, grepEnWorker, armarCuerpo, ajustesDeCorrida,
-  revisarConLectura, raizTemporal, barrerViejas, revisarRepo
+  revisarConLectura, raizTemporal, barrerViejas, revisarRepo, trajoCodigo
 };

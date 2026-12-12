@@ -142,6 +142,7 @@ const { ejecutarDeepseek } = require('./motores/deepseek-ejecutar.js');
 const { ejecutarOpencodeGo } = require('./motores/opencode-go-ejecutar.js');
 // FEAT-167 — DeepSeek de lectura para agy_audit / agy_review / agy_plan.
 const deepseekLectura = require('./motores/lectura-api.js');
+const { motivoSinLecturas } = require('./motores/sin-lecturas.js');
 let contextoSondasMcp = null;
 // FEAT-072 — Un contexto para los dos motores; el de claude se crea solo si se usa.
 const contextoSondas = () => (contextoSondasMcp ||= motores.crearContextoSondas({
@@ -2509,14 +2510,21 @@ function salidaDeDeepseek(ds, { herramienta, cwdVigilado, fotoAntes, origen, ant
 }
 
 /** FEAT-167 — La respuesta MCP de una tool de lectura que corrió en DeepSeek: misma forma que la de agy. */
-function respuestaDeDeepseek({ deepseek: ds, pie }, titulo, timeoutMin) {
+function respuestaDeDeepseek({ deepseek: ds, pie }, titulo, timeoutMin, { herramienta = null } = {}) {
   // FEAT-176 — El título trae "DeepSeek"; con Go se nombra Go.
   const m = deepseekLectura.motorDeLectura(ds.motor || 'deepseek');
   const tituloMotor = titulo.replace('DeepSeek', m.nombre);
   // FEAT-202 S2/S3 — El modelo que corrió (Go tiene varios), y el aviso si el esfuerzo se ajustó.
-  const datos = `${ds.origen}\nEffort: \`${ds.esfuerzo || 'none'}\` | Model: \`${ds.modelo || m.modelo}\` | Steps: ${ds.pasos || 0}, tool calls: ${ds.herramientas || 0} | Timeout: \`${timeoutMin}m\`${ds.aviso ? `\nNote: ${ds.aviso}` : ''}`;
+  const datos = `${ds.origen}\nEffort: \`${ds.esfuerzo || 'none'}\` | Model: \`${ds.modelo || m.modelo}\` | Steps: ${ds.pasos || 0}, tool calls: ${ds.herramientas || 0}${typeof ds.lecturas === 'number' ? ` (reads: ${ds.lecturas})` : ''} | Timeout: \`${timeoutMin}m\`${ds.aviso ? `\nNote: ${ds.aviso}` : ''}`;
   if (!ds.ok) {
     return { isError: true, content: [{ type: 'text', text: `Error with ${m.nombre}${ds.cancelado ? ' (cancelled)' : ''}:\n${ds.error}\n\n${datos}\n\n${pie}` }] };
+  }
+  // BE-195 — Una auditoría que no leyó código del repo es inventada: se anula, sin mostrar el texto.
+  const sinLecturas = motivoSinLecturas(ds, herramienta, m.nombre);
+  if (sinLecturas) {
+    // R1 F4 — Rastro: el uso ya quedó registrado como una corrida que anduvo.
+    process.stderr.write(`[antigravity-mcp] BE-195 — informe de ${m.nombre} anulado: ${ds.herramientas || 0} tool calls, ${ds.lecturas || 0} lecturas\n`);
+    return { isError: true, content: [{ type: 'text', text: `Annulled ${m.nombre} report:\n${sinLecturas}\n\n${datos}\n\n${pie}` }] };
   }
   return { content: [{ type: 'text', text: `${tituloMotor}\n\n${ds.texto.trim()}\n\n---\n${datos}\nNo conversation ID: ${m.nombre} runs are one-shot.\n\n${pie}` }] };
 }
@@ -4536,7 +4544,7 @@ async function handleToolCall(name, args, contexto = {}) {
         lz, timeoutMin, contexto
       });
       // FEAT-167 — Corrió DeepSeek: su uso ya quedó registrado con su motor.
-      if (lectura.deepseek) return respuestaDeDeepseek(lectura, `### 🔍 DeepSeek Adversarial Audit (${modeLabel})`, timeoutMin);
+      if (lectura.deepseek) return respuestaDeDeepseek(lectura, `### 🔍 DeepSeek Adversarial Audit (${modeLabel})`, timeoutMin, { herramienta: 'agy_audit' });
       const { result, pie, modoTexto, aviso } = lectura;
 
       const resData = result.data || {};
