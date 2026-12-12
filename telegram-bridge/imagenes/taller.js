@@ -1540,9 +1540,10 @@ export function crearTaller({
       const valor = typeof m === 'string' ? perfilesLib.enLista(catalogo.unets, m) : null;
       if (!valor) continue;
       const perfil = perfilesLib.perfilDe(config, valor, catalogo).perfil;
-      if (!perfil || perfil.plantillas !== 'qwen-image') continue;
+      if (!perfil || perfil.plantillas !== 'qwen-image' || !perfil.carga || perfil.carga.tipo !== 'unet') continue;
+      // Impl R1 F3 — Un perfil propio de la familia sin CLIP o sin VAE dejaría `{{clip_1}}` o `{{vae}}` sin llenar en el grafo.
       const v = casosLib.valoresDeCarga(valor, perfil);
-      if ((v.clip_1 && !perfilesLib.enLista(catalogo.clips, v.clip_1)) || (v.vae && !perfilesLib.enLista(catalogo.vaes, v.vae))) continue;
+      if (!v.unet || !v.clip_1 || !v.vae || !perfilesLib.enLista(catalogo.clips, v.clip_1) || !perfilesLib.enLista(catalogo.vaes, v.vae)) continue;
       return { modelo: valor, perfil, motivo: null };
     }
     return nada('falta Qwen-Image 2.1');

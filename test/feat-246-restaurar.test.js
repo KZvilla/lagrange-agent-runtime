@@ -206,6 +206,12 @@ async function main() {
     check('sin ningún Qwen', fila(catalogoCon({ unets: [SEED_DIT] })).motivo === 'falta Qwen-Image 2.1');
     check('sin el nodo de Qwen 2.1', fila(catalogoCon({ sin: ['TextEncodeQwenImage21'] })).motivo === 'falta Qwen-Image 2.1 (faltan nodos de ComfyUI)');
     check('sin su CLIP', fila(catalogoCon({ clips: [] })).motivo === 'falta Qwen-Image 2.1');
+    // Impl R1 F3 — Un perfil propio de la familia que no carga como UNET o no nombra CLIP y VAE no sirve.
+    const propio = (carga) => { const q = A.defectos(); return { ...config({ perfil_de: { [QWEN]: 'qwen-roto' } }), perfiles_propios: { 'qwen-roto': { id: 'qwen-roto', nombre: 'roto', plantillas: 'qwen-image', carga, prompt: { estilo: 'natural', reglas: '', tope: 1500, negativo: 'opcional', negativoPorDefecto: '', pesos: false }, muestreo: { pasos: 35, cfg: 5, guia: null, sampler: 'er_sde', scheduler: 'simple', fuerza: 0.6, fuerzaRetoque: 0.9 }, medidas: { '1:1': [1024, 1024] }, casos: ['edicion'] } } }; };
+    cfg = propio({ tipo: 'checkpoint' });
+    const roto = fila(catalogoCon({ unets: [QWEN] }));
+    check('un perfil propio de Qwen sin CLIP ni VAE: falta Qwen-Image 2.1', roto.motivo === 'falta Qwen-Image 2.1', JSON.stringify(roto));
+    cfg = config();
     cfg = config({ modelo_edicion: 'otro-qwen-image.safetensors' });
     check('el orden: primero el de edición si es Qwen', fila(catalogoCon({ unets: [QWEN, 'otro-qwen-image.safetensors'] })).modelo === 'otro-qwen-image.safetensors');
     cfg = config();
@@ -240,13 +246,17 @@ async function main() {
     check('dentro de deny_paths', await no({ archivo: { ruta: privada } }, /deny_paths/, 403));
     let enlace = null;
     try { enlace = path.join(raiz, 'fotos', 'atajo'); fs.symlinkSync(path.join(raiz, 'privadas'), enlace, 'junction'); } catch { enlace = null; }
-    check('por un enlace a una carpeta denegada', enlace ? await no({ archivo: { ruta: path.join(enlace, 'secreta.jpg') } }, /deny_paths/, 403) : true);
+    // Impl R1 F2 — Sin el enlace, el check falla: no pasa en silencio.
+    check('por un enlace a una carpeta denegada', enlace !== null && await no({ archivo: { ruta: path.join(enlace, 'secreta.jpg') } }, /deny_paths/, 403), enlace ? '' : 'no se pudo crear el enlace');
     // Sin la política (la config no la trae), no se lee el disco.
     cfg = { ...A.defectos() };
     check('sin deny_paths en la config, no', await no({ archivo: { ruta: foto('f.jpg', jpeg(640, 480)) } }, /política de lectura/, 409));
     cfg = config();
     const fallidas = sesiones().length;
     check('lo que no abrió no deja carpetas', fallidas === antes + 3);
+    // Impl R1 F1 — Una que falla con la copia ya escrita (ya es grande): la carpeta se borra.
+    const grande = await delDisco(x.t, 'plugin:restaurar', foto('escaneo.jpg', jpeg(3000, 2000)));
+    check('una que falla después de copiarla tampoco deja carpeta', grande.status === 409 && /ya es grande/.test(grande.mensaje) && sesiones().length === fallidas);
     x.t.parar();
   });
 
