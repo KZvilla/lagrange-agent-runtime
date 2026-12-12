@@ -87,6 +87,26 @@ By default everything runs on agy. A role (`alma`, `alma:<soul>`, `consolidar`, 
 a Claude account, DeepSeek or OpenCode Go; the details, keys, quotas and limits are in
 [[Engines and Fallback]].
 
+## To-dos and reminders
+
+Since 4.2.0, a Soul on OpenCode Go with native tools (`almas_herramientas: "nativas"`) keeps a to-do list it shares
+with you and can schedule reminders. Five tools, each one can be turned off in `almas_herramientas_fuera`:
+`anotar_pendiente`, `ver_pendientes`, `cerrar_pendiente`, `programar_aviso` and `cancelar_aviso`. They are offered,
+never required: nothing is injected into the prompt, the Soul looks at its list only when the chat calls for it.
+
+- **To-dos** live in `<soul>/pendientes.json`: ids `p1`, `p2`… never reused, at most 50 open, closed ones pruned after
+  90 days. A to-do written in a thread with outside content is marked `externa`; reading the list then counts as
+  outside content for that turn. Editing it does not clear the mark: "Mark as reviewed" does.
+- **Reminders** live in `<soul>/avisos.json`. The Soul writes when as `en 20m`, `en 2h`, `en 3d` or `AAAA-MM-DD HH:MM`
+  (local time); anything else is rejected, and the reply tells it the exact time so it can confirm it with you. At
+  that time the daemon starts a normal chat turn and the Soul writes to you on Telegram (its own bot, or the general
+  one). One-time only, at most 20 pending. A reminder scheduled in a thread with outside content waits for your OK.
+- **A reminder is never lost:** if the turn fails, the daemon was off for less than 6 hours, or the turn was cut by a
+  restart, you still get the text without a model. More than 6 hours late, it is marked late and the text is sent.
+  A reminder turn cannot schedule another one, does not reopen the chat window and cannot be retried.
+- `/pendientes [soul]` on Telegram lists both, with buttons to close, review, approve, discard or cancel. Desktop
+  shows them in the Soul panel (capability `pendientesAlma`, event `pendientes.cambio`).
+
 ## Images in the thread
 
 Since 2.18.0 a Soul can make an image as part of its reply. It asks for it with a line in its closing block, which

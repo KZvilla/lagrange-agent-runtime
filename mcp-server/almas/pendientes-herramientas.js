@@ -1,0 +1,138 @@
+'use strict';
+
+/**
+ * FEAT-244 — Lo que hacen las cinco herramientas de pendientes y avisos dentro del turno (el bucle de FEAT-242 las
+ * llama por `ejecutarHerramienta` de `charla.js`). Devuelven la forma del bucle: `{ herramienta, texto, externo? }`, y
+ * nunca lanzan. `herramienta.consulta` es lo que se ve en el pie.
+ */
+
+const pendientes = require('./pendientes.js');
+const cuandoLib = require('./cuando.js');
+const contaminados = require('./contaminados.js');
+const { sanearParaInyeccion } = require('./escaneo.js');
+
+/** R2 F7 — `bucle` corta un resultado en 4000 caracteres sin marca: la lista se arma con este presupuesto. */
+const PRESUPUESTO = 3500;
+const MAX_EN_PIE = 60;
+const DESDE_UN_AVISO = 'no se agenda un aviso desde un aviso';
+const ESPERA_OK = '[Quedó esperando el OK del usuario: este hilo trajo contenido de afuera. Decíselo.]';
+const DE_AFUERA = '[Algunos tienen contenido de afuera.]';
+
+const corto = (t) => (t.length > MAX_EN_PIE ? `${t.slice(0, MAX_EN_PIE - 1).trimEnd()}…` : t);
+const no = (tipo, motivo, consulta = null) => ({
+  herramienta: { tipo, ...(consulta ? { consulta } : {}), n: 0, rechazo: motivo }, texto: `[No lo hice: ${motivo}.]`
+});
+
+/**
+ * R2 F2 — El nivel de lo que se anota o se agenda: en un turno y un hilo limpios, `interna` y sin fuente; si el turno trajo
+ * algo de afuera o el hilo ya está contaminado, la fuente junta los motivos del hilo y los del turno, y el nivel sale de
+ * `contaminados.nivelDe` (la única regla). Ilegible: `externa` (falla cerrado).
+ */
+function procedencia(clave, { hilo, externo }, env) {
+  let previo = null;
+  let enElHilo = false;
+  try {
+    enElHilo = Boolean(hilo && contaminados.contaminado(clave, hilo, env));
+    previo = enElHilo ? contaminados.origenDe(clave, hilo, env) : null;
+  } catch {
+    return { nivel: 'externa', fuente: [] };
+  }
+  const delTurno = contaminados.contaminaElTurno(externo) ? (externo.motivos || []) : [];
+  if (!enElHilo && !delTurno.length) return { nivel: 'interna', fuente: [] };
+  const fuente = [...new Set([...(previo && Array.isArray(previo.fuente) ? previo.fuente : []), ...delTurno])];
+  return { nivel: contaminados.nivelDe(fuente), fuente };
+}
+
+/** `ver_pendientes`: los avisos que vienen y los pendientes abiertos más nuevos, hasta el presupuesto. */
+function lista(clave, env, ahora) {
+  let datos;
+  try { datos = pendientes.listar(clave, env); } catch (err) {
+    return no('ver-pendientes', `no pude leer tus pendientes (${err.message})`);
+  }
+  const avisos = datos.avisos.filter((a) => a.estado === 'activo' || a.estado === 'espera-ok')
+    .sort((a, b) => Date.parse(a.cuando) - Date.parse(b.cuando));
+  const abiertos = datos.pendientes.filter((p) => !p.cerrado).reverse();
+  if (!avisos.length && !abiertos.length) {
+    return { herramienta: { tipo: 'ver-pendientes', n: 0 }, texto: '[No tenés pendientes abiertos ni avisos agendados.]' };
+  }
+  const lineas = [];
+  let usado = 0;
+  let externos = 0;
+  let mostrados = 0;
+  const total = avisos.length + abiertos.length;
+  const entra = (l) => usado + l.length + 1 <= PRESUPUESTO;
+  const sumar = (l, x) => { lineas.push(l); usado += l.length + 1; mostrados += 1; if (x.nivel === 'externa') externos += 1; };
+  if (avisos.length) lineas.push('Avisos que agendaste:');
+  for (const a of avisos) {
+    const l = `${a.id} · ${cuandoLib.corto(new Date(a.cuando))} · ${sanearParaInyeccion(a.texto)}${a.estado === 'espera-ok' ? ' (espera el OK del usuario)' : ''}${a.nivel === 'externa' ? ' (contenido de afuera)' : ''}`;
+    if (!entra(l)) break;
+    sumar(l, a);
+  }
+  if (abiertos.length && mostrados === avisos.length) lineas.push('Pendientes abiertos:');
+  for (const p of mostrados === avisos.length ? abiertos : []) {
+    const l = `${p.id} · ${sanearParaInyeccion(p.texto)}${p.nivel === 'externa' ? ' (contenido de afuera)' : ''}`;
+    if (!entra(l)) break;
+    sumar(l, p);
+  }
+  if (mostrados < total) lineas.push(`…y ${total - mostrados} más: están en el panel.`);
+  const texto = `${externos ? `${DE_AFUERA}\n` : ''}[${lineas.join('\n')}]`;
+  return { herramienta: { tipo: 'ver-pendientes', n: mostrados }, texto, ...(externos ? { externo: { motivos: ['pendiente'], tokens: [] } } : {}) };
+}
+
+/**
+ * Corre una. `ctx`: `{ clave, env, hilo, externo, origen, ahora }` (`externo`, lo que el turno trajo de afuera hasta ahora).
+ * `null` si el nombre no es de las cinco.
+ */
+function ejecutar(nombre, args, { clave, env = process.env, hilo = null, externo = null, origen = 'usuario', ahora = Date.now() } = {}) {
+  try {
+    if (nombre === 'ver_pendientes') return lista(clave, env, ahora);
+    if (nombre === 'anotar_pendiente') {
+      const p = procedencia(clave, { hilo, externo }, env);
+      const r = pendientes.anotar(clave, { texto: args.texto, por: 'alma', hilo, ...p }, env, ahora);
+      if (!r.ok) return no('pendiente', r.motivo);
+      return {
+        herramienta: { tipo: 'pendiente', consulta: `${r.item.id}: ${corto(r.item.texto)}`, n: 1 },
+        texto: `[Anotado como ${r.item.id}.${p.nivel === 'externa' ? ' Queda marcado: este hilo trajo contenido de afuera.' : ''}]`
+      };
+    }
+    if (nombre === 'cerrar_pendiente') {
+      const id = `p${args.numero}`;
+      const r = pendientes.cerrar(clave, id, { por: 'alma', nota: args.nota || null }, env, ahora);
+      if (!r.ok) return no('cerrar-pendiente', r.motivo, id);
+      return { herramienta: { tipo: 'cerrar-pendiente', consulta: `${id}: ${corto(r.item.texto)}`, n: 1 }, texto: `[Cerrado ${id}.]` };
+    }
+    if (nombre === 'programar_aviso') {
+      // D6 — Un aviso no se encadena solo: la herramienta sigue en la lista (la caché), y acá se rechaza.
+      if (origen === 'aviso') return no('aviso', DESDE_UN_AVISO);
+      const c = cuandoLib.interpretar(args.cuando, new Date(ahora));
+      if (!c.ok) return no('aviso', c.motivo);
+      const p = procedencia(clave, { hilo, externo }, env);
+      const r = pendientes.agendar(clave, { cuando: c.fecha, texto: args.texto, hilo, ...p }, env, ahora);
+      if (!r.ok) return no('aviso', r.motivo);
+      const espera = r.item.estado === 'espera-ok';
+      return {
+        herramienta: { tipo: 'aviso', consulta: `${r.item.id} para ${cuandoLib.corto(c.fecha)}${espera ? ' (espera tu OK: /pendientes)' : ''}`, n: 1 },
+        texto: `[Agendado ${r.item.id}: ${cuandoLib.enPalabras(c.fecha, new Date(ahora))}. Confirmáselo al usuario.]${espera ? `\n${ESPERA_OK}` : ''}`
+      };
+    }
+    if (nombre === 'cancelar_aviso') {
+      const id = `a${args.numero}`;
+      const r = pendientes.cancelarAviso(clave, id, { por: 'alma' }, env, ahora);
+      if (!r.ok) return no('cancelar-aviso', r.motivo, id);
+      return { herramienta: { tipo: 'cancelar-aviso', consulta: `${id}: ${corto(r.item.texto)}`, n: 1 }, texto: `[Cancelado ${id}.]` };
+    }
+  } catch (err) {
+    return no(nombre === 'ver_pendientes' ? 'ver-pendientes' : 'pendiente', `falló (${err.message})`);
+  }
+  return null;
+}
+
+/** R2 F4 — Los textos de pendientes y avisos, para lo que la web no se puede llevar (`loQueSabeDelUsuario`). */
+function textos(clave, env = process.env) {
+  const d = pendientes.listar(clave, env);
+  return [...d.pendientes.map((p) => p.texto), ...d.avisos.map((a) => a.texto)];
+}
+
+const NOMBRES = Object.freeze(['anotar_pendiente', 'ver_pendientes', 'cerrar_pendiente', 'programar_aviso', 'cancelar_aviso']);
+
+module.exports = { ejecutar, textos, procedencia, NOMBRES, PRESUPUESTO, DESDE_UN_AVISO, ESPERA_OK };

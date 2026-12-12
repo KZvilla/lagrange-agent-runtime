@@ -190,7 +190,14 @@ export function suscribir(fn) {
   return () => suscriptores.delete(fn);
 }
 
-export function crear({ carril, origen, sujeto, pedido, motivo = 'mensaje', proyecto = null }) {
+/** FEAT-244 — El aviso de un turno que arrancó el reloj: `{ id, texto, cuando }`, recortado; si no, `null`. */
+export function avisoDe(a) {
+  if (!a || typeof a !== 'object' || !/^a[1-9]\d{0,5}$/.test(String(a.id || ''))) return null;
+  const cuando = Date.parse(a.cuando || '');
+  return { id: String(a.id), texto: String(a.texto || '').slice(0, 300), cuando: Number.isFinite(cuando) ? new Date(cuando).toISOString() : null };
+}
+
+export function crear({ carril, origen, sujeto, pedido, motivo = 'mensaje', proyecto = null, aviso = null }) {
   const estado = cargar();
   const ahora = new Date().toISOString();
   const tarea = {
@@ -209,7 +216,9 @@ export function crear({ carril, origen, sujeto, pedido, motivo = 'mensaje', proy
     resultado: null,
     error: null,
     memoria: null,
-    actividad: []
+    actividad: [],
+    // FEAT-244 (R1 F3) — Se guarda al crear: no cambia después (no pasa por CAMPOS_ACTUALIZABLES).
+    ...(avisoDe(aviso) ? { aviso: avisoDe(aviso) } : {})
   };
   estado.tareas.push(tarea);
   guardar();

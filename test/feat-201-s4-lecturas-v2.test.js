@@ -73,7 +73,7 @@ async function main() {
   await group('S4 · panel agregado', async () => {
     const a = await llamar('GET', '/api/v2/sujetos/alya/panel');
     // FEAT-237 D7 — Y la cuarentena.
-    check('alma: memoria, hilo, diario y cuarentena por defecto', Object.keys(a.secciones).sort().join(',') === 'cuarentena,diario,hilo,memoria');
+    check('alma: memoria, hilo, diario, cuarentena y pendientes (FEAT-244) por defecto', Object.keys(a.secciones).sort().join(',') === 'cuarentena,diario,hilo,memoria,pendientes');
     check('cada sección es la respuesta del núcleo', a.secciones.memoria.recuerdos[0] === 'de alya');
     check('la cuarentena de un alma es la del alma', a.secciones.cuarentena.entradas && a.secciones.cuarentena.entradas[0] === 'alma alya', JSON.stringify(a.secciones.cuarentena));
     check('una sección que no es del tipo → 400', (await llamar('GET', '/api/v2/sujetos/alya/panel?secciones=contexto')).codigo === 400);

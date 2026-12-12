@@ -31,7 +31,7 @@ const { URL_CHAT, VARIABLE_KEY, leerKeyConMotivo, usoOpencodeGo, usoSinEsperar, 
 const cupo = require('./cupo.js');
 const { normalizarKey, textoFalta } = require('./deepseek-ejecutar.js');
 const { llamadasDe } = require('./protocolo-tools.js');
-const { fechaDeHoy } = require('../lib/fecha-hoy.js');
+const { fechaDeHoy, fechaConHora } = require('../lib/fecha-hoy.js');
 
 const ID = 'opencode-go';
 
@@ -134,7 +134,8 @@ function armar(pedido, { env = process.env, uuid = crypto.randomUUID, ahora = ne
 
   const previo = hilo && !aislado ? hiloLocal.leerHilo(clave, hilo, env) : null;
   const sistema = typeof pedido.sistema === 'string' && pedido.sistema.trim() ? pedido.sistema : agente.vozDelAlma();
-  const user = `[Hoy es ${fechaDeHoy(ahora)}]\n\n${String(prompt || '')}`;
+  // FEAT-244 D3 — `conHora`: con avisos, el alma tiene que saber también la hora.
+  const user = `[Hoy es ${pedido.conHora ? fechaConHora(ahora) : fechaDeHoy(ahora)}]\n\n${String(prompt || '')}`;
   const messages = [
     { role: 'system', content: sistema },
     ...hiloLocal.paraEnviar(previo ? hiloLocal.recortar(previo.mensajes, ultimos) : [], { delTurno: imagenes.length, miradas, ver, prioridad, nativo: charla }),

@@ -41,6 +41,21 @@ const ANOTADA = '[Anotada: la imagen se hace después de tu respuesta.';
 
 const conConsulta = (a) => { const consulta = texto(a.consulta, MAX_CONSULTA); return consulta ? { consulta } : null; };
 
+/** FEAT-244 (R2 F9) — El número de un pendiente o un aviso: `4`, `"4"` o `"p4"` (`"a4"` para un aviso), con su letra. */
+const numeroCon = (letra) => {
+  const re = new RegExp(`^\\s*#?${letra}?\\s*\\d{1,6}\\s*$`, 'i');
+  return (v) => {
+    const n = typeof v === 'string' && re.test(v) ? Number(v.replace(/\D/g, '')) : v;
+    return Number.isInteger(n) && n > 0 && n < 1000000 ? n : null;
+  };
+};
+const numeroDePendiente = numeroCon('p');
+const numeroDeAviso = numeroCon('a');
+/** FEAT-244 D1 — Topes de los textos. `cuando` lo interpreta `cuando.js`: acá solo se recorta. */
+const MAX_PENDIENTE = 300;
+const MAX_NOTA = 200;
+const MAX_CUANDO = 40;
+
 const HERRAMIENTAS = Object.freeze({
   buscar_memoria: Object.freeze({
     tipo: 'archivo', porTurno: 3, porVuelta: 3, falta: 'falta la consulta',
@@ -101,8 +116,59 @@ const HERRAMIENTAS = Object.freeze({
     linea: (a) => `ver-imagen: #${a.numero}`,
     definicion: fn('ver_imagen', 'Mirás de nuevo una imagen tuya, por su número. Para contar cómo salió o compararla, si ya no la tenés a la vista.',
       { numero: { type: 'integer', description: 'El número de la imagen (7 para la #7).' } }, ['numero'])
+  }),
+  // FEAT-244 D1 — Al final de la lista: las que ya estaban no cambian de orden (D5, la caché).
+  anotar_pendiente: Object.freeze({
+    tipo: 'pendiente', porTurno: 3, porVuelta: 3, falta: 'falta el texto',
+    limpiar: (a) => { const t = texto(a.texto, MAX_PENDIENTE); return t ? { texto: t } : null; },
+    linea: (a) => `pendiente: ${a.texto}`,
+    definicion: fn('anotar_pendiente', 'Anota algo que queda por hacer, tuyo o del usuario, para no perderlo. Cuando el usuario te lo pide o cuando de la charla sale algo concreto para después; nunca por costumbre. Devuelve su número (p4).',
+      { texto: { type: 'string', description: 'Lo que queda por hacer, en pocas palabras y como lo diría el usuario.' } }, ['texto'])
+  }),
+  ver_pendientes: Object.freeze({
+    tipo: 'ver-pendientes', porTurno: 2, porVuelta: 1, falta: '',
+    limpiar: () => ({}),
+    linea: () => 'ver-pendientes',
+    definicion: fn('ver_pendientes', 'Lista los pendientes abiertos y los avisos que agendaste. Usala si el usuario pregunta qué quedaba por hacer o retoma algo que anotaron.', {}, [])
+  }),
+  cerrar_pendiente: Object.freeze({
+    tipo: 'cerrar-pendiente', porTurno: 5, porVuelta: 5, falta: 'falta el número del pendiente',
+    limpiar: (a) => {
+      const numero = numeroDePendiente(a.numero);
+      if (!numero) return null;
+      const nota = texto(a.nota, MAX_NOTA);
+      return { numero, ...(nota ? { nota } : {}) };
+    },
+    linea: (a) => `cerrar-pendiente: p${a.numero}`,
+    definicion: fn('cerrar_pendiente', 'Marca un pendiente como hecho o descartado, por su número.', {
+      numero: { type: 'integer', description: 'El número del pendiente (3 para p3).' },
+      nota: { type: 'string', description: 'Opcional: cómo terminó, en pocas palabras.' }
+    }, ['numero'])
+  }),
+  programar_aviso: Object.freeze({
+    tipo: 'aviso', porTurno: 2, porVuelta: 2, falta: 'falta `cuando` o el texto',
+    limpiar: (a) => {
+      const cuando = texto(a.cuando, MAX_CUANDO);
+      const t = texto(a.texto, MAX_PENDIENTE);
+      return cuando && t ? { cuando, texto: t } : null;
+    },
+    linea: (a) => `aviso: ${a.cuando} · ${a.texto}`,
+    definicion: fn('programar_aviso', 'Agenda un aviso: a esa hora le escribís al usuario. Solo cuando te lo pide o lo acuerdan. `cuando`: "en 20m", "en 2h", "en 3d" o la fecha y hora, "2026-12-12 09:00". Devuelve el número (a3) y la hora exacta: confirmásela.', {
+      cuando: { type: 'string', description: '"en 20m", "en 2h", "en 3d" o "AAAA-MM-DD HH:MM".' },
+      texto: { type: 'string', description: 'De qué le avisás, en pocas palabras.' }
+    }, ['cuando', 'texto'])
+  }),
+  cancelar_aviso: Object.freeze({
+    tipo: 'cancelar-aviso', porTurno: 3, porVuelta: 3, falta: 'falta el número del aviso',
+    limpiar: (a) => { const numero = numeroDeAviso(a.numero); return numero ? { numero } : null; },
+    linea: (a) => `cancelar-aviso: a${a.numero}`,
+    definicion: fn('cancelar_aviso', 'Cancela un aviso que agendaste, por su número.',
+      { numero: { type: 'integer', description: 'El número del aviso (2 para a2).' } }, ['numero'])
   })
 });
+
+/** FEAT-244 — Los tipos de pendientes y avisos. */
+const DE_PENDIENTES = Object.freeze(['pendiente', 'ver-pendientes', 'cerrar-pendiente', 'aviso', 'cancelar-aviso']);
 
 /** FEAT-242 S2 (H2) — Con `leer_link` apagada y la web prendida, buscar no reemplaza a leer: el alma lo tiene que saber. */
 const SIN_LEER = 'No podés abrir páginas: leer links está apagado en Ajustes. Si el usuario te pasa un link, decíselo; una búsqueda trae fragmentos, no la página.';
@@ -158,4 +224,4 @@ const imagenDeArgs = ({ escena, cambio, desde }) => ({
 /** La inversa, para un pedido que el alma escribió en texto (D4.6). */
 const argsDeImagen = (l) => (l.nums || l.desdeFoto || l.desdeAnterior ? { cambio: l.texto, desde: l.nums || (l.desdeFoto ? 'foto' : 'anterior') } : { escena: l.texto });
 
-module.exports = { HERRAMIENTAS, NOMBRES, APAGABLES, DE_IMAGEN, MAX_CONSULTA, MAX_IMAGEN, ANOTADA, SIN_LEER, imagenDeArgs, argsDeImagen, definida, nombreDeTipo, limpiarArgs, lineaDe, normalizarFuera, tiposDeLaConfig, definicionesDe };
+module.exports = { HERRAMIENTAS, NOMBRES, APAGABLES, DE_IMAGEN, DE_PENDIENTES, MAX_CONSULTA, MAX_IMAGEN, ANOTADA, SIN_LEER, imagenDeArgs, argsDeImagen, definida, nombreDeTipo, limpiarArgs, lineaDe, normalizarFuera, tiposDeLaConfig, definicionesDe };

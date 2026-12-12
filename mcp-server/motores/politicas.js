@@ -33,7 +33,8 @@
 const { claveDeCuenta } = require('./roles.js');
 const cupo = require('./cupo.js');
 
-const ORIGENES = ['usuario', 'programado', 'fondo', 'orquestador'];
+// FEAT-244 (R2 F1) — `aviso`: el turno que arranca el reloj de avisos. El freno de cupo lo trata como a `programado`.
+const ORIGENES = ['usuario', 'programado', 'fondo', 'orquestador', 'aviso'];
 /** @deprecated FEAT-202 S4: el freno ya no vence por 6 h fijas. Queda por los lectores viejos. */
 const CUOTA_VIEJA_MS = 6 * 60 * 60 * 1000;
 

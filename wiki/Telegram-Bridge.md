@@ -48,7 +48,7 @@ TELEGRAM_BOT_ALYA_VINCULO=alma:alya
 TELEGRAM_BOT_ALYA_USUARIOS=123456789   # optional; subset of ALLOWED_USER_IDS
 ```
 
-A Soul's bot *is* that Soul: free text talks to it, and it only accepts `/charla`, `/alma`, `/cancel`, `/otra`, `/variar` and `/help`;
+A Soul's bot *is* that Soul: free text talks to it, and it only accepts `/charla`, `/alma`, `/pendientes`, `/cancel`, `/otra`, `/variar` and `/help`;
 anything else points to the general bot. What the Soul says on its own (`say`, `narrate`, console schedules with
 *notify Telegram*) goes out through its bot. A misconfigured bot is left out with the reason in the banner, log and
 `telegram_bridge_status`; the general bot and the rest keep working.
@@ -97,6 +97,7 @@ Code:
 | `/variar` | Replying to a Soul's image: a variation that starts from it |
 | `/reset` | Clear the conversation context |
 | `/charla`, `/alma` | Talk to a Soul, inspect or prune its memory |
+| `/pendientes [soul]` | A Soul's to-dos and reminders, with buttons (since 4.2.0) |
 
 ## Lagrange Desktop's API
 

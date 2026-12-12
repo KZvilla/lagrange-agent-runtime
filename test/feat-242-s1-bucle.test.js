@@ -13,6 +13,10 @@ process.env.LAGRANGE_ALMAS_DIR = path.join(raiz, 'almas');
 fs.mkdirSync(process.env.LAGRANGE_ALMAS_DIR, { recursive: true });
 
 const { check, group, report } = require('./lib/assert');
+// FEAT-244 — Las de pendientes y avisos van al final de la lista y tienen su suite: acá se miran las de antes.
+const DE_PENDIENTES = ['pendiente', 'ver-pendientes', 'cerrar-pendiente', 'aviso', 'cancelar-aviso'];
+const NOMBRES_PENDIENTES = ['anotar_pendiente', 'ver_pendientes', 'cerrar_pendiente', 'programar_aviso', 'cancelar_aviso'];
+const sinP = (lista) => lista.filter((t) => !DE_PENDIENTES.includes(t) && !NOMBRES_PENDIENTES.includes(t));
 const MCP = path.join(__dirname, '..', 'mcp-server');
 const bucle = require(path.join(MCP, 'almas', 'bucle.js'));
 const H = require(path.join(MCP, 'almas', 'herramientas.js'));
@@ -156,7 +160,7 @@ async function main() {
     check('leer_link: número, «r3», y el número gana', J(H.limpiarArgs('leer_link', { resultado: 3, url: 'http://x' })) === '{"resultado":3}' && J(H.limpiarArgs('leer_link', { resultado: 'r3' })) === '{"resultado":3}' && J(H.limpiarArgs('leer_link', { url: '2' })) === '{"resultado":2}');
     check('argumentos inválidos: null', H.limpiarArgs('buscar_web', { consulta: 3 }) === null && H.limpiarArgs('leer_link', { resultado: -1 }) === null && H.limpiarArgs('buscar_web', null) === null && H.limpiarArgs('toString', {}) === null);
     check('la línea de FEAT-172', H.lineaDe('buscar_web', { consulta: 'x' }) === 'buscar-web: x' && H.lineaDe('leer_link', { resultado: 3 }) === 'leer-link: r3' && H.lineaDe('buscar_memoria', { consulta: 'x' }) === 'buscar: x');
-    check('la lista sale solo de la config', J(H.tiposDeLaConfig(null)) === J(TODOS) && J(H.tiposDeLaConfig({ almasWeb: 'apagada' })) === '["archivo"]' && J(H.tiposDeLaConfig({ almasHerramientasFuera: ['leer_link'] })) === '["archivo","web"]');
+    check('la lista sale solo de la config', J(sinP(H.tiposDeLaConfig(null))) === J(TODOS) && J(sinP(H.tiposDeLaConfig({ almasWeb: 'apagada' }))) === '["archivo"]' && J(sinP(H.tiposDeLaConfig({ almasHerramientasFuera: ['leer_link'] }))) === '["archivo","web"]');
     check('las definiciones, en orden fijo', J(H.definicionesDe(['link', 'archivo']).map((d) => d.function.name)) === '["buscar_memoria","leer_link"]');
   });
 
