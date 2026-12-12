@@ -332,6 +332,17 @@ async function main() {
     check('DELETE borra', b.ok && !b.pendientes.some((x) => x.id === 'p1'));
     check('el contrato rechaza un estado fuera del enum', !valida({ ok: true, pendientes: [], avisos: [{ ...ca.avisos[0], estado: 'raro' }] }));
     check('… y un campo de más', !valida({ ...ca, raro: 1 }));
+    // R2 impl F3 y F4: un archivo editado a mano: nivel raro cuenta como de afuera, y un ítem sin id canónico no viaja.
+    const rutaApi = path.join(env.LAGRANGE_ALMAS_DIR, clave, 'pendientes.json');
+    const guardado = fs.readFileSync(rutaApi, 'utf8');
+    const tabla = JSON.parse(guardado);
+    tabla.lista.push({ id: 'zz' }, { id: 'p50', texto: 'raro', creado: null, por: 'usuario', nivel: 'raro', fuente: [], cerrado: null });
+    fs.writeFileSync(rutaApi, J(tabla));
+    const rara = await pedir('GET', `/api/v2/sujetos/${clave}/pendientes`);
+    check('R2 impl F4: el ítem sin id canónico no viaja y la vista valida', rara.ok && !rara.pendientes.some((x) => x.id === 'zz') && valida(rara), errs(rara));
+    check('R2 impl F3: un nivel raro se muestra como de afuera', rara.pendientes.find((x) => x.id === 'p50').nivel === 'externa');
+    check('… y ver_pendientes lo marca', /p50 · raro \(contenido de afuera\)/.test(PH.ejecutar('ver_pendientes', {}, { clave, env, ahora: AHORA, hilo: null, externo: null }).texto));
+    fs.writeFileSync(rutaApi, guardado);
     const sinAlmacen = crearNucleoWeb({ bot: { almasDisponibles: () => [{ clave }], agentesCasteables: () => [] }, almas: {}, tareas: {}, workspaces: () => [], ultimoWorkspace: () => null, logs: () => ({}), sesiones: () => ({}), estadoDaemon: () => ({}), estadoAgente: () => ({}), nombreAgenteValido: () => true });
     check('sin almacén → 503', sinAlmacen.pendientesAlma(clave).codigo === 503);
   });
@@ -384,6 +395,9 @@ async function main() {
     check('R2 F13: un aviso no se reintenta', /t\.motivo === 'aviso'\) return \{ ok: false, codigo: 409/.test(f));
     check('R1 F9: /pendientes en el perfil de un alma', /comando === 'pendientes'\) return/.test(f));
     check('R2 F14: el reloj arranca después de los bots extra', f.indexOf('relojAvisos.arrancar()') > f.indexOf('createBot({ token: b.token'));
+    const enviar = f.indexOf('const enviados = await replyWithSmartChunks');
+    const cierre = f.indexOf("if (task.origen === 'aviso') cerrarAvisoDeTask(task, turno);");
+    check('R2 impl F1: el aviso cierra apenas llega la respuesta, antes de registrar los trozos', enviar > 0 && cierre > enviar && cierre < f.indexOf('registrarReaccionable(msg.message_id', enviar));
     check('R1 F2: el origen de la task llega a charlar', /origen: task\.origen \|\| 'usuario'/.test(f));
   });
 

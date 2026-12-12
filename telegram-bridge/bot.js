@@ -2340,6 +2340,9 @@ async function responderCharla(ctx, task, turno) {
       }
     : {};
   const enviados = await replyWithSmartChunks(ctx, `${PREFIJO_ALMA} *${task.voz}:*\n\n${turno.respuesta}${pieDeMemoria(turno)}`, extra);
+  // FEAT-244 (R2 impl F1) — La respuesta llegó: el aviso queda `hecho` acá, antes de lo que viene después de mandarla.
+  // Si algo de eso lanza, el `catch` del carril ya no lo pasa a `fallido` ni manda el texto sin modelo.
+  if (task.origen === 'aviso') cerrarAvisoDeTask(task, turno);
   // La web no tiene reacciones: registrar sus ids mezclaría una numeración
   // local con la de Telegram.
   for (const msg of web ? [] : enviados || []) {

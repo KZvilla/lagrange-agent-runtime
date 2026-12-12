@@ -104,6 +104,7 @@ const pedidoDe = (motor, origen, modelo) => ({ perfil: 'sin-tools', modelo, orig
     const p = (origen) => verificarPoliticas(goFalso, pedidoDe(go, origen, 'glm-5.3'), { config: conFreno('opencode-go', { freno_cuota: 0.5 }), ahora: AHORA });
     const frenado = p('programado');
     check('go: frena lo programado con la semanal al 55 % > 50 %', !frenado.ok && frenado.frenado && /7 d/.test(frenado.motivo) && /55 %/.test(frenado.motivo), frenado.motivo);
+    check('FEAT-244: frena un aviso igual que lo programado', !p('aviso').ok && p('aviso').frenado);
     check('go: nunca al usuario', p('usuario').ok && verificarPoliticas(goFalso, { perfil: 'sin-tools', modelo: 'glm-5.3' }, { config: conFreno('opencode-go', { freno_cuota: 0.5 }), ahora: AHORA }).ok);
     check('go: con el umbral arriba del uso, pasa', verificarPoliticas(goFalso, pedidoDe(go, 'fondo', 'glm-5.3'), { config: conFreno('opencode-go', { freno_cuota: 0.6 }), ahora: AHORA }).ok);
     check('go: contexto.cupoSinEsperar reemplaza la caché', !verificarPoliticas(go, pedidoDe(go, 'fondo', 'glm-5.3'), { config: conFreno('opencode-go', { freno_cuota: 0.5 }), cupoSinEsperar: goFalso.cupoSinEsperar, ahora: AHORA }).ok);

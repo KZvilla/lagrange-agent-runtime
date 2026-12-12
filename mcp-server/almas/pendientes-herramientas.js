@@ -61,16 +61,16 @@ function lista(clave, env, ahora) {
   let mostrados = 0;
   const total = avisos.length + abiertos.length;
   const entra = (l) => usado + l.length + 1 <= PRESUPUESTO;
-  const sumar = (l, x) => { lineas.push(l); usado += l.length + 1; mostrados += 1; if (x.nivel === 'externa') externos += 1; };
+  const sumar = (l, x) => { lineas.push(l); usado += l.length + 1; mostrados += 1; if (x.nivel !== 'interna') externos += 1; };
   if (avisos.length) lineas.push('Avisos que agendaste:');
   for (const a of avisos) {
-    const l = `${a.id} · ${cuandoLib.corto(new Date(a.cuando))} · ${sanearParaInyeccion(a.texto)}${a.estado === 'espera-ok' ? ' (espera el OK del usuario)' : ''}${a.nivel === 'externa' ? ' (contenido de afuera)' : ''}`;
+    const l = `${a.id} · ${cuandoLib.corto(new Date(a.cuando))} · ${sanearParaInyeccion(a.texto)}${a.estado === 'espera-ok' ? ' (espera el OK del usuario)' : ''}${a.nivel !== 'interna' ? ' (contenido de afuera)' : ''}`;
     if (!entra(l)) break;
     sumar(l, a);
   }
   if (abiertos.length && mostrados === avisos.length) lineas.push('Pendientes abiertos:');
   for (const p of mostrados === avisos.length ? abiertos : []) {
-    const l = `${p.id} · ${sanearParaInyeccion(p.texto)}${p.nivel === 'externa' ? ' (contenido de afuera)' : ''}`;
+    const l = `${p.id} · ${sanearParaInyeccion(p.texto)}${p.nivel !== 'interna' ? ' (contenido de afuera)' : ''}`;
     if (!entra(l)) break;
     sumar(l, p);
   }

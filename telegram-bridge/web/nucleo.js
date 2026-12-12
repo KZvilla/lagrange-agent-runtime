@@ -315,14 +315,15 @@ export function crearNucleoWeb({
     try { d = almas.pendientes.listar(a.clave); } catch (err) { return error(503, `No se pudieron leer los pendientes: ${String(err?.message || err).slice(0, 160)}`); }
     return {
       ok: true,
-      pendientes: d.pendientes.slice(-200).map((p) => ({
+      // R2 impl F4 — Un ítem editado a mano sin id canónico o sin texto no viaja: rompería el esquema del agregado.
+      pendientes: d.pendientes.filter((p) => /^p\d{1,6}$/.test(p.id) && typeof p.texto === 'string').slice(-200).map((p) => ({
         id: p.id, texto: textoPendiente(p.texto), creado: typeof p.creado === 'string' ? p.creado : null, por: p.por === 'usuario' ? 'usuario' : 'alma',
-        nivel: p.nivel === 'externa' ? 'externa' : 'interna', fuente: Array.isArray(p.fuente) ? p.fuente.slice(0, 8).map(String) : [],
+        nivel: p.nivel === 'interna' ? 'interna' : 'externa', fuente: Array.isArray(p.fuente) ? p.fuente.slice(0, 8).map(String) : [],
         cerrado: p.cerrado ? { en: String(p.cerrado.en || ''), por: p.cerrado.por === 'usuario' ? 'usuario' : 'alma', nota: textoPendiente(p.cerrado.nota) } : null
       })),
-      avisos: d.avisos.slice(-200).map((x) => ({
+      avisos: d.avisos.filter((x) => /^a\d{1,6}$/.test(x.id) && typeof x.texto === 'string').slice(-200).map((x) => ({
         id: x.id, texto: textoPendiente(x.texto), cuando: String(x.cuando || ''), creado: typeof x.creado === 'string' ? x.creado : null,
-        nivel: x.nivel === 'externa' ? 'externa' : 'interna', fuente: Array.isArray(x.fuente) ? x.fuente.slice(0, 8).map(String) : [],
+        nivel: x.nivel === 'interna' ? 'interna' : 'externa', fuente: Array.isArray(x.fuente) ? x.fuente.slice(0, 8).map(String) : [],
         estado: almas.pendientes.ESTADOS.includes(x.estado) ? x.estado : 'fallido', detalle: textoPendiente(x.detalle), terminado: typeof x.terminado === 'string' ? x.terminado : null
       }))
     };
