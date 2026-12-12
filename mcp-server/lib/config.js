@@ -362,6 +362,8 @@ function loadConfig(cwd = process.cwd()) {
     // FEAT-242 — Las herramientas de las almas: null (en texto) o 'nativas', y las que no se ofrecen. Solo global.
     almasHerramientas: null,
     almasHerramientasFuera: [],
+    // FEAT-245 D3 — Que el alma agende avisos que se repiten. Prendido por defecto (solo `false` lo apaga); solo global.
+    almasAvisosRepetidos: true,
     // FEAT-169 — Las sesiones remotas de `/claude`. Solo global.
     sesionesClaude: sesionesClaudePorDefecto(),
     // FEAT-210 — Las imágenes de las almas, normalizadas. Solo global.
@@ -397,6 +399,7 @@ function loadConfig(cwd = process.cwd()) {
       aplicarSesionesClaude(config, parsed, { homeDir });
       aplicarAutoRecoger(config, parsed);
       aplicarTraspaso(config, parsed);
+      aplicarBooleanoDeAlmas(config, parsed, 'almas_avisos_repetidos', 'almasAvisosRepetidos');
       aplicarAlmasWeb(config, parsed);
       aplicarImagenes(config, parsed);
       config.configFile = globalPath;
@@ -425,6 +428,7 @@ function loadConfig(cwd = process.cwd()) {
       aplicarSesionesClaude(config, parsed, { global: false });
       aplicarAutoRecoger(config, parsed, { global: false });
       aplicarTraspaso(config, parsed, { global: false });
+      aplicarBooleanoDeAlmas(config, parsed, 'almas_avisos_repetidos', 'almasAvisosRepetidos', { global: false });
       aplicarAlmasWeb(config, parsed, { global: false });
       aplicarImagenes(config, parsed, { global: false });
       config.configFile = projectPath;
@@ -483,6 +487,17 @@ function aplicarTraspaso(config, parsed, { global = true } = {}) {
   }
   if (typeof parsed.almas_traspaso === 'boolean') config.almasTraspaso = parsed.almas_traspaso;
   else config.avisos.push(`almas_traspaso = ${JSON.stringify(parsed.almas_traspaso)} se ignora: tiene que ser booleano`);
+}
+
+/** FEAT-245 D3 — Un booleano de las almas, solo global y prendido por defecto (solo `false` lo apaga), como `almas_traspaso`. */
+function aplicarBooleanoDeAlmas(config, parsed, clave, campo, { global = true } = {}) {
+  if (!Object.prototype.hasOwnProperty.call(parsed, clave)) return;
+  if (!global) {
+    config.avisos.push(`${clave} solo se lee de la configuración global (~/.claude/antigravity.json); la del proyecto se ignora`);
+    return;
+  }
+  if (typeof parsed[clave] === 'boolean') config[campo] = parsed[clave];
+  else config.avisos.push(`${clave} = ${JSON.stringify(parsed[clave])} se ignora: tiene que ser booleano`);
 }
 
 /** FEAT-240 D1, FEAT-242 D1 — `almas_web`, su tope y su nota, y `almas_herramientas` con las apagadas: solo globales, normalizadas por `web-config.js`. */

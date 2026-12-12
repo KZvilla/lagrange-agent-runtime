@@ -14,6 +14,7 @@ const path = require('node:path');
 const rutas = require('./rutas.js');
 const { conLock, escribirAtomico, leerTexto } = require('./archivos.js');
 const { escanearPendiente } = require('./escaneo.js');
+const cuandoLib = require('./cuando.js');
 
 const MAX_TEXTO = 300;
 const MAX_NOTA = 200;
@@ -178,20 +179,38 @@ function borrar(clave, id, env = process.env, ahora = Date.now()) {
 
 // ── Avisos ────────────────────────────────────────────────────────────────────────────────────────────────────────
 
-const vivos = (lista) => lista.filter((x) => x.estado === 'activo' || x.estado === 'espera-ok');
+/** Los que cuentan para el tope: también el que está escribiendo ahora (impl R1 F5 de FEAT-245). */
+const vivos = (lista) => lista.filter((x) => VIVOS.includes(x.estado));
 
-/** D3 — Con contenido de afuera, `espera-ok`: no dispara hasta que el usuario lo apruebe. `cuando` es un `Date`. */
-function agendar(clave, { cuando, texto, hilo = null, fuente = [], nivel = 'interna' } = {}, env = process.env, ahora = Date.now()) {
+const MODOS = Object.freeze(['alma', 'texto']);
+/** FEAT-245 D4 — Los avisos de antes no tienen `por` ni `modo`: son del alma y los escribe ella. */
+const porDe = (x) => (x && x.por === 'usuario' ? 'usuario' : 'alma');
+const modoDe = (x) => (x && x.modo === 'texto' ? 'texto' : 'alma');
+
+/**
+ * D3 — Con contenido de afuera, `espera-ok`: no dispara hasta que el usuario lo apruebe. `cuando` es un `Date`.
+ * FEAT-245 — `repite` (una regla de `cuando.js`, o `null`): la primera vez es `cuando` si la cumple, si no la que viene.
+ * Uno del usuario (`por: 'usuario'`) nace `interna` y `activo`, y puede ser `modo: 'texto'` (sin turno); uno del alma es
+ * siempre `modo: 'alma'`.
+ */
+function agendar(clave, { cuando, texto, hilo = null, fuente = [], nivel = 'interna', repite = null, por = 'alma', modo = 'alma' } = {}, env = process.env, ahora = Date.now()) {
   const t = textoValido(texto);
   if (!t.ok) return error(400, t.motivo);
   if (!(cuando instanceof Date) || !Number.isFinite(cuando.getTime())) return error(400, 'falta cuándo');
+  const regla = repite === null || repite === undefined ? null : cuandoLib.normalizarRepite(repite);
+  if (repite && !regla) return error(400, 'la regla de repetición no es válida');
+  const primera = regla ? cuandoLib.primeraVez(regla, cuando) : cuando;
+  if (!primera) return error(400, 'la regla de repetición no es válida');
+  const delUsuario = por === 'usuario';
+  if (delUsuario && !MODOS.includes(modo)) return error(400, `modo tiene que ser ${MODOS.join(' o ')}`);
   return cambiar(clave, 'avisos', (tabla) => {
     if (vivos(tabla.lista).length >= TOPE_AVISOS) return error(409, `hay ${TOPE_AVISOS} avisos agendados: hay que cancelar alguno antes`);
-    const externa = nivelValido(nivel) === 'externa';
+    const externa = !delUsuario && nivelValido(nivel) === 'externa';
     const item = {
-      id: `a${tabla.proximo}`, texto: t.texto, cuando: cuando.toISOString(), creado: ISO(ahora),
-      hilo: typeof hilo === 'string' && hilo ? hilo : null, nivel: externa ? 'externa' : 'interna', fuente: fuenteValida(fuente),
-      estado: externa ? 'espera-ok' : 'activo', turno: null, detalle: null, terminado: null
+      id: `a${tabla.proximo}`, texto: t.texto, cuando: primera.toISOString(), creado: ISO(ahora),
+      hilo: typeof hilo === 'string' && hilo ? hilo : null, nivel: externa ? 'externa' : 'interna', fuente: delUsuario ? [] : fuenteValida(fuente),
+      estado: externa ? 'espera-ok' : 'activo', turno: null, detalle: null, terminado: null,
+      por: delUsuario ? 'usuario' : 'alma', modo: delUsuario && modo === 'texto' ? 'texto' : 'alma', repite: regla, veces: 0, ultima: null
     };
     tabla.proximo += 1;
     tabla.lista.push(item);
@@ -216,22 +235,66 @@ const terminar = (item, estado, detalle, ahora) => {
   item.terminado = ISO(ahora);
 };
 
-/** El alma o el usuario lo cancelan: solo uno que todavía no disparó. */
+/** Un aviso que está escribiendo ahora no se cancela ni se edita: espera a que termine esa vez. */
+const noAgendado = (item) => (item.estado === 'disparando'
+  ? error(409, `${item.id} está escribiendo ahora; probá en un momento`)
+  : error(409, `${item.id} ya no está agendado (${item.estado})`));
+
+/** El alma o el usuario lo cancelan: solo uno que todavía no disparó. FEAT-245 — Uno que se repite: la serie entera. */
 function cancelarAviso(clave, id, { por = 'alma' } = {}, env = process.env, ahora = Date.now()) {
   return conAviso(clave, id, (item) => {
-    if (item.estado !== 'activo' && item.estado !== 'espera-ok') return error(409, `${item.id} ya no está agendado (${item.estado})`);
+    if (item.estado !== 'activo' && item.estado !== 'espera-ok') return noAgendado(item);
     terminar(item, 'cancelado', por === 'usuario' ? 'lo canceló el usuario' : 'lo canceló el alma', ahora);
     return null;
   }, env, ahora);
 }
 
-/** R2 F12 — Aprobar uno vencido: con menos de 6 h de atraso dispara con «llega tarde»; con más, pasa a `tarde`. */
+/**
+ * R2 F12 — Aprobar uno vencido: con menos de 6 h de atraso dispara con «llega tarde»; con más, pasa a `tarde`.
+ * FEAT-245 (R1 F3) — Uno que se repite, con más de 6 h, no termina: se reagenda para la próxima vez, sin mandar nada.
+ */
 function aprobarAviso(clave, id, env = process.env, ahora = Date.now()) {
   return conAviso(clave, id, (item) => {
     if (item.estado !== 'espera-ok') return error(409, `${item.id} no espera aprobación (${item.estado})`);
     item.nivel = 'interna';
-    if (ahora - Date.parse(item.cuando) > TARDE_MS) terminar(item, 'tarde', 'se aprobó pasada su hora', ahora);
-    else item.estado = 'activo';
+    if (ahora - Date.parse(item.cuando) <= TARDE_MS) { item.estado = 'activo'; return null; }
+    if (!item.repite) { terminar(item, 'tarde', 'se aprobó pasada su hora', ahora); return null; }
+    const proxima = cuandoLib.siguiente(item.repite, new Date(ahora));
+    if (!proxima) { terminar(item, 'fallido', 'la regla de repetición no es válida', ahora); return null; }
+    item.cuando = proxima.toISOString();
+    item.estado = 'activo';
+    return null;
+  }, env, ahora);
+}
+
+/**
+ * FEAT-245 D4 — Editar texto, `cuando` (un `Date` ya validado), `repite` (el objeto de la API sin armar, `null` para
+ * sacarlo; `undefined` no lo toca) y `modo`. Solo uno `activo` o `espera-ok`, y no aprueba. Si cambia `cuando`, la hora
+ * de la regla sale de ahí (R1 F4).
+ */
+function editarAviso(clave, id, { texto, cuando, repite, modo } = {}, env = process.env, ahora = Date.now()) {
+  const t = texto === undefined ? null : textoValido(texto);
+  if (t && !t.ok) return error(400, t.motivo);
+  if (cuando !== undefined && (!(cuando instanceof Date) || !Number.isFinite(cuando.getTime()))) return error(400, 'falta cuándo');
+  if (modo !== undefined && !MODOS.includes(modo)) return error(400, `modo tiene que ser ${MODOS.join(' o ')}`);
+  return conAviso(clave, id, (item) => {
+    if (item.estado !== 'activo' && item.estado !== 'espera-ok') return noAgendado(item);
+    const fecha = cuando || new Date(item.cuando);
+    let regla = item.repite ? cuandoLib.normalizarRepite(item.repite) : null;
+    if (repite !== undefined) {
+      const r = cuandoLib.repeticionDeApi(repite, fecha);
+      if (!r.ok) return error(400, r.motivo);
+      regla = r.repite;
+    } else if (regla && cuando) {
+      regla = { ...regla, hora: cuandoLib.horaDe(fecha) };
+    }
+    const primera = regla && (cuando || repite !== undefined) ? cuandoLib.primeraVez(regla, fecha) : fecha;
+    if (!primera) return error(400, 'la regla de repetición no es válida');
+    if (t) item.texto = t.texto;
+    if (modo !== undefined) item.modo = modo;
+    item.repite = regla;
+    item.cuando = primera.toISOString();
+    item.editado = ISO(ahora);
     return null;
   }, env, ahora);
 }
@@ -262,14 +325,32 @@ function anotarTurno(clave, id, turno, env = process.env, ahora = Date.now()) {
   return conAviso(clave, id, (item) => { item.turno = turno ? String(turno) : null; return null; }, env, ahora);
 }
 
-/** El final de un aviso: `hecho`, `fallido`, `cancelado` o `tarde`. Solo desde un estado vivo. */
-function cerrarAviso(clave, id, { estado, detalle = null } = {}, env = process.env, ahora = Date.now()) {
+/**
+ * FEAT-245 D2 — El final de **una vez**. Uno sin `repite` termina (`cerrarAviso`). Uno que se repite guarda la vez en
+ * `ultima`, suma `veces` y vuelve a `activo` con la próxima vez **futura** (las perdidas no se acumulan). Una regla que no
+ * se entiende (un archivo editado a mano, R2 F4) termina el aviso como `fallido`: nunca queda un `cuando` vacío.
+ */
+function cerrarVez(clave, id, { estado, detalle = null } = {}, env = process.env, ahora = Date.now()) {
   if (!['hecho', 'fallido', 'cancelado', 'tarde'].includes(estado)) return error(400, `estado inválido: ${estado}`);
   return conAviso(clave, id, (item) => {
     if (!VIVOS.includes(item.estado)) return error(409, `${item.id} ya terminó (${item.estado})`);
-    terminar(item, estado, detalle, ahora);
+    if (!item.repite) { terminar(item, estado, detalle, ahora); return null; }
+    const desde = Math.max(Date.parse(item.cuando) || 0, ahora);
+    const proxima = cuandoLib.siguiente(item.repite, new Date(desde));
+    if (!proxima) { terminar(item, 'fallido', 'la regla de repetición no es válida', ahora); return null; }
+    item.ultima = { en: ISO(ahora), cuando: item.cuando, estado, detalle: detalle ? String(detalle).slice(0, 300) : null };
+    item.veces = (Number.isInteger(item.veces) && item.veces >= 0 ? item.veces : 0) + 1;
+    item.cuando = proxima.toISOString();
+    item.estado = 'activo';
+    item.detalle = null;
     return null;
   }, env, ahora);
+}
+
+/** El final de un aviso: `hecho`, `fallido`, `cancelado` o `tarde`. Solo desde un estado vivo. */
+/** FEAT-245 (impl R2 F5) — Es `cerrarVez`: así un llamador futuro no corta una serie sin querer. */
+function cerrarAviso(clave, id, opciones = {}, env = process.env, ahora = Date.now()) {
+  return cerrarVez(clave, id, opciones, env, ahora);
 }
 
 /** Todo junto, para el panel, `/pendientes` y la API: los pendientes y los avisos. Lanza si algo no se puede leer. */
@@ -281,5 +362,6 @@ module.exports = {
   MAX_TEXTO, MAX_NOTA, TOPE_ABIERTOS, TOPE_AVISOS, PODA_MS, TARDE_MS, VIVOS, ESTADOS, RE_PENDIENTE, RE_AVISO,
   alCambiar, leer, listar,
   anotar, editar, cerrar, reabrir, revisar, borrar,
-  agendar, cancelarAviso, aprobarAviso, descartarAviso, marcarDisparando, anotarTurno, cerrarAviso
+  agendar, cancelarAviso, aprobarAviso, descartarAviso, marcarDisparando, anotarTurno, cerrarAviso,
+  MODOS, porDe, modoDe, editarAviso, cerrarVez
 };

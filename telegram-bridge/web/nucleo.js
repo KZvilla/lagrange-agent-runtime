@@ -14,6 +14,9 @@ import { guardarAdjunto, explicarMotivo, dirAdjuntos, TOPE_ARCHIVO_BYTES } from 
 
 
 const { esRolRetirado, textoRolRetirado } = createRequire(import.meta.url)('../../mcp-server/motores/roles.js');
+// FEAT-245 — La regla de los avisos que se repiten y el `cuando` de los avisos a mano. Puro: no toca disco.
+const cuandoLib = createRequire(import.meta.url)('../../mcp-server/almas/cuando.js');
+const ESTADOS_VEZ = Object.freeze(['hecho', 'fallido', 'cancelado', 'tarde']);
 
 /** FEAT-237 D7 — El tope del almacén de cuarentena de un alma (`almas/cuarentena.js`). */
 const TOPE_CUARENTENA_ALMA = 100;
@@ -324,7 +327,14 @@ export function crearNucleoWeb({
       avisos: d.avisos.filter((x) => /^a\d{1,6}$/.test(x.id) && typeof x.texto === 'string').slice(-200).map((x) => ({
         id: x.id, texto: textoPendiente(x.texto), cuando: String(x.cuando || ''), creado: typeof x.creado === 'string' ? x.creado : null,
         nivel: x.nivel === 'interna' ? 'interna' : 'externa', fuente: Array.isArray(x.fuente) ? x.fuente.slice(0, 8).map(String) : [],
-        estado: almas.pendientes.ESTADOS.includes(x.estado) ? x.estado : 'fallido', detalle: textoPendiente(x.detalle), terminado: typeof x.terminado === 'string' ? x.terminado : null
+        estado: almas.pendientes.ESTADOS.includes(x.estado) ? x.estado : 'fallido', detalle: textoPendiente(x.detalle), terminado: typeof x.terminado === 'string' ? x.terminado : null,
+        // FEAT-245 (R2 F3) — Normalizados como lo demás: un archivo editado a mano no rompe el esquema.
+        por: x.por === 'usuario' ? 'usuario' : 'alma', modo: x.modo === 'texto' ? 'texto' : 'alma',
+        repite: cuandoLib.normalizarRepite(x.repite), veces: Number.isInteger(x.veces) && x.veces >= 0 ? x.veces : 0,
+        ultima: x.ultima && typeof x.ultima === 'object' && typeof x.ultima.en === 'string' ? {
+          en: x.ultima.en.slice(0, 40), cuando: String(x.ultima.cuando || '').slice(0, 40),
+          estado: ESTADOS_VEZ.includes(x.ultima.estado) ? x.ultima.estado : 'fallido', detalle: textoPendiente(x.ultima.detalle)
+        } : null
       }))
     };
   };
@@ -862,6 +872,32 @@ export function crearNucleoWeb({
 
     borrarPendiente(clave, id) {
       return conPendientes(clave, (p, c) => p.borrar(c, id));
+    },
+
+    /**
+     * FEAT-245 D4 — Un aviso que crea el usuario: `{ texto, cuando: "AAAA-MM-DD HH:MM", repite?: { cada, dias?, dia? } | null,
+     * modo?: "alma" | "texto" }`. Nace `interna` y `activo`. La hora de la regla sale de `cuando`.
+     */
+    crearAviso(clave, cuerpo = {}) {
+      const c = cuandoLib.interpretar(cuerpo.cuando);
+      if (!c.ok) return error(400, `cuando: ${c.motivo}`);
+      const r = cuandoLib.repeticionDeApi(cuerpo.repite, c.fecha);
+      if (!r.ok) return error(400, r.motivo);
+      const modo = cuerpo.modo === undefined ? 'alma' : cuerpo.modo;
+      return conPendientes(clave, (p, k) => p.agendar(k, { cuando: c.fecha, texto: cuerpo.texto, repite: r.repite, por: 'usuario', modo }));
+    },
+
+    /** FEAT-245 D4 — Editar texto, `cuando`, `repite` o `modo` de uno `activo` o `espera-ok`; no lo aprueba. */
+    editarAviso(clave, id, cuerpo = {}) {
+      const campos = ['texto', 'cuando', 'repite', 'modo'].filter((k) => cuerpo[k] !== undefined);
+      if (!campos.length) return error(400, 'No hay nada que cambiar: texto, cuando, repite o modo.');
+      let fecha;
+      if (cuerpo.cuando !== undefined) {
+        const c = cuandoLib.interpretar(cuerpo.cuando);
+        if (!c.ok) return error(400, `cuando: ${c.motivo}`);
+        fecha = c.fecha;
+      }
+      return conPendientes(clave, (p, k) => p.editarAviso(k, id, { texto: cuerpo.texto, cuando: fecha, repite: cuerpo.repite, modo: cuerpo.modo }));
     },
 
     /** `aprobar` o `descartar` uno que espera el OK, o `cancelar` uno agendado. */

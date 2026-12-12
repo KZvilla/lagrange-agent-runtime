@@ -1548,11 +1548,16 @@ async function despacharAviso(clave, aviso, { alCerrar, texto }) {
   });
 }
 
+/** FEAT-245 (impl R1 F1) — Si un envío en trozos salió entero: `notifyChat` devuelve `null` por cada trozo rechazado. */
+export const salioElEnvio = (enviados) => Array.isArray(enviados) && enviados.length > 0 && enviados.every(Boolean);
+
 /** FEAT-244 D3 — El texto de un aviso sin modelo (falló, llegó tarde o se cortó). */
 async function notificarAviso(clave, texto) {
   const destino = destinoDeAviso(clave);
   if (!destino) { console.error(`[avisos] Sin destino para el aviso de ${clave}: no hay bot ni chat.`); return null; }
-  return replyWithSmartChunks(ctxSintetico(destino), texto);
+  // FEAT-245 D4 — El reloj mira si salió (`modo: "texto"` lo necesita). `notifyChat` nunca lanza: ante un rechazo de
+  // Telegram devuelve `null`, que `replyWithSmartChunks` deja en su lista (impl R1 F1). Salió si salieron todos los trozos.
+  return salioElEnvio(await replyWithSmartChunks(ctxSintetico(destino), texto));
 }
 
 /** El chat de Telegram del dueño del bridge. Es de un solo usuario. */
@@ -2686,7 +2691,12 @@ export function textoPendientesTelegram(alma, { datos = almasPendientes.listar(a
   if (abiertos.length) lineas.push('', ...abiertos.map((p) => `• \`${p.id}\` ${p.texto}${afuera(p)}`));
   else lineas.push('', '_(ningún pendiente abierto)_');
   if (avisos.length) {
-    lineas.push('', '⏰ *Avisos*', ...avisos.map((a) => `• \`${a.id}\` ${cuando.corto(new Date(a.cuando))} · ${a.texto}${a.estado === 'espera-ok' ? ' (espera tu OK)' : ''}${afuera(a)}`));
+    // FEAT-245 D6 — La regla y la última vez de uno que se repite; «🛑» corta la serie entera.
+    const VEZ = { hecho: 'hecha', fallido: 'falló', cancelado: 'cortada', tarde: 'tarde' };
+    const regla = (a) => (a.repite ? ` · 🔁 ${cuando.describir(a.repite, { conHora: false })}` : '');
+    const ultima = (a) => (a.ultima && a.ultima.cuando ? ` (última: ${cuando.corto(new Date(a.ultima.cuando))}, ${VEZ[a.ultima.estado] || a.ultima.estado})` : '');
+    const solo = (a) => (a.modo === 'texto' ? ' · solo el texto' : '');
+    lineas.push('', '⏰ *Avisos*', ...avisos.map((a) => `• \`${a.id}\` ${cuando.corto(new Date(a.cuando))}${regla(a)} · ${a.texto}${solo(a)}${ultima(a)}${a.estado === 'espera-ok' ? ' (espera tu OK)' : ''}${afuera(a)}`));
   }
   // Un botón por acción; `callback_data` tiene 64 bytes: con una clave muy larga, sin botones (el panel de Desktop sirve).
   const teclado = new InlineKeyboard();
@@ -4314,7 +4324,9 @@ export function capacidadesV2({ eventLoop = false, secretos = false, leerConfig 
       // FEAT-237 D7 — La cuarentena de un alma en su panel (sección y aprobar o descartar).
       cuarentenaAlma: true,
       // FEAT-244 — Pendientes y avisos de un alma (sección `pendientes` del panel, sus rutas y `pendientes.cambio`).
-      pendientesAlma: true },
+      pendientesAlma: true,
+      // FEAT-245 — Avisos a mano (POST y PATCH), que se repiten y en modo texto.
+      avisosAMano: true },
     limites: { borrador: 8192, texto: registroTareas.TOPE_TEXTO, fotoBytes: TOPE_ARCHIVO_BYTES }
   };
 }

@@ -25,7 +25,7 @@ const ESFUERZOS = ['low', 'medium', 'high'];
 const MOTORES_CON_FRENO = Object.freeze(Object.keys(CAPACIDADES).filter((m) => CAPACIDADES[m].cupo === 'ventanas'));
 // FEAT-191 — `agy_modo`: auto (Lagrange lanza agy) o manual (nunca lo lanza; lo maneja el usuario).
 const MODOS_AGY = ['auto', 'manual'];
-const CLAVES = ['model', 'effort', 'timeout_minutes', 'background_toasts', 'frenos', 'agy_modo', 'agy_auto_recoger', 'almas_traspaso', 'almas_web', 'almas_web_tope', 'almas_web_apagada_por', 'almas_herramientas', 'almas_herramientas_fuera'];
+const CLAVES = ['model', 'effort', 'timeout_minutes', 'background_toasts', 'frenos', 'agy_modo', 'agy_auto_recoger', 'almas_traspaso', 'almas_web', 'almas_web_tope', 'almas_web_apagada_por', 'almas_herramientas', 'almas_herramientas_fuera', 'almas_avisos_repetidos'];
 const MAX_MODELO = 128;
 const CONTROLES = /[\u0000-\u001f\u007f-\u009f]/;
 
@@ -64,6 +64,7 @@ function crudoGeneral(datos) {
     almas_web_apagada_por: datos.almas_web_apagada_por ?? null,
     almas_herramientas: datos.almas_herramientas ?? null,
     almas_herramientas_fuera: datos.almas_herramientas_fuera ?? null,
+    almas_avisos_repetidos: datos.almas_avisos_repetidos ?? null,
     frenos: Object.fromEntries(MOTORES_CON_FRENO.map((m) => [m, frenoDe(datos, m) ?? null]))
   };
 }
@@ -75,7 +76,7 @@ function crudoGeneral(datos) {
 function leerGeneral(datos) {
   const avisos = [];
   const c = crudoGeneral(datos);
-  const general = { model: null, effort: null, timeout_minutes: null, background_toasts: null, agy_modo: null, agy_auto_recoger: null, almas_traspaso: null, almas_web: null, almas_web_tope: null, almas_web_apagada_por: null, almas_herramientas: null, almas_herramientas_fuera: [], frenos: {} };
+  const general = { model: null, effort: null, timeout_minutes: null, background_toasts: null, agy_modo: null, agy_auto_recoger: null, almas_traspaso: null, almas_web: null, almas_web_tope: null, almas_web_apagada_por: null, almas_herramientas: null, almas_herramientas_fuera: [], almas_avisos_repetidos: null, frenos: {} };
   // FEAT-191 — Con la misma regla que el runtime (motores/antigravity/modo.js): "Manual " es manual.
   if (c.agy_modo === null) general.agy_modo = null;
   else if (normalizarModo(c.agy_modo)) general.agy_modo = normalizarModo(c.agy_modo);
@@ -85,6 +86,9 @@ function leerGeneral(datos) {
   // FEAT-228 — `null` es prendido (el valor por defecto); en el archivo solo queda `false`.
   if (c.almas_traspaso === null || typeof c.almas_traspaso === 'boolean') general.almas_traspaso = c.almas_traspaso;
   else avisos.push(`almas_traspaso = ${JSON.stringify(c.almas_traspaso)} se ignora (rige true)`);
+  // FEAT-245 D3 — Igual: `null` es prendido y en el archivo solo queda `false`.
+  if (c.almas_avisos_repetidos === null || typeof c.almas_avisos_repetidos === 'boolean') general.almas_avisos_repetidos = c.almas_avisos_repetidos;
+  else avisos.push(`almas_avisos_repetidos = ${JSON.stringify(c.almas_avisos_repetidos)} se ignora (rige true)`);
   // FEAT-240 — Con la misma regla que el runtime (`web-config.js`); el tope por defecto se muestra como null.
   const web = webConfig.desdeDatos(datos);
   general.almas_web = web.almasWeb;
@@ -174,6 +178,10 @@ function aplicarGeneral(datos, pedido) {
   if (pedido.almas_traspaso !== undefined) {
     if (pedido.almas_traspaso !== null && typeof pedido.almas_traspaso !== 'boolean') throw new ErrorAjuste('almas_traspaso tiene que ser booleano o null', 'general.almas_traspaso');
     poner('almas_traspaso', pedido.almas_traspaso === false ? false : null);
+  }
+  if (pedido.almas_avisos_repetidos !== undefined) {
+    if (pedido.almas_avisos_repetidos !== null && typeof pedido.almas_avisos_repetidos !== 'boolean') throw new ErrorAjuste('almas_avisos_repetidos tiene que ser booleano o null', 'general.almas_avisos_repetidos');
+    poner('almas_avisos_repetidos', pedido.almas_avisos_repetidos === false ? false : null);
   }
   // FEAT-240 D1 — La web de las almas. `almas_web_apagada_por` es del runtime: un guardado que la trae se ignora (los
   // borradores reenvían la sección), y el que pasa a "agy" desde otro valor la borra.

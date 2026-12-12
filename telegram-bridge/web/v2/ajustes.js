@@ -32,7 +32,7 @@ const retoquesImagen = () => ajustesImagen().RETOQUES;
 const PRINCIPAL = 'principal';
 const RE_CUENTA = /^[a-z0-9][a-z0-9-]{0,31}$/;
 // BE-185 — Sin `readonly_isolation` (el contenedor se retiró en 3.0.0): el PUT la rechaza con un motivo claro.
-const CLAVES_GENERAL = Object.freeze(['model', 'effort', 'timeout_minutes', 'background_toasts', 'agy_modo', 'agy_auto_recoger', 'almas_traspaso', 'almas_web', 'almas_web_tope', 'almas_web_apagada_por', 'almas_herramientas', 'almas_herramientas_fuera', 'frenos']);
+const CLAVES_GENERAL = Object.freeze(['model', 'effort', 'timeout_minutes', 'background_toasts', 'agy_modo', 'agy_auto_recoger', 'almas_traspaso', 'almas_web', 'almas_web_tope', 'almas_web_apagada_por', 'almas_herramientas', 'almas_herramientas_fuera', 'almas_avisos_repetidos', 'frenos']);
 // FEAT-242 — Las herramientas de las almas que se pueden apagar: la lista es la del módulo.
 const apagables = () => requireCjs('../../../mcp-server/almas/herramientas.js').APAGABLES;
 const CLAVES_MOTORES = Object.freeze(['fallback_agy']);
@@ -99,6 +99,8 @@ function generalV2(g, motoresConFreno) {
     // FEAT-242 — null es el pedido en texto. La terminal oculta la fila si el campo no viene (un daemon anterior).
     almas_herramientas: o.almas_herramientas === 'nativas' ? 'nativas' : null,
     almas_herramientas_fuera: apagables().filter((n) => Array.isArray(o.almas_herramientas_fuera) && o.almas_herramientas_fuera.includes(n)),
+    // FEAT-245 — null es prendido. La terminal oculta la casilla si el campo no viene (un daemon anterior).
+    almas_avisos_repetidos: typeof o.almas_avisos_repetidos === 'boolean' ? o.almas_avisos_repetidos : null,
     // El valor ya normalizado por `leerGeneral` (fuera de 0..1 → null), nunca el crudo del archivo.
     frenos: Object.fromEntries(motoresConFreno.map((m) => [m, enRango(frenos[m])]))
   };

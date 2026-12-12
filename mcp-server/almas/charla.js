@@ -805,13 +805,14 @@ async function charlar({
     let uso = null;
     let costoUsd = null;
     let sinVer = null;
-    const ejecutarHerramienta = async (nombre, args, { signal }) => {
+    const ejecutarHerramienta = async (nombre, args, { signal, hilo: hiloDelBucle = null }) => {
       let r;
       const antes = sinImagenPorAfuera(externo, hilo);
       if (nombre === 'buscar_memoria') r = await ejecutarArchivo(clave, { tipo: 'archivo', consulta: args.consulta }, env, buscador, signal);
       else if (nombre === 'pedir_imagen') r = ejecutarImagen(args, hilo);
       // FEAT-244 — Pendientes y avisos: locales, sin red. Lo de afuera del turno decide su nivel.
-      else if (pendientesHerr.NOMBRES.includes(nombre)) r = pendientesHerr.ejecutar(nombre, args, { clave, env, hilo, externo, origen });
+      // FEAT-245 D7 (R2 F8) — El hilo del motor manda: en un hilo nuevo el del cierre sigue en null.
+      else if (pendientesHerr.NOMBRES.includes(nombre)) r = pendientesHerr.ejecutar(nombre, args, { clave, env, hilo: hiloDelBucle || hilo, externo, origen, repetidos: herramientasLib.repetidosDeLaConfig(contextoMotor.config) });
       else if (nombre === 'ver_imagen') {
         r = ejecutarVer(args.numero, sinImagenes ? null : ojos, { yaVan, lugares: ojosLib.MAX_POR_TURNO - yaVan.size - miradas });
         if (r.url) miradas += 1;
@@ -1138,7 +1139,7 @@ async function charlar({
     const pedido = {
       perfil: conNativas ? motor.PERFIL_CHARLA : 'sin-tools',
       prompt: turno ? turno.prompt : promptCon(await mensajeCon(miradas)),
-      ...(conNativas ? { tools: herramientasLib.definicionesDe(nativas) } : {}),
+      ...(conNativas ? { tools: herramientasLib.definicionesDe(nativas, { repetidos: herramientasLib.repetidosDeLaConfig(contextoMotor.config) }) } : {}),
       // FEAT-244 D3 — Con `programar_aviso` ofrecida, la línea de fecha suma la hora.
       ...(conNativas && nativas.includes('aviso') ? { conHora: true } : {}),
       hilo,

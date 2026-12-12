@@ -17,6 +17,7 @@ const MAX_EN_PIE = 60;
 const DESDE_UN_AVISO = 'no se agenda un aviso desde un aviso';
 const ESPERA_OK = '[Quedó esperando el OK del usuario: este hilo trajo contenido de afuera. Decíselo.]';
 const DE_AFUERA = '[Algunos tienen contenido de afuera.]';
+const REPETIDOS_APAGADOS = 'los avisos que se repiten están apagados';
 
 const corto = (t) => (t.length > MAX_EN_PIE ? `${t.slice(0, MAX_EN_PIE - 1).trimEnd()}…` : t);
 const no = (tipo, motivo, consulta = null) => ({
@@ -64,7 +65,9 @@ function lista(clave, env, ahora) {
   const sumar = (l, x) => { lineas.push(l); usado += l.length + 1; mostrados += 1; if (x.nivel !== 'interna') externos += 1; };
   if (avisos.length) lineas.push('Avisos que agendaste:');
   for (const a of avisos) {
-    const l = `${a.id} · ${cuandoLib.corto(new Date(a.cuando))} · ${sanearParaInyeccion(a.texto)}${a.estado === 'espera-ok' ? ' (espera el OK del usuario)' : ''}${a.nivel !== 'interna' ? ' (contenido de afuera)' : ''}`;
+    const regla = a.repite ? ` · 🔁 ${cuandoLib.describir(a.repite, { conHora: false })}` : '';
+    const delUsuario = a.por === 'usuario' ? ' (lo pidió el usuario)' : '';
+    const l = `${a.id} · ${cuandoLib.corto(new Date(a.cuando))}${regla} · ${sanearParaInyeccion(a.texto)}${delUsuario}${a.estado === 'espera-ok' ? ' (espera el OK del usuario)' : ''}${a.nivel !== 'interna' ? ' (contenido de afuera)' : ''}`;
     if (!entra(l)) break;
     sumar(l, a);
   }
@@ -80,10 +83,10 @@ function lista(clave, env, ahora) {
 }
 
 /**
- * Corre una. `ctx`: `{ clave, env, hilo, externo, origen, ahora }` (`externo`, lo que el turno trajo de afuera hasta ahora).
- * `null` si el nombre no es de las cinco.
+ * Corre una. `ctx`: `{ clave, env, hilo, externo, origen, ahora, repetidos }` (`externo`, lo que el turno trajo de afuera hasta
+ * ahora; `repetidos`, si los avisos que se repiten están prendidos). `null` si el nombre no es de las cinco.
  */
-function ejecutar(nombre, args, { clave, env = process.env, hilo = null, externo = null, origen = 'usuario', ahora = Date.now() } = {}) {
+function ejecutar(nombre, args, { clave, env = process.env, hilo = null, externo = null, origen = 'usuario', ahora = Date.now(), repetidos = true } = {}) {
   try {
     if (nombre === 'ver_pendientes') return lista(clave, env, ahora);
     if (nombre === 'anotar_pendiente') {
@@ -104,15 +107,26 @@ function ejecutar(nombre, args, { clave, env = process.env, hilo = null, externo
     if (nombre === 'programar_aviso') {
       // D6 — Un aviso no se encadena solo: la herramienta sigue en la lista (la caché), y acá se rechaza.
       if (origen === 'aviso') return no('aviso', DESDE_UN_AVISO);
+      // FEAT-245 D3 — Con los que se repiten apagados, un `repite` que llegue igual se rechaza: no se agenda de una vez.
+      if (args.repite && !repetidos) return no('aviso', REPETIDOS_APAGADOS);
       const c = cuandoLib.interpretar(args.cuando, new Date(ahora));
       if (!c.ok) return no('aviso', c.motivo);
+      let repite = null;
+      if (args.repite) {
+        const rr = cuandoLib.repeticion(args.repite, c.fecha);
+        if (!rr.ok) return no('aviso', rr.motivo);
+        repite = rr.repite;
+      }
       const p = procedencia(clave, { hilo, externo }, env);
-      const r = pendientes.agendar(clave, { cuando: c.fecha, texto: args.texto, hilo, ...p }, env, ahora);
+      const r = pendientes.agendar(clave, { cuando: c.fecha, texto: args.texto, hilo, repite, ...p }, env, ahora);
       if (!r.ok) return no('aviso', r.motivo);
       const espera = r.item.estado === 'espera-ok';
+      const primera = new Date(r.item.cuando);
+      const despues = repite ? `, y después ${cuandoLib.describir(repite, { conHora: false })} a las ${repite.hora}` : '';
+      const enPie = repite ? ` · 🔁 ${cuandoLib.describir(repite, { conHora: false })}` : '';
       return {
-        herramienta: { tipo: 'aviso', consulta: `${r.item.id} para ${cuandoLib.corto(c.fecha)}${espera ? ' (espera tu OK: /pendientes)' : ''}`, n: 1 },
-        texto: `[Agendado ${r.item.id}: ${cuandoLib.enPalabras(c.fecha, new Date(ahora))}. Confirmáselo al usuario.]${espera ? `\n${ESPERA_OK}` : ''}`
+        herramienta: { tipo: 'aviso', consulta: `${r.item.id} para ${cuandoLib.corto(primera)}${enPie}${espera ? ' (espera tu OK: /pendientes)' : ''}`, n: 1 },
+        texto: `[Agendado ${r.item.id}: ${cuandoLib.enPalabras(primera, new Date(ahora))}${despues}. Confirmáselo al usuario.]${espera ? `\n${ESPERA_OK}` : ''}`
       };
     }
     if (nombre === 'cancelar_aviso') {
@@ -135,4 +149,4 @@ function textos(clave, env = process.env) {
 
 const NOMBRES = Object.freeze(['anotar_pendiente', 'ver_pendientes', 'cerrar_pendiente', 'programar_aviso', 'cancelar_aviso']);
 
-module.exports = { ejecutar, textos, procedencia, NOMBRES, PRESUPUESTO, DESDE_UN_AVISO, ESPERA_OK };
+module.exports = { ejecutar, textos, procedencia, NOMBRES, PRESUPUESTO, DESDE_UN_AVISO, ESPERA_OK, REPETIDOS_APAGADOS };
