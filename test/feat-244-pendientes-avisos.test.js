@@ -117,6 +117,18 @@ async function main() {
     fs.rmSync(`${ruta}.lock`);
     check('… y suelto, pasa a disparando', P.marcarDisparando('vera', 'a1', env, AHORA + 30 * 60000).item.estado === 'disparando');
     check('cerrarAviso hecho, una sola vez', P.cerrarAviso('vera', 'a1', { estado: 'hecho' }, env, AHORA).ok && P.cerrarAviso('vera', 'a1', { estado: 'fallido' }, env, AHORA).codigo === 409);
+    // R1 impl F6: un archivo sin `proximo` (editado a mano) no hace reusar ids.
+    const rutaP = path.join(env.LAGRANGE_ALMAS_DIR, 'otra', 'pendientes.json');
+    fs.writeFileSync(rutaP, J({ lista: [{ id: 'p7', texto: 'viejo', creado: new Date(AHORA).toISOString(), por: 'usuario', nivel: 'interna', fuente: [] }] }));
+    check('impl F6: sin proximo, el id sigue después del mayor', P.anotar('otra', { texto: 'nuevo' }, env, AHORA).item.id === 'p8');
+    fs.writeFileSync(rutaP, J({ proximo: 2, lista: [{ id: 'p9', texto: 'viejo', creado: new Date(AHORA).toISOString(), por: 'usuario', nivel: 'interna', fuente: [] }] }));
+    check('… y con proximo atrasado, también', P.anotar('otra', { texto: 'nuevo' }, env, AHORA).item.id === 'p10');
+    // R1 impl F2: una nota que no pasa el escaneo no se tira en silencio.
+    const conNota = P.cerrar('otra', 'p10', { nota: 'listo, la clave es ghp_' + 'a'.repeat(36) }, env, AHORA);
+    check('impl F2: nota con un secreto → 400 y el pendiente sigue abierto', !conNota.ok && conNota.codigo === 400 && /nota/.test(conNota.motivo) && !P.listar('otra', env).pendientes.find((x) => x.id === 'p10').cerrado, J(conNota));
+    const tool = PH.ejecutar('cerrar_pendiente', { numero: 10, nota: 'token ghp_' + 'b'.repeat(36) }, { clave: 'otra', env, ahora: AHORA, hilo: null, externo: null });
+    check('… y el alma se entera de que no cerró', /nota/.test(tool.texto) && !P.listar('otra', env).pendientes.find((x) => x.id === 'p10').cerrado, tool.texto);
+    fs.rmSync(rutaP);
     for (let i = 0; i < 25; i++) P.agendar('otra', { cuando: f(100 + i), texto: `aviso ${i}` }, env, AHORA);
     check('tope de 20 vivos', P.listar('otra', env).avisos.length === 20);
   });
@@ -130,7 +142,8 @@ async function main() {
       const tipo = H.HERRAMIENTAS[n].tipo;
       check(`apagar ${n} la saca`, !H.tiposDeLaConfig({ almasHerramientasFuera: [n] }).includes(tipo) && H.tiposDeLaConfig({}).includes(tipo));
     }
-    check('la lista sale solo de la config (D5)', J(H.tiposDeLaConfig({})) === J(H.tiposDeLaConfig({})));
+    check('la lista sale solo de la config (D5), en este orden', J(H.tiposDeLaConfig({})) === '["archivo","web","link","pendiente","ver-pendientes","cerrar-pendiente","aviso","cancelar-aviso"]', J(H.tiposDeLaConfig({})));
+    check('… y no cambia con lo que no es de herramientas', J(H.tiposDeLaConfig({ almasWeb: null, motores: {} })) === J(H.tiposDeLaConfig({})));
   });
 
   await group('lo que hacen dentro del turno', () => {
@@ -239,6 +252,14 @@ async function main() {
     fs.rmSync(`${ruta}.lock`);
     await reloj.pasada();
     check('… y en la pasada siguiente sí', despachados.length === n2 + 1);
+    // R1 impl F5: el cierre con el archivo tomado no se pierde: se reintenta en la pasada siguiente.
+    const vivo = P.listar(clave, env).avisos.at(-1);
+    fs.writeFileSync(`${ruta}.lock`, String(process.pid));
+    await despachados.at(-1).o.alCerrar({ estado: 'hecho' });
+    check('impl F5: con el lock tomado, el cierre queda esperando', P.listar(clave, env).avisos.at(-1).estado === 'disparando' && reloj.cierresPendientes() === 1);
+    fs.rmSync(`${ruta}.lock`);
+    await reloj.pasada();
+    check('… y la pasada siguiente lo cierra', P.listar(clave, env).avisos.find((x) => x.id === vivo.id).estado === 'hecho' && reloj.cierresPendientes() === 0);
     check('consigna exportada', typeof consigna === 'function');
   });
 
@@ -260,6 +281,59 @@ async function main() {
     check('el turno con aviso y los tipos nuevos valida contra el contrato', !errores || (Array.isArray(errores) && !errores.length) || errores.ok === true, J(errores));
     const tareas = await import(pathToFileURL(path.join(TB, 'tareas.js')).href);
     check('avisoDe recorta y descarta lo inválido', tareas.avisoDe({ id: 'a1', texto: 'x'.repeat(500), cuando: '2026-12-12T12:00:00Z' }).texto.length === 300 && tareas.avisoDe({ id: 'p1' }) === null);
+  });
+
+  await group('R1 impl F3: la v2 de pendientes, contra el contrato', async () => {
+    const { crearNucleoWeb } = await import(pathToFileURL(path.join(TB, 'web', 'nucleo.js')).href);
+    const esquema = await import(pathToFileURL(path.join(TB, 'web', 'v2', 'esquema.js')).href);
+    const lect = await import(pathToFileURL(path.join(TB, 'web', 'v2', 'lecturas.js')).href);
+    const mut = await import(pathToFileURL(path.join(TB, 'web', 'v2', 'mutaciones.js')).href);
+    const contrato = esquema.cargarContrato();
+    const clave = 'api';
+    semilla.sembrar(clave, { name: 'Api', description: 'x', personality: 'y', language: 'es' }, { env });
+    const nucleo = crearNucleoWeb({
+      bot: { almasDisponibles: () => [{ clave, voz: 'Api' }], agentesCasteables: () => [], estadoDeCarriles: () => [] }, almas: { pendientes: P }, tareas: { listar: () => [], claveSujeto: () => null },
+      workspaces: () => [], ultimoWorkspace: () => null, logs: () => ({}), sesiones: () => ({}),
+      estadoDaemon: () => ({}), estadoAgente: () => ({}), nombreAgenteValido: () => true
+    });
+    const valida = (v) => { const e = esquema.validar(contrato, 'pendientes', v); return Array.isArray(e) ? !e.length : !e; };
+    const errs = (v) => J(esquema.validar(contrato, 'pendientes', v));
+    const lecturas = lect.rutasLecturaV2({ nucleo, estadoDeCarriles: () => [], recorte: 100, arranque: 'arr' });
+    const mutaciones = mut.rutasMutacionV2({ nucleo, cola: {}, ctx: {}, registro: {}, idem: {}, recorte: 100 });
+    const pedir = async (metodo, ruta, cuerpo = {}) => {
+      const r = [...lecturas, ...mutaciones].find((x) => x.metodo === metodo && x.patron.test(ruta));
+      if (!r) return { sinRuta: true };
+      return r.fn({ p: r.patron.exec(ruta).slice(1), url: new URL(`http://x${ruta}`), cuerpo });
+    };
+    const vacia = await pedir('GET', `/api/v2/sujetos/${clave}/pendientes`);
+    check('GET vacío valida', vacia.ok && valida(vacia), errs(vacia));
+    const a = await pedir('POST', `/api/v2/sujetos/${clave}/pendientes`, { texto: 'llamar al plomero' });
+    check('POST anota como usuario e interna, y valida', a.ok && a.pendientes[0].por === 'usuario' && a.pendientes[0].nivel === 'interna' && valida(a), errs(a));
+    const e = await pedir('PATCH', `/api/v2/sujetos/${clave}/pendientes/p1`, { texto: 'llamar al plomero el lunes' });
+    check('PATCH edita', e.ok && e.pendientes[0].texto === 'llamar al plomero el lunes');
+    const c = await pedir('POST', `/api/v2/sujetos/${clave}/pendientes/p1:cerrar`);
+    check(':cerrar cierra por el usuario y valida', c.ok && c.pendientes[0].cerrado && c.pendientes[0].cerrado.por === 'usuario' && valida(c), errs(c));
+    check(':cerrar dos veces → 409', (await pedir('POST', `/api/v2/sujetos/${clave}/pendientes/p1:cerrar`)).codigo === 409);
+    check(':reabrir', (await pedir('POST', `/api/v2/sujetos/${clave}/pendientes/p1:reabrir`)).pendientes[0].cerrado === null);
+    check('un pendiente que no existe → 404', (await pedir('POST', `/api/v2/sujetos/${clave}/pendientes/p99:cerrar`)).codigo === 404);
+    check('un alma que no existe → 404', (await pedir('GET', '/api/v2/sujetos/nadie/pendientes')).codigo === 404 && (await pedir('POST', '/api/v2/sujetos/nadie/pendientes', { texto: 'x' })).codigo === 404);
+    check('POST sin texto → 400', (await pedir('POST', `/api/v2/sujetos/${clave}/pendientes`, {})).codigo === 400);
+    const ext = P.anotar(clave, { texto: 'mirar https://ejemplo.com', nivel: 'externa', fuente: ['web'] }, env, AHORA);
+    const r = await pedir('POST', `/api/v2/sujetos/${clave}/pendientes/${ext.item.id}:revisar`);
+    check(':revisar uno externo y valida', r.ok && valida(r), errs(r));
+    const av = P.agendar(clave, { cuando: new Date(Date.now() + 3600000), texto: 'de afuera', nivel: 'externa', fuente: ['web'] }, env);
+    check('aviso en espera-ok valida', valida(await pedir('GET', `/api/v2/sujetos/${clave}/pendientes`)));
+    const ap = await pedir('POST', `/api/v2/sujetos/${clave}/avisos/${av.item.id}:aprobar`);
+    check(':aprobar lo deja activo y valida', ap.ok && ap.avisos[0].estado === 'activo' && valida(ap), errs(ap));
+    check(':aprobar uno activo → 409', (await pedir('POST', `/api/v2/sujetos/${clave}/avisos/${av.item.id}:aprobar`)).codigo === 409);
+    const ca = await pedir('POST', `/api/v2/sujetos/${clave}/avisos/${av.item.id}:cancelar`);
+    check(':cancelar y valida', ca.ok && ca.avisos[0].estado === 'cancelado' && valida(ca), errs(ca));
+    const b = await pedir('DELETE', `/api/v2/sujetos/${clave}/pendientes/p1`);
+    check('DELETE borra', b.ok && !b.pendientes.some((x) => x.id === 'p1'));
+    check('el contrato rechaza un estado fuera del enum', !valida({ ok: true, pendientes: [], avisos: [{ ...ca.avisos[0], estado: 'raro' }] }));
+    check('… y un campo de más', !valida({ ...ca, raro: 1 }));
+    const sinAlmacen = crearNucleoWeb({ bot: { almasDisponibles: () => [{ clave }], agentesCasteables: () => [] }, almas: {}, tareas: {}, workspaces: () => [], ultimoWorkspace: () => null, logs: () => ({}), sesiones: () => ({}), estadoDaemon: () => ({}), estadoAgente: () => ({}), nombreAgenteValido: () => true });
+    check('sin almacén → 503', sinAlmacen.pendientesAlma(clave).codigo === 503);
   });
 
   await group('un turno entero por Go', async () => {

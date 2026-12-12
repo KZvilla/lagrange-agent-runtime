@@ -56,6 +56,9 @@ export function crearReloj({ claves = () => rutasReal().listarClaves(), pendient
   let timer = null;
   let corriendo = false;
   const enVuelo = new Set();
+  // Un cierre que no se pudo escribir (el archivo estaba tomado) se reintenta en cada pasada: si no, el aviso quedaría
+  // `disparando` hasta el próximo reinicio y ahí se mandaría otra vez su texto.
+  const cierresPendientes = new Map();
 
   const avisar = async (clave, texto) => {
     try { await notificar(clave, texto); } catch (err) { log.error?.(`[avisos] No se pudo mandar el aviso de ${clave}: ${err?.message || err}`); }
@@ -76,7 +79,10 @@ export function crearReloj({ claves = () => rutasReal().listarClaves(), pendient
       enVuelo.delete(`${clave}/${aviso.id}`);
       const final = estado === 'hecho' || estado === 'cancelado' ? estado : 'fallido';
       const r = pendientes.cerrarAviso(clave, aviso.id, { estado: final, detalle: motivo }, undefined, ahora());
-      if (!r.ok) log.error?.(`[avisos] No se pudo cerrar ${clave}/${aviso.id}: ${r.motivo}`);
+      if (!r.ok) {
+        log.error?.(`[avisos] No se pudo cerrar ${clave}/${aviso.id}: ${r.motivo}`);
+        if (r.codigo === 503) cierresPendientes.set(`${clave}/${aviso.id}`, { clave, id: aviso.id, estado: final, detalle: motivo });
+      }
       // Un cancelado no se manda: el usuario pidió cortar.
       if (final === 'fallido') await avisar(clave, textoSinModelo(vozDe(clave), aviso, motivo ? `no pudo escribirte: ${motivo}` : 'no pudo escribirte'));
     };
@@ -98,12 +104,20 @@ export function crearReloj({ claves = () => rutasReal().listarClaves(), pendient
     }
   };
 
+  const reintentarCierres = () => {
+    for (const [k, c] of cierresPendientes) {
+      const r = pendientes.cerrarAviso(c.clave, c.id, { estado: c.estado, detalle: c.detalle }, undefined, ahora());
+      if (r.ok || r.codigo !== 503) cierresPendientes.delete(k);
+    }
+  };
+
   /** Una pasada. Devuelve cuántos despachó. */
   const pasada = async () => {
     if (corriendo) return 0;
     corriendo = true;
     let n = 0;
     try {
+      reintentarCierres();
       const t = ahora();
       for (const clave of claves()) {
         for (const a of leerAvisos(clave)) {
@@ -140,6 +154,8 @@ export function crearReloj({ claves = () => rutasReal().listarClaves(), pendient
     pasada,
     recuperar,
     alCerrarDe,
+    /** Para las pruebas: los cierres que esperan el lock. */
+    cierresPendientes: () => cierresPendientes.size,
     arrancar() {
       if (timer) return;
       recuperar().catch((err) => log.error?.(`[avisos] Al recuperar: ${err?.message || err}`)).finally(() => {

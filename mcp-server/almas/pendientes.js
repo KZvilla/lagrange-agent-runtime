@@ -47,8 +47,11 @@ function leerArchivo(destino) {
   if (!crudo) return { version: 1, proximo: 1, lista: [] };
   const datos = JSON.parse(crudo);
   if (!datos || typeof datos !== 'object' || !Array.isArray(datos.lista)) throw new Error('el archivo no tiene la forma esperada');
-  const proximo = Number.isInteger(datos.proximo) && datos.proximo > 0 ? datos.proximo : 1;
-  return { version: 1, proximo, lista: datos.lista.filter((x) => x && typeof x === 'object' && typeof x.id === 'string') };
+  const lista = datos.lista.filter((x) => x && typeof x === 'object' && typeof x.id === 'string');
+  // Los ids no se reusan aunque `proximo` falte o venga atrasado (un archivo editado a mano): manda el mayor id visto.
+  const mayor = lista.reduce((m, x) => { const k = /^[pa](\d{1,6})$/.exec(x.id); return k ? Math.max(m, Number(k[1])) : m; }, 0);
+  const guardado = Number.isInteger(datos.proximo) && datos.proximo > 0 ? datos.proximo : 1;
+  return { version: 1, proximo: Math.max(guardado, mayor + 1), lista };
 }
 
 /** Lee sin lock: la escritura es atómica. Lanza si no se puede leer. */
@@ -134,6 +137,8 @@ function editar(clave, id, texto, env = process.env, ahora = Date.now()) {
 
 function cerrar(clave, id, { por = 'alma', nota = null } = {}, env = process.env, ahora = Date.now()) {
   const n = nota ? textoValido(nota, MAX_NOTA) : null;
+  // Una nota que no pasa el escaneo no se descarta en silencio: el cierre no se hace y se dice por qué.
+  if (n && !n.ok) return error(400, `la nota ${n.motivo}`);
   return conPendiente(clave, id, (item) => {
     if (item.cerrado) return error(409, `${item.id} ya estaba cerrado`);
     item.cerrado = { en: ISO(ahora), por: por === 'usuario' ? 'usuario' : 'alma', ...(n && n.ok ? { nota: n.texto } : {}) };

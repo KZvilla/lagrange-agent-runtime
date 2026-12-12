@@ -255,10 +255,14 @@ async function main() {
       return null;
     };
     const props = buscar(contrato);
-    // S2 — La lista suma los tipos de imágenes; lo demás es igual.
+    // S2 y FEAT-244 — La lista suma, en este orden, los tipos de imágenes y los de pendientes; `herramienta` (la de
+    // FEAT-172) se queda con los tres de siempre. La diferencia se afirma entera; lo demás tiene que ser igual.
     const items = structuredClone(props && props.herramientas.items);
-    if (items) items.properties.tipo.enum = sinP(items.properties.tipo.enum.filter((t) => !['imagen', 'ver-imagen'].includes(t)));
-    check('el contrato: la lista, con el mismo esquema que una', items && props.herramientas.type === 'array' && J(items) === J(props.herramienta));
+    const enumUna = props && props.herramienta.properties.tipo.enum;
+    check('el contrato: una sola, los tres de FEAT-172', J(enumUna) === '["archivo","web","link"]', J(enumUna));
+    check('el contrato: la lista, esos tres + imágenes + pendientes', items && J(items.properties.tipo.enum) === J([...enumUna, 'imagen', 'ver-imagen', 'pendiente', 'ver-pendientes', 'cerrar-pendiente', 'aviso', 'cancelar-aviso']), J(items && items.properties.tipo.enum));
+    if (items) items.properties.tipo.enum = enumUna;
+    check('el contrato: fuera del enum, la lista tiene el mismo esquema que una', items && props.herramientas.type === 'array' && J(items) === J(props.herramienta));
   });
 
   fs.rmSync(raiz, { recursive: true, force: true });
