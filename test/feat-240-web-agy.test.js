@@ -13,6 +13,10 @@ const zlib = require('node:zlib');
 const { EventEmitter } = require('node:events');
 const { pathToFileURL } = require('node:url');
 const { check, group, report } = require('./lib/assert');
+// FEAT-244 — Las de pendientes y avisos van al final de la lista y tienen su suite: acá se miran las de antes.
+const DE_PENDIENTES = ['pendiente', 'ver-pendientes', 'cerrar-pendiente', 'aviso', 'cancelar-aviso'];
+const NOMBRES_PENDIENTES = ['anotar_pendiente', 'ver_pendientes', 'cerrar_pendiente', 'programar_aviso', 'cancelar_aviso'];
+const sinP = (lista) => lista.filter((t) => !DE_PENDIENTES.includes(t) && !NOMBRES_PENDIENTES.includes(t));
 
 const RAIZ = path.join(__dirname, '..');
 const MCP = path.join(RAIZ, 'mcp-server');
@@ -479,8 +483,8 @@ async function main() {
     check('la llamada en charlar pasa signal y avisarWeb', /pedidoDeAfuera\(clave, \w+, \{[^}]*signal: opciones\.signal \|\| null, avisarWeb: opciones\.avisarWeb \|\| null[, ]/.test(fuente('mcp-server/almas/charla.js')));
 
     const bot = await import(pathToFileURL(path.join(RAIZ, 'telegram-bridge', 'bot.js')).href);
-    check('herramientasDeCharla: con apagada, solo el archivo', JSON.stringify(bot.herramientasDeCharla({}, { almasWeb: 'apagada' })) === '["archivo"]');
-    check('herramientasDeCharla: con agy o sin config, las tres', bot.herramientasDeCharla({}, { almasWeb: 'agy' }).length === 3 && bot.herramientasDeCharla({}).length === 3);
+    check('herramientasDeCharla: con apagada, solo el archivo', JSON.stringify(sinP(bot.herramientasDeCharla({}, { almasWeb: 'apagada' }))) === '["archivo"]');
+    check('herramientasDeCharla: con agy o sin config, las tres', sinP(bot.herramientasDeCharla({}, { almasWeb: 'agy' })).length === 3 && sinP(bot.herramientasDeCharla({})).length === 3);
     check('herramientasDeCharla: una reacción no pide nada', bot.herramientasDeCharla({ diario: { tipo: 'reaccion' } }, { almasWeb: 'agy' }).length === 0);
     const enviados = [];
     const notificar = (destino, texto) => { enviados.push([destino, texto]); return Promise.resolve(); };

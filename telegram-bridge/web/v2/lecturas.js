@@ -14,7 +14,8 @@ import { motoresV2, cupoV2 } from './motores.js';
 import { leerAjustesV2, perfilesVozV2 } from './ajustes.js';
 
 const RE_ID = /^[a-z0-9][a-z0-9._-]{0,63}$/;
-const SECCIONES = Object.freeze(['memoria', 'hilo', 'diario', 'cuarentena']);
+// FEAT-244 — `pendientes`: los pendientes y los avisos del alma.
+const SECCIONES = Object.freeze(['memoria', 'hilo', 'diario', 'cuarentena', 'pendientes']);
 const TOPE_TURNOS = 50;
 const INTERVALO_CLAUDE_MS = 5000;
 const PAUSA_SALUD_MS = 5 * 60 * 1000;
@@ -151,10 +152,18 @@ export function rutasLecturaV2({ nucleo, estadoDeCarriles, recorte, extras = nul
     hilo: (id) => nucleo.hiloAlma(id),
     diario: (id) => nucleo.diarioAlma(id),
     // FEAT-237 D7
-    cuarentena: (id) => nucleo.cuarentenaAlma(id)
+    cuarentena: (id) => nucleo.cuarentenaAlma(id),
+    // FEAT-244
+    pendientes: (id) => nucleo.pendientesAlma(id)
   };
 
   return [
+    // FEAT-244 — Los pendientes y los avisos de un alma (lo mismo que la sección `pendientes` del panel).
+    { metodo: 'GET', patron: /^\/api\/v2\/sujetos\/([^/]+)\/pendientes\/?$/, fn: async ({ p }) => {
+      const s = await resolverSujeto(p[0]);
+      if (!s) return error(404, 'No existe ese sujeto.');
+      return nucleo.pendientesAlma(s.id);
+    } },
     // FEAT-211 — Los fragmentos de la voz de un turno (`tid` o `tareaId`, como `:escuchar`).
     { metodo: 'GET', patron: /^\/api\/v2\/turnos\/([^/:]+)\/voz\/?$/, fn: ({ p }) => {
       const e = idem ? idem.porId(p[0]) : null;

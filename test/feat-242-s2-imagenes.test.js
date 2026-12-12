@@ -16,6 +16,10 @@ process.env.TELEGRAM_BOT_TOKEN = process.env.TELEGRAM_BOT_TOKEN || '1234567890:A
 for (const d of ['datos', 'almas']) fs.mkdirSync(path.join(raiz, d), { recursive: true });
 
 const { check, group, report } = require('./lib/assert');
+// FEAT-244 — Las de pendientes y avisos van al final de la lista y tienen su suite: acá se miran las de antes.
+const DE_PENDIENTES = ['pendiente', 'ver-pendientes', 'cerrar-pendiente', 'aviso', 'cancelar-aviso'];
+const NOMBRES_PENDIENTES = ['anotar_pendiente', 'ver_pendientes', 'cerrar_pendiente', 'programar_aviso', 'cancelar_aviso'];
+const sinP = (lista) => lista.filter((t) => !DE_PENDIENTES.includes(t) && !NOMBRES_PENDIENTES.includes(t));
 const RAIZ = path.join(__dirname, '..');
 const H = require('../mcp-server/almas/herramientas.js');
 const bloque = require('../mcp-server/almas/bloque.js');
@@ -114,10 +118,10 @@ async function main() {
       check(`ida y vuelta con la línea: ${J(a)}`, J(H.imagenDeArgs(a)) === J(l) && J(H.argsDeImagen(l)) === J(a), J(l));
     }
     check('ver_imagen: el número, con o sin #', H.limpiarArgs('ver_imagen', { numero: '#7' }).numero === 7 && H.limpiarArgs('ver_imagen', { numero: 0 }) === null);
-    check('la lista: las de imágenes, solo si están prendidas', J(H.tiposDeLaConfig(null)) === '["archivo","web","link"]' && J(H.tiposDeLaConfig(null, { imagenes: true }).slice(3)) === J(IMAGENES));
-    check('se apagan por separado', J(H.tiposDeLaConfig({ almasHerramientasFuera: ['pedir_imagen'] }, { imagenes: true })) === '["archivo","web","link","ver-imagen"]');
+    check('la lista: las de imágenes, solo si están prendidas', J(sinP(H.tiposDeLaConfig(null))) === '["archivo","web","link"]' && J(sinP(H.tiposDeLaConfig(null, { imagenes: true })).slice(3)) === J(IMAGENES));
+    check('se apagan por separado', J(sinP(H.tiposDeLaConfig({ almasHerramientasFuera: ['pedir_imagen'] }, { imagenes: true }))) === '["archivo","web","link","ver-imagen"]');
     const t = { clave: 'alya' };
-    const cuantas = (task, img) => bot.herramientasDeCharla(task, null, img).length;
+    const cuantas = (task, img) => sinP(bot.herramientasDeCharla(task, null, img)).length;
     check('el bot las ofrece según la config de imágenes, no según el chat (D5)', cuantas(t, CFG_IMG) === 5 && cuantas({ ...t, chatId: 'web' }, CFG_IMG) === 5
       && cuantas(t, { ...CFG_IMG, activas: false }) === 3 && cuantas(t, { ...CFG_IMG, por_alma: { alya: false } }) === 3 && cuantas(t, null) === 3);
   });

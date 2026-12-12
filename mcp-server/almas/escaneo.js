@@ -109,18 +109,24 @@ function normalizar(texto) {
  * naturaleza. El freno ahí es que lanzarla es un clic del usuario y que los
  * agentes lanzables son de solo lectura; el resto del escaneo sí aplica.
  */
-function escanear(texto, { sinOrden = false } = {}) {
+function escanear(texto, { sinOrden = false, conUrl = false } = {}) {
   const limpio = normalizar(texto);
   if (!limpio) return { ok: false, motivo: 'vacío' };
   if (tieneInvisibles(limpio)) return { ok: false, motivo: 'caracteres invisibles o de control' };
   if (ETIQUETA_BLOQUE.test(limpio)) return { ok: false, motivo: 'parece un bloque de memoria' };
-  if (PATRONES_URL.some(p => p.test(limpio))) return { ok: false, motivo: 'contiene una URL' };
+  if (!conUrl && PATRONES_URL.some(p => p.test(limpio))) return { ok: false, motivo: 'contiene una URL' };
   if (!sinOrden && PATRONES_ORDEN.some(p => p.test(limpio))) return { ok: false, motivo: 'parece una orden' };
   if (PATRONES_SECRETO.some(p => p.test(limpio)) || pareceClaveSuelta(limpio)) {
     return { ok: false, motivo: 'parece un secreto' };
   }
   return { ok: true, texto: limpio };
 }
+
+/**
+ * FEAT-244 D2 (R2 F6) — Un pendiente o un aviso: los mismos secretos, etiquetas e invisibles que un recuerdo, pero con
+ * URLs y frases con forma de orden, que son texto normal de una lista de cosas por hacer («corré el respaldo»).
+ */
+const escanearPendiente = (texto) => escanear(texto, { sinOrden: true, conUrl: true });
 
 /** El mismo patrón, recompilado con `g` (sin duplicarla si ya la tuviera). */
 function conFlagGlobal(patron) {
@@ -235,6 +241,7 @@ function hallazgosDeDocumento(texto) {
 
 module.exports = {
   escanear,
+  escanearPendiente,
   normalizar,
   redactarSecretos,
   hallazgosDeOrden,

@@ -16,6 +16,10 @@ process.env.TELEGRAM_BOT_TOKEN = process.env.TELEGRAM_BOT_TOKEN || '1234567890:A
 for (const d of ['datos', 'almas']) fs.mkdirSync(path.join(raiz, d), { recursive: true });
 
 const { check, group, report } = require('./lib/assert');
+// FEAT-244 — Las de pendientes y avisos van al final de la lista y tienen su suite: acá se miran las de antes.
+const DE_PENDIENTES = ['pendiente', 'ver-pendientes', 'cerrar-pendiente', 'aviso', 'cancelar-aviso'];
+const NOMBRES_PENDIENTES = ['anotar_pendiente', 'ver_pendientes', 'cerrar_pendiente', 'programar_aviso', 'cancelar_aviso'];
+const sinP = (lista) => lista.filter((t) => !DE_PENDIENTES.includes(t) && !NOMBRES_PENDIENTES.includes(t));
 const RAIZ = path.join(__dirname, '..');
 const MCP = path.join(RAIZ, 'mcp-server');
 const H = require(path.join(MCP, 'almas', 'herramientas.js'));
@@ -78,7 +82,7 @@ async function main() {
     const g = goCon([[ll('buscar_web', { consulta: 'feria del libro' })], [ll('leer_link', { resultado: 2 })], 'Abre el sábado.\n<alma>\nrecordar: le interesa la feria\n</alma>']);
     const t = await turno(g, 'buscá la feria del libro y leé la nota', { opciones: { fresco: true } });
     check('contesta', t.ok && t.respuesta === 'Abre el sábado.', J({ ok: t.ok, motivo: t.motivo, r: t.respuesta }));
-    check('el prompt no ofrece los pedidos en texto', !/buscar-web:/.test(J(g.reg[0].cuerpo.messages)) && g.reg[0].cuerpo.tools.length === 3);
+    check('el prompt no ofrece los pedidos en texto', !/buscar-web:/.test(J(g.reg[0].cuerpo.messages)) && sinP(g.reg[0].cuerpo.tools.map((x) => x.function.name)).length === 3);
     check('el alma ve números, no URL', /r2\. La nota \(diario\.com\)/.test(J(g.reg[1].cuerpo.messages)) && !/grounding-api-redirect/.test(J(g.reg[1].cuerpo.messages)));
     check('leyó la URL de ese número', leidos.length === 1 && leidos[0] === RESULTADOS[1].url);
     check('la misma sesión y la misma lista en todo el turno', new Set(g.reg.map((x) => x.sesion)).size === 1 && new Set(g.reg.map((x) => J(x.cuerpo.tools))).size === 1);
@@ -124,7 +128,7 @@ async function main() {
     check('con un modelo sin el perfil, en texto', !(await uno({ opciones: { fresco: true }, cfg: config({ motores: { roles: { alma: { motor: 'opencode-go', modelo: 'glm-5.3' } } } }) })));
     const g = goCon(['Hola.']);
     await turno(g, 'hola', { opciones: { fresco: true }, cfg: config({ almasHerramientasFuera: ['leer_link'] }) });
-    check('una apagada no está en la lista', J(g.reg[0].cuerpo.tools.map((x) => x.function.name)) === '["buscar_memoria","buscar_web"]');
+    check('una apagada no está en la lista', J(sinP(g.reg[0].cuerpo.tools.map((x) => x.function.name))) === '["buscar_memoria","buscar_web"]');
   });
 
   await group('apagada en el modo texto', async () => {
@@ -228,9 +232,9 @@ async function main() {
 
   await group('D10: el bot, el pie y la v2', async () => {
     const bot = await import(pathToFileURL(path.join(RAIZ, 'telegram-bridge', 'bot.js')).href);
-    check('herramientasDeCharla respeta las apagadas', J(bot.herramientasDeCharla({}, { almasHerramientasFuera: ['buscar_memoria'] })) === '["web","link"]');
+    check('herramientasDeCharla respeta las apagadas', J(sinP(bot.herramientasDeCharla({}, { almasHerramientasFuera: ['buscar_memoria'] }))) === '["web","link"]');
     const todas = { almasHerramientasFuera: ['buscar_memoria', 'buscar_web', 'leer_link'] };
-    check('apagar las tres no apaga la visión', bot.visionDelTurno({}, { vision_propia: true }) !== null && !bot.herramientasDeCharla({}, todas).length);
+    check('apagar las tres no apaga la visión', bot.visionDelTurno({}, { vision_propia: true }) !== null && !sinP(bot.herramientasDeCharla({}, todas)).length);
     check('pedir_imagen apagada: ni la línea', bot.puedePedirImagen({ clave: 'alya' }, {}, { almasHerramientasFuera: ['pedir_imagen'] }) === false);
     const base = { ok: true, aplicadas: [], rechazadas: [] };
     const pie = String(bot.pieDeMemoria({ ...base, herramienta: { tipo: 'link', dominio: 'diario.com', n: 1 }, herramientas: [{ tipo: 'web', consulta: 'feria', n: 2, fuentes: ['a.com'] }, { tipo: 'archivo', consulta: 'bar', n: 0, rechazo: 'ya la usaste 3 veces en este turno' }, { tipo: 'web', n: 0, rechazo: 'falta la consulta' }, { tipo: 'link', dominio: 'diario.com', n: 1 }] }));
@@ -251,10 +255,14 @@ async function main() {
       return null;
     };
     const props = buscar(contrato);
-    // S2 — La lista suma los tipos de imágenes; lo demás es igual.
+    // S2 y FEAT-244 — La lista suma, en este orden, los tipos de imágenes y los de pendientes; `herramienta` (la de
+    // FEAT-172) se queda con los tres de siempre. La diferencia se afirma entera; lo demás tiene que ser igual.
     const items = structuredClone(props && props.herramientas.items);
-    if (items) items.properties.tipo.enum = items.properties.tipo.enum.filter((t) => !['imagen', 'ver-imagen'].includes(t));
-    check('el contrato: la lista, con el mismo esquema que una', items && props.herramientas.type === 'array' && J(items) === J(props.herramienta));
+    const enumUna = props && props.herramienta.properties.tipo.enum;
+    check('el contrato: una sola, los tres de FEAT-172', J(enumUna) === '["archivo","web","link"]', J(enumUna));
+    check('el contrato: la lista, esos tres + imágenes + pendientes', items && J(items.properties.tipo.enum) === J([...enumUna, 'imagen', 'ver-imagen', 'pendiente', 'ver-pendientes', 'cerrar-pendiente', 'aviso', 'cancelar-aviso']), J(items && items.properties.tipo.enum));
+    if (items) items.properties.tipo.enum = enumUna;
+    check('el contrato: fuera del enum, la lista tiene el mismo esquema que una', items && props.herramientas.type === 'array' && J(items) === J(props.herramienta));
   });
 
   fs.rmSync(raiz, { recursive: true, force: true });

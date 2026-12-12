@@ -305,6 +305,39 @@ export function crearNucleoWeb({
   // contenido de afuera: pasa por el redactor y el cliente lo pinta como texto. `antes`/`ahora` son el texto del id al
   // retenerse y el de hoy; `cambio`, si ya no coinciden (al aprobar, esa operación se rechaza).
   const ID_CUARENTENA_ALMA = /^qa_[a-z0-9]{6,40}$/;
+  // FEAT-244 — La vista de pendientes y avisos, con los campos de siempre y el texto redactado.
+  const textoPendiente = (t) => (typeof t === 'string' ? redactarTexto(t).slice(0, 400) : null);
+  const vistaPendientes = (clave) => {
+    const a = alma(clave);
+    if (!a) return error(404, 'No existe esa alma.');
+    if (!almas || !almas.pendientes) return error(503, 'Sin pendientes.');
+    let d;
+    try { d = almas.pendientes.listar(a.clave); } catch (err) { return error(503, `No se pudieron leer los pendientes: ${String(err?.message || err).slice(0, 160)}`); }
+    return {
+      ok: true,
+      // R2 impl F4 — Un ítem editado a mano sin id canónico o sin texto no viaja: rompería el esquema del agregado.
+      pendientes: d.pendientes.filter((p) => /^p\d{1,6}$/.test(p.id) && typeof p.texto === 'string').slice(-200).map((p) => ({
+        id: p.id, texto: textoPendiente(p.texto), creado: typeof p.creado === 'string' ? p.creado : null, por: p.por === 'usuario' ? 'usuario' : 'alma',
+        nivel: p.nivel === 'interna' ? 'interna' : 'externa', fuente: Array.isArray(p.fuente) ? p.fuente.slice(0, 8).map(String) : [],
+        cerrado: p.cerrado ? { en: String(p.cerrado.en || ''), por: p.cerrado.por === 'usuario' ? 'usuario' : 'alma', nota: textoPendiente(p.cerrado.nota) } : null
+      })),
+      avisos: d.avisos.filter((x) => /^a\d{1,6}$/.test(x.id) && typeof x.texto === 'string').slice(-200).map((x) => ({
+        id: x.id, texto: textoPendiente(x.texto), cuando: String(x.cuando || ''), creado: typeof x.creado === 'string' ? x.creado : null,
+        nivel: x.nivel === 'interna' ? 'interna' : 'externa', fuente: Array.isArray(x.fuente) ? x.fuente.slice(0, 8).map(String) : [],
+        estado: almas.pendientes.ESTADOS.includes(x.estado) ? x.estado : 'fallido', detalle: textoPendiente(x.detalle), terminado: typeof x.terminado === 'string' ? x.terminado : null
+      }))
+    };
+  };
+  /** Corre un cambio del almacén y devuelve la vista; el `codigo` del almacén pasa tal cual (404, 409, 400, 503). */
+  const conPendientes = (clave, fn) => {
+    const a = alma(clave);
+    if (!a) return error(404, 'No existe esa alma.');
+    if (!almas || !almas.pendientes) return error(503, 'Sin pendientes.');
+    let r;
+    try { r = fn(almas.pendientes, a.clave); } catch (err) { r = { ok: false, codigo: 500, motivo: err.message }; }
+    if (!r || !r.ok) return error([400, 404, 409, 503].includes(r?.codigo) ? r.codigo : 500, String(r?.motivo || 'sin detalle').slice(0, 200));
+    return vistaPendientes(a.clave);
+  };
   const textoCuarentena = (t) => {
     if (typeof t !== 'string') return null;
     const r = redactarTexto(t);
@@ -803,6 +836,39 @@ export function crearNucleoWeb({
       try { r = almas.cuarentena.descartar(a.clave, String(id), { superficie: 'panel' }); } catch (err) { r = { ok: false, motivo: err.message }; }
       if (!r || !r.ok) return error(409, `No se descartó: ${String(r?.motivo || 'sin detalle').slice(0, 160)}`);
       return vistaCuarentenaAlma(a.clave);
+    },
+
+    // ---------------------------------------------------------------- FEAT-244
+
+    /** Los pendientes y los avisos de un alma. El texto puede venir de un hilo con contenido de afuera: va redactado. */
+    pendientesAlma(clave) {
+      return vistaPendientes(clave);
+    },
+
+    anotarPendiente(clave, texto) {
+      return conPendientes(clave, (p, c) => p.anotar(c, { texto, por: 'usuario' }));
+    },
+
+    editarPendiente(clave, id, texto) {
+      return conPendientes(clave, (p, c) => p.editar(c, id, texto));
+    },
+
+    /** `cerrar`, `reabrir` o `revisar` (marcar como revisado uno con contenido de afuera). */
+    accionPendiente(clave, id, accion) {
+      const hacer = { cerrar: (p, c) => p.cerrar(c, id, { por: 'usuario' }), reabrir: (p, c) => p.reabrir(c, id), revisar: (p, c) => p.revisar(c, id) }[accion];
+      if (!hacer) return error(400, 'Acción desconocida.');
+      return conPendientes(clave, hacer);
+    },
+
+    borrarPendiente(clave, id) {
+      return conPendientes(clave, (p, c) => p.borrar(c, id));
+    },
+
+    /** `aprobar` o `descartar` uno que espera el OK, o `cancelar` uno agendado. */
+    accionAviso(clave, id, accion) {
+      const hacer = { aprobar: (p, c) => p.aprobarAviso(c, id), descartar: (p, c) => p.descartarAviso(c, id), cancelar: (p, c) => p.cancelarAviso(c, id, { por: 'usuario' }) }[accion];
+      if (!hacer) return error(400, 'Acción desconocida.');
+      return conPendientes(clave, hacer);
     },
 
     // ---------------------------------------------------------------- FEAT-076

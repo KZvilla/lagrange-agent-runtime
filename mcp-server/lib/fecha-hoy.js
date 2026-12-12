@@ -36,4 +36,9 @@ function diaLocal(desde) {
   return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
 }
 
-module.exports = { fechaDeHoy, haceCuanto, diaLocal };
+/** FEAT-244 D3 — "viernes 11 de diciembre de 2026, 23:40": con avisos, el alma tiene que saber también la hora. */
+function fechaConHora(ahora = new Date()) {
+  return `${fechaDeHoy(ahora)}, ${String(ahora.getHours()).padStart(2, '0')}:${String(ahora.getMinutes()).padStart(2, '0')}`;
+}
+
+module.exports = { fechaDeHoy, fechaConHora, haceCuanto, diaLocal };

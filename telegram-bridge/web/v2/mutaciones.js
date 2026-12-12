@@ -372,6 +372,12 @@ export function rutasMutacionV2({ nucleo, cola, ctx, registro, idem, almacen = n
     { metodo: 'POST', patron: /^\/api\/v2\/sujetos\/([^/]+)\/cuarentena\/([^/:]+):descartar$/, fn: async ({ p }) =>
       memoriaCambio(p[0], await nucleo.descartarCuarentena(p[0], p[1])) },
     { metodo: 'POST', patron: /^\/api\/v2\/sujetos\/([^/]+)\/hilos\/?$/, fn: ({ p }) => nucleo.hiloNuevo(p[0]) },
+    // FEAT-244 — Pendientes y avisos. `pendientes.cambio` lo publica el almacén (también para las herramientas del alma).
+    { metodo: 'POST', patron: /^\/api\/v2\/sujetos\/([^/]+)\/pendientes\/?$/, fn: ({ p, cuerpo }) => nucleo.anotarPendiente(p[0], cuerpo.texto) },
+    { metodo: 'PATCH', patron: /^\/api\/v2\/sujetos\/([^/]+)\/pendientes\/(p\d{1,6})$/, fn: ({ p, cuerpo }) => nucleo.editarPendiente(p[0], p[1], cuerpo.texto) },
+    { metodo: 'DELETE', patron: /^\/api\/v2\/sujetos\/([^/]+)\/pendientes\/(p\d{1,6})$/, fn: ({ p }) => nucleo.borrarPendiente(p[0], p[1]) },
+    { metodo: 'POST', patron: /^\/api\/v2\/sujetos\/([^/]+)\/pendientes\/(p\d{1,6}):(cerrar|reabrir|revisar)$/, fn: ({ p }) => nucleo.accionPendiente(p[0], p[1], p[2]) },
+    { metodo: 'POST', patron: /^\/api\/v2\/sujetos\/([^/]+)\/avisos\/(a\d{1,6}):(aprobar|descartar|cancelar)$/, fn: ({ p }) => nucleo.accionAviso(p[0], p[1], p[2]) },
     // FEAT-202 S6 (D9) — Guarda con la validación de siempre y responde con la vista v2.
     { metodo: 'POST', patron: /^\/api\/v2\/motores\/rol\/?$/, fn: async ({ cuerpo }) => {
       const r = await nucleo.guardarMotor(cuerpo);
