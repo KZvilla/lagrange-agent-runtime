@@ -96,11 +96,40 @@ also be a KeePassXC reference in that `.env`; see [[Configuration#secrets-in-kee
   stored as `<soul>/hilos/<uuid>.jsonl`; if it is missing, truncated or past 200k prompt tokens (since 3.1.1), the next turn starts
   a new thread with the memory snapshot. Since 3.2.0 the first line also keeps the cost: on Go, what each turn took from the
   quota (`usage.opencode.allowance`) is added up per thread, with the last turn and its cache hit; the soul panel shows it. No live streaming; when DeepSeek cannot answer, the role's fallback applies (since 2.15.0).
-- **OpenCode Go** (`deepseek-v4.1-flash` by default; also `glm-5.3`, the models of its table): same construction and thread handling, plus its own quota windows
+- **OpenCode Go** (`deepseek-v4.1-flash` by default; also `glm-5.3`, the models of its table, and since 4.5.0 every chat model of Go's
+  live catalog that speaks chat-completions; see *OpenCode Go's catalog* below): same construction and thread handling, plus its own quota windows
   (5-hour, weekly, monthly). If Go cannot answer, the role's fallback applies (since 2.15.0); with no fallback of its
   own, the turn is repeated once on agy with the bot's model (see below). The evaluation closed on 2026-11-10 after 10.3 days of continuous use; Go proved
   useful and remains available. Since 3.11.1 (BE-191, which closes FEAT-174) the Souls' isolated mediator runs on Go too.
 - **Effort:** `low` (default), `high` or `max`.
+
+#### OpenCode Go's catalog (since 4.5.0, FEAT-247)
+
+Go's `GET /models` (read with your key every 6 hours, or with **Refresh catalog** in Desktop) now decides which models you
+can pick, not only whether a table model is still served. The table (`deepseek-v4.1-flash`, `glm-5.3`) stays as the
+measured correction; any other chat model that speaks chat-completions is *derived* from the catalog:
+
+- **Profiles:** no-tools, read and edit, all *probed*: no real request goes to a derived model until its probe for that
+  profile passes. Native Soul tools stay table-only (a Soul on a derived model asks in text).
+- **Request:** the smallest body (no `thinking`, no default effort); the efforts offered are the ones Go declares within
+  `low`…`max`.
+- **Quota:** Go's allowance is one monthly pool, spent in proportion to each model's monthly cap (Kimi K3's $15 cap spends
+  it ~7× faster per dollar than DeepSeek Flash's $100). Requests per 5 h come from the Console (the user passes them;
+  `go-estimados.js`) and are rescaled with the live cap when a promotion changes it. Only cheap models (free, or ≥ 3000
+  requests per 5 h) are probed automatically; expensive ones and models without an estimate only from Desktop, with a
+  confirmation. A probe that failed because of the model's answer is not repeated by itself; a transient one (5xx,
+  network) is retried at most once an hour.
+- **Privacy:** a model Go declares as training on what it gets (`go.training`, the *Contributor* ones) is hidden and
+  **never sent anything** unless you turn on `motores.opencode-go.modelos_que_entrenan`. Models without zero data
+  retention are marked.
+- **Switches** (global only): `motores.opencode-go.catalogo_completo` (default true; false = only the table) and
+  `motores.opencode-go.modelos_que_entrenan` (default false). Turning one off never deletes a saved role: the role stops
+  running and its fallback runs (`run`, which has no fallback, returns the reason).
+- **A model that leaves:** at load, only that role is dropped (with a warning), not the whole table. Without any catalog
+  (never read, no file in `~/.claude/lagrange-opencode-go/catalogo.json`) a saved role is kept and cut at run time until
+  the catalog is read.
+- Models that speak other APIs (Responses, Anthropic Messages, Google: GPT, Grok, Claude Haiku, Qwen, Gemini…) are listed
+  with the reason, not offered.
 
 #### Claude roles
 

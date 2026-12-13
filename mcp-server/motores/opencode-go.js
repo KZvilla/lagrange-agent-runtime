@@ -26,7 +26,8 @@ const { CAPACIDADES, perfilesDe } = require('./capacidades.js');
 const agente = require('../almas/agente.js');
 const hiloLocal = require('../almas/hilo-local.js');
 const { verificarPoliticas } = require('./politicas.js');
-const { nivelesPara, modeloBloqueado, modeloGo, MODELO_OPENCODE_GO } = require('./niveles.js');
+const { nivelesPara, modeloBloqueado, modeloGo, entrenaGo, MODELO_OPENCODE_GO } = require('./niveles.js');
+const { ajustesGoDe } = require('./roles.js');
 const { URL_CHAT, VARIABLE_KEY, leerKeyConMotivo, usoOpencodeGo, usoSinEsperar, usoVistoEn, modelosSinEsperar } = require('./opencode-go-ejecutar.js');
 const cupo = require('./cupo.js');
 const { normalizarKey, textoFalta } = require('./deepseek-ejecutar.js');
@@ -70,20 +71,57 @@ async function preflight(pedido, contexto = {}) {
   const leer = contexto.leerKeyOpencodeGo || leerKeyConMotivo;
   const { key, motivo } = normalizarKey(await leer());
   if (!key) return { ok: false, causa: 'sin-key', motivo: textoFalta(VARIABLE_KEY, motivo, 'en el .env unificado del bridge') };
-  return disponible(pedido.modelo, contexto);
+  const d = await disponible(pedido.modelo, contexto);
+  if (!d.ok) return d;
+  // FEAT-247 (D4, R1 F1) — Un derivado no manda ningún pedido real sin su sonda de `sin-tools` vigente: así un cuerpo que el
+  // modelo rechaza (400) no se repite turno tras turno. Solo `sin-tools`: lectura y edición tienen su freno en el bucle.
+  if (pedido.perfil === 'sin-tools') {
+    const m = pedido.modelo || MODELO_OPENCODE_GO;
+    const fila = modeloGo(m);
+    if (fila && fila.perfiles['sin-tools'] === 'sondeado') {
+      const sondasGo = require('./sondas-opencode-go.js');
+      const p = sondasGo.puede(m, 'sin-tools', contexto.homeDir ? { homeDir: contexto.homeDir } : {});
+      if (!p.ok) {
+        // D10 — Solo lo barato se sondea solo (R2 F11), y una sonda que falló no se repite sola: lo decide el contexto de
+        // sondas (`dispararSiSePuede`), que devuelve si salió. Lo demás, desde la ficha y con confirmación.
+        let salio = false;
+        if (typeof contexto.dispararSondas === 'function') {
+          try { salio = contexto.dispararSondas(`opencode-go:${m}`, 'sin-tools') === true; } catch {}
+        }
+        const porQue = sondasGo.esBarato(m) ? 'volvé a sondearlo desde la ficha de OpenCode Go' : 'falta sondearlo desde la ficha de OpenCode Go (no se sondea solo: gasta mucho cupo)';
+        return { ok: false, causa: 'sondas', motivo: salio ? `${p.motivo}; la sonda corre ahora, en segundo plano` : `${p.motivo}; ${porQue}` };
+      }
+    }
+  }
+  return d;
 }
 
 /**
- * FEAT-202 S2 (D4) — `{ ok: true }`, o `{ ok: false, motivo }` si el modelo no está en la tabla o Go ya no lo sirve.
- * El catálogo sale de la caché (6 h): sin él (todavía no se consultó, Go caído, sin red) no se frena, y lo informa el
+ * FEAT-202 S2 (D4) — `{ ok: true }`, o `{ ok: false, motivo, causa }` si el modelo no se puede usar. El catálogo sale de
+ * la caché (6 h): sin él (todavía no se consultó, Go caído, sin red) un modelo de la tabla no se frena, y lo informa el
  * pedido. `contexto.modelosServidos` lo reemplaza en los tests.
+ *
+ * FEAT-247 — Es el único punto por el que pasan los dos caminos (`preflight` de las almas y los textos, y
+ * `despacharApi` de audit, review, plan y run; R2 F1), así que acá cortan también:
+ * - `catalogo`: el modelo ya no está, o el catálogo todavía no se leyó (la entrada provisional, D7);
+ * - `apagado`: un derivado con «Todos los modelos de Go» apagado (D6);
+ * - `privacidad`: un modelo que entrena con lo que se le manda, con su casilla apagada (D5).
+ * Las tres caen al respaldo del rol (`causas.js`); `run`, que no tiene respaldo, termina con el motivo sin mandar nada.
  */
 async function disponible(modelo, contexto = {}) {
   const m = modelo || MODELO_OPENCODE_GO;
-  const bloqueado = modeloBloqueado(ID, m);
-  if (bloqueado) return { ok: false, motivo: `motor opencode-go: ${bloqueado}` };
+  // R3 F8 — Primero la caché del catálogo: sin ella, esto dispara la lectura de `/models` en segundo plano; si no, un
+  // proceso sin archivo en disco nunca leería el catálogo y un rol derivado quedaría cortado para siempre.
   const cat = contexto.modelosServidos ? await contexto.modelosServidos() : modelosSinEsperar();
-  if (cat && cat.ok && !cat.ids.includes(m)) return { ok: false, motivo: `OpenCode Go ya no sirve ${m} (catálogo de Go)` };
+  const fila = modeloGo(m);
+  if (!fila) return { ok: false, causa: 'catalogo', motivo: `motor opencode-go: ${modeloBloqueado(ID, m)}` };
+  if (fila.provisional) return { ok: false, causa: 'catalogo', motivo: `todavía no se leyó el catálogo de OpenCode Go: ${m} se usa cuando se lea` };
+  if (cat && cat.ok && !cat.ids.includes(m)) return { ok: false, causa: 'catalogo', motivo: `OpenCode Go ya no sirve ${m} (catálogo de Go)` };
+  const go = ajustesGoDe(contexto.config);
+  if (fila.derivado && !go.catalogoCompleto) return { ok: false, causa: 'apagado', motivo: `${m} es del catálogo de OpenCode Go, y «Todos los modelos de Go» está apagado` };
+  if (entrenaGo(m) && !go.entrenan) {
+    return { ok: false, causa: 'privacidad', motivo: `${m} entrena con lo que se le manda (lo declara OpenCode Go), y «Modelos que entrenan con lo que les mandás» está apagado: no se le mandó nada` };
+  }
   // FEAT-202 S4 (D5) — Una ventana vigente agotada: Go no va a atender, y el respaldo lo trata como «no puede».
   const sin = cupo.sinCupo((contexto.cupoSinEsperar || cupoSinEsperar)(), { motor: ID });
   if (sin) return sin;
@@ -129,7 +167,8 @@ function armar(pedido, { env = process.env, uuid = crypto.randomUUID, ahora = ne
   const miradas = charla ? (pedido.enCurso || []).filter((m) => Array.isArray(m.content)).length : 0;
   if (!modelo) throw new Error('motor opencode-go: el pedido no trae modelo.');
   const bloqueado = modeloBloqueado(ID, modelo);
-  if (bloqueado) throw new Error(`motor opencode-go: ${bloqueado}.`);
+  // FEAT-247 (R3 F10) — Con su causa: un modelo que salió del catálogo entre `disponible` y `armar` cae al respaldo.
+  if (bloqueado) throw Object.assign(new Error(`motor opencode-go: ${bloqueado}.`), { causa: 'catalogo' });
   if (!aislado && !clave) throw new Error('motor opencode-go: un turno con hilo necesita la clave del alma.');
 
   const previo = hilo && !aislado ? hiloLocal.leerHilo(clave, hilo, env) : null;
@@ -145,13 +184,15 @@ function armar(pedido, { env = process.env, uuid = crypto.randomUUID, ahora = ne
   ];
 
   // S2 — El modelo del pedido (ya validado contra la tabla); `thinking` y `reasoning_effort` viajan si el modelo los usa.
+  // FEAT-247 — Un derivado no lleva `thinking` ni esfuerzo implícito (el cuerpo más chico, D3); `fila` puede faltar si el
+  // catálogo cambió a mitad del turno (R3 F10): entonces tampoco viaja nada de más.
   const fila = modeloGo(modelo);
   const nivel = esfuerzoDe(modelo, esfuerzo);
   const cuerpo = {
     model: modelo,
     messages,
     ...(charla ? { tools: pedido.tools } : {}),
-    ...(fila.thinking ? { thinking: { type: 'enabled' } } : {}),
+    ...(fila && fila.thinking ? { thinking: { type: 'enabled' } } : {}),
     ...(nivel ? { reasoning_effort: nivel } : {}),
     stream: false,
     user_id: clave ? `alma-${clave}` : 'lagrange'

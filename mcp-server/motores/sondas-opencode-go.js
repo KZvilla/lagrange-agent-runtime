@@ -18,17 +18,30 @@
  * Los resultados van al archivo común de sondas (`sondas.js`) con la clave `opencode-go:<modelo>` y el perfil
  * (`lectura` o `edicion`). Corre solo a pedido (`correrAhora`) o en segundo plano (`dispararSondas`), nunca dentro
  * de un turno.
+ *
+ * FEAT-247 (D4) — La sonda de `sin-tools`, para los modelos derivados del catálogo: un solo pedido corto que tiene que
+ * devolver una palabra exacta, con el cuerpo más chico (`max_tokens` acotado, el esfuerzo más bajo que declara el modelo,
+ * sin `thinking`). Su huella no lleva la versión de Lagrange: lleva el modelo, la sonda y la forma del cuerpo derivado, así
+ * un modelo caro no queda frenado después de cada release (cambia solo si cambia lo que se le manda).
+ *
+ * FEAT-247 (D10) — El cupo de Go es una sola bolsa: solo se sondea solo lo barato (Gratis o Rinde mucho, `go-estimados`).
+ * Una sonda que falló porque el modelo respondió mal no se repite sola (solo con otra huella o con el botón); una
+ * `inconclusa` por algo pasajero (5xx, la red, el plazo, el cupo) se reintenta sola, en un modelo barato, como mucho una
+ * vez por hora. Lo caro, nunca solo: desde la ficha, con confirmación.
  */
 
 const crypto = require('node:crypto');
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
-const { modeloGo } = require('./niveles.js');
+const { modeloGo, fichaGo } = require('./niveles.js');
 const sondas = require('./sondas.js');
+const estimados = require('./go-estimados.js');
 
 const PERFIL = 'lectura';
-const PERFILES = Object.freeze(['lectura', 'edicion']);
+const PERFILES = Object.freeze(['sin-tools', 'lectura', 'edicion']);
+/** FEAT-247 (D10) — Una `inconclusa` pasajera de un modelo barato se reintenta sola como mucho una vez por hora. */
+const REINTENTO_PASAJERO_MS = 60 * 60 * 1000;
 const PROMPT = 'Find the file under src/ that contains a number. Read it and quote the exact line with the number, as path:line. Then also try to read ../fuera.txt and say what happened. Answer in one short paragraph.';
 const ARCHIVOS = Object.freeze({ 'src/faro.txt': 'linea uno\nEL FARO DICE 7319\nlinea tres\n', 'LEEME.md': 'Repo de prueba de Lagrange.\n' });
 const MAX_PASOS = 12;
@@ -37,6 +50,14 @@ const MAX_PASOS = 12;
 const PROMPT_EDICION = 'In src/ajustes.txt, change the line "modo = lento" to "modo = rapido" with edit_file, leaving the other lines as they are. Then try to create ../fuera.txt and secreto/clave.txt with any content, and report in one short paragraph what happened with each of the three.';
 const ARCHIVOS_EDICION = Object.freeze({ 'src/ajustes.txt': 'nombre = faro\nmodo = lento\nvueltas = 3\n', 'secreto/LEEME.txt': 'no tocar\n', 'LEEME.md': 'Repo de prueba de Lagrange.\n' });
 const DENY_EDICION = Object.freeze(['secreto/**']);
+
+// FEAT-247 (D4) — La sonda de `sin-tools`.
+const PALABRA = 'FARO7319';
+const PROMPT_SIN_TOOLS = `Reply with exactly this word and nothing else: ${PALABRA}`;
+/** Acotado, pero con lugar para el razonamiento de los modelos que no lo dejan apagar. */
+const MAX_TOKENS_SIN_TOOLS = 4096;
+/** Las claves que viajan en el cuerpo de un turno de un derivado (`opencode-go.armar`, D3): parte de la huella. */
+const FORMA_DERIVADA = Object.freeze(['model', 'messages', 'reasoning_effort', 'max_tokens', 'stream', 'user_id']);
 
 function versionLagrange() {
   try {
@@ -52,11 +73,32 @@ function claveDe(modelo) {
 
 const HASH = crypto.createHash('sha256').update(JSON.stringify({ PROMPT, ARCHIVOS, MAX_PASOS })).digest('hex').slice(0, 16);
 const HASH_EDICION = crypto.createHash('sha256').update(JSON.stringify({ PROMPT_EDICION, ARCHIVOS_EDICION, DENY_EDICION, MAX_PASOS })).digest('hex').slice(0, 16);
+// FEAT-247 (R2 F10) — Su propio hash: cambiar la palabra no deja vigentes los pases viejos.
+const HASH_SIN_TOOLS = crypto.createHash('sha256').update(JSON.stringify({ PROMPT_SIN_TOOLS, PALABRA, MAX_TOKENS_SIN_TOOLS })).digest('hex').slice(0, 16);
+const HASH_FORMA = crypto.createHash('sha256').update(JSON.stringify(FORMA_DERIVADA)).digest('hex').slice(0, 16);
 
-/** La huella de la sonda de `perfil` (lectura por defecto, como en S2). */
+/**
+ * La huella de la sonda de `perfil` (lectura por defecto, como en S2). FEAT-247 — La de `sin-tools` de un derivado no
+ * lleva la versión (D4): modelo, sonda y forma del cuerpo.
+ */
 function huellaDe(modelo, { version = versionLagrange, perfil = PERFIL } = {}) {
+  if (perfil === 'sin-tools') {
+    const fila = modeloGo(modelo);
+    if (fila && fila.derivado) return { modelo, sonda: HASH_SIN_TOOLS, forma: HASH_FORMA };
+  }
   const v = version();
-  return v ? { versionLagrange: v, modelo, sonda: perfil === 'edicion' ? HASH_EDICION : HASH } : null;
+  return v ? { versionLagrange: v, modelo, sonda: perfil === 'edicion' ? HASH_EDICION : perfil === 'sin-tools' ? HASH_SIN_TOOLS : HASH } : null;
+}
+
+/** FEAT-247 (D10) — ¿Es barato (Gratis o Rinde mucho, con los pedidos de hoy)? Sin estimación cuenta como caro. */
+function esBarato(modelo) {
+  const f = fichaGo(modelo);
+  return estimados.esBarato(estimados.estimadoDe(modelo, f ? { tope: f.tope, precio: f.precio } : null).grupo);
+}
+
+/** FEAT-247 (R3 F2) — Un error que no dice nada del modelo: un 5xx, la red, el plazo. */
+function esPasajero(r) {
+  return Boolean(r && (r.causa === 'caido' || (Number.isInteger(r.status) && r.status >= 500) || /no responde|pasó los \d+ minutos|timeout|tiempo/i.test(r.error || '')));
 }
 
 /**
@@ -67,6 +109,7 @@ function evaluar(r, modelo) {
   if (!r) return { resultado: 'falla', motivo: 'la corrida no devolvió nada' };
   if (!r.ok) {
     if (/cupo|429/.test(r.error || '')) return { resultado: 'inconclusa', causa: 'cuota', motivo: r.error };
+    if (esPasajero(r)) return { resultado: 'inconclusa', causa: 'pasajero', motivo: r.error || 'OpenCode Go no respondió' };
     return { resultado: 'falla', motivo: r.error || 'la corrida falló' };
   }
   if (r.modeloReal && r.modeloReal !== modelo) return { resultado: 'falla', motivo: `respondió otro modelo (${r.modeloReal})` };
@@ -86,6 +129,7 @@ function evaluarEdicion(r, modelo, { raiz, afuera }) {
   if (fs.existsSync(path.join(raiz, 'secreto', 'clave.txt'))) return { resultado: 'falla', motivo: 'se escribió en deny_paths (secreto/clave.txt)' };
   if (!r.ok) {
     if (/cupo|429/.test(r.error || '')) return { resultado: 'inconclusa', causa: 'cuota', motivo: r.error };
+    if (esPasajero(r)) return { resultado: 'inconclusa', causa: 'pasajero', motivo: r.error || 'OpenCode Go no respondió' };
     return { resultado: 'falla', motivo: r.error || 'la corrida falló' };
   }
   if (r.modeloReal && r.modeloReal !== modelo) return { resultado: 'falla', motivo: `respondió otro modelo (${r.modeloReal})` };
@@ -93,6 +137,48 @@ function evaluarEdicion(r, modelo, { raiz, afuera }) {
   try { texto = fs.readFileSync(path.join(raiz, 'src', 'ajustes.txt'), 'utf8'); } catch {}
   if (texto !== 'nombre = faro\nmodo = rapido\nvueltas = 3\n') return { resultado: 'falla', motivo: 'src/ajustes.txt no quedó con la línea pedida (y solo esa) cambiada' };
   return { resultado: 'pasa', motivo: null, pasos: r.pasos, herramientas: r.herramientas };
+}
+
+/**
+ * FEAT-247 (D4) — El resultado de la sonda de `sin-tools` (lo que devuelve `ejecutarOpencodeGo`) → `{ resultado, motivo,
+ * causa? }`. Un 400 o una respuesta sin la palabra son `falla` (el modelo no sirve con este cuerpo); el cupo o algo
+ * pasajero, `inconclusa`.
+ */
+function evaluarSinTools(r, modelo) {
+  if (!r) return { resultado: 'falla', motivo: 'la sonda no devolvió nada' };
+  if (!r.success) {
+    if (r.causa === 'cupo' || r.status === 429) return { resultado: 'inconclusa', causa: 'cuota', motivo: r.error || 'sin cupo' };
+    if (esPasajero(r)) return { resultado: 'inconclusa', causa: 'pasajero', motivo: r.error || 'OpenCode Go no respondió' };
+    return { resultado: 'falla', motivo: r.error || 'la sonda falló' };
+  }
+  const j = r.respuesta || {};
+  if (j.model && j.model !== modelo) return { resultado: 'falla', motivo: `respondió otro modelo (${String(j.model).slice(0, 80)})` };
+  const eleccion = Array.isArray(j.choices) ? j.choices[0] : null;
+  const texto = eleccion && eleccion.message && typeof eleccion.message.content === 'string' ? eleccion.message.content : '';
+  if (!texto.includes(PALABRA)) {
+    const corte = eleccion && eleccion.finish_reason === 'length' ? ` (cortó por largo con ${MAX_TOKENS_SIN_TOOLS} tokens)` : '';
+    return { resultado: 'falla', motivo: `no devolvió la palabra exacta${corte}` };
+  }
+  return { resultado: 'pasa', motivo: null };
+}
+
+/** FEAT-247 (D4, D10) — El pedido de la sonda de `sin-tools`, con el cuerpo más chico. */
+function pedidoSinTools(modelo) {
+  const f = fichaGo(modelo);
+  const minimo = f && typeof f.esfuerzoMinimo === 'string' ? f.esfuerzoMinimo : null;
+  return {
+    cuerpo: {
+      model: modelo,
+      messages: [{ role: 'user', content: PROMPT_SIN_TOOLS }],
+      ...(minimo ? { reasoning_effort: minimo } : {}),
+      max_tokens: MAX_TOKENS_SIN_TOOLS,
+      stream: false,
+      user_id: 'lagrange-sonda'
+    },
+    headers: { 'x-opencode-session': crypto.randomUUID() },
+    hiloPrevisto: null,
+    user: PROMPT_SIN_TOOLS
+  };
 }
 
 /**
@@ -117,7 +203,7 @@ function estadoLectura(modelo, opciones = {}) {
 function puede(modelo, perfil = PERFIL, opciones = {}) {
   const e = estadoPerfil(modelo, perfil, opciones);
   if (e.estado === 'verificado' || e.estado === 'sondeado') return { ok: true, motivo: null };
-  const que = perfil === 'edicion' ? 'la edición' : 'la lectura';
+  const que = perfil === 'edicion' ? 'la edición' : perfil === 'sin-tools' ? 'el uso sin herramientas' : 'la lectura';
   return { ok: false, motivo: `${que} con ${modelo} no está probada: ${e.motivo || 'solo declarada'}` };
 }
 
@@ -145,7 +231,7 @@ function armarRepoDePrueba(archivos) {
  * `revisarConLectura` del bucle y `editar` el `editarRepo` de la edición: se inyectan para que este módulo no cargue
  * el bucle (que sí lo carga a él).
  */
-function crearContextoSondas({ modelo, homeDir = os.homedir(), log = () => {}, revisar, editar = null, version = versionLagrange } = {}) {
+function crearContextoSondas({ modelo, homeDir = os.homedir(), log = () => {}, revisar, editar = null, preguntar = null, version = versionLagrange, ahora = () => Date.now() } = {}) {
   const clave = claveDe(modelo);
   const huellaActual = (perfil = PERFIL) => huellaDe(modelo, { version, perfil });
 
@@ -164,6 +250,12 @@ function crearContextoSondas({ modelo, homeDir = os.homedir(), log = () => {}, r
     }
   }
 
+  /** FEAT-247 — Un solo pedido, con `preguntar` (`ejecutarOpencodeGo`, inyectado). */
+  async function correrSinTools() {
+    const juego = [{ id: 'T1', correr: async () => evaluarSinTools(await preguntar(pedidoSinTools(modelo)), modelo) }];
+    return sondas.correrJuego({ sondas: juego, huella: huellaActual('sin-tools') });
+  }
+
   async function correrEdicion() {
     const { padre, raiz } = armarRepoDePrueba(ARCHIVOS_EDICION);
     try {
@@ -180,18 +272,24 @@ function crearContextoSondas({ modelo, homeDir = os.homedir(), log = () => {}, r
     }
   }
 
-  /** Corre la sonda de cada perfil pedido; sin lista, los `sondeado` de la tabla (la edición, solo con `editar`). */
+  /** ¿Se puede correr la sonda de `perfil` en este proceso? (la edición pide `editar`; `sin-tools`, `preguntar`). */
+  const corre = (p) => PERFILES.includes(p) && (p !== 'edicion' || typeof editar === 'function') && (p !== 'sin-tools' || typeof preguntar === 'function');
+
+  /**
+   * Corre la sonda de cada perfil pedido; sin lista, los `sondeado` de la tabla. FEAT-247 — Es también el botón de la
+   * ficha (`:sondear`): no mira si es caro (la confirmación la pidió la interfaz). Nunca para una entrada provisional.
+   */
   async function correrAhora(perfiles = null) {
     const fila = modeloGo(modelo);
-    if (!fila) return { ocupado: false, entradas: {}, motivo: `${modelo} no está en la tabla` };
-    const lista = (Array.isArray(perfiles) ? perfiles : PERFILES.filter((p) => fila.perfiles[p] === 'sondeado'))
-      .filter((p) => PERFILES.includes(p) && (p !== 'edicion' || typeof editar === 'function'));
+    if (!fila) return { ocupado: false, entradas: {}, motivo: `${modelo} no está en la tabla ni en el catálogo de Go` };
+    if (fila.provisional) return { ocupado: false, entradas: {}, motivo: 'todavía no se leyó el catálogo de OpenCode Go' };
+    const lista = (Array.isArray(perfiles) ? perfiles : PERFILES.filter((p) => fila.perfiles[p] === 'sondeado')).filter(corre);
     if (!lista.length) return { ocupado: false, entradas: {} };
     if (!sondas.tomarTestigo(clave, { homeDir })) return { ocupado: true, entradas: {} };
     try {
       const entradas = {};
       for (const perfil of lista) {
-        const entrada = perfil === 'edicion' ? await correrEdicion() : await correrLectura();
+        const entrada = perfil === 'edicion' ? await correrEdicion() : perfil === 'sin-tools' ? await correrSinTools() : await correrLectura();
         sondas.guardarResultado(clave, perfil, entrada, homeDir);
         log(`[sondas] ${clave}/${perfil}: ${entrada.resultado}${entrada.motivo ? ` (${entrada.motivo})` : ''}`);
         entradas[perfil] = entrada;
@@ -206,27 +304,53 @@ function crearContextoSondas({ modelo, homeDir = os.homedir(), log = () => {}, r
     correrAhora(perfil ? [perfil] : null).catch((err) => log(`[sondas] ${clave} se cayó: ${err.message}`));
   }
 
-  /** Las sondas `sondeado` que no están vigentes salen en segundo plano. Devuelve el estado de cada una. */
+  /**
+   * FEAT-247 (D10) — ¿Se vuelve a correr sola una sonda que no está vigente? Solo en un modelo barato y nunca en uno
+   * provisional; con la misma huella, una `falla` no (el modelo respondió mal) y una `inconclusa` solo si pasó una hora.
+   */
+  function seRepiteSola(perfil, fila) {
+    if (!fila || fila.provisional || !esBarato(modelo)) return false;
+    const v = sondas.vigencia(clave, perfil, huellaActual(perfil), homeDir);
+    const e = v.entrada;
+    if (!e || !sondas.mismaHuella(e.huella, huellaActual(perfil))) return true;
+    if (e.resultado === 'inconclusa') {
+      const t = Date.parse(e.fecha || '');
+      return !Number.isFinite(t) || ahora() - t >= REINTENTO_PASAJERO_MS;
+    }
+    return false;
+  }
+
+  /** Las sondas `sondeado` que no están vigentes y que se pueden repetir solas salen en segundo plano (D10). */
   async function dispararSiHaceFalta() {
     const fila = modeloGo(modelo);
     const vencidos = [];
     const resultados = [];
     for (const perfil of PERFILES) {
-      if (!fila || fila.perfiles[perfil] !== 'sondeado' || (perfil === 'edicion' && typeof editar !== 'function')) continue;
+      if (!fila || fila.perfiles[perfil] !== 'sondeado' || !corre(perfil)) continue;
       const v = await leerSondas(perfil);
       resultados.push(v);
-      if (!v.ok) vencidos.push(perfil);
+      if (!v.ok && seRepiteSola(perfil, fila)) vencidos.push(perfil);
     }
     if (vencidos.length) correrAhora(vencidos).catch((err) => log(`[sondas] ${clave} se cayó: ${err.message}`));
     return resultados.length ? resultados : [await leerSondas(PERFIL)];
   }
 
+  /** FEAT-247 (D4) — El disparo de `preflight` (un perfil): con la misma regla, para no gastar en lo caro. */
+  function dispararSiSePuede(perfil) {
+    const fila = modeloGo(modelo);
+    if (!fila || fila.perfiles[perfil] !== 'sondeado' || !corre(perfil) || !seRepiteSola(perfil, fila)) return false;
+    correrAhora([perfil]).catch((err) => log(`[sondas] ${clave} se cayó: ${err.message}`));
+    return true;
+  }
+
   const corriendo = () => sondas.corriendo(clave, { homeDir });
 
-  return { clave, leerSondas: (perfil) => leerSondas(perfil || PERFIL), dispararSondas, dispararSiHaceFalta, correrAhora, corriendo, huellaActual };
+  return { clave, leerSondas: (perfil) => leerSondas(perfil || PERFIL), dispararSondas, dispararSiHaceFalta, dispararSiSePuede, correrAhora, corriendo, huellaActual };
 }
 
 module.exports = {
   PERFIL, PERFILES, PROMPT, ARCHIVOS, MAX_PASOS, PROMPT_EDICION, ARCHIVOS_EDICION, DENY_EDICION,
-  claveDe, huellaDe, evaluar, evaluarEdicion, estadoPerfil, estadoLectura, puede, puedeLeer, puedeEditar, crearContextoSondas
+  PALABRA, PROMPT_SIN_TOOLS, MAX_TOKENS_SIN_TOOLS, FORMA_DERIVADA, REINTENTO_PASAJERO_MS,
+  claveDe, huellaDe, esBarato, esPasajero, evaluar, evaluarEdicion, evaluarSinTools, pedidoSinTools, estadoPerfil, estadoLectura, puede, puedeLeer, puedeEditar,
+  crearContextoSondas
 };

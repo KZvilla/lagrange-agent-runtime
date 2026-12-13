@@ -3981,7 +3981,10 @@ function motoresWeb() {
     },
     // FEAT-173 — `cupo`: el motor sabe informar su cupo (por capacidad, `consultarCupo`). FEAT-202 S4: los cuatro
     // tienen `consultarCupo`; la línea de cupo es para los de ventanas (el saldo de DeepSeek tiene la suya).
-    catalogo: (extras) => requireCjs('../mcp-server/motores/niveles.js').catalogo(extras).map((c) => {
+    // FEAT-247 (D6) — El selector del Panel sale de acá: los de Go, con el filtro de las casillas, como `admiten`.
+    catalogo: (extras) => requireCjs('../mcp-server/motores/niveles.js').catalogo(extras, {
+      incluir: (motor, modelo) => motor !== 'opencode-go' || requireCjs('../mcp-server/motores/admiten.js').ofreceGo(modelo, configDelFreno())
+    }).map((c) => {
       const m = motoresMod().motorPorId(c.motor);
       return { ...c, cupo: Boolean(m && typeof m.consultarCupo === 'function' && m.capacidades && m.capacidades.cupo === 'ventanas') };
     }),
@@ -4014,8 +4017,34 @@ function motoresWeb() {
     // FEAT-202 S0 — Los roles por intención que también se guardan desde la API v2.
     rolesIntencion: Object.keys(requireCjs('../mcp-server/motores/capacidades.js').ROLES_INTENCION),
     // FEAT-203 S0 — Lo que acepta cada rol al guardar, con el mismo validador que escribe.
-    admiten: (rol, cuentas) => requireCjs('../mcp-server/motores/admiten.js').admitenDe(rol, { cuentas }),
+    // FEAT-247 — Con la config: las casillas de Go filtran los selectores.
+    admiten: (rol, cuentas, config) => requireCjs('../mcp-server/motores/admiten.js').admitenDe(rol, { cuentas, config: config || configDelFreno() }),
     sondasClaude: (clave = 'claude') => sondasBot().deMotor(clave),
+    // FEAT-247 — Las sondas de un modelo de Go (al guardar un rol, con la regla del cupo).
+    sondasGo: (modelo) => sondasBot().deMotor(`opencode-go:${modelo}`),
+    // FEAT-247 (D9) — Relee `/models` (30 s de pausa mínima). `sinKey` sin la key de Go.
+    refrescarGo: async () => {
+      const ej = requireCjs('../mcp-server/motores/opencode-go-ejecutar.js');
+      const r = await ej.refrescarModelos();
+      return r && !r.ok && /OPENCODE_GO_API_KEY/.test(String(r.motivo || '')) ? { ...r, sinKey: true } : r;
+    },
+    // FEAT-247 (D9) — Una sonda a pedido. `{ codigo, motivo }` si no se puede; si no, la entrada que guardó.
+    sondearGo: async (modelo, perfil) => {
+      const niveles = requireCjs('../mcp-server/motores/niveles.js');
+      const sondasGoMod = requireCjs('../mcp-server/motores/sondas-opencode-go.js');
+      if (!niveles.RE_ID_GO.test(modelo)) return { codigo: 400, motivo: 'Modelo inválido.', campo: 'modelo' };
+      if (!sondasGoMod.PERFILES.includes(perfil)) return { codigo: 400, motivo: `El perfil es ${sondasGoMod.PERFILES.join(', ')}.`, campo: 'perfil' };
+      const fila = niveles.modeloGo(modelo);
+      if (!fila || fila.provisional) return { codigo: 404, motivo: fila ? 'Todavía no se leyó el catálogo de OpenCode Go.' : `OpenCode Go no ofrece ${modelo}.` };
+      if (fila.perfiles[perfil] !== 'sondeado') return { codigo: 400, motivo: `${modelo} no se sondea para ${perfil}.`, campo: 'perfil' };
+      const ctx = sondasBot().deMotor(`opencode-go:${modelo}`);
+      if (ctx.corriendo()) return { codigo: 409, motivo: 'Ya hay una sonda de ese modelo corriendo.' };
+      const r = await ctx.correrAhora([perfil]);
+      if (r.ocupado) return { codigo: 409, motivo: 'Ya hay una sonda de ese modelo corriendo.' };
+      const entrada = r.entradas && r.entradas[perfil];
+      if (!entrada) return { codigo: 400, motivo: r.motivo || 'Esa sonda no corre en este proceso.' };
+      return { resultado: entrada.resultado, motivo: entrada.motivo || null };
+    },
     // FEAT-086 — A qué modelo resolvió el alias de cada rol (lo observado en turnos).
     resoluciones: () => usoBot().leerResoluciones(),
     // FEAT-097 — `{ cuenta, hasta }` si el rol hoy va directo a `claude@<cuenta>`
@@ -4323,6 +4352,8 @@ export function capacidadesV2({ eventLoop = false, secretos = false, leerConfig 
       tallerAmpliar: true,
       // FEAT-246 — «Restaurar ▸» (`plugin:restaurar` y `plugin:reparar`) y la forma `archivo` de :abrir (una foto del disco).
       tallerRestaurar: true,
+      // FEAT-247 — Todos los modelos de OpenCode Go desde su catálogo: los campos nuevos de la ficha, :refrescar y :sondear.
+      catalogoGo: true,
       // FEAT-237 D7 — La cuarentena de un alma en su panel (sección y aprobar o descartar).
       cuarentenaAlma: true,
       // FEAT-244 — Pendientes y avisos de un alma (sección `pendientes` del panel, sus rutas y `pendientes.cambio`).

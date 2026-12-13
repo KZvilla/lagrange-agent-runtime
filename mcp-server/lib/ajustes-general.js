@@ -25,7 +25,16 @@ const ESFUERZOS = ['low', 'medium', 'high'];
 const MOTORES_CON_FRENO = Object.freeze(Object.keys(CAPACIDADES).filter((m) => CAPACIDADES[m].cupo === 'ventanas'));
 // FEAT-191 — `agy_modo`: auto (Lagrange lanza agy) o manual (nunca lo lanza; lo maneja el usuario).
 const MODOS_AGY = ['auto', 'manual'];
-const CLAVES = ['model', 'effort', 'timeout_minutes', 'background_toasts', 'frenos', 'agy_modo', 'agy_auto_recoger', 'almas_traspaso', 'almas_web', 'almas_web_tope', 'almas_web_apagada_por', 'almas_herramientas', 'almas_herramientas_fuera', 'almas_avisos_repetidos'];
+const CLAVES = ['model', 'effort', 'timeout_minutes', 'background_toasts', 'frenos', 'agy_modo', 'agy_auto_recoger', 'almas_traspaso', 'almas_web', 'almas_web_tope', 'almas_web_apagada_por', 'almas_herramientas', 'almas_herramientas_fuera', 'almas_avisos_repetidos', 'go_catalogo_completo', 'go_modelos_que_entrenan'];
+/**
+ * FEAT-247 (D6) — Las dos casillas del catálogo de Go, en Ajustes → General → Motores; viven en `motores.opencode-go` y se
+ * escriben con `fusionarMotores`. `null` es el valor de fábrica: «Todos los modelos» prendida, «Modelos que entrenan» apagada.
+ */
+const CASILLAS_GO = Object.freeze({ go_catalogo_completo: 'catalogo_completo', go_modelos_que_entrenan: 'modelos_que_entrenan' });
+const casillaGo = (datos, clave) => {
+  const s = datos && esObjeto(datos.motores) && esObjeto(datos.motores['opencode-go']) ? datos.motores['opencode-go'] : {};
+  return s[clave] ?? null;
+};
 const MAX_MODELO = 128;
 const CONTROLES = /[\u0000-\u001f\u007f-\u009f]/;
 
@@ -65,6 +74,8 @@ function crudoGeneral(datos) {
     almas_herramientas: datos.almas_herramientas ?? null,
     almas_herramientas_fuera: datos.almas_herramientas_fuera ?? null,
     almas_avisos_repetidos: datos.almas_avisos_repetidos ?? null,
+    go_catalogo_completo: casillaGo(datos, 'catalogo_completo'),
+    go_modelos_que_entrenan: casillaGo(datos, 'modelos_que_entrenan'),
     frenos: Object.fromEntries(MOTORES_CON_FRENO.map((m) => [m, frenoDe(datos, m) ?? null]))
   };
 }
@@ -76,7 +87,7 @@ function crudoGeneral(datos) {
 function leerGeneral(datos) {
   const avisos = [];
   const c = crudoGeneral(datos);
-  const general = { model: null, effort: null, timeout_minutes: null, background_toasts: null, agy_modo: null, agy_auto_recoger: null, almas_traspaso: null, almas_web: null, almas_web_tope: null, almas_web_apagada_por: null, almas_herramientas: null, almas_herramientas_fuera: [], almas_avisos_repetidos: null, frenos: {} };
+  const general = { model: null, effort: null, timeout_minutes: null, background_toasts: null, agy_modo: null, agy_auto_recoger: null, almas_traspaso: null, almas_web: null, almas_web_tope: null, almas_web_apagada_por: null, almas_herramientas: null, almas_herramientas_fuera: [], almas_avisos_repetidos: null, go_catalogo_completo: null, go_modelos_que_entrenan: null, frenos: {} };
   // FEAT-191 — Con la misma regla que el runtime (motores/antigravity/modo.js): "Manual " es manual.
   if (c.agy_modo === null) general.agy_modo = null;
   else if (normalizarModo(c.agy_modo)) general.agy_modo = normalizarModo(c.agy_modo);
@@ -89,6 +100,11 @@ function leerGeneral(datos) {
   // FEAT-245 D3 — Igual: `null` es prendido y en el archivo solo queda `false`.
   if (c.almas_avisos_repetidos === null || typeof c.almas_avisos_repetidos === 'boolean') general.almas_avisos_repetidos = c.almas_avisos_repetidos;
   else avisos.push(`almas_avisos_repetidos = ${JSON.stringify(c.almas_avisos_repetidos)} se ignora (rige true)`);
+  // FEAT-247 (D6) — Las casillas de Go: `null` es el valor de fábrica.
+  for (const [k, clave] of Object.entries(CASILLAS_GO)) {
+    if (c[k] === null || typeof c[k] === 'boolean') general[k] = c[k];
+    else avisos.push(`motores.opencode-go.${clave} = ${JSON.stringify(c[k]).slice(0, 40)} se ignora (va true o false)`);
+  }
   // FEAT-240 — Con la misma regla que el runtime (`web-config.js`); el tope por defecto se muestra como null.
   const web = webConfig.desdeDatos(datos);
   general.almas_web = web.almasWeb;
@@ -207,6 +223,23 @@ function aplicarGeneral(datos, pedido) {
     poner('almas_herramientas_fuera', v.length ? v : null);
   }
   if (pedido.background_toasts !== undefined) poner('background_toasts', pedido.background_toasts === null ? undefined : toastsCanonicos(pedido.background_toasts));
+  // FEAT-247 (D6) — Las casillas de Go, en `motores.opencode-go`: en el archivo queda solo lo que no es de fábrica.
+  const go = {};
+  if (pedido.go_catalogo_completo !== undefined) {
+    if (pedido.go_catalogo_completo !== null && typeof pedido.go_catalogo_completo !== 'boolean') throw new ErrorAjuste('go_catalogo_completo tiene que ser booleano o null', 'general.go_catalogo_completo');
+    go.catalogo_completo = pedido.go_catalogo_completo === false ? false : null;
+  }
+  if (pedido.go_modelos_que_entrenan !== undefined) {
+    if (pedido.go_modelos_que_entrenan !== null && typeof pedido.go_modelos_que_entrenan !== 'boolean') throw new ErrorAjuste('go_modelos_que_entrenan tiene que ser booleano o null', 'general.go_modelos_que_entrenan');
+    go.modelos_que_entrenan = pedido.go_modelos_que_entrenan === true ? true : null;
+  }
+  if (Object.keys(go).length) {
+    try {
+      salida.motores = configMotores.fusionarMotores(salida.motores, { 'opencode-go': go });
+    } catch (e) {
+      throw new ErrorAjuste(e.message, 'general.go_catalogo_completo');
+    }
+  }
   if (pedido.frenos !== undefined) {
     if (!esObjeto(pedido.frenos)) throw new ErrorAjuste(`frenos tiene que ser un objeto { ${MOTORES_CON_FRENO.join(', ')} }`, 'general.frenos');
     const cambios = {};

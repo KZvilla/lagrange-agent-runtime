@@ -450,9 +450,12 @@ agy stays the main actor. These two providers are understudies, and each needs
 its own API key:
 
 - **DeepSeek** (`deepseek-flash`): for Souls and their consolidation only.
-- **OpenCode Go** (`deepseek-v4.1-flash`, served by an OpenCode Go subscription):
-  for Soul chat turns and voice-chat consolidation. It can also be
-  the agy fallback.
+- **OpenCode Go** (`deepseek-v4.1-flash` by default, served by an OpenCode Go subscription;
+  since 4.5.0 also `glm-5.3` and every chat model of Go's catalog that speaks
+  chat-completions, each after its probe passes): for Soul chat turns and voice-chat
+  consolidation, `texto`, and the read-only roles. It can also be the agy fallback.
+  Models Go declares as training on what they get are never used unless the user
+  turns on `motores.opencode-go.modelos_que_entrenan`.
 
 1. **The key goes in the bridge `.env`**, the same file as the Telegram token (the
    durable path `telegram_bridge_status` reports): a line `DEEPSEEK_API_KEY=…` or

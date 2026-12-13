@@ -11,7 +11,9 @@
 /** Las causas que hacen caer al respaldo, por motor. Lo demás (timeout, 400, respuesta vacía…) es un fallo del pedido. */
 const CAUSAS_QUE_CAEN = Object.freeze({
   deepseek: Object.freeze(['cupo', 'sin-key', 'caido']),
-  'opencode-go': Object.freeze(['cupo', 'sin-key', 'caido', 'sondas']),
+  // FEAT-247 (R2 F2) — `catalogo` (el modelo ya no está, o el catálogo no se leyó), `apagado` («Todos los modelos de Go»)
+  // y `privacidad` (un modelo que entrena, con su casilla apagada): no se manda nada y cae al respaldo.
+  'opencode-go': Object.freeze(['cupo', 'sin-key', 'caido', 'sondas', 'catalogo', 'apagado', 'privacidad']),
   claude: Object.freeze(['sin-cli', 'sondas', 'cuota', 'caido']),
   antigravity: Object.freeze(['cuota', 'sin_agy', 'caido', 'manual'])
 });
@@ -40,7 +42,11 @@ const TEXTO_DE_CAUSA = Object.freeze({
   sin_agy: 'no está instalado',
   sondas: 'con las sondas vencidas',
   caido: 'no responde',
-  manual: 'en modo manual'
+  manual: 'en modo manual',
+  // FEAT-247
+  catalogo: 'no tiene ese modelo en su catálogo',
+  apagado: 'tiene apagado «Todos los modelos de Go»',
+  privacidad: 'no manda nada a un modelo que entrena con lo que recibe'
 });
 
 /** «OpenCode Go sin cupo», «agy en modo manual», «claude sin CLI». */

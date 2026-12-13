@@ -626,7 +626,7 @@ export function crearNucleoWeb({
       // grupos de la tabla.
       const cuentas = Object.keys((config && config.motores && config.motores.cuentas) || {});
       const admiten = (rol) => {
-        try { return typeof motores.admiten === 'function' ? motores.admiten(rol, cuentas) : null; } catch { return null; }
+        try { return typeof motores.admiten === 'function' ? motores.admiten(rol, cuentas, config) : null; } catch { return null; }
       };
       // FEAT-205 — El respaldo de cada rol y cada sujeto: el que rige, de dónde sale, si aplica y qué acepta.
       const respaldoDe = (rol) => {
@@ -681,7 +681,33 @@ export function crearNucleoWeb({
           Promise.resolve(motores.sondasClaude(claveDeSondas(guardado)).dispararSiHaceFalta()).catch(() => {});
         } catch { /* el próximo turno las dispara igual */ }
       }
+      // FEAT-247 (D4, R1 F9) — Un rol en Go dispara las sondas de su modelo, con la regla del cupo (D10): solo lo barato, y
+      // una sonda que falló no se repite sola. Lo caro se sondea desde la ficha.
+      if (entrada && entrada.motor === 'opencode-go' && typeof entrada.modelo === 'string' && typeof motores.sondasGo === 'function') {
+        try { Promise.resolve(motores.sondasGo(entrada.modelo).dispararSiHaceFalta()).catch(() => {}); } catch { /* sin sondas, el turno lo dice */ }
+      }
       return vistaMotores();
+    },
+
+    // FEAT-247 (D9) — «Actualizar el catálogo» de la ficha de Go: relee `/models` (con 30 s de pausa mínima).
+    async refrescarGo() {
+      if (!motores || typeof motores.refrescarGo !== 'function') return error(503, 'Sin el catálogo de OpenCode Go en este proceso.');
+      let r;
+      try { r = await motores.refrescarGo(); } catch (err) { return error(500, `No se pudo leer el catálogo: ${String(err?.message || err).slice(0, 200)}`); }
+      if (r && r.sinKey) return { ...error(400, 'Falta la key de OpenCode Go.'), motivoCodigo: 'sin-key' };
+      return { ok: Boolean(r && r.ok), enPausa: Boolean(r && r.enPausa), reintentarEnMs: r && Number.isFinite(r.reintentarEnMs) ? Math.max(0, Math.round(r.reintentarEnMs)) : null, error: r && !r.ok ? String(r.motivo || 'no se pudo leer').slice(0, 200) : null };
+    },
+
+    // FEAT-247 (D9, D10) — «Sondear ▸» de la ficha de Go: una sonda de un modelo, a pedido (la confirmación de lo caro la
+    // pide la interfaz). 404 si el modelo no está, 400 si ese perfil no se sondea en él, 409 si ya corre.
+    async sondearGo(cuerpo) {
+      if (!motores || typeof motores.sondearGo !== 'function') return error(503, 'Sin sondas de OpenCode Go en este proceso.');
+      const modelo = typeof cuerpo?.modelo === 'string' ? cuerpo.modelo : '';
+      const perfil = typeof cuerpo?.perfil === 'string' ? cuerpo.perfil : '';
+      let r;
+      try { r = await motores.sondearGo(modelo, perfil); } catch (err) { return error(500, `La sonda no pudo correr: ${String(err?.message || err).slice(0, 200)}`); }
+      if (r && Number.isInteger(r.codigo)) return r.campo ? { ...error(r.codigo, r.motivo), campo: r.campo } : error(r.codigo, r.motivo);
+      return { ok: Boolean(r && r.resultado === 'pasa'), resultado: { perfil, resultado: r ? r.resultado : 'falla', motivo: r && r.motivo ? String(r.motivo).slice(0, 300) : null } };
     },
 
     // ---------------------------------------------------------------- FEAT-134
