@@ -207,6 +207,9 @@ async function main() {
     check('apagada: los traducidos salen de la ficha y van a otros con su motivo',
       !apagada.modelos.some((m) => traducidos.includes(m.modelo)) && traducidos.every((id) => (apagada.otrosModelos.find((o) => o.id === id) || {}).motivo === 'apagado: «Modelos de otras APIs»'),
       JSON.stringify(apagada.otrosModelos.map((m) => [m.id, m.motivo])));
+    // impl R1 F6 — Un rol guardado con un traducido lo sigue mostrando en la ficha aunque la casilla esté apagada.
+    const conRol = await estado({ motores: { 'opencode-go': { modelos_traducidos: false }, roles: { texto: { motor: 'opencode-go', modelo: EMBER } } } });
+    check('apagada con un rol en Ember: la ficha lo muestra y no va a otros', conRol.modelos.some((m) => m.modelo === EMBER) && !conRol.otrosModelos.some((o) => o.id === EMBER) && !conRol.modelos.some((m) => m.modelo === 'qwen3.8-flash'));
     const todos = await estado({ motores: { 'opencode-go': { catalogo_completo: false, modelos_traducidos: false } } });
     check('con las dos apagadas, el motivo es el de «Todos»', todos.otrosModelos.find((o) => o.id === EMBER).motivo === 'apagado: «Todos los modelos de Go»');
     // Las sondas leen la casilla de la config global (R3 F5).
@@ -275,7 +278,13 @@ async function main() {
     const raiz = repoChico();
     const l = await lectura.revisarConLectura({ raiz, prompt: 'p', motor: 'opencode-go', modelo: 'qwen3.8-flash', esfuerzo: null, homeDir: home, ejecutar: async () => ({ success: false, status: 400, error: 'rechazo' }), uuid: () => 's' });
     check('lectura: el 400 corta y tumba la sonda de lectura', !l.ok && !sondasGo.puede('qwen3.8-flash', 'lectura', { homeDir: home }).ok, JSON.stringify(l).slice(0, 200));
-    check('la sonda misma (sinSonda) no se tumba sola', !sondasGo.tumbarPorRechazo('glm-5.3', 'lectura', 'x', { homeDir: home }));
+    // impl R1 F2 — La sonda misma (`sinSonda`) guarda su propio resultado: un 400 ahí no escribe otra falla encima.
+    pasar(EMBER, 'lectura');
+    const antes = sondas.vigencia(sondasGo.claveDe(EMBER), 'lectura', sondasGo.huellaDe(EMBER, { perfil: 'lectura' }), home).entrada;
+    await lectura.revisarConLectura({ raiz, prompt: 'p', motor: 'opencode-go', modelo: EMBER, esfuerzo: null, sinSonda: true, homeDir: home, ejecutar: async () => ({ success: false, status: 400, error: 'rechazo' }), uuid: () => 's' });
+    const despues = sondas.vigencia(sondasGo.claveDe(EMBER), 'lectura', sondasGo.huellaDe(EMBER, { perfil: 'lectura' }), home).entrada;
+    check('la corrida de la sonda (sinSonda) no tumba nada', antes && despues && despues.resultado === 'pasa' && despues.fecha === antes.fecha, JSON.stringify(despues && despues.resultado));
+    check('tumbarPorRechazo no toca uno de la tabla', !sondasGo.tumbarPorRechazo('glm-5.3', 'lectura', 'x', { homeDir: home }));
   });
 
   await group('D6 — v2, capacidad y contrato', async () => {

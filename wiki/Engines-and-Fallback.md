@@ -107,7 +107,8 @@ also be a KeePassXC reference in that `.env`; see [[Configuration#secrets-in-kee
 
 Go's `GET /models` (read with your key every 6 hours, or with **Refresh catalog** in Desktop) now decides which models you
 can pick, not only whether a table model is still served. The table (`deepseek-v4.1-flash`, `glm-5.3`) stays as the
-measured correction; any other chat model that speaks chat-completions is *derived* from the catalog:
+measured correction; any other chat model that speaks chat-completions (and, since 4.6.0, Responses, Messages or
+Google's API) is *derived* from the catalog:
 
 - **Profiles:** no-tools, read and edit, all *probed*: no real request goes to a derived model until its probe for that
   profile passes. Native Soul tools stay table-only (a Soul on a derived model asks in text).
@@ -138,8 +139,7 @@ measured correction; any other chat model that speaks chat-completions is *deriv
 - **A model that leaves:** at load, only that role is dropped (with a warning), not the whole table. Without any catalog
   (never read, no file in `~/.claude/lagrange-opencode-go/catalogo.json`) a saved role is kept and cut at run time until
   the catalog is read.
-- Models that speak other APIs (Responses, Anthropic Messages, Google: GPT, Grok, Claude Haiku, Qwen, Gemini…) are listed
-  with the reason, not offered.
+- Chat models that speak none of those APIs are listed with the reason, not offered.
 
 #### Claude roles
 
