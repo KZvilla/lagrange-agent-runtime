@@ -387,7 +387,8 @@ function loadConfig(cwd = process.cwd()) {
   const globalPath = rutaGlobal.rutaConfigGlobal(homeDir);
   // FEAT-247 (D3, D7) — El catálogo de Go del disco, antes de validar los roles: así un rol con un modelo del catálogo se
   // sigue validando al reiniciar sin red. Una vez por proceso (con uno ya conocido no lee nada).
-  try { require('../motores/catalogo-go.js').cargarSiHaceFalta({ homeDir }); } catch {}
+  // R1 F2 — Uno roto vale como ausente, pero queda en stderr (no en `avisos`: se lee una sola vez por proceso).
+  try { require('../motores/catalogo-go.js').cargarSiHaceFalta({ homeDir, log: (l) => process.stderr.write(`${l}\n`) }); } catch {}
   const projectPath = path.join(cwd, '.claude', 'antigravity.json');
 
   if (fs.existsSync(globalPath)) {

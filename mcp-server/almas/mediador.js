@@ -86,7 +86,10 @@ function armarSpec(contenidoUser, sistema) {
 }
 
 /** Una llamada al mediador → `{ ok, texto, orden, uso }` o `{ ok: false, motivo }`. Nunca lanza. */
-async function llamar(spec, { ejecutar = ejecutarOpencodeGo, leer, fetchImpl, signal, timeoutMinutes = 2 } = {}) {
+async function llamar(spec, { ejecutar = ejecutarOpencodeGo, leer, fetchImpl, signal, timeoutMinutes = 2, homeDir = os.homedir(), config = null } = {}) {
+  // FEAT-247 (D5) — Un modelo que entrena no recibe nada con su casilla apagada (el mediador no pasa por `disponible`).
+  const privado = require('../motores/catalogo-go.js').cortePrivacidad((spec && spec.cuerpo && spec.cuerpo.model) || MODELO_OPENCODE_GO, { config, homeDir });
+  if (privado) return { ok: false, causa: 'privacidad', motivo: privado };
   let r;
   try {
     r = await ejecutar(spec, { timeoutMinutes, signal, ...(leer ? { leer } : {}), ...(fetchImpl ? { fetchImpl } : {}) });
@@ -127,7 +130,7 @@ async function describirImagen({ ruta }, opciones = {}) {
     { type: 'text', text: 'Describí esta imagen.' },
     { type: 'image_url', image_url: { url: `data:${mime};base64,${buffer.toString('base64')}` } }
   ], SISTEMA_IMAGEN);
-  const r = await llamar(spec, resto);
+  const r = await llamar(spec, { ...resto, homeDir });
   return r.ok ? { ...r, tokens: tokensSignificativos(r.texto) } : r;
 }
 

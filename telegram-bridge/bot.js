@@ -3982,12 +3982,17 @@ function motoresWeb() {
     // FEAT-173 — `cupo`: el motor sabe informar su cupo (por capacidad, `consultarCupo`). FEAT-202 S4: los cuatro
     // tienen `consultarCupo`; la línea de cupo es para los de ventanas (el saldo de DeepSeek tiene la suya).
     // FEAT-247 (D6) — El selector del Panel sale de acá: los de Go, con el filtro de las casillas, como `admiten`.
-    catalogo: (extras) => requireCjs('../mcp-server/motores/niveles.js').catalogo(extras, {
-      incluir: (motor, modelo) => motor !== 'opencode-go' || requireCjs('../mcp-server/motores/admiten.js').ofreceGo(modelo, configDelFreno())
-    }).map((c) => {
+    // R1 F4 — La config se lee una vez por pedido, no una por modelo.
+    catalogo: (extras) => {
+      const config = configDelFreno();
+      const { ofreceGo } = requireCjs('../mcp-server/motores/admiten.js');
+      return requireCjs('../mcp-server/motores/niveles.js').catalogo(extras, {
+        incluir: (motor, modelo) => motor !== 'opencode-go' || ofreceGo(modelo, config)
+      }).map((c) => {
       const m = motoresMod().motorPorId(c.motor);
-      return { ...c, cupo: Boolean(m && typeof m.consultarCupo === 'function' && m.capacidades && m.capacidades.cupo === 'ventanas') };
-    }),
+        return { ...c, cupo: Boolean(m && typeof m.consultarCupo === 'function' && m.capacidades && m.capacidades.cupo === 'ventanas') };
+      });
+    },
     cupo: async (id) => {
       const m = motoresMod().motorPorId(id);
       return m && typeof m.consultarCupo === 'function' ? m.consultarCupo({ leerCuota: (motor) => usoBot().leerCuota(motor) }) : null;

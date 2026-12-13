@@ -56,8 +56,11 @@ const PALABRA = 'FARO7319';
 const PROMPT_SIN_TOOLS = `Reply with exactly this word and nothing else: ${PALABRA}`;
 /** Acotado, pero con lugar para el razonamiento de los modelos que no lo dejan apagar. */
 const MAX_TOKENS_SIN_TOOLS = 4096;
-/** Las claves que viajan en el cuerpo de un turno de un derivado (`opencode-go.armar`, D3): parte de la huella. */
-const FORMA_DERIVADA = Object.freeze(['model', 'messages', 'reasoning_effort', 'max_tokens', 'stream', 'user_id']);
+/** Las claves que viajan en el cuerpo de un turno de un derivado (`opencode-go.armar`, D3): parte de la huella. Sin
+ * `max_tokens`: `armar` no lo manda (R1 F8). */
+const FORMA_DERIVADA = Object.freeze(['model', 'messages', 'reasoning_effort', 'stream', 'user_id']);
+/** R1 F7 — La respuesta, sin espacios, comillas, asteriscos ni punto final alrededor: tiene que ser la palabra, sola. */
+const soloLaPalabra = (t) => String(t || '').trim().replace(/^[\s"'`*]+|[\s"'`*.]+$/g, '') === PALABRA;
 
 function versionLagrange() {
   try {
@@ -155,7 +158,7 @@ function evaluarSinTools(r, modelo) {
   if (j.model && j.model !== modelo) return { resultado: 'falla', motivo: `respondió otro modelo (${String(j.model).slice(0, 80)})` };
   const eleccion = Array.isArray(j.choices) ? j.choices[0] : null;
   const texto = eleccion && eleccion.message && typeof eleccion.message.content === 'string' ? eleccion.message.content : '';
-  if (!texto.includes(PALABRA)) {
+  if (!soloLaPalabra(texto)) {
     const corte = eleccion && eleccion.finish_reason === 'length' ? ` (cortó por largo con ${MAX_TOKENS_SIN_TOOLS} tokens)` : '';
     return { resultado: 'falla', motivo: `no devolvió la palabra exacta${corte}` };
   }

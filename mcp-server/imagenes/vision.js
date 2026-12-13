@@ -82,7 +82,10 @@ function armarCuerpo({ texto, url = null, sistema, maxTokens, modelo = MODELO_OP
  * La llamada, sin la política de la sonda: `{ ok, texto, uso, modelo }` o `{ ok: false, motivo, cancelado }`.
  * La usa la sonda de visión. Nunca lanza.
  */
-async function llamarCrudo({ texto, imagen = null }, { modo = 'mirar', sistema = null, maxTokens = null, signal, timeoutMs = TIEMPO_MS, ejecutar = ejecutarOpencodeGo, leer, fetchImpl, headers = null } = {}) {
+async function llamarCrudo({ texto, imagen = null }, { modo = 'mirar', sistema = null, maxTokens = null, signal, timeoutMs = TIEMPO_MS, ejecutar = ejecutarOpencodeGo, leer, fetchImpl, headers = null, homeDir = os.homedir(), config = null } = {}) {
+  // FEAT-247 (D5) — Un modelo que entrena no recibe nada con su casilla apagada (la visión no pasa por `disponible`).
+  const privado = require('../motores/catalogo-go.js').cortePrivacidad(MODELO_OPENCODE_GO, { config, homeDir });
+  if (privado) return { ok: false, causa: 'privacidad', motivo: privado };
   let url = null;
   if (imagen) {
     const d = imagenComoDato(imagen);
@@ -118,7 +121,7 @@ function dispararSonda({ homeDir = os.homedir(), log = () => {}, ejecutar, leer,
   const v = sondaVision.vigente({ homeDir });
   if (v.ok) return null;
   if (v.hay && ahora - ultimaInconclusa < REINTENTO_SONDA_MS) return null;
-  const llamar = (partes) => llamarCrudo(partes, { modo: 'mirar', sistema: 'Answer the question about the image in one or two words.', maxTokens: 20, timeoutMs: 60000, ejecutar, leer, fetchImpl });
+  const llamar = (partes) => llamarCrudo(partes, { modo: 'mirar', sistema: 'Answer the question about the image in one or two words.', maxTokens: 20, timeoutMs: 60000, ejecutar, leer, fetchImpl, homeDir });
   sondaEnCurso = sondaVision.correrVision({ llamar, homeDir, log })
     .then((r) => { if (r && r.entrada && r.entrada.resultado !== 'pasa') ultimaInconclusa = Date.now(); return r; })
     .catch((err) => { log(`[sondas] visión se cayó: ${err.message}`); ultimaInconclusa = Date.now(); })
@@ -142,7 +145,7 @@ async function llamar({ partes, modo, sistema = null, signal, timeoutMs = TIEMPO
       return { ok: false, sinVision: true, motivo: v.motivo || 'la visión no está verificada' };
     }
   }
-  const r = await llamarCrudo(partes, { modo, sistema, signal, timeoutMs, ejecutar, leer, fetchImpl, headers });
+  const r = await llamarCrudo(partes, { modo, sistema, signal, timeoutMs, ejecutar, leer, fetchImpl, headers, homeDir });
   if (!r.ok || modo === 'refinar' || modo === 'clasificar') return r;
   const limpia = limpiarSalida(r.texto);
   const tope = TOPES[modo] && TOPES[modo].salida;

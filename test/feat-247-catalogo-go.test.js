@@ -135,7 +135,13 @@ async function main() {
     fs.writeFileSync(catalogoGo.rutaCatalogo(home), '{ roto');
     const logs = [];
     check('roto: ausente, con log', catalogoGo.leerDelDisco({ homeDir: home, log: (l) => logs.push(l) }) === null && logs.some((l) => /roto/.test(l)));
-    const c2 = await conHome(home, () => loadConfig(proyecto));
+    // R1 F2 — El loader lo deja en stderr.
+    const escrito = [];
+    const original = process.stderr.write;
+    process.stderr.write = (t, ...resto) => { escrito.push(String(t)); return true; };
+    let c2;
+    try { c2 = await conHome(home, () => loadConfig(proyecto)); } finally { process.stderr.write = original; }
+    check('loadConfig deja el archivo roto en stderr', escrito.some((l) => /catalogo\.json está roto/.test(l)), escrito.join(''));
     check('sin catálogo: los dos roles se conservan (provisionales)', !niveles.catalogoGoConocido() && c2.motores.roles['alma:alya'] && c2.motores.roles.texto, JSON.stringify(c2.avisos));
   });
 
@@ -166,7 +172,9 @@ async function main() {
     });
     const e = estados.find((x) => x.id === 'opencode-go');
     const kimi = e.modelos.find((m) => m.modelo === 'kimi-k3');
-    check('kimi-k3 en la ficha: caro, derivado, declara visión pero no la usa', kimi && kimi.grupo === 'caro' && kimi.derivado && kimi.declara.vision && !kimi.vision && !kimi.herramientas, JSON.stringify(kimi));
+    check('kimi-k3 en la ficha: caro, derivado, declara visión pero no la usa', kimi && kimi.grupo === 'caro' && kimi.derivado && kimi.declara.vision && !kimi.vision && kimi.herramientas, JSON.stringify(kimi));
+    check('glm: herramientas también por lectura y edición, sin charla (R1 F3)', (() => { const g = e.modelos.find((m) => m.modelo === 'glm-5.3'); return g && g.herramientas === true; })());
+    check('mimo, sin herramientas declaradas: no las usa', (() => { const x = e.modelos.find((m) => m.modelo === 'mimo-v2.6-flash'); return x ? x.herramientas === Boolean(x.declara && x.declara.herramientas) : true; })());
     check('deepseek: rinde mucho, usa visión y herramientas', (() => { const d = e.modelos.find((m) => m.modelo === 'deepseek-v4.1-flash'); return d.grupo === 'rinde-mucho' && d.vision && d.herramientas; })());
     check('beam: gratis y entrena (la ficha lo muestra con su chip)', (() => { const b = e.modelos.find((m) => m.modelo === 'beam-contributor'); return b && b.grupo === 'gratis' && b.entrena === true && b.zdr === false; })());
     check('otrosModelos: solo grok (decision y embedding a ningún lado), con motivo',
@@ -203,10 +211,43 @@ async function main() {
       && (await go.disponible('glm-5.3', { ...servido, config: { motores: { 'opencode-go': { catalogo_completo: false } } } })).ok);
     check('las causas nuevas caen al respaldo', ['catalogo', 'apagado', 'privacidad'].every((c) => causas.CAUSAS_QUE_CAEN['opencode-go'].includes(c) && causas.TEXTO_DE_CAUSA[c]));
     check('apagar una casilla no invalida el rol guardado', roles.validarRoles({ 'alma:alya': { motor: 'opencode-go', modelo: 'beam-contributor' } }, { estricto: true }).ok);
-    check('despacharApi le pasa la config a disponible (audit, review, plan, run)', /motor\.disponible\(modelo, \{ \.\.\.pruebas, config: contexto\.config/.test(fs.readFileSync(path.join(MCP, 'motores', 'index.js'), 'utf8')));
+    // R1 F5 — Por comportamiento: audit (lectura) y run (edición) con un modelo que entrena no corren nada.
+    const goMotor = motores.motorPorId('opencode-go');
+    const eleccion = { motor: goMotor, modelo: 'beam-contributor', esfuerzo: null, seleccion: { motor: 'opencode-go', modelo: 'beam-contributor' } };
+    let corridas = 0;
+    const ctxApi = (config) => ({ config, ...servido, ejecutores: { lectura: async () => { corridas++; return { ok: true, texto: 'x', pasos: 1 }; }, edicion: async () => { corridas++; return { ok: true, texto: 'x', pasos: 1 }; } } });
+    const pedidoApi = (rol, perfil) => ({ rol, perfil, herramienta: `agy_${rol}`, prompt: 'p', origen: 'usuario', cwd: process.cwd() });
+    const lect = await motores.despacharLectura({ eleccion, pedido: pedidoApi('audit', 'lectura'), contexto: ctxApi({ motores: { 'opencode-go': {} } }) });
+    const edic = await motores.despacharEdicion({ eleccion, pedido: { ...pedidoApi('run', 'edicion'), permisos: { edit: false } }, contexto: ctxApi({ motores: { 'opencode-go': {} } }) });
+    check('despacharLectura y despacharEdicion: causa privacidad, sin correr nada', !lect.ok && lect.causa === 'privacidad' && !edic.ok && edic.causa === 'privacidad' && corridas === 0, JSON.stringify([lect, edic]));
+    const lectSi = await motores.despacharLectura({ eleccion, pedido: pedidoApi('audit', 'lectura'), contexto: ctxApi({ motores: { 'opencode-go': { modelos_que_entrenan: true } } }) });
+    check('con la casilla prendida, corre', lectSi.ok && corridas === 1, JSON.stringify(lectSi));
     niveles.olvidarCatalogoGo();
     const prov = await go.disponible('kimi-k3', { modelosServidos: async () => null, cupoSinEsperar: () => null, config: null });
     check('sin catálogo, un rol provisional se corta con causa catalogo', !prov.ok && prov.causa === 'catalogo' && /todavía no se leyó/.test(prov.motivo));
+  });
+
+  await group('D5 — la visión y el mediador tampoco mandan nada a un modelo que entrena (R1 F1)', async () => {
+    const vision = require(path.join(MCP, 'imagenes', 'vision.js'));
+    const mediador = require(path.join(MCP, 'almas', 'mediador.js'));
+    // El modelo fijo de los dos (deepseek-v4.1-flash), declarado como que entrena.
+    niveles.fijarCatalogoGo(catalogoGo.normalizar(DATOS.map((d) => (d.id === 'deepseek-v4.1-flash' ? crudo(d.id, { training: true, tope: 100 }) : d))));
+    const home = tmp('feat247-priv-');
+    let llamadas = 0;
+    const ejecutar = async () => { llamadas++; return { success: true, respuesta: { model: 'deepseek-v4.1-flash', choices: [{ message: { content: 'una foto' }, finish_reason: 'stop' }] } }; };
+    const v = await vision.llamarCrudo({ texto: 'qué hay' }, { ejecutar, homeDir: home });
+    const m = await mediador.sintetizar({ consulta: 'q', fuentes: [{ texto: 'una web' }] }, { ejecutar, homeDir: home });
+    check('visión y mediador: causa privacidad, sin llamar', !v.ok && v.causa === 'privacidad' && !m.ok && m.causa === 'privacidad' && llamadas === 0, JSON.stringify([v, m]));
+    fs.mkdirSync(path.join(home, '.claude'), { recursive: true });
+    fs.writeFileSync(path.join(home, '.claude', 'antigravity.json'), JSON.stringify({ motores: { 'opencode-go': { modelos_que_entrenan: true } } }));
+    const v2 = await vision.llamarCrudo({ texto: 'qué hay' }, { ejecutar, homeDir: home });
+    check('con la casilla prendida en la config global, llama', v2.ok && llamadas === 1, JSON.stringify(v2));
+    const m2 = await mediador.sintetizar({ consulta: 'q', fuentes: [{ texto: 'una web' }] }, { ejecutar, homeDir: tmp('feat247-priv2-'), config: { motores: { 'opencode-go': { modelos_que_entrenan: true } } } });
+    check('o con la config que le pasan', m2.ok && llamadas === 2, JSON.stringify(m2));
+    niveles.fijarCatalogoGo(catalogoGo.normalizar(DATOS));
+    const v3 = await vision.llamarCrudo({ texto: 'qué hay' }, { ejecutar, homeDir: tmp('feat247-priv3-') });
+    check('un modelo que no entrena: no lee nada y llama', v3.ok && llamadas === 3);
+    niveles.olvidarCatalogoGo();
   });
 
   await group('D6 — las casillas: merger, loader (solo global) y Ajustes', async () => {
@@ -280,6 +321,9 @@ async function main() {
     check('respuesta mala: falla', !sondasGo.puede('glm-5.3-flash', 'sin-tools', { homeDir: home }).ok && pedidas.length === 1);
     await f.dispararSiHaceFalta(); await new Promise((r) => setTimeout(r, 50));
     check('una falla por respuesta no se repite sola', pedidas.length === 1);
+    // R1 F7 — La palabra sola: devolver el pedido entero no pasa; comillas o punto final, sí.
+    const conTexto = (t) => sondasGo.evaluarSinTools({ success: true, respuesta: { model: 'm', choices: [{ message: { content: t }, finish_reason: 'stop' }] } }, 'm').resultado;
+    check('el eco del pedido falla; la palabra con comillas o punto pasa', conTexto(sondasGo.PROMPT_SIN_TOOLS) === 'falla' && conTexto('"FARO7319".') === 'pasa' && conTexto(' FARO7319\n') === 'pasa' && conTexto('faro7319') === 'falla');
     // Lo pasajero: inconclusa, sin reintento en el acto; una vez por hora.
     pedidas.length = 0;
     respuestaSonda = () => ({ success: false, status: 502, error: 'OpenCode Go no responde (502). Probá de nuevo.', causa: 'caido' });

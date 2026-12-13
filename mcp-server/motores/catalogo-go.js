@@ -108,6 +108,24 @@ function rutaCatalogo(homeDir = homeDe()) {
   return path.join(path.dirname(rutaGlobal.rutaConfigGlobal(homeDir)), 'lagrange-opencode-go', 'catalogo.json');
 }
 
+/**
+ * FEAT-247 (D5, R1 F1 de la implementación) — El corte de privacidad para los caminos que mandan a Go con un modelo fijo,
+ * sin pasar por `opencode-go.disponible()`: la visión (`vision.llamarCrudo`, también su sonda) y el mediador
+ * (`mediador.llamar`). `null` si se puede mandar; si no, el motivo. Solo mira el disco cuando el modelo entrena: la
+ * casilla sale de `config` si se la pasan, si no de la config global (solo global, como en `lib/config.js`). Un
+ * archivo ilegible vale como casilla apagada.
+ */
+function cortePrivacidad(modelo, { config = null, homeDir = homeDe() } = {}) {
+  if (!niveles.entrenaGo(modelo)) return null;
+  let cfg = config;
+  if (!cfg) {
+    try { cfg = JSON.parse(fs.readFileSync(rutaGlobal.rutaConfigGlobal(homeDir), 'utf8')); } catch { cfg = null; }
+  }
+  const s = esObjeto(cfg) && esObjeto(cfg.motores) && esObjeto(cfg.motores['opencode-go']) ? cfg.motores['opencode-go'] : {};
+  if (s.modelos_que_entrenan === true) return null;
+  return `${modelo} entrena con lo que se le manda (lo declara OpenCode Go), y «Modelos que entrenan con lo que les mandás» está apagado: no se le mandó nada`;
+}
+
 /** Guarda las fichas (lo que se leyó bien). Devuelve `true` si se escribió; un error no se propaga. */
 function guardar(fichas, { homeDir = homeDe(), ahora = new Date() } = {}) {
   try {
@@ -172,4 +190,4 @@ function cargarSiHaceFalta({ homeDir = homeDe(), log = () => {} } = {}) {
   return true;
 }
 
-module.exports = { VERSION, MAX_MODELOS, MAX_ARCHIVO, ORDEN_ESFUERZO, normalizar, fichaDe, rutaCatalogo, guardar, leerDelDisco, cargarSiHaceFalta };
+module.exports = { VERSION, MAX_MODELOS, MAX_ARCHIVO, ORDEN_ESFUERZO, normalizar, fichaDe, rutaCatalogo, guardar, leerDelDisco, cargarSiHaceFalta, cortePrivacidad };

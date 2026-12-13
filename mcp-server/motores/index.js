@@ -376,6 +376,16 @@ async function estadoDeMotores({ config = null, leerCuota = null, agyDisponible 
  * (`franjas-precio.js`), `{ factor, hasta, proxima }` ahora, o `null` si no declara ninguno o no hay catálogo.
  * `dependencias.ahora` fija la hora en los tests.
  */
+/**
+ * FEAT-247 (D9, R1 F3 de la implementación) — ¿Lagrange le manda herramientas a este modelo? La charla verificada, o
+ * la lectura o la edición (audit, review, plan y run) verificadas o a sondear.
+ */
+function usaHerramientas(perfiles) {
+  if (!perfiles || typeof perfiles !== 'object') return false;
+  const usa = (p) => perfiles[p] === 'verificado' || perfiles[p] === 'sondeado';
+  return perfiles.charla === 'verificado' || usa('lectura') || usa('edicion');
+}
+
 function estimadosGo(modelos, conKey, dependencias = {}) {
   const est = require('./go-estimados.js');
   const franjas = require('./franjas-precio.js');
@@ -405,7 +415,7 @@ function estimadosGo(modelos, conKey, dependencias = {}) {
       // lo que Lagrange usa por separado (R2 F9), y lo que dice de privacidad.
       nombre: e.nombre || (ficha && ficha.nombre) || null, grupo: e.grupo, notas: e.notas,
       declara: ficha ? { vision: ficha.vision === true, herramientas: ficha.herramientas === true } : null,
-      vision: Boolean(fila && fila.vision), herramientas: Boolean(m.perfiles && m.perfiles.charla === 'verificado'),
+      vision: Boolean(fila && fila.vision), herramientas: usaHerramientas(m.perfiles),
       contexto: ficha ? ficha.contexto : null, precio: ficha ? ficha.precio : null, tope: ficha ? ficha.tope : null,
       entrena: niveles.entrenaGo(m.modelo), zdr: ficha ? ficha.zdr === true : null, beta: Boolean(ficha && ficha.beta),
       derivado: Boolean(fila && fila.derivado)
