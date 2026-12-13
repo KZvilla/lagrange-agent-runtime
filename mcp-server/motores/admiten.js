@@ -13,7 +13,7 @@
  */
 
 const { CAPACIDADES } = require('./capacidades.js');
-const { MODELOS, MODELOS_GO, nivelesPara, fichaGo, entrenaGo } = require('./niveles.js');
+const { MODELOS, MODELOS_GO, nivelesPara, fichaGo, entrenaGo, traducidoGo } = require('./niveles.js');
 const { validarRoles, ajustesGoDe } = require('./roles.js');
 const estimados = require('./go-estimados.js');
 
@@ -28,6 +28,8 @@ function ofreceGo(id, config) {
   const go = ajustesGoDe(config);
   if (!go.catalogoCompleto && !Object.prototype.hasOwnProperty.call(MODELOS_GO, id)) return false;
   if (!go.entrenan && entrenaGo(id)) return false;
+  // FEAT-248 (D5) — Con «Modelos de otras APIs» apagada, ninguno que Go traduzca.
+  if (!go.traducidos && traducidoGo(id)) return false;
   return true;
 }
 

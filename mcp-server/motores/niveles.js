@@ -114,9 +114,23 @@ const vacio = () => Object.freeze(Object.create(null));
  */
 let registroGo = Object.freeze({ conocido: false, fichas: vacio(), derivados: vacio() });
 
-/** D2 — Se ofrece un modelo de chat que habla `chat-completions`, la API que el motor sabe usar. */
+/**
+ * D2 — Se ofrece un modelo de chat que habla `chat-completions`, la API que el motor sabe usar. FEAT-248 (D1) — También
+ * los que hablan Responses, Messages o la de Google: el chat-completions de Go los traduce (S0). Esos son «traducidos».
+ */
+const APIS_GO = Object.freeze(['chat-completions', 'responses', 'messages', 'generate-content', 'interactions']);
 function ofrecibleGo(f) {
-  return Boolean(f && f.tipo === 'chat' && Array.isArray(f.apis) && f.apis.includes('chat-completions'));
+  return Boolean(f && f.tipo === 'chat' && Array.isArray(f.apis) && f.apis.some((a) => APIS_GO.includes(a)));
+}
+
+/**
+ * FEAT-248 (D1, §3bis) — La API que habla de verdad un modelo que Go traduce: la primera de las aceptadas que declara.
+ * `null` si habla `chat-completions` (no se traduce) o si no se ofrece. Se calcula de `apis`: el catálogo en disco no
+ * cambia de formato.
+ */
+function apiRealDe(f) {
+  if (!ofrecibleGo(f) || f.apis.includes('chat-completions')) return null;
+  return f.apis.find((a) => APIS_GO.includes(a)) || null;
 }
 
 /**
@@ -132,6 +146,8 @@ function derivadaDe(f) {
     perfiles: Object.freeze(perfiles),
     niveles: Object.freeze(COMPLETO.filter((n) => declarados.includes(n))),
     implicito: null, thinking: false, vision: false, entrena: f.entrena === true, derivado: true,
+    // FEAT-248 (§3bis, R1 F5) — `modeloGo` no trae `apis`: la entrada lleva si Go lo traduce y desde qué API.
+    traducido: apiRealDe(f) !== null, apiReal: apiRealDe(f),
     evidencia: 'derivado del catálogo de Go (FEAT-247): sin medir; corre con sus sondas'
   });
 }
@@ -173,6 +189,19 @@ function fichaGo(id) {
   return typeof id === 'string' && propio(registroGo.fichas, id) ? registroGo.fichas[id] : null;
 }
 
+/**
+ * FEAT-248 (D2) — ¿Lo traduce Go desde otra API? El único punto que decide si el cuerpo lleva `user_id` (que no se
+ * traduce: 400). Lo dice la ficha del catálogo; sin catálogo, `false`: un provisional no corre (`disponible` lo corta).
+ */
+function traducidoGo(id) {
+  return apiRealDe(fichaGo(id)) !== null;
+}
+
+/** FEAT-248 (D6) — La API real de un traducido (`responses`, `messages`…), o `null`. */
+function apiRealGo(id) {
+  return apiRealDe(fichaGo(id));
+}
+
 /** Todas las fichas del catálogo conocido (vacío sin catálogo). */
 function fichasGo() {
   return Object.values(registroGo.fichas);
@@ -210,7 +239,7 @@ function modeloBloqueado(motor, modelo, { provisional = false } = {}) {
   if (motor === 'deepseek') return modelo === MODELO_DEEPSEEK ? null : `el motor deepseek solo usa ${MODELO_DEEPSEEK}`;
   if (motor === 'opencode-go') {
     const f = modeloGo(modelo);
-    if (!f) return `OpenCode Go no ofrece ${modelo}: solo los modelos de su tabla y los de chat de su catálogo que hablan chat-completions`;
+    if (!f) return `OpenCode Go no ofrece ${modelo}: solo los modelos de su tabla y los de chat de su catálogo que hablan chat-completions, Responses, Messages o la API de Google`;
     return f.provisional && !provisional ? `todavía no se leyó el catálogo de OpenCode Go: no se sabe si ofrece ${modelo}` : null;
   }
   if (motor !== 'claude') return null;
@@ -327,5 +356,7 @@ module.exports = {
   COMPLETO, MODELO_GEMINI, SOLO_A_PEDIDO, RE_SUFIJO_ESFUERZO, MODELOS, MODELO_DEEPSEEK, MODELO_OPENCODE_GO, MODELOS_GO, modeloGo, nivelesPara, admiteNivel,
   catalogo, modeloBloqueado,
   // FEAT-247
-  RE_ID_GO, ofrecibleGo, fijarCatalogoGo, olvidarCatalogoGo, catalogoGoConocido, fichaGo, fichasGo, entrenaGo, idsGo
+  RE_ID_GO, ofrecibleGo, fijarCatalogoGo,
+  // FEAT-248
+  APIS_GO, traducidoGo, apiRealGo, olvidarCatalogoGo, catalogoGoConocido, fichaGo, fichasGo, entrenaGo, idsGo
 };

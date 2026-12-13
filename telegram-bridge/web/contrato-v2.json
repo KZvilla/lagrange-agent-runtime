@@ -147,7 +147,11 @@
             },
             "catalogoGo": {
               "type": "boolean",
-              "description": "FEAT-247 — true si OpenCode Go ofrece todos los modelos de su catálogo que hablan chat-completions: en GET /api/v2/motores, la ficha de opencode-go trae nombre, grupo, notas, declara, contexto, precio, tope, entrena, zdr, beta y derivado; otrosModelos trae motivo; admiten de Go trae nombre, grupo y pedidos5h; y existen POST /api/v2/motores/opencode-go:refrescar y :sondear."
+              "description": "FEAT-247 — true si OpenCode Go ofrece todos los modelos de chat de su catálogo que puede usar (los que hablan chat-completions y, con modelosTraducidosGo, también los que Go traduce): en GET /api/v2/motores, la ficha de opencode-go trae nombre, grupo, notas, declara, contexto, precio, tope, entrena, zdr, beta y derivado; otrosModelos trae motivo; admiten de Go trae nombre, grupo y pedidos5h; y existen POST /api/v2/motores/opencode-go:refrescar y :sondear."
+            },
+            "modelosTraducidosGo": {
+              "type": "boolean",
+              "description": "FEAT-248 — true si OpenCode Go ofrece también los modelos de chat que hablan Responses, Messages o la API de Google (los traduce el chat-completions de Go): en GET /api/v2/motores, cada modelo de la ficha de opencode-go trae traducido y apiReal (responses, messages, generate-content o interactions; null si no se traduce), y Ajustes general trae go_modelos_traducidos (null es prendida)."
             },
             "tallerBiblioteca": {
               "type": "boolean",

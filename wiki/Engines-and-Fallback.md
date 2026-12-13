@@ -97,7 +97,7 @@ also be a KeePassXC reference in that `.env`; see [[Configuration#secrets-in-kee
   a new thread with the memory snapshot. Since 3.2.0 the first line also keeps the cost: on Go, what each turn took from the
   quota (`usage.opencode.allowance`) is added up per thread, with the last turn and its cache hit; the soul panel shows it. No live streaming; when DeepSeek cannot answer, the role's fallback applies (since 2.15.0).
 - **OpenCode Go** (`deepseek-v4.1-flash` by default; also `glm-5.3`, the models of its table, and since 4.5.0 every chat model of Go's
-  live catalog that speaks chat-completions; see *OpenCode Go's catalog* below): same construction and thread handling, plus its own quota windows
+  live catalog that speaks chat-completions, and since 4.6.0 also the ones that speak Responses, Messages or Google's API; see *OpenCode Go's catalog* below): same construction and thread handling, plus its own quota windows
   (5-hour, weekly, monthly). If Go cannot answer, the role's fallback applies (since 2.15.0); with no fallback of its
   own, the turn is repeated once on agy with the bot's model (see below). The evaluation closed on 2026-11-10 after 10.3 days of continuous use; Go proved
   useful and remains available. Since 3.11.1 (BE-191, which closes FEAT-174) the Souls' isolated mediator runs on Go too.
@@ -122,9 +122,19 @@ measured correction; any other chat model that speaks chat-completions is *deriv
 - **Privacy:** a model Go declares as training on what it gets (`go.training`, the *Contributor* ones) is hidden and
   **never sent anything** unless you turn on `motores.opencode-go.modelos_que_entrenan`. Models without zero data
   retention are marked.
-- **Switches** (global only): `motores.opencode-go.catalogo_completo` (default true; false = only the table) and
-  `motores.opencode-go.modelos_que_entrenan` (default false). Turning one off never deletes a saved role: the role stops
+- **Switches** (global only): `motores.opencode-go.catalogo_completo` (default true; false = only the table),
+  `motores.opencode-go.modelos_que_entrenan` (default false) and `motores.opencode-go.modelos_traducidos` (default true,
+  since 4.6.0). Turning one off never deletes a saved role: the role stops
   running and its fallback runs (`run`, which has no fallback, returns the reason).
+- **Models of other APIs** (since 4.6.0, FEAT-248): a chat model that speaks Responses, Messages or Google's API instead of
+  chat-completions (Muse Ember, SubQ Savant, GPT-6 Luna, Claude Haiku, Qwen3.8, Gemini…) is offered too, through the same
+  chat-completions endpoint: Go translates the request. Its body never carries `user_id` (Go cannot translate it and
+  answers 400), and Desktop shows it as *via Responses*, *via Messages* or *via Google*. What the translation cannot do is
+  decided by its probes (SubQ answers, but its tool round trip fails in the translation, so it stays for Souls). Switch:
+  `motores.opencode-go.modelos_traducidos` (default true; false = none of them).
+- **A rejected request is not repeated:** if Go answers 400 to a real request to a derived model, its probe for that
+  profile is marked failed, so the next turn falls back instead of sending it again; **Probe** in Desktop brings it back.
+  The edit probe of a derived model only runs by itself after its read probe passed.
 - **A model that leaves:** at load, only that role is dropped (with a warning), not the whole table. Without any catalog
   (never read, no file in `~/.claude/lagrange-opencode-go/catalogo.json`) a saved role is kept and cut at run time until
   the catalog is read.

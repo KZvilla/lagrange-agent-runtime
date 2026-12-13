@@ -460,7 +460,9 @@ its own API key:
 - **DeepSeek** (`deepseek-flash`): for Souls and their consolidation only.
 - **OpenCode Go** (`deepseek-v4.1-flash` by default, served by an OpenCode Go subscription;
   since 4.5.0 also `glm-5.3` and every chat model of Go's catalog that speaks
-  chat-completions, each after its probe passes): for Soul chat turns and voice-chat
+  chat-completions, and since 4.6.0 the ones that speak Responses, Messages or
+  Google's API (Go translates them; off with `motores.opencode-go.modelos_traducidos`),
+  each after its probe passes): for Soul chat turns and voice-chat
   consolidation, `texto`, and the read-only roles. It can also be the agy fallback.
   Models Go declares as training on what they get are never used unless the user
   turns on `motores.opencode-go.modelos_que_entrenan`.

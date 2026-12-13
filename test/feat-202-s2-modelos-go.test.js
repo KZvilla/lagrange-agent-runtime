@@ -26,14 +26,15 @@ const motores = M('index.js');
 const { loadConfig } = require(path.join(MCP, 'lib', 'config.js'));
 
 const tmp = (p) => fs.mkdtempSync(path.join(os.tmpdir(), p));
-// FEAT-247 — Un catálogo de prueba: Kimi K3 (chat-completions, con tools) se deriva; Grok 4.7 (Responses) y Qwen4 Max
-// (Messages) no se ofrecen.
+// FEAT-247 — Un catálogo de prueba: Kimi K3 (chat-completions, con tools) se deriva. FEAT-248 — Grok 4.7 (Responses) y Qwen4
+// Max (Messages) también, traducidos por Go; Asis 1 (una API que el motor no usa) no se ofrece.
 const CATALOGO = [
   { id: 'deepseek-v4.1-flash', tipo: 'chat', apis: ['chat-completions'], herramientas: true, esfuerzos: ['low', 'high', 'max'] },
   { id: 'glm-5.3', tipo: 'chat', apis: ['chat-completions'], herramientas: true, esfuerzos: [] },
   { id: 'kimi-k3', tipo: 'chat', apis: ['chat-completions'], herramientas: true, esfuerzos: ['max'] },
   { id: 'grok-4.7', tipo: 'chat', apis: ['responses'], herramientas: true, esfuerzos: [] },
-  { id: 'qwen4-max', tipo: 'chat', apis: ['messages'], herramientas: true, esfuerzos: [] }
+  { id: 'qwen4-max', tipo: 'chat', apis: ['messages'], herramientas: true, esfuerzos: [] },
+  { id: 'asis-1', tipo: 'chat', apis: ['assistants'], herramientas: true, esfuerzos: [] }
 ];
 const respuesta = (j) => ({ ok: true, status: 200, text: async () => JSON.stringify(j) });
 
@@ -52,7 +53,9 @@ async function main() {
     niveles.olvidarCatalogoGo();
     check('sin catálogo, un id de Go queda provisional: pasa al cargar, no en una llamada', niveles.modeloBloqueado('opencode-go', 'kimi-k3', { provisional: true }) === null && /todavía no se leyó/.test(niveles.modeloBloqueado('opencode-go', 'kimi-k3') || '') && niveles.modeloGo('kimi-k3').provisional === true);
     niveles.fijarCatalogoGo(CATALOGO);
-    check('con catálogo, fuera de lo ofrecido, bloqueado', /catálogo/.test(niveles.modeloBloqueado('opencode-go', 'grok-4.7') || '') && niveles.modeloBloqueado('opencode-go', 'glm-5.3') === null);
+    check('con catálogo, fuera de lo ofrecido, bloqueado', /catálogo/.test(niveles.modeloBloqueado('opencode-go', 'asis-1') || '') && niveles.modeloBloqueado('opencode-go', 'glm-5.3') === null);
+    check('FEAT-248: Responses y Messages se ofrecen (traducidos)', niveles.modeloBloqueado('opencode-go', 'grok-4.7') === null && niveles.modeloBloqueado('opencode-go', 'qwen4-max') === null
+      && niveles.traducidoGo('grok-4.7') && niveles.apiRealGo('qwen4-max') === 'messages' && !niveles.traducidoGo('kimi-k3') && !niveles.traducidoGo('glm-5.3'));
     check('niveles por modelo: glm sin esfuerzo, deepseek low/high/max',
       !niveles.nivelesPara('opencode-go', 'glm-5.3').admite && niveles.nivelesPara('opencode-go', 'deepseek-v4.1-flash').niveles.join() === 'low,high,max');
     check('hy4-flash-free ya no está: bloqueado', /catálogo/.test(niveles.modeloBloqueado('opencode-go', 'hy4-flash-free') || ''));
@@ -68,7 +71,7 @@ async function main() {
     const kimi = cap.perfilesDe('opencode-go', 'kimi-k3');
     check('perfilesDe con modelo: la tabla, un derivado (sondeados, sin charla) y uno no ofrecido (nada)',
       cap.perfilesDe('opencode-go', 'deepseek-v4.1-flash').edicion === 'sondeado' && kimi['sin-tools'] === 'sondeado' && kimi.lectura === 'sondeado' && !kimi.charla
-      && Object.keys(cap.perfilesDe('opencode-go', 'grok-4.7')).length === 0, JSON.stringify(kimi));
+      && Object.keys(cap.perfilesDe('opencode-go', 'asis-1')).length === 0, JSON.stringify(kimi));
     niveles.olvidarCatalogoGo();
     check('audit en glm-5.3: vale', cap.faltaParaRol('opencode-go', 'audit', 'glm-5.3') === null);
   });
@@ -78,9 +81,10 @@ async function main() {
     check('audit, review y plan en Go con los dos modelos', ['deepseek-v4.1-flash', 'glm-5.3'].every((m) => v({ audit: { motor: 'opencode-go', modelo: m }, review: { motor: 'opencode-go', modelo: m }, plan: { motor: 'opencode-go', modelo: m } }).ok));
     // FEAT-247 (D7, R2 F3) — Al cargar se saca solo ese rol, con aviso; la escritura lo rechaza.
     niveles.fijarCatalogoGo(CATALOGO);
-    const fuera = v({ texto: { motor: 'opencode-go', modelo: 'grok-4.7' }, audit: { motor: 'opencode-go', modelo: 'glm-5.3' } }, false);
-    check('uno no ofrecido, al cargar: se saca solo ese rol, con aviso', fuera.ok && !fuera.roles.texto && fuera.roles.audit && fuera.avisos.some((a) => /grok-4.7.*se ignora/.test(a)), JSON.stringify(fuera));
-    check('uno no ofrecido, al escribir: rechazo', !v({ texto: { motor: 'opencode-go', modelo: 'grok-4.7' } }).ok);
+    const fuera = v({ texto: { motor: 'opencode-go', modelo: 'asis-1' }, audit: { motor: 'opencode-go', modelo: 'glm-5.3' } }, false);
+    check('uno no ofrecido, al cargar: se saca solo ese rol, con aviso', fuera.ok && !fuera.roles.texto && fuera.roles.audit && fuera.avisos.some((a) => /asis-1.*se ignora/.test(a)), JSON.stringify(fuera));
+    check('uno no ofrecido, al escribir: rechazo', !v({ texto: { motor: 'opencode-go', modelo: 'asis-1' } }).ok);
+    check('FEAT-248: un traducido entra como cualquier derivado', v({ alma: { motor: 'opencode-go', modelo: 'grok-4.7' }, texto: { motor: 'opencode-go', modelo: 'qwen4-max' } }).ok);
     check('un derivado entra en las almas (declarado no alcanza a texto sin sonda, pero sondeado sí valida)', v({ alma: { motor: 'opencode-go', modelo: 'kimi-k3' }, texto: { motor: 'opencode-go', modelo: 'kimi-k3' } }).ok);
     niveles.olvidarCatalogoGo();
     check('glm-5.3 con esfuerzo: estricto rechaza', !v({ texto: { motor: 'opencode-go', modelo: 'glm-5.3', esfuerzo: 'high' } }).ok);
@@ -93,7 +97,7 @@ async function main() {
     const home = tmp('feat202s2-home-');
     const proyecto = tmp('feat202s2-proy-');
     fs.mkdirSync(path.join(home, '.claude'), { recursive: true });
-    fs.writeFileSync(path.join(home, '.claude', 'antigravity.json'), JSON.stringify({ motores: { roles: { texto: { motor: 'opencode-go', modelo: 'qwen4-max' } } } }));
+    fs.writeFileSync(path.join(home, '.claude', 'antigravity.json'), JSON.stringify({ motores: { roles: { texto: { motor: 'opencode-go', modelo: 'asis-1' } } } }));
     const viejoHome = process.env.HOME; const viejoUp = process.env.USERPROFILE;
     process.env.HOME = home; process.env.USERPROFILE = home;
     try {
@@ -101,11 +105,11 @@ async function main() {
       // ese rol y los demás quedan.
       niveles.olvidarCatalogoGo();
       const c0 = loadConfig(proyecto);
-      check('sin catálogo, el rol se conserva', c0.motores.roles && c0.motores.roles.texto && c0.motores.roles.texto.modelo === 'qwen4-max', JSON.stringify(c0.avisos));
+      check('sin catálogo, el rol se conserva', c0.motores.roles && c0.motores.roles.texto && c0.motores.roles.texto.modelo === 'asis-1', JSON.stringify(c0.avisos));
       niveles.fijarCatalogoGo(CATALOGO);
-      fs.writeFileSync(path.join(home, '.claude', 'antigravity.json'), JSON.stringify({ motores: { roles: { texto: { motor: 'opencode-go', modelo: 'qwen4-max' }, review: { motor: 'opencode-go', modelo: 'glm-5.3' } } } }));
+      fs.writeFileSync(path.join(home, '.claude', 'antigravity.json'), JSON.stringify({ motores: { roles: { texto: { motor: 'opencode-go', modelo: 'asis-1' }, review: { motor: 'opencode-go', modelo: 'glm-5.3' } } } }));
       const c = loadConfig(proyecto);
-      check('con catálogo, se saca solo ese rol, con aviso', !(c.motores.roles && c.motores.roles.texto) && c.motores.roles.review && c.avisos.some((a) => /qwen4-max.*se ignora/.test(a)), JSON.stringify(c.avisos));
+      check('con catálogo, se saca solo ese rol, con aviso', !(c.motores.roles && c.motores.roles.texto) && c.motores.roles.review && c.avisos.some((a) => /asis-1.*se ignora/.test(a)), JSON.stringify(c.avisos));
       niveles.olvidarCatalogoGo();
       fs.writeFileSync(path.join(home, '.claude', 'antigravity.json'), JSON.stringify({ motores: { roles: { audit: { motor: 'opencode-go', modelo: 'glm-5.3' } } } }));
       const c2 = loadConfig(proyecto);
@@ -126,10 +130,14 @@ async function main() {
     check('el cuerpo sigue en la lista blanca, sin tools', [ds, glm, hy].every((a) => Object.keys(a.cuerpo).every((k) => go.CLAVES_DEL_CUERPO.includes(k)) && !('tools' in a.cuerpo)));
     niveles.fijarCatalogoGo(CATALOGO);
     let lanzo = null;
-    try { go.armar(pedido('grok-4.7')); } catch (err) { lanzo = err; }
+    try { go.armar(pedido('asis-1')); } catch (err) { lanzo = err; }
     check('no ofrecido, armar lanza con causa catalogo', lanzo && /catálogo/.test(lanzo.message) && lanzo.causa === 'catalogo', lanzo && lanzo.message);
     const der = go.armar(pedido('kimi-k3', null));
     check('un derivado: sin thinking ni esfuerzo implícito', der.cuerpo.model === 'kimi-k3' && !('thinking' in der.cuerpo) && !('reasoning_effort' in der.cuerpo), JSON.stringify(Object.keys(der.cuerpo)));
+    // FEAT-248 (D2) — `user_id` no se traduce: un traducido no lo lleva; los de chat-completions, sí.
+    const grok = go.armar({ ...pedido('grok-4.7', null), clave: 'alya' });
+    const qwen = go.armar(pedido('qwen4-max', null));
+    check('FEAT-248: un traducido no lleva user_id; kimi y la tabla sí', !('user_id' in grok.cuerpo) && !('user_id' in qwen.cuerpo) && der.cuerpo.user_id === 'lagrange' && ds.cuerpo.user_id === 'lagrange', JSON.stringify(Object.keys(grok.cuerpo)));
     niveles.olvidarCatalogoGo();
   });
 

@@ -101,7 +101,7 @@ with a warning:
 |---|---|
 | `fallback_agy` | Sends texts, Soul chats and session transcripts to another account or provider |
 | `motores.cuentas` | Which Claude logins exist |
-| `motores.opencode-go.catalogo_completo` / `modelos_que_entrenan` | Which OpenCode Go models are offered, and whether one that trains on what it gets may be sent anything (since 4.5.0) |
+| `motores.opencode-go.catalogo_completo` / `modelos_que_entrenan` / `modelos_traducidos` | Which OpenCode Go models are offered, whether one that trains on what it gets may be sent anything (since 4.5.0), and whether the ones Go translates from another API are offered (since 4.6.0) |
 | Roles on `deepseek` / `opencode-go` in `motores.roles` | Sends a Soul's memory to a third party with your key |
 | `identidad_sesion` | Which voice each Claude account speaks with |
 | `sesiones_claude` | Remote Claude Code sessions launched from Desktop or Telegram |

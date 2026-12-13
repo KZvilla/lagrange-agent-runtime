@@ -2,7 +2,8 @@
  * FEAT-247 S1 — Todos los modelos de OpenCode Go desde su catálogo (`GET /models`).
  *
  *   D1  la ficha con lista blanca, el disco (sin la key, atómico, roto = ausente, viejo = conocido), `redirect: 'error'`
- *   D2  se ofrece solo chat + chat-completions; el resto, a `otrosModelos` con su motivo
+ *   D2  se ofrece solo chat + chat-completions (FEAT-248: también Responses, Messages y Google); el resto, a
+ *       `otrosModelos` con su motivo
  *   D3  la tabla manda; los derivados (sondeados, sin charla, sin thinking ni implícito); `niveles.js` sigue hoja
  *   D4  la sonda de `sin-tools` (un pedido, su huella sin versión) y el freno en `preflight`
  *   D5  privacidad: `disponible` corta (también audit/run por `despacharApi`), cae al respaldo, el rol se conserva
@@ -66,6 +67,8 @@ const DATOS = [
   crudo('hy4', { effort: ['none', 'high'], tope: 60, entrada: 0.834, salida: 2.501 }),
   crudo('beam-contributor', { training: true, zdr: false, tope: null, entrada: 0, salida: 0, vision: false }),
   crudo('grok-4.7', { api: { responses: { base_url: 'x' } }, tope: 15, entrada: 2, salida: 6 }),
+  // FEAT-248 — Grok (Responses) ahora se ofrece, traducido por Go; lo que no se ofrece es una API que el motor no usa.
+  crudo('asis-1', { api: { assistants: { base_url: 'x' } }, tope: 15, entrada: 2, salida: 6 }),
   crudo('jev-1.14', { type: 'decision', api: { systemone: { base_url: 'x' } } }),
   crudo('text-embedding-3-small', { type: 'embedding', api: { embeddings: { base_url: 'x' } } })
 ];
@@ -102,7 +105,7 @@ async function main() {
       && typeof pedidos[0].op.headers['x-opencode-session'] === 'string' && pedidos[0].op.redirect === 'error');
     check('ok con ids crudos, fichas y franjas', r.ok && r.ids.includes('jev-1.14') && r.fichas.length === DATOS.length && r.franjas && typeof r.franjas === 'object');
     check('el registro conoce el catálogo y deriva lo ofrecible',
-      niveles.catalogoGoConocido() && niveles.MODELOS['opencode-go'].join() === 'deepseek-v4.1-flash,glm-5.3,beam-contributor,hy4,kimi-k3,mimo-v2.6-flash', niveles.MODELOS['opencode-go'].join());
+      niveles.catalogoGoConocido() && niveles.MODELOS['opencode-go'].join() === 'deepseek-v4.1-flash,glm-5.3,beam-contributor,grok-4.7,hy4,kimi-k3,mimo-v2.6-flash', niveles.MODELOS['opencode-go'].join());
     const ruta = catalogoGo.rutaCatalogo(home);
     check('el archivo va en ~/.claude/lagrange-opencode-go/', ruta === path.join(home, '.claude', 'lagrange-opencode-go', 'catalogo.json') && fs.existsSync(ruta));
     const enDisco = fs.readFileSync(ruta, 'utf8');
@@ -124,13 +127,13 @@ async function main() {
     const home = tmp('feat247-disco-');
     const proyecto = tmp('feat247-proy-');
     fs.mkdirSync(path.join(home, '.claude'), { recursive: true });
-    fs.writeFileSync(path.join(home, '.claude', 'antigravity.json'), JSON.stringify({ motores: { roles: { 'alma:alya': { motor: 'opencode-go', modelo: 'mimo-v2.6-flash' }, texto: { motor: 'opencode-go', modelo: 'grok-4.7' } } } }));
+    fs.writeFileSync(path.join(home, '.claude', 'antigravity.json'), JSON.stringify({ motores: { roles: { 'alma:alya': { motor: 'opencode-go', modelo: 'mimo-v2.6-flash' }, texto: { motor: 'opencode-go', modelo: 'asis-1' } } } }));
     catalogoGo.guardar(catalogoGo.normalizar(DATOS), { homeDir: home, ahora: new Date(Date.now() - 7 * 3600 * 1000) });
     niveles.olvidarCatalogoGo();
     const c = await conHome(home, () => loadConfig(proyecto));
     check('un archivo de 7 h cuenta como catálogo conocido', niveles.catalogoGoConocido());
     check('el rol con un derivado se conserva; el de un modelo no ofrecido se saca solo, con aviso',
-      c.motores.roles['alma:alya'] && c.motores.roles['alma:alya'].modelo === 'mimo-v2.6-flash' && !c.motores.roles.texto && c.avisos.some((a) => /grok-4\.7.*se ignora/.test(a)), JSON.stringify(c.avisos));
+      c.motores.roles['alma:alya'] && c.motores.roles['alma:alya'].modelo === 'mimo-v2.6-flash' && !c.motores.roles.texto && c.avisos.some((a) => /asis-1.*se ignora/.test(a)), JSON.stringify(c.avisos));
     niveles.olvidarCatalogoGo();
     fs.writeFileSync(catalogoGo.rutaCatalogo(home), '{ roto');
     const logs = [];
@@ -182,12 +185,12 @@ async function main() {
     check('mimo, sin herramientas declaradas: no las usa', (() => { const x = e.modelos.find((m) => m.modelo === 'mimo-v2.6-flash'); return x ? x.herramientas === Boolean(x.declara && x.declara.herramientas) : true; })());
     check('deepseek: rinde mucho, usa visión y herramientas', (() => { const d = e.modelos.find((m) => m.modelo === 'deepseek-v4.1-flash'); return d.grupo === 'rinde-mucho' && d.vision && d.herramientas; })());
     check('beam: gratis y entrena (la ficha lo muestra con su chip)', (() => { const b = e.modelos.find((m) => m.modelo === 'beam-contributor'); return b && b.grupo === 'gratis' && b.entrena === true && b.zdr === false; })());
-    check('otrosModelos: solo grok (decision y embedding a ningún lado), con motivo',
-      e.otrosModelos.map((m) => m.id).join() === 'grok-4.7' && /Responses/.test(e.otrosModelos[0].motivo), JSON.stringify(e.otrosModelos));
+    check('otrosModelos: solo asis-1 (decision y embedding a ningún lado), con motivo',
+      e.otrosModelos.map((m) => m.id).join() === 'asis-1' && /assistants: todavía no/.test(e.otrosModelos[0].motivo), JSON.stringify(e.otrosModelos));
     const v2 = proy.motorV2(e);
     const k2 = v2.modelos.find((m) => m.modelo === 'kimi-k3');
     check('v2 deja pasar los campos nuevos', k2.grupo === 'caro' && k2.derivado === true && k2.declara.vision === true && k2.precio.entrada === 3 && k2.tope === 15 && Array.isArray(k2.notas));
-    check('v2: otrosModelos con motivo', v2.otrosModelos[0].motivo && v2.otrosModelos[0].grupo === 'caro');
+    check('v2: otrosModelos con motivo (asis-1 no tiene estimación)', v2.otrosModelos[0].motivo && v2.otrosModelos[0].grupo === 'sin-estimacion');
     check('v2: el estado del catálogo', v2.catalogo && v2.catalogo.conocido === true);
     const ad = proy.admitenV2(admiten.admitenDe('alma', { config: null }));
     const goAd = ad.find((m) => m.motor === 'opencode-go');
@@ -198,7 +201,7 @@ async function main() {
     });
     const eA = apagado.find((x) => x.id === 'opencode-go');
     check('«Todos» apagado: la ficha queda con la tabla y los derivados van a otros con «apagado»',
-      eA.modelos.map((m) => m.modelo).join() === 'deepseek-v4.1-flash,glm-5.3' && eA.otrosModelos.filter((m) => /apagado/.test(m.motivo || '')).length === 4, JSON.stringify(eA.otrosModelos.map((m) => [m.id, m.motivo])));
+      eA.modelos.map((m) => m.modelo).join() === 'deepseek-v4.1-flash,glm-5.3' && eA.otrosModelos.filter((m) => /apagado/.test(m.motivo || '')).length === 5, JSON.stringify(eA.otrosModelos.map((m) => [m.id, m.motivo])));
   });
 
   await group('D5, D6 — privacidad y «Todos»: selectores filtrados, disponible corta, el rol se conserva', async () => {
@@ -283,7 +286,7 @@ async function main() {
   await group('D7 — al escribir, un rol roto no impide guardar otro', async () => {
     niveles.fijarCatalogoGo(catalogoGo.normalizar(DATOS));
     const home = tmp('feat247-escr-');
-    const datos = { motores: { roles: { texto: { motor: 'opencode-go', modelo: 'grok-4.7' }, 'alma:alya': { motor: 'opencode-go', modelo: 'glm-5.3' } } } };
+    const datos = { motores: { roles: { texto: { motor: 'opencode-go', modelo: 'asis-1' }, 'alma:alya': { motor: 'opencode-go', modelo: 'glm-5.3' } } } };
     const r = configMotores.aplicarRol(datos, 'review', { motor: 'opencode-go', modelo: 'glm-5.3' }, { homeDir: home });
     check('se guarda review y el rol roto sale', r.ok && r.roles.review && !r.roles.texto && r.roles['alma:alya'], JSON.stringify(r));
     niveles.olvidarCatalogoGo();
