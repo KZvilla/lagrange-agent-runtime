@@ -112,7 +112,9 @@ export function crearGaleria({ cola, registro, leerConfig, alCambiar = () => {},
       cambio: CAMBIOS.has(e.cambio) ? e.cambio : null, fuerza: Number.isFinite(e.fuerza) ? e.fuerza : null,
       // FEAT-215 — Su número, de dónde salió y si es de la que se parte.
       num: entero(e.num), origen: indice.origenDe(e), deNum: entero(e.deNum), baseNum: entero(e.baseNum), elegida: Boolean(config.partir && e.elegida),
-      externo, segura: !externo && Boolean(config.fotos_seguras && config.reconocer_propias), enRegistro: Boolean(del && del.estado === 'lista')
+      externo, segura: !externo && Boolean(config.fotos_seguras && config.reconocer_propias), enRegistro: Boolean(del && del.estado === 'lista'),
+      // FEAT-246 — Restaurada de una foto del disco, y reconstruida de una foto chica (la marca no se saca a mano).
+      deArchivo: e.deArchivo === true, recreacion: e.recreacion === true
     };
   }
 

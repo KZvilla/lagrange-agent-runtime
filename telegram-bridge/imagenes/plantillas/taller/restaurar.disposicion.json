@@ -1,0 +1,125 @@
+{
+  "nodos": {
+    "9": {
+      "tipo": "SaveImage",
+      "pos": [
+        1910,
+        30
+      ],
+      "tam": [
+        400,
+        460
+      ]
+    },
+    "10": {
+      "tipo": "LoadImage",
+      "pos": [
+        0,
+        30
+      ],
+      "tam": [
+        340,
+        440
+      ]
+    },
+    "11": {
+      "tipo": "ImageScale",
+      "pos": [
+        400,
+        30
+      ],
+      "tam": [
+        320,
+        130
+      ]
+    },
+    "12": {
+      "tipo": "SeedVR2Preprocess",
+      "pos": [
+        400,
+        200
+      ],
+      "tam": [
+        320,
+        46
+      ]
+    },
+    "13": {
+      "tipo": "VAELoader",
+      "pos": [
+        0,
+        550
+      ],
+      "tam": [
+        340,
+        58
+      ]
+    },
+    "14": {
+      "tipo": "UNETLoader",
+      "pos": [
+        0,
+        650
+      ],
+      "tam": [
+        340,
+        82
+      ]
+    },
+    "15": {
+      "tipo": "VAEEncodeTiled",
+      "pos": [
+        780,
+        30
+      ],
+      "tam": [
+        320,
+        150
+      ]
+    },
+    "16": {
+      "tipo": "SeedVR2Conditioning",
+      "pos": [
+        780,
+        240
+      ],
+      "tam": [
+        320,
+        66
+      ]
+    },
+    "17": {
+      "tipo": "KSampler",
+      "pos": [
+        1160,
+        30
+      ],
+      "tam": [
+        308,
+        262
+      ]
+    },
+    "18": {
+      "tipo": "VAEDecodeTiled",
+      "pos": [
+        1530,
+        30
+      ],
+      "tam": [
+        320,
+        150
+      ]
+    },
+    "19": {
+      "tipo": "SeedVR2PostProcessing",
+      "pos": [
+        1530,
+        240
+      ],
+      "tam": [
+        320,
+        82
+      ]
+    }
+  }
+}

@@ -226,6 +226,21 @@ window is the terminal's (Desktop v0.24 and later); the daemon side is `/api/v2/
   `tallerAmpliar`). It uses the model of the second pass of the profile that made the image, or the first one in ComfyUI's
   `upscale_models`; you can change both the model and the size in the workflow. The result is capped at 12.6 MP, because an image
   over 20 MB cannot be brought back; one that cannot reach 1.25× within that cap (over about 8 MP) is refused. A kept one carries its base's prompt.
+- **«Restaurar» (4.4.0):** two templates for old, low-resolution or damaged photos (capability `tallerRestaurar`):
+  - **Fiel** (`plugin:restaurar`): SeedVR2 3B (native in ComfyUI 0.46; weights `seedvr2_3b_int8_convrot.safetensors` in
+    `diffusion_models/` and `seedvr2_ema_vae_fp16.safetensors` in `vae/`). The photo is enlarged with lanczos and SeedVR2
+    restores it at that size: at 2×, or at least 1.5× within the same 12.6 MP cap (at 1× it changed gazes and left artifacts).
+    No prompt, no LoRAs; a kept one carries its base's prompt, like «Ampliar».
+  - **Reparar defectos** (`plugin:reparar`): Qwen-Image 2.1's edit, without LoRA slots, with a fixed instruction that removes
+    noise, blur, JPEG artifacts and white specks and keeps colors, faces and framing (it names no color: naming one applies it).
+    It uses the first Qwen-Image UNET it finds (edit model, main model, candidates, then any), even if the edit model is
+    another one. The result is about 1 MP: a large scan gets smaller, and the bar says so.
+  - **A photo from disk:** `:abrir` accepts `archivo: { ruta }` instead of `base`, only for these two. The path must be
+    absolute, local, JPG/PNG/WebP, up to 20 MB and outside `permissions.deny_paths` (the path and its real path; without the
+    policy it is refused). It is copied into the session, never into the gallery; what comes out counts as external. A kept one
+    is marked `deArchivo`.
+  - **Small photos:** if the short side is under `imagenes.taller.restaurar_umbral_px` (200 by default; 0 = never), the
+    workshop opens with a warning that faces will be reinvented, and what you keep is marked `recreacion`.
 - **«Variación» (4.1.0)** opens with the prompt of the image you start from. From an edit or a retouch, with the prompt of the
   image it came from, and the bar tells you what was changed afterwards.
 - **What comes back:** while a session is open the daemon watches ComfyUI's history. A run belongs to the session if its output

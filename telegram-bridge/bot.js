@@ -4321,6 +4321,8 @@ export function capacidadesV2({ eventLoop = false, secretos = false, leerConfig 
       taller: true, tallerBiblioteca: true,
       // FEAT-243 S3 — La plantilla «Ampliar» (`plugin:ampliar`).
       tallerAmpliar: true,
+      // FEAT-246 — «Restaurar ▸» (`plugin:restaurar` y `plugin:reparar`) y la forma `archivo` de :abrir (una foto del disco).
+      tallerRestaurar: true,
       // FEAT-237 D7 — La cuarentena de un alma en su panel (sección y aprobar o descartar).
       cuarentenaAlma: true,
       // FEAT-244 — Pendientes y avisos de un alma (sección `pendientes` del panel, sus rutas y `pendientes.cambio`).

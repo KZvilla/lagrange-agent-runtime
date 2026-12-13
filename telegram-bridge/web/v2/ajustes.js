@@ -333,7 +333,9 @@ function soloLecturaImagenesV2(i) {
 function tallerV2(tl) {
   const o = esObjeto(tl) ? tl : {};
   const b = (v) => (typeof v === 'boolean' ? v : true);
-  return { activo: b(o.activo), abrir_en_taller: b(o.abrir_en_taller), prepara_alma: b(o.prepara_alma), mirar: b(o.mirar), disposicion_plugin: b(o.disposicion_plugin), limpiar_salida: b(o.limpiar_salida), al_cerrar: ['descartar', 'quedar'].includes(o.al_cerrar) ? o.al_cerrar : 'preguntar' };
+  return { activo: b(o.activo), abrir_en_taller: b(o.abrir_en_taller), prepara_alma: b(o.prepara_alma), mirar: b(o.mirar), disposicion_plugin: b(o.disposicion_plugin), limpiar_salida: b(o.limpiar_salida), al_cerrar: ['descartar', 'quedar'].includes(o.al_cerrar) ? o.al_cerrar : 'preguntar',
+    // FEAT-246 (D5) — El lado corto del aviso de foto chica (0 = nunca); sin dato, el de siempre.
+    restaurar_umbral_px: Number.isInteger(o.restaurar_umbral_px) && o.restaurar_umbral_px >= 0 && o.restaurar_umbral_px <= 2000 ? o.restaurar_umbral_px : 200 };
 }
 
 /** FEAT-210 — La sección `imagenes`, campo por campo. Los flujos son rutas que eligió el usuario: salen como texto. */

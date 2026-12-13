@@ -70,7 +70,9 @@ const RANGOS = Object.freeze({
   // FEAT-213 — 0 = sin tope, y 0 = nunca se apaga solo.
   tope_por_alma: { min: 0, max: 10000, defecto: 500 },
   apagar_min: { min: 0, max: 1440, defecto: 20 },
-  espera_s: { min: 10, max: 600, defecto: 120 }
+  espera_s: { min: 10, max: 600, defecto: 120 },
+  // FEAT-246 (D5) — El lado corto por debajo del cual «Restaurar» avisa que las caras se reinventan y marca «recreación». 0 = nunca.
+  restaurar_umbral_px: { min: 0, max: 2000, defecto: 200 }
 });
 const NUMEROS = Object.freeze(['tiempo_s']);
 const MODELO_POR_DEFECTO = 'sd_xl_base_1.0.safetensors';
@@ -112,7 +114,7 @@ function defectos() {
     },
     openai_imagen: { url: null, modelo: null, key_env: null },
     gemini_imagen: { url: null, modelo: null, key_env: null },
-    taller: { activo: true, abrir_en_taller: true, prepara_alma: true, mirar: true, disposicion_plugin: true, limpiar_salida: true, al_cerrar: 'preguntar' }
+    taller: { activo: true, abrir_en_taller: true, prepara_alma: true, mirar: true, disposicion_plugin: true, limpiar_salida: true, al_cerrar: 'preguntar', restaurar_umbral_px: RANGOS.restaurar_umbral_px.defecto }
   };
 }
 
@@ -467,6 +469,12 @@ function normalizar(crudo, { almas = null, denyPaths = [] } = {}) {
         if (AL_CERRAR.includes(crudo.taller.al_cerrar)) d.taller.al_cerrar = crudo.taller.al_cerrar;
         else avisos.push(`imagenes.taller.al_cerrar tiene que ser ${AL_CERRAR.join(', ')}; se usa ${d.taller.al_cerrar}`);
       }
+      if (crudo.taller.restaurar_umbral_px !== undefined) {
+        const u = crudo.taller.restaurar_umbral_px;
+        const r = RANGOS.restaurar_umbral_px;
+        if (Number.isInteger(u) && u >= r.min && u <= r.max) d.taller.restaurar_umbral_px = u;
+        else avisos.push(`imagenes.taller.restaurar_umbral_px tiene que ser un entero de ${r.min} a ${r.max}; se usa ${d.taller.restaurar_umbral_px}`);
+      }
     }
   }
   return { imagenes: d, avisos, invalidos };
@@ -601,9 +609,9 @@ function aplicarImagenes(datos, pedido, { almas = [], denyPaths = [] } = {}) {
     const tl = pedido.taller;
     if (tl === null) delete nuevo.taller;
     else {
-      if (!esObjeto(tl)) throw new ErrorAjuste(`imagenes.taller tiene que ser un objeto { ${[...TALLER_BOOLEANOS, 'al_cerrar'].join(', ')} }`, 'imagenes.taller');
+      if (!esObjeto(tl)) throw new ErrorAjuste(`imagenes.taller tiene que ser un objeto { ${[...TALLER_BOOLEANOS, 'al_cerrar', 'restaurar_umbral_px'].join(', ')} }`, 'imagenes.taller');
       const t2 = esObjeto(previo.taller) ? { ...previo.taller } : {};
-      for (const k of Object.keys(tl)) if (![...TALLER_BOOLEANOS, 'al_cerrar'].includes(k)) throw new ErrorAjuste(`imagenes.taller.${k} no está permitido`, `imagenes.taller.${k}`);
+      for (const k of Object.keys(tl)) if (![...TALLER_BOOLEANOS, 'al_cerrar', 'restaurar_umbral_px'].includes(k)) throw new ErrorAjuste(`imagenes.taller.${k} no está permitido`, `imagenes.taller.${k}`);
       for (const k of TALLER_BOOLEANOS) {
         if (tl[k] === undefined) continue;
         if (tl[k] === null) { delete t2[k]; continue; }
@@ -614,6 +622,13 @@ function aplicarImagenes(datos, pedido, { almas = [], denyPaths = [] } = {}) {
         if (tl.al_cerrar === null) delete t2.al_cerrar;
         else if (!AL_CERRAR.includes(tl.al_cerrar)) throw new ErrorAjuste(`Al cerrar el taller: ${AL_CERRAR.join(', ')}`, 'imagenes.taller.al_cerrar');
         else t2.al_cerrar = tl.al_cerrar;
+      }
+      // FEAT-246 (D5).
+      if (tl.restaurar_umbral_px !== undefined) {
+        const r = RANGOS.restaurar_umbral_px;
+        if (tl.restaurar_umbral_px === null) delete t2.restaurar_umbral_px;
+        else if (!Number.isInteger(tl.restaurar_umbral_px) || tl.restaurar_umbral_px < r.min || tl.restaurar_umbral_px > r.max) throw new ErrorAjuste(`El aviso de foto chica: un entero de ${r.min} a ${r.max} (0 = nunca)`, 'imagenes.taller.restaurar_umbral_px');
+        else t2.restaurar_umbral_px = tl.restaurar_umbral_px;
       }
       if (Object.keys(t2).length) nuevo.taller = t2; else delete nuevo.taller;
     }

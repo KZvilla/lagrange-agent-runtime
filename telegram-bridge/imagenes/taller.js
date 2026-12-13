@@ -32,6 +32,10 @@ const procesoLib = perezoso('../../mcp-server/imagenes/comfyui-proceso.js');
 const ajustes = perezoso('../../mcp-server/lib/ajustes-imagenes.js');
 const almasRutas = perezoso('../../mcp-server/almas/rutas.js');
 const archivos = perezoso('../../mcp-server/almas/archivos.js');
+// FEAT-246 — Qué imagen es y cuánto mide (JPEG, PNG o WebP), para las fotos del disco.
+const formatoLib = perezoso('../../mcp-server/lib/imagen-formato.js');
+// FEAT-246 — La política de lectura del daemon (`permissions.deny_paths`) para las fotos del disco.
+const globRutas = perezoso('../../mcp-server/lib/glob-rutas.js');
 // FEAT-217 — La disposición de los nodos: la forma, los topes y la clave de cada flujo.
 const disposicionLib = perezoso('../../mcp-server/imagenes/disposicion.js');
 // FEAT-219 — El workflow de ComfyUI en formato UI (la forma, lo que se lee de él, el prefijo y las rutas de `workflows/`).
@@ -45,7 +49,9 @@ const RE_PROPIA = /^[a-z0-9]{16}$/;
 const RE_CLIENTE = /^[A-Za-z0-9-]{1,64}$/;
 const RE_ID_CLIENTE = /^[A-Za-z0-9-]{8,64}$/;
 const RE_LOCAL = /^(img|input)-[a-z0-9]{16}\.(png|jpg|webp)$/;
-const RE_PLANTILLA = /^(plugin:(nueva|variacion|retoque|edicion|retoque-a-mano|ampliar)|propia:[a-z0-9]{16})$/;
+const RE_PLANTILLA = /^(plugin:(nueva|variacion|retoque|edicion|retoque-a-mano|ampliar|restaurar|reparar)|propia:[a-z0-9]{16})$/;
+/** FEAT-246 — Las plantillas que aceptan una foto del disco (`archivo`) en lugar de una de la galería (`base`). */
+const CON_ARCHIVO = ['plugin:restaurar', 'plugin:reparar'];
 const CONTROLES = /[\u0000-\u001f\u007f-\u009f]/;
 const CASOS = ['nueva', 'variacion', 'retoque', 'edicion'];
 const NOMBRE_CASO = { nueva: 'imagen nueva', variacion: 'variación', retoque: 'retoque', edicion: 'edición' };
@@ -56,6 +62,22 @@ const NOMBRE_CASO = { nueva: 'imagen nueva', variacion: 'variación', retoque: '
 export const TOPE_AREA_AMPLIAR = 12_600_000;
 const ESCALA_AMPLIAR = 2;
 const ESCALA_AMPLIAR_MINIMA = 1.25;
+/**
+ * FEAT-246 (D3) — «Restaurar → Fiel» apunta al doble como «Ampliar», pero no baja de 1,5: en S0, SeedVR2 a 1x cambió miradas y
+ * dejó artifacts (el modelo es de ampliar), y entre 1x y 2x no se midió.
+ */
+export const ESCALA_RESTAURAR_MINIMA = 1.5;
+/** FEAT-246 (D4) — Por encima de esto «Reparar» (que sale en ~1 MP) achica la foto, y la barra lo avisa. */
+const AREA_REPARAR = 1_200_000;
+/** FEAT-246 — Las extensiones de una foto del disco, por su formato. */
+const EXT_ARCHIVO = { jpeg: 'jpg', png: 'png', webp: 'webp' };
+/**
+ * FEAT-246 (D4) — La instrucción de «Reparar defectos»: la de la corrida 2 de S0. No nombra ningún color: en la corrida 1, «una
+ * foto en blanco y negro o sepia queda así» pasó las 9 fotos a blanco y negro o sepia.
+ */
+export const INSTRUCCION_REPARAR = 'Restore this photo. Remove the noise, the blur, the JPEG compression artifacts, and the small white spots and specks '
+  + 'on the faces and the skin. Keep the original colors and the white balance of the image as they are. Keep everything else exactly the same: '
+  + "each person's face, identity, expression and age, the pose, the clothing, the framing and the background.";
 const TOPE_LADO = 16384; // lo que acepta ComfyUI en un lado, y lo que lee `medidasDe`
 /** Los cambios que se muestran en el aviso de «Variación». */
 const TOPE_CAMBIOS = 300;
@@ -120,10 +142,13 @@ const cargadoresDeNivelSuperior = (grafo) => cargadoresDe(grafo).filter(([id]) =
 
 const semillaDe = (grafo) => nodosLib.semillaDe(grafo);
 
-/** FEAT-243 S3 — La medida de una ampliación: al doble, o lo que entre en el tope. `null` si no vale la pena. */
-export function medidaAmpliada(ancho, alto) {
+/**
+ * FEAT-243 S3 — La medida de una ampliación: al doble, o lo que entre en el tope. `null` si no vale la pena.
+ * FEAT-246 — `minima`: la escala por debajo de la cual no vale (1,25 en «Ampliar», 1,5 en «Restaurar»).
+ */
+export function medidaAmpliada(ancho, alto, { minima = ESCALA_AMPLIAR_MINIMA } = {}) {
   const escala = Math.min(ESCALA_AMPLIAR, Math.sqrt(TOPE_AREA_AMPLIAR / (ancho * alto)), TOPE_LADO / Math.max(ancho, alto));
-  if (!(escala >= ESCALA_AMPLIAR_MINIMA)) return null;
+  if (!(escala >= minima)) return null;
   return { ancho: Math.floor(ancho * escala), alto: Math.floor(alto * escala) };
 }
 
@@ -302,6 +327,83 @@ export function crearTaller({
     return { ok: true, ruta: r };
   }
 
+  /**
+   * FEAT-246 (D2) — La forma de una foto del disco, sin leerla: absoluta, de esta máquina, sin `..`, JPG, PNG o WebP, y fuera de
+   * `permissions.deny_paths` (la ruta; la real se mira al leer). Sin la política (la config no se pudo leer y no la trae), no se
+   * abre: la forma nueva no lee el disco sin ella. `{ ok, ruta, denegada }` o un error.
+   */
+  function formaDeArchivo(a, config) {
+    if (!esObjeto(a) || Object.keys(a).some((k) => k !== 'ruta')) return no(400, 'archivo', 'El archivo tiene que ser { ruta }.');
+    const r = typeof a.ruta === 'string' ? a.ruta.trim() : '';
+    if (!r || r.length > 500 || CONTROLES.test(r)) return no(400, 'archivo', 'Falta la ruta de la foto.');
+    if (/^[\\/]{2}/.test(r)) return no(400, 'archivo', 'La foto tiene que estar en esta máquina.');
+    if (r.split(/[\\/]/).includes('..')) return no(400, 'archivo', 'La ruta no puede tener «..».');
+    if (!path.isAbsolute(r)) return no(400, 'archivo', 'La ruta tiene que ser absoluta.');
+    if (!/\.(jpe?g|png|webp)$/i.test(r)) return no(400, 'archivo', 'La foto tiene que ser JPG, PNG o WebP.');
+    const deny = config[flujosLib.DENY];
+    if (!Array.isArray(deny)) return no(409, 'archivo', 'No se pudo leer la política de lectura (deny_paths): no se abre una foto del disco.');
+    const denegada = globRutas.crearMatcher(deny, { absolutas: true });
+    if (denegada(r)) return no(403, 'archivo', 'Esa ruta está en deny_paths.');
+    return { ok: true, ruta: path.resolve(r), denegada };
+  }
+
+  /**
+   * FEAT-246 (D2) — Lee una foto del disco, sin frenar el event loop: la ruta real (fuera de `deny_paths` y de esta máquina),
+   * abierta una vez y leída por ese descriptor, que tiene que ser el mismo archivo que la ruta real (no un enlace cambiado en el
+   * medio). Hasta 20 MB, y una imagen JPEG, PNG o WebP que se pueda medir. `{ ok, bytes, formato, ancho, alto }` o un error.
+   */
+  async function leerArchivo(forma) {
+    let real;
+    try { real = await fs.promises.realpath(forma.ruta); } catch { return no(404, 'archivo', 'No encontré esa foto.'); }
+    if (/^[\\/]{2}/.test(real)) return no(400, 'archivo', 'La foto tiene que estar en esta máquina.');
+    if (forma.denegada(real)) return no(403, 'archivo', 'Esa ruta está en deny_paths.');
+    let fh = null;
+    try {
+      fh = await fs.promises.open(real, 'r');
+      const st = await fh.stat();
+      const ls = await fs.promises.lstat(real);
+      if (!st.isFile() || ls.isSymbolicLink() || ls.ino !== st.ino || ls.dev !== st.dev) return no(409, 'archivo', 'Esa foto cambió mientras se abría: probá de nuevo.');
+      if (st.size > TOPE_BYTES) return no(413, 'grande', 'La foto pesa más de 20 MB.');
+      const buf = Buffer.alloc(st.size);
+      let leidos = 0;
+      while (leidos < st.size) {
+        const { bytesRead } = await fh.read(buf, leidos, st.size - leidos, leidos);
+        if (!bytesRead) break;
+        leidos += bytesRead;
+      }
+      const bytes = buf.subarray(0, leidos);
+      const formato = formatoLib.formatoDeImagen(bytes);
+      const dim = formato ? formatoLib.dimensionesDeImagen(bytes, formato) : null;
+      if (!formato || !dim || !(dim.width > 0) || !(dim.height > 0)) return no(400, 'archivo', 'No es una imagen JPEG, PNG o WebP que se pueda medir.');
+      return { ok: true, bytes, formato, ancho: dim.width, alto: dim.height };
+    } catch {
+      return no(404, 'archivo', 'No se pudo leer esa foto.');
+    } finally {
+      if (fh) await fh.close().catch(() => {});
+    }
+  }
+
+  /** FEAT-246 — Las medidas de una base: las del índice o, si faltan, las del archivo. `{ ancho, alto }` o `null`. */
+  function medidasDeBase(b) {
+    if (b.e && Number.isInteger(b.e.ancho) && Number.isInteger(b.e.alto) && b.e.ancho > 0 && b.e.alto > 0) return { ancho: b.e.ancho, alto: b.e.alto };
+    try {
+      const buf = fs.readFileSync(b.ruta);
+      const f = formatoLib.formatoDeImagen(buf);
+      const d = f ? formatoLib.dimensionesDeImagen(buf, f) : null;
+      return d && d.width > 0 && d.height > 0 ? { ancho: d.width, alto: d.height } : null;
+    } catch { return null; }
+  }
+
+  /**
+   * FEAT-246 (D5) — Si la base es chica para restaurarla (lado corto bajo `taller.restaurar_umbral_px`; 0 = nunca): el aviso de la
+   * barra. Abrir no genera nada: con el aviso, el usuario decide si corre el grafo. `null` si no es chica.
+   */
+  function avisoDeChica(config, m) {
+    const u = config.taller && Number.isInteger(config.taller.restaurar_umbral_px) ? config.taller.restaurar_umbral_px : 200;
+    if (!u || !m || Math.min(m.ancho, m.alto) >= u) return null;
+    return `Esta foto mide ${m.ancho}×${m.alto}. A este tamaño no hay detalle para restaurar: las caras se reinventan y pueden cambiar la persona, el género o la edad. Lo que te quedes va a quedar marcado como recreación.`;
+  }
+
   /** Las medidas del perfil para una base: las de su proporción, o la más cercana a sus medidas; si no, 1:1. */
   function medidasParaBase(perfil, e) {
     const med = (perfil && perfil.medidas) || {};
@@ -396,9 +498,9 @@ export function crearTaller({
     } finally { clearTimeout(reloj); }
   }
 
-  function armar(c, config, catalogo = catalogoDe(config.comfyui.url)) {
+  function armar(c, config, catalogo = catalogoDe(config.comfyui.url), extra = {}) {
     if (c.desde !== undefined) return armarDesde(c.desde, config, catalogo);
-    if (c.plantilla !== undefined) return armarPlantilla(c, config, catalogo);
+    if (c.plantilla !== undefined) return armarPlantilla(c, config, catalogo, extra);
     return armarPreparado(c.preparado, config, catalogo);
   }
 
@@ -453,9 +555,11 @@ export function crearTaller({
     return `El prompt es el de ${ref.num && mismaAlma ? `la #${ref.num}` : 'la original'}. Después se le cambió: ${que.length > TOPE_CAMBIOS ? `${que.slice(0, TOPE_CAMBIOS).replace(/\s+\S*$/, '').replace(/[,;:.\s]+$/, '')}…` : que.replace(/[.\s]+$/, '')}. Ajustalo.`;
   }
 
-  function armarPlantilla(c, config, catalogo) {
+  /** `extra.archivo` (FEAT-246): la copia en la sesión de una foto del disco, `{ ruta, ancho, alto }`, en lugar de `c.base`. */
+  function armarPlantilla(c, config, catalogo, extra = {}) {
     const id = String(c.plantilla);
     const conBase = () => {
+      if (extra.archivo) return { ok: true, ruta: extra.archivo.ruta, externo: true, num: null, e: { ancho: extra.archivo.ancho, alto: extra.archivo.alto }, deArchivo: true };
       if (c.base === undefined) return no(400, 'base', 'Esta plantilla parte de una imagen: falta base.');
       const im = imagenDe(c.base);
       return im.ok ? { ok: true, ruta: im.ruta, externo: indice.esExterna(im.e), num: Number.isInteger(im.e.num) ? im.e.num : null, alma: c.base.alma, e: im.e } : im;
@@ -503,6 +607,49 @@ export function crearTaller({
         ok: true, armado: flujosLib.plantillaAmpliar(), datos: { hires_modelo: est.modelo, hires_ancho: m2.ancho, hires_alto: m2.alto }, mascara: null, base: b.ruta, externoBase: b.externo,
         origen: { tipo: 'plantilla', plantilla: id, num: b.num, ...almaDe(b) }, caso: null, etiqueta: 'ampliar', aviso: null, clave: disposicionLib.validarClave(`plugin:${flujosLib.NOMBRE_AMPLIAR}`), modelo: null,
         ampliada: { prompt: String(b.e.prompt || ''), negativo: String(b.e.negativo || ''), referencia: referenciaDe(c.base.alma, b.e) }
+      };
+    }
+    // FEAT-246 (D3) — «Restaurar → Fiel»: SeedVR2, al doble (1,5 como mínimo). Al quedársela lleva lo que dice la escena de su base,
+    // como una ampliada; de una foto del disco no hay escena.
+    if (id === 'plugin:restaurar') {
+      if (!catalogo) return no(409, 'no-disponible', 'ComfyUI no respondió: probá de nuevo en un momento.');
+      const b = conBase();
+      if (!b.ok) return b;
+      const est = estadoRestaurar(catalogo);
+      if (est.motivo) return no(409, 'no-disponible', `No se puede: ${est.motivo}.`);
+      const real = medidasDeBase(b);
+      if (!real) return no(409, 'no-disponible', 'No se puede: no se sabe el tamaño de esa imagen.');
+      const m2 = medidaAmpliada(real.ancho, real.alto, { minima: ESCALA_RESTAURAR_MINIMA });
+      if (!m2) return no(409, 'grande', 'No se puede: ya es grande para restaurarla fiel. Tiene que salir al menos a 1,5 veces, y pasaría de los 12,6 MP que entran en los 20 MB que se pueden guardar.');
+      const aviso = avisoDeChica(config, real);
+      return {
+        ok: true, armado: flujosLib.plantillaRestaurar(), datos: { hires_ancho: m2.ancho, hires_alto: m2.alto }, mascara: null, base: b.ruta, externoBase: b.externo,
+        origen: { tipo: 'plantilla', plantilla: id, num: b.num, ...almaDe(b) }, caso: null, etiqueta: 'restaurar', aviso, clave: disposicionLib.validarClave(`plugin:${flujosLib.NOMBRE_RESTAURAR}`), modelo: null,
+        recreacion: Boolean(aviso), deArchivo: Boolean(b.deArchivo),
+        ampliada: b.deArchivo ? { prompt: '', negativo: '', referencia: null } : { prompt: String(b.e.prompt || ''), negativo: String(b.e.negativo || ''), referencia: referenciaDe(c.base.alma, b.e) }
+      };
+    }
+    // FEAT-246 (D4) — «Restaurar → Reparar defectos»: la edición de Qwen-Image 2.1 con la instrucción de S0, aunque el modelo de
+    // edición elegido sea otro. Sale en ~1 MP.
+    if (id === 'plugin:reparar') {
+      if (!catalogo) return no(409, 'no-disponible', 'ComfyUI no respondió: probá de nuevo en un momento.');
+      const b = conBase();
+      if (!b.ok) return b;
+      const est = estadoReparar(config, catalogo);
+      if (est.motivo) return no(409, 'no-disponible', `No se puede: ${est.motivo}.`);
+      const real = medidasDeBase(b);
+      const deChica = avisoDeChica(config, real);
+      const grande = real && real.ancho * real.alto > AREA_REPARAR ? 'Reparar la deja en ~1 MP. Si la querés grande, después pasala por Restaurar → Fiel.' : null;
+      const mu = est.perfil.muestreo || {};
+      const datos = {
+        ...casosLib.comoLosLista(casosLib.valoresDeCarga(est.modelo, est.perfil), catalogo),
+        pasos: Number.isInteger(mu.pasos) ? mu.pasos : 35, cfg: Number.isFinite(mu.cfg) ? mu.cfg : 5, sampler: mu.sampler || 'er_sde', scheduler: mu.scheduler || 'simple',
+        semilla: crypto.randomInt(1, 2 ** 31), negativo: '', instruccion: INSTRUCCION_REPARAR
+      };
+      return {
+        ok: true, armado: flujosLib.plantillaReparar(), datos, mascara: null, base: b.ruta, externoBase: b.externo,
+        origen: { tipo: 'plantilla', plantilla: id, num: b.num, ...almaDe(b) }, caso: 'edicion', etiqueta: 'reparar', aviso: [deChica, grande].filter(Boolean).join(' ') || null,
+        clave: disposicionLib.validarClave(`plugin:${flujosLib.NOMBRE_REPARAR}`), modelo: est.modelo, recreacion: Boolean(deChica), deArchivo: Boolean(b.deArchivo), instruccion: INSTRUCCION_REPARAR
       };
     }
     m = /^propia:([a-z0-9]{16})$/.exec(id);
@@ -664,6 +811,14 @@ export function crearTaller({
     if (c.desde !== undefined && !refValida(c.desde)) return no(400, 'referencia', 'La imagen tiene que ser { alma, tareaId, n, intento }.');
     if (c.base !== undefined && !refValida(c.base)) return no(400, 'referencia', 'La imagen tiene que ser { alma, tareaId, n, intento }.');
     if (c.plantilla !== undefined && !RE_PLANTILLA.test(String(c.plantilla))) return no(400, 'plantilla', 'No es una plantilla.');
+    // FEAT-246 (D2) — Una foto del disco en lugar de una de la galería: solo en «Restaurar», y una de las dos.
+    let formaArchivo = null;
+    if (c.archivo !== undefined) {
+      if (!CON_ARCHIVO.includes(String(c.plantilla))) return no(400, 'archivo', 'Solo «Restaurar» abre una foto del disco.');
+      if (c.base !== undefined) return no(400, 'archivo', 'Va base o archivo, uno solo.');
+      formaArchivo = formaDeArchivo(c.archivo, config);
+      if (!formaArchivo.ok) return formaArchivo;
+    }
     if (c.preparado !== undefined && !RE_PREPARADO.test(String(c.preparado))) return no(400, 'preparado', 'No es un preparado.');
     // FEAT-219 — La forma del workflow también se valida antes de levantar ComfyUI.
     const wf = c.workflow !== undefined ? pedidoDeWorkflow(c.workflow) : null;
@@ -684,12 +839,24 @@ export function crearTaller({
     if (!listo.ok) return listo;
     // Recién levantado, ComfyUI olvidó el catálogo: se pide otra vez.
     const cat = await catalogoVigente(config.comfyui.url);
-    const a = wf ? await armarWorkflow(wf, config, cat) : armar(c, config, cat);
-    if (!a.ok) return a;
+    // FEAT-246 (D2) — La foto del disco se lee una vez y se copia a la carpeta de la sesión (`input-…`), que se va con ella en el
+    // barrido. La sesión toma ese id; si no se abre, la carpeta se borra.
+    let idPrevio = null;
+    let extra = {};
+    if (formaArchivo) {
+      const l = await leerArchivo(formaArchivo);
+      if (!l.ok) return l;
+      idPrevio = `s-${id16()}`;
+      const copia = rutaLocal({ id: idPrevio }, `input-${id16()}.${EXT_ARCHIVO[l.formato]}`);
+      try { fs.writeFileSync(copia, l.bytes); } catch { soltarCarpeta(idPrevio); return no(500, 'archivo', 'No se pudo copiar la foto.'); }
+      extra = { archivo: { ruta: copia, ancho: l.ancho, alto: l.alto } };
+    }
+    const a = wf ? await armarWorkflow(wf, config, cat) : armar(c, config, cat, extra);
+    if (!a.ok) { soltarCarpeta(idPrevio); return a; }
     // 6 — Con `mirar` apagado no se pregunta el historial. Si no se pudo leer, no se sabe qué había: no se abre.
     const vistos = config.taller.mirar === false ? [] : await idsDelHistorial(config, 200);
-    if (!vistos) return no(503, 'sin-comfy', 'ComfyUI no dio su historial: probá de nuevo en un momento.');
-    const id = `s-${id16()}`;
+    if (!vistos) { soltarCarpeta(idPrevio); return no(503, 'sin-comfy', 'ComfyUI no dio su historial: probá de nuevo en un momento.'); }
+    const id = idPrevio || `s-${id16()}`;
     const json = jsonDe(config);
     const subidos = [];
     let grafo;
@@ -713,6 +880,7 @@ export function crearTaller({
       }
     } catch (err) {
       log(`[taller] no se pudo subir la base: ${String(err.message).slice(0, 200)}`);
+      soltarCarpeta(idPrevio);
       return no(503, 'sin-comfy', 'ComfyUI no aceptó la imagen de base.');
     }
     if (grafo) prefijar(grafo, id);
@@ -728,7 +896,9 @@ export function crearTaller({
       biblioteca: a.biblioteca !== undefined ? a.biblioteca : c.plantilla !== undefined ? String(c.plantilla) : null,
       conWorkflow: Boolean(a.workflowUI || a.workflow), sinGuardar: a.sinGuardar === true,
       // FEAT-243 S3 — Lo que se guarda con una ampliada (privado: no sale por la API).
-      ...(a.ampliada ? { ampliada: a.ampliada } : {})
+      ...(a.ampliada ? { ampliada: a.ampliada } : {}),
+      // FEAT-246 — Una foto del disco, una base chica (recreación, por su medida) y la instrucción de «Reparar».
+      ...(a.deArchivo ? { deArchivo: true } : {}), ...(a.recreacion ? { recreacion: true } : {}), ...(typeof a.instruccion === 'string' ? { instruccion: a.instruccion } : {})
     };
     if (a.workflowUI || a.workflow) escribirWorkflow(id, a.workflowUI || a.workflow);
     sesiones.set(id, s);
@@ -739,6 +909,12 @@ export function crearTaller({
     // FEAT-219 — Los usos, recién con la sesión creada (y sin un await en el medio).
     if (s.biblioteca) biblio.con((b) => { const it = biblio.itemSiCabe(b, s.biblioteca); if (!it) return { ok: false }; it.usos++; it.usada = ahora().toISOString(); return { ok: true }; });
     return abierta(s, config);
+  }
+
+  /** FEAT-246 — La carpeta de una sesión que no llegó a abrirse (con la copia de una foto del disco). */
+  function soltarCarpeta(id) {
+    if (!id || !RE_SESION.test(id)) return;
+    try { fs.rmSync(dirDe(id), { recursive: true, force: true }); } catch {}
   }
 
   const esLoopbackDe = (config) => ajustes.esLoopback(config.comfyui.url);
@@ -1098,8 +1274,10 @@ export function crearTaller({
         // FEAT-218 — El modelo con que se armó la sesión; elegido por el refinador solo en un preparado que lo trae.
         modeloAuto: s.modeloAuto === true && Boolean(s.modelo)
       }),
-      caso: s.caso && CASOS.includes(s.caso) ? s.caso : null, casoPedido: null, zona: '', instruccion: '', loras: [], origen: 'taller', deNum: null,
+      caso: s.caso && CASOS.includes(s.caso) ? s.caso : null, casoPedido: null, zona: '', instruccion: typeof s.instruccion === 'string' ? s.instruccion : '', loras: [], origen: 'taller', deNum: null,
       ...(refAmp ? { referencia: refAmp } : {}),
+      // FEAT-246 — «Restaurada de una foto» (del disco, sin número de base) y «recreación» (de una base chica).
+      ...(s.deArchivo ? { deArchivo: true } : {}), ...(s.recreacion ? { recreacion: true } : {}),
       baseNum: mismaAlma && s.origen && Number.isInteger(s.origen.num) ? s.origen.num : null, elegida: null, baseFija: false, fotoOpcional: false,
       telegram: { sha256: null, envio: null }, flujo, incompleto
     }), env);
@@ -1331,6 +1509,54 @@ export function crearTaller({
     return { id: 'plugin:ampliar', nombre: 'Ampliar', caso: null, perfil: null, modelo: est.modelo, conBase: true, disponible: !est.motivo, motivo: est.motivo, ...marcasDeFila(disposicionLib.validarClave(`plugin:${flujosLib.NOMBRE_AMPLIAR}`), config) };
   }
 
+  /** FEAT-246 (D3) — Si «Restaurar → Fiel» se puede: los nodos SeedVR2 y sus dos pesos (en `unets` y `vaes`). `{ motivo }`. */
+  function estadoRestaurar(catalogo) {
+    if (!catalogo) return { motivo: 'ComfyUI no respondió' };
+    let grafo = null;
+    try { grafo = flujosLib.plantillaRestaurar(); } catch { return { motivo: 'no se pudo leer la plantilla' }; }
+    if (!esObjeto(grafo) || !flujosLib.formaDeGrafo(grafo).ok) return { motivo: 'no se pudo leer la plantilla' };
+    if (Object.values(grafo).some((n) => !catalogo.nodos.has(n.class_type))) return { motivo: 'faltan nodos de ComfyUI (SeedVR2 se midió con ComfyUI 0.46)' };
+    const de = (clase, campo) => Object.values(grafo).filter((n) => n.class_type === clase).map((n) => n.inputs[campo]);
+    const falta = [...de('UNETLoader', 'unet_name').filter((x) => !perfilesLib.enLista(catalogo.unets, x)), ...de('VAELoader', 'vae_name').filter((x) => !perfilesLib.enLista(catalogo.vaes, x))];
+    if (falta.length) return { motivo: `falta el modelo de SeedVR2 (${falta.join(', ')})` };
+    return { motivo: null };
+  }
+
+  /**
+   * FEAT-246 (D4) — El modelo de «Reparar»: el primer UNET de esta lista que está en ComfyUI, que `perfilDe` asigna a la familia
+   * `qwen-image` y cuyo CLIP y VAE también están: el de edición, el principal, los candidatos y los demás UNET. Así usa Qwen
+   * aunque el de edición elegido sea otro. `{ modelo, perfil, motivo }`.
+   */
+  function estadoReparar(config, catalogo) {
+    const nada = (motivo) => ({ modelo: null, perfil: null, motivo });
+    if (!catalogo) return nada('ComfyUI no respondió');
+    let grafo = null;
+    try { grafo = flujosLib.plantillaReparar(); } catch { return nada('no se pudo leer la plantilla'); }
+    if (!esObjeto(grafo) || !flujosLib.formaDeGrafo(grafo).ok) return nada('no se pudo leer la plantilla');
+    if (Object.values(grafo).some((n) => !catalogo.nodos.has(n.class_type))) return nada('falta Qwen-Image 2.1 (faltan nodos de ComfyUI)');
+    const c = esObjeto(config.comfyui) ? config.comfyui : {};
+    const lista = [c.modelo_edicion, c.modelo, ...(Array.isArray(c.candidatos) ? c.candidatos.map((x) => x && x.archivo) : []), ...(Array.isArray(catalogo.unets) ? catalogo.unets.map((x) => x.valor) : [])];
+    for (const m of lista) {
+      const valor = typeof m === 'string' ? perfilesLib.enLista(catalogo.unets, m) : null;
+      if (!valor) continue;
+      const perfil = perfilesLib.perfilDe(config, valor, catalogo).perfil;
+      if (!perfil || perfil.plantillas !== 'qwen-image' || !perfil.carga || perfil.carga.tipo !== 'unet') continue;
+      // Impl R1 F3 — Un perfil propio de la familia sin CLIP o sin VAE dejaría `{{clip_1}}` o `{{vae}}` sin llenar en el grafo.
+      const v = casosLib.valoresDeCarga(valor, perfil);
+      if (!v.unet || !v.clip_1 || !v.vae || !perfilesLib.enLista(catalogo.clips, v.clip_1) || !perfilesLib.enLista(catalogo.vaes, v.vae)) continue;
+      return { modelo: valor, perfil, motivo: null };
+    }
+    return nada('falta Qwen-Image 2.1');
+  }
+  function filaRestaurar(config, catalogo) {
+    const est = estadoRestaurar(catalogo);
+    return { id: 'plugin:restaurar', nombre: 'Restaurar: fiel', caso: null, perfil: null, modelo: null, conBase: true, disponible: !est.motivo, motivo: est.motivo, ...marcasDeFila(disposicionLib.validarClave(`plugin:${flujosLib.NOMBRE_RESTAURAR}`), config) };
+  }
+  function filaReparar(config, catalogo) {
+    const est = estadoReparar(config, catalogo);
+    return { id: 'plugin:reparar', nombre: 'Restaurar: reparar defectos', caso: 'edicion', perfil: est.perfil ? est.perfil.id : null, modelo: est.modelo, conBase: true, disponible: !est.motivo, motivo: est.motivo, ...marcasDeFila(disposicionLib.validarClave(`plugin:${flujosLib.NOMBRE_REPARAR}`), config) };
+  }
+
   /** Los modelos que nombra un grafo en los loaders conocidos: `[[lista del catálogo, archivo]]`. */
   function cargasDe(grafo) {
     const de = { CheckpointLoaderSimple: [['ckpt_name', 'checkpoints']], UNETLoader: [['unet_name', 'unets']], DualCLIPLoader: [['clip_name1', 'clips'], ['clip_name2', 'clips']], VAELoader: [['vae_name', 'vaes']] };
@@ -1398,6 +1624,9 @@ export function crearTaller({
     });
     lista.push({ ...filaRetoqueAMano(config, catalogo), baseImagen: 'requerida', ...biblio.datosDe(b, 'plugin:retoque-a-mano') });
     lista.push({ ...filaAmpliar(config, catalogo), baseImagen: 'requerida', ...biblio.datosDe(b, 'plugin:ampliar') });
+    // FEAT-246 — Desde «Taller…» la base es una de la galería; una foto del disco entra solo por «Restaurar una foto…».
+    lista.push({ ...filaRestaurar(config, catalogo), baseImagen: 'requerida', ...biblio.datosDe(b, 'plugin:restaurar') });
+    lista.push({ ...filaReparar(config, catalogo), baseImagen: 'requerida', ...biblio.datosDe(b, 'plugin:reparar') });
     let nombres = [];
     try { nombres = fs.readdirSync(dirPlantillas); } catch {}
     const vistas = new Set();
