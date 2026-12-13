@@ -286,6 +286,10 @@ function crearContextoSondas({ modelo, homeDir = os.homedir(), log = () => {}, r
     const fila = modeloGo(modelo);
     if (!fila) return { ocupado: false, entradas: {}, motivo: `${modelo} no está en la tabla ni en el catálogo de Go` };
     if (fila.provisional) return { ocupado: false, entradas: {}, motivo: 'todavía no se leyó el catálogo de OpenCode Go' };
+    // FEAT-247 (D5, R2 F1 de la implementación) — Una sonda también es un pedido: a un modelo que entrena, con su casilla
+    // apagada, no sale ninguna (ni sola, ni al guardar un rol, ni con «Sondear»).
+    const privado = require('./catalogo-go.js').cortePrivacidad(modelo, { homeDir });
+    if (privado) return { ocupado: false, entradas: {}, motivo: privado };
     const lista = (Array.isArray(perfiles) ? perfiles : PERFILES.filter((p) => fila.perfiles[p] === 'sondeado')).filter(corre);
     if (!lista.length) return { ocupado: false, entradas: {} };
     if (!sondas.tomarTestigo(clave, { homeDir })) return { ocupado: true, entradas: {} };

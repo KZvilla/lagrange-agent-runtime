@@ -142,6 +142,11 @@ async function main() {
     let c2;
     try { c2 = await conHome(home, () => loadConfig(proyecto)); } finally { process.stderr.write = original; }
     check('loadConfig deja el archivo roto en stderr', escrito.some((l) => /catalogo\.json está roto/.test(l)), escrito.join(''));
+    // R2 F2 — Una sola vez mientras no cambie.
+    const otra = [];
+    process.stderr.write = (t) => { otra.push(String(t)); return true; };
+    try { await conHome(home, () => loadConfig(proyecto)); } finally { process.stderr.write = original; }
+    check('el mismo archivo roto no se vuelve a loguear', !otra.some((l) => /está roto/.test(l)), otra.join(''));
     check('sin catálogo: los dos roles se conservan (provisionales)', !niveles.catalogoGoConocido() && c2.motores.roles['alma:alya'] && c2.motores.roles.texto, JSON.stringify(c2.avisos));
   });
 
@@ -340,6 +345,19 @@ async function main() {
     check('pasada la hora, se repite una vez', pedidas.length === 2);
     niveles.olvidarCatalogoGo();
     check('una provisional no se sondea', /todavía no se leyó/.test((await ctx('mimo-v2.6-flash').correrAhora(['sin-tools'])).motivo || ''));
+    // R2 F1 — Un modelo que entrena (gratis: se sondearía solo) no recibe sondas con su casilla apagada.
+    niveles.fijarCatalogoGo(catalogoGo.normalizar(DATOS));
+    pedidas.length = 0;
+    const beam = ctx('beam-contributor');
+    const rb = await beam.correrAhora(['sin-tools']);
+    await beam.dispararSiHaceFalta(); await new Promise((r) => setTimeout(r, 50));
+    check('lo que entrena no se sondea (ni a pedido ni solo)', pedidas.length === 0 && /no se le mandó nada/.test(rb.motivo || ''), JSON.stringify(rb));
+    fs.mkdirSync(path.join(home, '.claude'), { recursive: true });
+    fs.writeFileSync(path.join(home, '.claude', 'antigravity.json'), JSON.stringify({ motores: { 'opencode-go': { modelos_que_entrenan: true } } }));
+    respuestaSonda = () => ({ success: true, respuesta: { model: 'beam-contributor', choices: [{ message: { content: 'FARO7319' }, finish_reason: 'stop' }] } });
+    await beam.correrAhora(['sin-tools']);
+    check('con la casilla prendida (config global), sí', pedidas.length === 1);
+    niveles.olvidarCatalogoGo();
   });
 
   await group('D9 — :refrescar y :sondear por el núcleo', async () => {

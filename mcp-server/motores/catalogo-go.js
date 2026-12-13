@@ -182,10 +182,17 @@ function revisarFicha(f) {
  * Sin catálogo conocido, lo trae del disco y lo fija en `niveles.js`. Con uno ya conocido (de `/models` o de una carga
  * anterior) no hace nada. Devuelve `true` si quedó un catálogo conocido.
  */
+// R2 F2 — El último archivo que no se pudo usar (ruta, fecha y tamaño): no se relee ni se vuelve a loguear hasta que cambie.
+let fallido = null;
 function cargarSiHaceFalta({ homeDir = homeDe(), log = () => {} } = {}) {
   if (niveles.catalogoGoConocido()) return true;
+  const ruta = rutaCatalogo(homeDir);
+  let firma = null;
+  try { const st = fs.statSync(ruta); firma = `${ruta}|${st.mtimeMs}|${st.size}`; } catch { return false; }
+  if (fallido === firma) return false;
   const leido = leerDelDisco({ homeDir, log });
-  if (!leido) return false;
+  if (!leido) { fallido = firma; return false; }
+  fallido = null;
   niveles.fijarCatalogoGo(leido.fichas);
   return true;
 }
