@@ -296,6 +296,13 @@ function motoresV2(vista) {
     ? Object.fromEntries(Object.entries(v.sondas).filter(([k]) => /^claude(@[a-z0-9][a-z0-9-]{0,31})?$/.test(k)).map(([k, s]) => [k, sondaClaudeV2(s)]))
     : null;
   const hayKey = (k) => ({ key: Boolean(k && k.key) });
+  // BE-196 — Una sola fuente de verdad: cada modelo de `catalogo` toma lo que dice la ficha de su motor (`motores[].modelos`:
+  // nombre, grupo, gratis, traducido…). El catálogo solo decide qué modelos se pueden elegir; sin ficha, queda como estaba.
+  const estados = Array.isArray(v.motores) ? v.motores : [];
+  const fichaDe = (motor, modelo) => {
+    const e = estados.find((x) => x && x.id === motor);
+    return e && Array.isArray(e.modelos) ? e.modelos.find((x) => x && x.modelo === modelo) || null : null;
+  };
   return {
     ok: v.ok !== false,
     motores: Array.isArray(v.motores) ? v.motores.map(motorV2) : [],
@@ -304,7 +311,7 @@ function motoresV2(vista) {
     catalogo: Array.isArray(v.catalogo) ? v.catalogo.map((c) => ({
       motor: c && typeof c.motor === 'string' && RE_ID.test(c.motor) ? c.motor : null,
       cupo: Boolean(c && c.cupo),
-      modelos: Array.isArray(c && c.modelos) ? c.modelos.map(modeloV2) : []
+      modelos: Array.isArray(c && c.modelos) ? c.modelos.map((m) => modeloV2({ ...(fichaDe(c.motor, m && m.modelo) || {}), ...(m && typeof m === 'object' ? m : {}) })) : []
     })) : [],
     sondas,
 
