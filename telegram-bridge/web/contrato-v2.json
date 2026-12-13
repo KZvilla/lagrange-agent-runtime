@@ -145,6 +145,10 @@
               "type": "boolean",
               "description": "FEAT-246 — true si el taller tiene «Restaurar» (plugin:restaurar, SeedVR2; plugin:reparar, Qwen-Image 2.1) y la forma archivo de :abrir (una foto del disco en lugar de base)."
             },
+            "catalogoGo": {
+              "type": "boolean",
+              "description": "FEAT-247 — true si OpenCode Go ofrece todos los modelos de su catálogo que hablan chat-completions: en GET /api/v2/motores, la ficha de opencode-go trae nombre, grupo, notas, declara, contexto, precio, tope, entrena, zdr, beta y derivado; otrosModelos trae motivo; admiten de Go trae nombre, grupo y pedidos5h; y existen POST /api/v2/motores/opencode-go:refrescar y :sondear."
+            },
             "tallerBiblioteca": {
               "type": "boolean",
               "description": "FEAT-219 — true si el taller tiene su biblioteca: GET /taller/workflows, la forma workflow de :abrir, las propias con workflow, renombrar, duplicar, carpetas y exportar a ComfyUI."

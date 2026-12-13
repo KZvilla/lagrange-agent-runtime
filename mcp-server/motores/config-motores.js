@@ -68,6 +68,15 @@ function fusionarMotores(actual, nuevo, { homeDir = os.homedir(), nombresCuentas
       if (!b.ok) throw new Error(b.motivo);
       motor.bin = b.bin;
     }
+    // FEAT-247 (D6, R3 F1) — Las casillas del catálogo de Go: `true`/`false`, o `null` para volver al valor de fábrica.
+    if (clave === 'opencode-go') {
+      for (const casilla of roles.CASILLAS_GO) {
+        if (valor[casilla] === undefined) continue;
+        if (valor[casilla] !== null && typeof valor[casilla] !== 'boolean') throw new Error(`\`motores.opencode-go.${casilla}\` va true, false o null.`);
+        if (valor[casilla] === null) delete motor[casilla];
+        else motor[casilla] = valor[casilla];
+      }
+    }
     // Son la misma perilla: la última escrita gana y borra a la otra.
     for (const [claveFreno, otra] of [['freno_cuota_5h', 'freno_cuota'], ['freno_cuota', 'freno_cuota_5h']]) {
       if (valor[claveFreno] === undefined) continue;

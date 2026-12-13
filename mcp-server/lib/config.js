@@ -46,6 +46,16 @@ function aplicarMotores(config, parsed, { global = true } = {}) {
       if (freno === null) config.motores[id] = { ...actual, [claveFreno]: null };
       else if (Number.isFinite(freno) && freno >= 0 && freno <= 1) config.motores[id] = { ...actual, [claveFreno]: freno };
     }
+    // FEAT-247 (D6, R3 F1) — Las casillas del catálogo de Go: booleanas y solo de la config global (un repo clonado no
+    // prende los modelos que entrenan ni cambia qué se ofrece).
+    if (id === 'opencode-go') {
+      for (const casilla of roles.CASILLAS_GO) {
+        if (valores[casilla] === undefined || valores[casilla] === null) continue;
+        if (!global) { config.avisos.push(`motores.opencode-go.${casilla} solo se lee de la configuración global (~/.claude/antigravity.json); la del proyecto se ignora`); continue; }
+        if (typeof valores[casilla] !== 'boolean') { config.avisos.push(`motores.opencode-go.${casilla} = ${JSON.stringify(valores[casilla]).slice(0, 40)} se ignora (va true o false)`); continue; }
+        config.motores['opencode-go'] = { ...(config.motores['opencode-go'] || {}), [casilla]: valores[casilla] };
+      }
+    }
     // FEAT-072 — La ruta de claude.exe (§3.6). Mal escrita se ignora y se
     // resuelve por PATH.
     if (id === 'claude' && valores.bin !== undefined) {
@@ -375,6 +385,10 @@ function loadConfig(cwd = process.cwd()) {
 
   const homeDir = process.env.HOME || process.env.USERPROFILE || '';
   const globalPath = rutaGlobal.rutaConfigGlobal(homeDir);
+  // FEAT-247 (D3, D7) — El catálogo de Go del disco, antes de validar los roles: así un rol con un modelo del catálogo se
+  // sigue validando al reiniciar sin red. Una vez por proceso (con uno ya conocido no lee nada).
+  // R1 F2 — Uno roto vale como ausente, pero queda en stderr (no en `avisos`: un archivo roto se lee y se loguea una vez, hasta que cambie).
+  try { require('../motores/catalogo-go.js').cargarSiHaceFalta({ homeDir, log: (l) => process.stderr.write(`${l}\n`) }); } catch {}
   const projectPath = path.join(cwd, '.claude', 'antigravity.json');
 
   if (fs.existsSync(globalPath)) {

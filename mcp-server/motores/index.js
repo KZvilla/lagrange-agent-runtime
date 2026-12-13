@@ -217,7 +217,8 @@ async function despacharApi({ eleccion, pedido, contexto = {}, perfilEsperado })
   if (!politicas.ok) return errorDespacho(politicas.frenado ? 'freno' : 'politicas', politicas.motivo, politicas.causa || null);
   if (typeof motor.disponible === 'function') {
     const pruebas = Object.fromEntries(['modelosServidos', 'cupoSinEsperar', 'saldoSinEsperar'].filter((k) => contexto[k]).map((k) => [k, contexto[k]]));
-    const d = await motor.disponible(modelo, pruebas);
+    // FEAT-247 (R2 F1) — Con la config: la privacidad y «Todos los modelos de Go» cortan también acá (audit, review, plan, run).
+    const d = await motor.disponible(modelo, { ...pruebas, config: contexto.config || null });
     // FEAT-202 S4 (D5) — Sin cupo es su propio código: el respaldo lo trata como «no puede».
     if (!d.ok) return errorDespacho(d.sinCupo ? 'sin-cupo' : 'disponible', d.motivo, d.causa || null);
   }
@@ -360,7 +361,7 @@ async function estadoDeMotores({ config = null, leerCuota = null, agyDisponible 
       id: motor.id, disponible, motivo, motivoCodigo, tipoCupo: motor.capacidades.cupo, cupo, roles: rolesDe(motor.id),
       capacidades: motor.capacidades, modelos: modelosDe(motor.id, config)
     };
-    if (motor.id === opencodeGo.id) Object.assign(estado, estimadosGo(estado.modelos, disponible, dependencias));
+    if (motor.id === opencodeGo.id) Object.assign(estado, estimadosGo(estado.modelos, disponible, { ...dependencias, config }));
     return estado;
   }));
   return estados;
@@ -375,39 +376,93 @@ async function estadoDeMotores({ config = null, leerCuota = null, agyDisponible 
  * (`franjas-precio.js`), `{ factor, hasta, proxima }` ahora, o `null` si no declara ninguno o no hay catálogo.
  * `dependencias.ahora` fija la hora en los tests.
  */
+/**
+ * FEAT-247 (D9, R1 F3 de la implementación) — ¿Lagrange le manda herramientas a este modelo? La charla verificada, o
+ * la lectura o la edición (audit, review, plan y run) verificadas o a sondear.
+ */
+function usaHerramientas(perfiles) {
+  if (!perfiles || typeof perfiles !== 'object') return false;
+  const usa = (p) => perfiles[p] === 'verificado' || perfiles[p] === 'sondeado';
+  return perfiles.charla === 'verificado' || usa('lectura') || usa('edicion');
+}
+
 function estimadosGo(modelos, conKey, dependencias = {}) {
   const est = require('./go-estimados.js');
   const franjas = require('./franjas-precio.js');
-  let ids = null;
+  const niveles = require('./niveles.js');
+  let fichas = null;
   let reglas = {};
+  let vistoEn = null;
   try {
     const cat = dependencias.catalogoGo ? dependencias.catalogoGo() : (conKey ? require('./opencode-go-ejecutar.js').modelosSinEsperar() : null);
-    if (cat && cat.ok && Array.isArray(cat.ids)) ids = cat.ids;
     if (cat && cat.ok && cat.franjas && typeof cat.franjas === 'object') reglas = cat.franjas;
+    // FEAT-247 — Las fichas del catálogo (de la lectura de `/models` o del disco), para `otrosModelos` y sus motivos.
+    if (cat && cat.ok && Array.isArray(cat.fichas)) fichas = cat.fichas;
+    else if (cat && cat.ok && Array.isArray(cat.ids)) fichas = cat.ids.map((id) => niveles.fichaGo(id) || { id, tipo: 'chat' });
+    if (!dependencias.catalogoGo) vistoEn = require('./opencode-go-ejecutar.js').modelosVistoEn();
   } catch {}
+  if (!fichas && niveles.catalogoGoConocido()) fichas = niveles.fichasGo();
   const ahora = dependencias.ahora ? new Date(dependencias.ahora) : new Date();
   const conEstimado = modelos.map((m) => {
-    const e = est.estimadoDe(m.modelo);
+    const ficha = niveles.fichaGo(m.modelo);
+    const fila = niveles.modeloGo(m.modelo);
+    const e = est.estimadoDe(m.modelo, ficha ? { tope: ficha.tope, precio: ficha.precio } : null);
     let franja = null;
     try { franja = m.modelo && Array.isArray(reglas[m.modelo]) ? franjas.estado(reglas[m.modelo], ahora) : null; } catch { franja = null; }
-    return { ...m, pedidos5h: e.pedidos5h, gratis: e.gratis, franja };
+    return {
+      ...m, pedidos5h: e.pedidos5h, gratis: e.gratis, franja,
+      // FEAT-247 (D9) — Lo nuevo de la ficha: el grupo (D8) y sus notas (el tope o el precio que cambiaron), lo que declara Go y
+      // lo que Lagrange usa por separado (R2 F9), y lo que dice de privacidad.
+      nombre: e.nombre || (ficha && ficha.nombre) || null, grupo: e.grupo, notas: e.notas,
+      declara: ficha ? { vision: ficha.vision === true, herramientas: ficha.herramientas === true } : null,
+      vision: Boolean(fila && fila.vision), herramientas: usaHerramientas(m.perfiles),
+      contexto: ficha ? ficha.contexto : null, precio: ficha ? ficha.precio : null, tope: ficha ? ficha.tope : null,
+      entrena: niveles.entrenaGo(m.modelo), zdr: ficha ? ficha.zdr === true : null, beta: Boolean(ficha && ficha.beta),
+      derivado: Boolean(fila && fila.derivado)
+    };
   });
+  const ofrecidos = modelos.map((m) => m.modelo);
   return {
     modelos: conEstimado,
-    otrosModelos: est.otrosModelos(ids, modelos.map((m) => m.modelo)),
-    estimados: { fecha: est.FECHA, fuente: est.FUENTE }
+    otrosModelos: est.otrosModelos(fichas, ofrecidos, { motivos: motivosDeOtros(fichas, ofrecidos, dependencias.config) }),
+    estimados: { fecha: est.FECHA, fuente: est.FUENTE },
+    // FEAT-247 (D9) — Cuándo se leyó el catálogo, o `null`.
+    catalogo: { visto: vistoEn, conocido: niveles.catalogoGoConocido() }
   };
 }
+
+/** FEAT-247 (D2, D6) — Por qué no se ofrece cada modelo de chat del catálogo. */
+function motivosDeOtros(fichas, ofrecidos, config) {
+  const niveles = require('./niveles.js');
+  const go = require('./roles.js').ajustesGoDe(config);
+  const motivos = {};
+  for (const f of Array.isArray(fichas) ? fichas : []) {
+    if (!f || typeof f.id !== 'string' || ofrecidos.includes(f.id) || f.tipo !== 'chat') continue;
+    if (niveles.ofrecibleGo(f)) motivos[f.id] = go.catalogoCompleto ? null : 'apagado: «Todos los modelos de Go»';
+    else {
+      const api = Array.isArray(f.apis) && f.apis.length ? f.apis[0] : null;
+      motivos[f.id] = api ? `habla la API ${NOMBRE_API[api] || api}: todavía no` : 'no dice qué API habla';
+    }
+  }
+  return motivos;
+}
+
+/** FEAT-247 — Cómo se llama cada API del catálogo de Go en un motivo. */
+const NOMBRE_API = Object.freeze({ responses: 'Responses', messages: 'Messages (Anthropic)', 'generate-content': 'de Google', interactions: 'de Google' });
 
 /**
  * FEAT-202 S6 (D9, D4) — Los modelos de un motor, del catálogo de `niveles.js` (más los que usa algún rol), con sus
  * niveles y sus perfiles. `sonda` lo suma quien sabe leerla (el bridge, para los modelos de Go con perfil sondeado).
  */
 function modelosDe(motorId, config = null) {
-  const { catalogo } = require('./niveles.js');
+  const { catalogo, MODELOS_GO } = require('./niveles.js');
   const tabla = (config && config.motores && config.motores.roles) || {};
   const extras = Object.values(tabla).filter((r) => r && r.motor === motorId && r.modelo).map((r) => ({ motor: motorId, modelo: r.modelo }));
-  const fila = catalogo(extras).find((c) => c.motor === motorId);
+  // FEAT-247 (D6, R2 F13) — Con «Todos los modelos de Go» apagado, la ficha muestra solo la tabla (los derivados van a
+  // `otrosModelos`). La casilla de privacidad no filtra la ficha: los muestra con su chip; filtra solo `admiten`.
+  const go = require('./roles.js').ajustesGoDe(config);
+  const incluir = (motor, modelo) => motor !== 'opencode-go' || go.catalogoCompleto || Object.prototype.hasOwnProperty.call(MODELOS_GO, modelo);
+  const fila = catalogo(extras, { incluir }).find((c) => c.motor === motorId);
   return fila ? fila.modelos.map((m) => ({ ...m, perfiles: m.modelo ? perfilesDe(motorId, m.modelo) : perfilesDe(motorId) })) : [];
 }
 
@@ -479,7 +534,9 @@ function crearContextoSondas({ agyBin, homeDir = os.homedir(), log = () => {}, c
         deGo.set(modelo, require('./sondas-opencode-go.js').crearContextoSondas({
           modelo, homeDir, log, revisar: (o) => require('./lectura-api.js').revisarConLectura({ ...o, homeDir }),
           // S5 — La sonda de edición corre el bucle de edición sobre su repo de prueba.
-          editar: (o) => require('./edicion-api.js').editarRepo({ ...o, homeDir })
+          editar: (o) => require('./edicion-api.js').editarRepo({ ...o, homeDir }),
+          // FEAT-247 (D4) — La de `sin-tools`: un pedido, por el ejecutor de siempre.
+          preguntar: (spec) => require('./opencode-go-ejecutar.js').ejecutarOpencodeGo(spec, { timeoutMinutes: 2 })
         }));
       }
       return deGo.get(modelo);
@@ -503,7 +560,10 @@ function crearContextoSondas({ agyBin, homeDir = os.homedir(), log = () => {}, c
   };
   return {
     leerSondas: (motor = antigravity.id, perfil) => de(motor).leerSondas(perfil),
-    dispararSondas: (motor = antigravity.id, perfil) => (/^opencode-go:/.test(String(motor)) ? de(motor).dispararSondas(perfil) : de(motor).dispararSondas()),
+    // FEAT-247 (D10) — En Go, el disparo de `preflight` sigue la regla del cupo (`dispararSiSePuede`): `true` si salió.
+    dispararSondas: (motor = antigravity.id, perfil) => (/^opencode-go:/.test(String(motor))
+      ? (typeof de(motor).dispararSiSePuede === 'function' ? de(motor).dispararSiSePuede(perfil) : false)
+      : de(motor).dispararSondas()),
     correrAhora: (motor = antigravity.id) => de(motor).correrAhora(),
     // Al arrancar un proceso (el bot): agy siempre; claude solo si algún rol lo
     // usa, así nadie paga sondas de un motor que no configuró. Cada cuenta en

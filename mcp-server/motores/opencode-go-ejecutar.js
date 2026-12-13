@@ -173,30 +173,46 @@ async function usoOpencodeGo({ leer = leerKeyConMotivo, fetchImpl = globalThis.f
   return valor;
 }
 
-// FEAT-202 S2 (D4) — Qué modelos sirve Go hoy. Solo informa: nunca agrega uno a la tabla. 6 h de caché en memoria; una
-// consulta fallida se recuerda 5 min, y no frena nada (sin el catálogo no se sabe, y el pedido dirá).
+// FEAT-202 S2 (D4) — Qué modelos sirve Go hoy. 6 h de caché en memoria; una consulta fallida se recuerda 5 min, y no frena
+// nada (sin el catálogo no se sabe, y el pedido dirá).
+// FEAT-247 (D1) — Y qué es cada uno: las fichas (`catalogo-go.js`, con lista blanca) van al registro de `niveles.js`,
+// que deriva los modelos que se ofrecen, y al disco, para la próxima carga sin red.
 const MODELOS_TTL_MS = 6 * 60 * 60 * 1000;
 const MODELOS_FALLA_TTL_MS = 5 * 60 * 1000;
+/** FEAT-247 (D1) — Lo más que se lee de `/models` (hoy son ~100 KB). */
+const MODELOS_MAX_BYTES = 2 * 1024 * 1024;
+/** FEAT-247 (D9) — La pausa mínima entre dos refrescos a mano. */
+const REFRESCO_MIN_MS = 30 * 1000;
 let modelosEnCache = null;
 
 /**
- * `{ ok: true, ids: [...], franjas: { <id>: [reglas] } }` o `{ ok: false, motivo }`. 3.3.0 — `franjas` son los
- * `cost.multipliers` de cada modelo, normalizados (`franjas-precio.js`); solo los modelos que traen alguno.
+ * `{ ok: true, ids: [...], franjas: { <id>: [reglas] }, fichas: [...] }` o `{ ok: false, motivo }`. 3.3.0 — `franjas`
+ * son los `cost.multipliers` de cada modelo, normalizados (`franjas-precio.js`); solo los modelos que traen alguno.
+ * FEAT-247 — `forzar`: relee aunque la caché esté vigente (el refresco a mano). `homeDir`: dónde se guarda el catálogo.
  */
-async function modelosServidos({ leer = leerKeyConMotivo, fetchImpl = globalThis.fetch, ahora = Date.now() } = {}) {
-  if (modelosEnCache && ahora - modelosEnCache.en < (modelosEnCache.valor.ok ? MODELOS_TTL_MS : MODELOS_FALLA_TTL_MS)) return modelosEnCache.valor;
+async function modelosServidos({ leer = leerKeyConMotivo, fetchImpl = globalThis.fetch, ahora = Date.now(), forzar = false, homeDir } = {}) {
+  if (!forzar && modelosEnCache && ahora - modelosEnCache.en < (modelosEnCache.valor.ok ? MODELOS_TTL_MS : MODELOS_FALLA_TTL_MS)) return modelosEnCache.valor;
   const { key, motivo: sinKey } = normalizarKey(await leer());
   if (!key) return { ok: false, motivo: textoFalta(VARIABLE_KEY_OPENCODE_GO, sinKey, '') };
   let valor;
   try {
-    const r = await fetchImpl(URL_MODELOS, { headers: { authorization: `Bearer ${key}`, 'user-agent': USER_AGENT, 'x-opencode-session': SESION_CONSULTAS }, signal: AbortSignal.timeout(5000) });
+    // FEAT-247 — `redirect: 'error'`: la key va solo a opencode.ai, nunca a donde redirija.
+    const r = await fetchImpl(URL_MODELOS, { headers: { authorization: `Bearer ${key}`, 'user-agent': USER_AGENT, 'x-opencode-session': SESION_CONSULTAS }, redirect: 'error', signal: AbortSignal.timeout(5000) });
     if (!r.ok) {
       valor = { ok: false, motivo: errorPorEstado(r.status) };
     } else {
-      const datos = (JSON.parse(await r.text()) || {}).data;
-      valor = Array.isArray(datos)
-        ? { ok: true, ids: datos.map((d) => d && d.id).filter((id) => typeof id === 'string'), franjas: franjasDelCatalogo(datos) }
-        : { ok: false, motivo: 'OpenCode Go devolvió un catálogo ilegible' };
+      const texto = await r.text();
+      const datos = texto.length > MODELOS_MAX_BYTES ? null : (JSON.parse(texto) || {}).data;
+      if (Array.isArray(datos)) {
+        const catalogoGo = require('./catalogo-go.js');
+        const fichas = catalogoGo.normalizar(datos);
+        // `ids`, de la lista cruda como antes: una entrada con otra forma no saca de servicio a un modelo de la tabla.
+        valor = { ok: true, ids: datos.map((d) => d && d.id).filter((id) => typeof id === 'string'), franjas: franjasDelCatalogo(datos), fichas };
+        require('./niveles.js').fijarCatalogoGo(fichas);
+        catalogoGo.guardar(fichas, homeDir ? { homeDir } : {});
+      } else {
+        valor = { ok: false, motivo: texto.length > MODELOS_MAX_BYTES ? 'OpenCode Go devolvió un catálogo de más de 2 MB' : 'OpenCode Go devolvió un catálogo ilegible' };
+      }
     }
   } catch {
     valor = { ok: false, motivo: 'OpenCode Go no responde' };
@@ -204,6 +220,20 @@ async function modelosServidos({ leer = leerKeyConMotivo, fetchImpl = globalThis
   modelosEnCache = { en: ahora, valor };
   return valor;
 }
+
+/**
+ * FEAT-247 (D9) — El refresco a mano: relee `/models` salvo que la última lectura tenga menos de 30 s; entonces devuelve
+ * la vigente con `reintentarEnMs`.
+ */
+async function refrescarModelos({ ahora = Date.now(), ...opciones } = {}) {
+  if (modelosEnCache && ahora - modelosEnCache.en < REFRESCO_MIN_MS) {
+    return { ...modelosEnCache.valor, enPausa: true, reintentarEnMs: REFRESCO_MIN_MS - (ahora - modelosEnCache.en) };
+  }
+  return { ...(await modelosServidos({ ...opciones, ahora, forzar: true })), enPausa: false };
+}
+
+/** FEAT-247 — Cuándo se leyó `/models` por última vez (ISO), o `null`. */
+function modelosVistoEn() { return modelosEnCache ? new Date(modelosEnCache.en).toISOString() : null; }
 
 /** 3.3.0 — `{ <id>: [reglas] }` de los modelos del catálogo que declaran un multiplicador de precio por horario. */
 function franjasDelCatalogo(datos) {
@@ -243,6 +273,7 @@ function olvidarModelos() { modelosEnCache = null; }
 function olvidarUso() { usoEnCache = null; }
 
 module.exports = {
-  URL_CHAT, URL_USO, URL_MODELOS, USER_AGENT, ESPERAS_MS, USO_TTL_MS, MODELOS_TTL_MS, VARIABLE_KEY: VARIABLE_KEY_OPENCODE_GO,
-  leerKey, leerKeyConMotivo, errorPorEstado, reintentable, ejecutarOpencodeGo, usoOpencodeGo, modelosServidos, modelosSinEsperar, olvidarModelos, usoSinEsperar, usoVistoEn, olvidarUso
+  URL_CHAT, URL_USO, URL_MODELOS, USER_AGENT, ESPERAS_MS, USO_TTL_MS, MODELOS_TTL_MS, MODELOS_MAX_BYTES, REFRESCO_MIN_MS, VARIABLE_KEY: VARIABLE_KEY_OPENCODE_GO,
+  leerKey, leerKeyConMotivo, errorPorEstado, reintentable, ejecutarOpencodeGo, usoOpencodeGo, modelosServidos, refrescarModelos, modelosVistoEn, modelosSinEsperar,
+  olvidarModelos, usoSinEsperar, usoVistoEn, olvidarUso
 };

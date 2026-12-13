@@ -82,8 +82,20 @@ const SIN_SECCION = Object.freeze(['deepseek']);
 const CLAVES_DE_SECCION = Object.freeze({
   antigravity: Object.freeze(['freno_cuota', 'freno_cuota_5h']),
   claude: Object.freeze(['bin', 'freno_cuota', 'freno_cuota_5h']),
-  'opencode-go': Object.freeze(['freno_cuota'])
+  // FEAT-247 (D6) — Las dos casillas del catálogo de Go: solo de la config global (como los roles en Go).
+  'opencode-go': Object.freeze(['freno_cuota', 'catalogo_completo', 'modelos_que_entrenan'])
 });
+/** FEAT-247 (D6) — Las casillas de `motores.opencode-go`, booleanas y solo globales. */
+const CASILLAS_GO = Object.freeze(['catalogo_completo', 'modelos_que_entrenan']);
+
+/**
+ * FEAT-247 (D6) — Lo que rige de las dos casillas, de la config ya cargada: «Todos los modelos de Go» prendida salvo
+ * `false`; «Modelos que entrenan con lo que les mandás» apagada salvo `true`.
+ */
+function ajustesGoDe(config) {
+  const s = config && config.motores && config.motores['opencode-go'] && typeof config.motores['opencode-go'] === 'object' ? config.motores['opencode-go'] : {};
+  return { catalogoCompleto: s.catalogo_completo !== false, entrenan: s.modelos_que_entrenan === true };
+}
 /**
  * Los motores que mandan contenido a un tercero con la key del usuario: solo los elige la config global (un repo
  * clonado no los activa). FEAT-202 — Antes era la misma lista que `SOLO_ALMAS`; ahora qué rol corre cada motor lo
@@ -176,10 +188,16 @@ function validarRoles(roles, { estricto = false, cuentas = null } = {}) {
   const avisos = [];
   // FEAT-206 — Un rol de lectura en claude se rechaza desde 2.15.0. En la carga (no estricta) se saca solo esa entrada,
   // con un aviso, para que una config vieja no pierda la tabla entera (todo o nada); la escritura lo rechaza.
+  // FEAT-247 (D7, R2 F3) — Lo mismo con un rol de Go cuyo modelo ya no está en la tabla ni en el catálogo conocido: se saca
+  // solo ese rol, con aviso, y los demás quedan (antes se perdía la tabla entera). Sin catálogo, `modeloBloqueado` no lo
+  // bloquea (entrada provisional) y el rol se conserva. Lo usa también la escritura para lo ya guardado (R3 F3).
   const tabla = estricto ? vigentes : Object.fromEntries(Object.entries(vigentes).filter(([rol, entrada]) => {
     const sacar = ROLES_DE_LECTURA.includes(rol) && entrada && typeof entrada === 'object' && entrada.motor === 'claude';
     if (sacar) avisos.push(`el rol "${rol}": el motor claude no corre la lectura; se ignora esa entrada y ${rol} corre en antigravity`);
-    return !sacar;
+    const idoDeGo = !sacar && entrada && typeof entrada === 'object' && entrada.motor === 'opencode-go' && typeof entrada.modelo === 'string'
+      && RE_MODELO.test(entrada.modelo) && modeloBloqueado('opencode-go', entrada.modelo, { provisional: true });
+    if (idoDeGo) avisos.push(`el rol "${rol}": ${idoDeGo}; se ignora esa entrada`);
+    return !sacar && !idoDeGo;
   }));
   for (const [rol, entrada] of Object.entries(tabla)) {
     if (!rolValido(rol)) return { ok: false, motivo: `rol desconocido "${rol}" (válidos: ${ROLES_BASE.join(', ')}, alma:<clave>, consolidar:<clave>)` };
@@ -192,7 +210,8 @@ function validarRoles(roles, { estricto = false, cuentas = null } = {}) {
       return { ok: false, motivo: `el rol "${rol}" trae un modelo inválido` };
     }
     // BE-045 — En los dos modos, como un modelo inválido: todo o nada.
-    const bloqueado = modeloBloqueado(motor, modelo);
+    // FEAT-247 (D7) — Al cargar, un modelo de Go sin catálogo conocido no se bloquea (lo corta `disponible` en la corrida).
+    const bloqueado = modeloBloqueado(motor, modelo, { provisional: !estricto });
     if (bloqueado) return { ok: false, motivo: `el rol "${rol}": ${bloqueado}` };
     // FEAT-202 S0 — Un motor corre un rol si tiene el perfil (y las capacidades) que el rol pide. Reemplaza a
     // `SOLO_ALMAS`. S2 — En opencode-go, con los perfiles del modelo.
@@ -291,7 +310,7 @@ function validarBin(bin) {
 }
 
 module.exports = {
-  ROLES_BASE, MODELO_OBLIGATORIO, SIN_SECCION, CLAVES_DE_SECCION, SOLO_GLOBAL, ESFUERZOS, RE_ALMA, RE_CONSOLIDAR, RE_CUENTA, esRolDeAlma,
+  ROLES_BASE, MODELO_OBLIGATORIO, SIN_SECCION, CLAVES_DE_SECCION, CASILLAS_GO, ajustesGoDe, SOLO_GLOBAL, ESFUERZOS, RE_ALMA, RE_CONSOLIDAR, RE_CUENTA, esRolDeAlma,
   rolValido, validarRoles, validarBin, validarCuentas, claveDeCuenta, mismaRuta, expandirRuta,
   caminoDeRespaldo, DESTINOS_POR_CAMINO, motoresDeRespaldo, generalDeRol,
   esRolRetirado, textoRolRetirado, apartarRetirados, retiradoPedido

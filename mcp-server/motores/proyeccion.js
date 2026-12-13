@@ -49,6 +49,12 @@ const RE_ID = /^[a-z][a-z0-9-]{0,31}$/;
 const RE_ROL = /^[a-z][a-z0-9_-]{0,31}(?::[a-z0-9][a-z0-9._-]{0,63})?$/i;
 const RE_CUENTA = /^[a-z0-9][a-z0-9-]{0,31}$/;
 const ESTADOS_PERFIL = new Set(['verificado', 'sondeado', 'declarado']);
+// FEAT-247 (D8) — Los grupos por lo que gasta (`go-estimados.js`, `GRUPOS`).
+const GRUPOS_GO = new Set(['gratis', 'rinde-mucho', 'medio', 'caro', 'sin-estimacion']);
+const grupoV2 = (g) => (GRUPOS_GO.has(g) ? g : null);
+const notasV2 = (n) => (Array.isArray(n) ? n.filter((x) => texto(x, 160)).slice(0, 4) : []);
+const precioV2 = (p) => (p && typeof p === 'object' ? { entrada: numero(p.entrada), salida: numero(p.salida) } : null);
+const boolONull = (v) => (typeof v === 'boolean' ? v : null);
 const ESFUERZOS = /^[a-z]{1,16}$/;
 
 /** Una ventana de cupo: los campos de D5 y los de la consola (`percent`, `resetsAt`, `status`). */
@@ -101,7 +107,14 @@ function modeloV2(m) {
     // Lo que rinde en Go (`go-estimados.js`): pedidos estimados cada 5 h; `gratis`, sin tope.
     pedidos5h: numero(o.pedidos5h), gratis: Boolean(o.gratis),
     // 3.3.0 — El multiplicador de precio por horario (`franjas-precio.js`), o `null`.
-    franja: franjaV2(o.franja)
+    franja: franjaV2(o.franja),
+    // FEAT-247 (D9) — Solo en los de Go: el grupo y sus notas, lo que declara Go y lo que Lagrange usa por separado (R2 F9),
+    // y lo que dice de privacidad. En los demás motores, en `null`/`false`.
+    nombre: texto(o.nombre, 80), grupo: grupoV2(o.grupo), notas: notasV2(o.notas),
+    declara: o.declara && typeof o.declara === 'object' ? { vision: Boolean(o.declara.vision), herramientas: Boolean(o.declara.herramientas) } : null,
+    vision: Boolean(o.vision), herramientas: Boolean(o.herramientas),
+    contexto: numero(o.contexto), precio: precioV2(o.precio), tope: numero(o.tope),
+    entrena: Boolean(o.entrena), zdr: boolONull(o.zdr), beta: Boolean(o.beta), derivado: Boolean(o.derivado)
   };
 }
 
@@ -118,10 +131,19 @@ function franjaV2(f) {
   return { factor: factorV2(f.factor), hasta: isoV2(f.hasta), proxima: p };
 }
 
-/** Un modelo de Go que Lagrange no ofrece: solo el id, el nombre y lo que rinde. */
+/** Un modelo de Go que Lagrange no ofrece: el id, el nombre, lo que rinde y (FEAT-247) su grupo, sus notas y por qué. */
 function otroModeloV2(m) {
   const o = m && typeof m === 'object' ? m : {};
-  return { id: texto(o.id, 80), nombre: texto(o.nombre, 80), pedidos5h: numero(o.pedidos5h), gratis: Boolean(o.gratis) };
+  return {
+    id: texto(o.id, 80), nombre: texto(o.nombre, 80), pedidos5h: numero(o.pedidos5h), gratis: Boolean(o.gratis),
+    grupo: grupoV2(o.grupo), notas: notasV2(o.notas), motivo: texto(o.motivo, 120)
+  };
+}
+
+/** FEAT-247 (D9) — Cuándo se leyó el catálogo de Go, y si hay uno conocido. */
+function catalogoGoV2(c) {
+  if (!c || typeof c !== 'object') return null;
+  return { visto: typeof c.visto === 'string' && /^\d{4}-\d{2}-\d{2}T[\d:.]+Z$/.test(c.visto) ? c.visto : null, conocido: Boolean(c.conocido) };
 }
 
 /** De dónde salen las estimaciones: la fecha y la página. */
@@ -149,7 +171,8 @@ function motorV2(e) {
     roles: Array.isArray(o.roles) ? o.roles.filter((r) => typeof r === 'string' && RE_ROL.test(r)) : [],
     modelos: Array.isArray(o.modelos) ? o.modelos.map(modeloV2) : [],
     otrosModelos: Array.isArray(o.otrosModelos) ? o.otrosModelos.slice(0, 64).map(otroModeloV2).filter((m) => m.id) : [],
-    estimados: estimadosV2(o.estimados)
+    estimados: estimadosV2(o.estimados),
+    catalogo: catalogoGoV2(o.catalogo)
   };
 }
 
@@ -176,7 +199,11 @@ function admitenV2(a) {
       motor: m.motor,
       modelos: m.modelos
         .filter((x) => x && texto(x.id, 80))
-        .map((x) => ({ id: x.id, esfuerzos: Array.isArray(x.esfuerzos) ? x.esfuerzos.filter((e) => typeof e === 'string' && ESFUERZOS.test(e)) : [] }))
+        .map((x) => ({
+          id: x.id, esfuerzos: Array.isArray(x.esfuerzos) ? x.esfuerzos.filter((e) => typeof e === 'string' && ESFUERZOS.test(e)) : [],
+          // FEAT-247 (D9) — Los de Go: nombre, grupo y pedidos, para agrupar el selector.
+          ...(x.grupo !== undefined ? { nombre: texto(x.nombre, 80), grupo: grupoV2(x.grupo), pedidos5h: numero(x.pedidos5h) } : {})
+        }))
     }))
     .filter((m) => m.modelos.length);
 }

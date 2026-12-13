@@ -65,7 +65,7 @@ async function main() {
     check('engine de API + conversation_id: rechazo', /no retoma hilos/.test(motores.elegirLlamada(null, 'review', { engine: 'opencode-go', conversation_id: 'x' }).error || ''));
     check('rol de API + isolation: rechazo que nombra el rol', /motores\.roles\.audit no corre en contenedor/.test(motores.elegirLlamada(go, 'audit', { isolation: 'container' }).error || ''));
     check('engine desconocido: lista los tres', /"agy", "deepseek", "opencode-go"/.test(motores.elegirLlamada(null, 'plan', { engine: 'otro' }).error || ''));
-    check('un modelo fuera de la tabla: rechazo', /tabla/.test(motores.elegirLlamada(null, 'plan', { engine: 'opencode-go', model: 'kimi-k3' }).error || ''));
+    check('un modelo que Go no ofrece (o sin catálogo): rechazo', /catálogo/.test(motores.elegirLlamada(null, 'plan', { engine: 'opencode-go', model: 'kimi-k3' }).error || ''));
     check('enginesPara(audit): agy, deepseek y opencode-go', motores.enginesPara('audit').join() === 'agy,deepseek,opencode-go');
     // FEAT-202 S5 — opencode-go tiene `edicion` sondeada (deepseek-v4.1-flash y glm-5.3); el motor deepseek no.
     check('enginesPara(run): agy y opencode-go', motores.enginesPara('run').join() === 'agy,opencode-go');

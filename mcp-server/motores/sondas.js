@@ -340,6 +340,9 @@ function corriendo(motor, { homeDir = os.homedir(), ahora = Date.now() } = {}) {
  * `sondas`: `[{ id, correr(ctx, previos) -> { resultado, evidencia, motivo } }]`.
  * Devuelve la entrada que se guarda: `{ huella, resultado, motivo, sondas, fecha }`.
  */
+/** Las causas de una `inconclusa` que no se reintentan en el acto (BE-073; FEAT-247). */
+const SIN_REINTENTO = Object.freeze(['cuota', 'pasajero']);
+
 async function correrJuego({ sondas, huella, ctx = {}, ahora = () => new Date() }) {
   // BE-071 — `inicio` ordena las corridas de una misma entrada: `fecha` es el final, y una corrida
   // larga puede terminar después de otra que arrancó más tarde (el testigo vence a los 10 minutos).
@@ -351,6 +354,8 @@ async function correrJuego({ sondas, huella, ctx = {}, ahora = () => new Date() 
   // falla del aislamiento. Tampoco se reintenta, y las que siguen no se corren
   // (gastarían la cuota que no hay). El juego queda `inconclusa`: nunca `pasa`,
   // así que el bloqueo se mantiene, pero dice por qué.
+  // FEAT-247 (R3 F2) — `pasajero` (un 5xx, la red, el plazo: lo usan las sondas de Go) se trata igual: no midió nada, no
+  // se reintenta en el acto y queda `inconclusa` con su causa, para que quien dispara decida cuándo volver a probar.
   let sinCuota = null;
   for (const sonda of sondas) {
     let r = null;
@@ -364,9 +369,9 @@ async function correrJuego({ sondas, huella, ctx = {}, ahora = () => new Date() 
       } catch (err) {
         r = { resultado: 'falla', motivo: `la sonda no pudo correr: ${err.message}` };
       }
-      if (!r || r.resultado !== 'inconclusa' || r.causa === 'cuota') break;
+      if (!r || r.resultado !== 'inconclusa' || SIN_REINTENTO.includes(r.causa)) break;
     }
-    if (r && r.resultado === 'inconclusa' && r.causa === 'cuota') {
+    if (r && r.resultado === 'inconclusa' && SIN_REINTENTO.includes(r.causa)) {
       sinCuota = r.motivo || 'sin cuota';
       detalle[sonda.id] = r;
       if (resultado === 'pasa') {

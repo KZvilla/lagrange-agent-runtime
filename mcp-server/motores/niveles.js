@@ -62,16 +62,22 @@ const MODELO_DEEPSEEK = 'deepseek-flash';
 const MODELO_OPENCODE_GO = 'deepseek-v4.1-flash';
 
 /**
- * FEAT-202 S2 (D4) — Los modelos de OpenCode Go que Lagrange usa. La tabla es la única fuente: la leen
- * `modeloBloqueado`, `nivelesPara`, `catalogo`, `capacidades.js` (y por él `validarRoles`), `opencode-go.armar` y el
- * bucle de lectura. El catálogo de Go (`GET /models`) solo dice si un modelo está disponible hoy; nunca agrega uno.
- * Agregar un modelo es un cambio de código, con su evidencia y su test.
+ * FEAT-202 S2 (D4) — Los modelos de OpenCode Go medidos por Lagrange. La leen `modeloBloqueado`, `nivelesPara`,
+ * `catalogo`, `capacidades.js` (y por él `validarRoles`), `opencode-go.armar` y el bucle de lectura.
+ *
+ * FEAT-247 (D3) — La tabla pasa a ser una corrección: los demás modelos de chat que Go sirve por `chat-completions` se
+ * derivan del catálogo (`GET /models`), que llega desde afuera (`fijarCatalogoGo`: lo llaman `opencode-go-ejecutar.js`
+ * al leer y `catalogo-go.js` desde el disco). Este módulo sigue siendo una hoja sin `require`. Esto reemplaza la regla de
+ * FEAT-202 D4 de que el catálogo «nunca agrega uno».
  *
  *   perfiles   el estado de cada perfil, como en `capacidades.js`. `sondeado` pide una sonda vigente
  *              (`sondas-opencode-go.js`) para correr: sin ella, el modelo vale como `declarado`.
  *   niveles    los `reasoning_effort` que se mandan; `[]`, ninguno (el campo no viaja).
  *   thinking   si viaja `thinking: { type: 'enabled' }`.
- *   razon      dónde devuelve el razonamiento: `reasoning_content` (DeepSeek, GLM) o `reasoning`.
+ *   razon      dónde devuelve el razonamiento: `reasoning_content` (DeepSeek, GLM) o `reasoning`. Informativo: nadie lo
+ *              lee (el protocolo de tools usa `reasoning_content`), y los derivados no lo traen.
+ *   entrena    si el proveedor entrena con lo que se le manda (`go.training`). Antes de leer el catálogo vale lo de la
+ *              tabla (medido en S0 de FEAT-247); el catálogo lo pisa (`entrenaGo`).
  *   evidencia  de dónde salen los estados.
  */
 const MODELOS_GO = Object.freeze({
@@ -81,29 +87,132 @@ const MODELOS_GO = Object.freeze({
     perfiles: Object.freeze({ 'sin-tools': 'verificado', lectura: 'verificado', edicion: 'sondeado', charla: 'verificado' }),
     niveles: Object.freeze(['low', 'high', 'max']), implicito: 'low', thinking: true, razon: 'reasoning_content',
     // FEAT-215 — Ve imágenes en la charla, con la sonda de visión vigente (`imagenes/sonda-vision.js`, que prueba este modelo).
-    vision: true,
+    vision: true, entrena: false,
     evidencia: 'FEAT-173/175: almas y consolidación desde 2026-10-21; FEAT-176: audit, review y plan con lectura en producción; sonda de edición del 2026-11-21: pasa (3 pasos)'
   }),
   'glm-5.3': Object.freeze({
     // `edicion` sondeada: corre con la sonda de edición vigente (`sondas-opencode-go.js`).
     perfiles: Object.freeze({ 'sin-tools': 'verificado', lectura: 'verificado', edicion: 'sondeado' }),
-    niveles: Object.freeze([]), implicito: null, thinking: true, razon: 'reasoning_content',
+    niveles: Object.freeze([]), implicito: null, thinking: true, razon: 'reasoning_content', entrena: false,
     evidencia: 'probado por el usuario antes de FEAT-202 (2026-11-19); sonda de edición del 2026-11-21: pasa (3 pasos); los niveles de esfuerzo están sin medir'
   })
   // `hy4-flash-free` salió el 2026-12-03: Go dejó de servirlo al terminar la promoción gratis (~2026-12-01; ya no
-  // figura en `GET /models`). Un rol guardado con él se descarta al cargar, con aviso, como cualquier modelo fuera de la tabla.
+  // figura en `GET /models`).
 });
 
-/** La entrada de la tabla, o `null`. */
-function modeloGo(modelo) {
-  return typeof modelo === 'string' && Object.prototype.hasOwnProperty.call(MODELOS_GO, modelo) ? MODELOS_GO[modelo] : null;
+// ---------------------------------------------------------------- FEAT-247: el catálogo de Go
+
+/** El id de un modelo de Go con forma válida: hasta 80, como `RE_MODELO` de `roles.js` y la proyección v2 (R1 F5). */
+const RE_ID_GO = /^[a-z0-9][a-z0-9._-]{0,79}$/;
+const propio = (o, k) => Object.prototype.hasOwnProperty.call(o, k);
+const vacio = () => Object.freeze(Object.create(null));
+
+/**
+ * El catálogo de Go que llegó de afuera. `conocido: false` hasta la primera lectura (de `/models` o del disco).
+ * `fichas`: todas las del catálogo, por id; `derivados`: las entradas de los que se ofrecen sin estar en la tabla.
+ * `fijarCatalogoGo` reemplaza el objeto entero de una vez (R3 F10): nadie ve uno a medio llenar.
+ */
+let registroGo = Object.freeze({ conocido: false, fichas: vacio(), derivados: vacio() });
+
+/** D2 — Se ofrece un modelo de chat que habla `chat-completions`, la API que el motor sabe usar. */
+function ofrecibleGo(f) {
+  return Boolean(f && f.tipo === 'chat' && Array.isArray(f.apis) && f.apis.includes('chat-completions'));
 }
 
-/** `null`, o por qué este modelo no se puede usar en este motor. */
-function modeloBloqueado(motor, modelo) {
+/**
+ * D3 — La entrada derivada de una ficha del catálogo: `sin-tools` sondeado (frena hasta su sonda, D4), `lectura` y
+ * `edicion` sondeados si declara herramientas, nunca `charla`; los esfuerzos declarados que acepta `validarRoles`, sin
+ * implícito ni `thinking`; sin visión (la visión sigue con su modelo, §7).
+ */
+function derivadaDe(f) {
+  const perfiles = { 'sin-tools': 'sondeado' };
+  if (f.herramientas === true) Object.assign(perfiles, { lectura: 'sondeado', edicion: 'sondeado' });
+  const declarados = Array.isArray(f.esfuerzos) ? f.esfuerzos : [];
+  return Object.freeze({
+    perfiles: Object.freeze(perfiles),
+    niveles: Object.freeze(COMPLETO.filter((n) => declarados.includes(n))),
+    implicito: null, thinking: false, vision: false, entrena: f.entrena === true, derivado: true,
+    evidencia: 'derivado del catálogo de Go (FEAT-247): sin medir; corre con sus sondas'
+  });
+}
+
+/**
+ * D7 — Sin catálogo conocido, un id de Go con forma válida vale con esta entrada: así un rol guardado no se descarta por
+ * no saber. `opencode-go.disponible` lo corta en la corrida (`causa: 'catalogo'`) hasta que se lea, y las sondas no
+ * corren para él.
+ */
+const PROVISIONAL = Object.freeze({
+  perfiles: Object.freeze({ 'sin-tools': 'sondeado', lectura: 'sondeado', edicion: 'sondeado' }),
+  niveles: Object.freeze([]), implicito: null, thinking: false, vision: false, entrena: false, derivado: true, provisional: true,
+  evidencia: 'todavía no se leyó el catálogo de Go'
+});
+
+/** Las fichas del catálogo (`catalogo-go.js`, ya normalizadas) reemplazan el registro. */
+function fijarCatalogoGo(fichas) {
+  const todas = Object.create(null);
+  const derivados = Object.create(null);
+  for (const f of Array.isArray(fichas) ? fichas : []) {
+    if (!f || typeof f.id !== 'string' || !RE_ID_GO.test(f.id) || propio(todas, f.id)) continue;
+    todas[f.id] = Object.freeze({ ...f });
+    if (!propio(MODELOS_GO, f.id) && ofrecibleGo(f)) derivados[f.id] = derivadaDe(f);
+  }
+  registroGo = Object.freeze({ conocido: true, fichas: Object.freeze(todas), derivados: Object.freeze(derivados) });
+}
+
+/** Para los tests: vuelve a «sin catálogo». */
+function olvidarCatalogoGo() {
+  registroGo = Object.freeze({ conocido: false, fichas: vacio(), derivados: vacio() });
+}
+
+function catalogoGoConocido() {
+  return registroGo.conocido;
+}
+
+/** La ficha del catálogo de un id (`{ id, nombre, tipo, apis, entrena, zdr, tope, precio… }`), o `null`. */
+function fichaGo(id) {
+  return typeof id === 'string' && propio(registroGo.fichas, id) ? registroGo.fichas[id] : null;
+}
+
+/** Todas las fichas del catálogo conocido (vacío sin catálogo). */
+function fichasGo() {
+  return Object.values(registroGo.fichas);
+}
+
+/** R2 F12 — ¿Entrena con lo que se le manda? El catálogo manda; sin él, lo de la tabla (o la derivada). */
+function entrenaGo(id) {
+  const f = fichaGo(id);
+  if (f) return f.entrena === true;
+  const m = modeloGo(id);
+  return Boolean(m && m.entrena === true);
+}
+
+/** La entrada de un modelo: la de la tabla, la derivada del catálogo o, sin catálogo, la provisional. Si no, `null`. */
+function modeloGo(modelo) {
+  if (typeof modelo !== 'string') return null;
+  if (propio(MODELOS_GO, modelo)) return MODELOS_GO[modelo];
+  if (propio(registroGo.derivados, modelo)) return registroGo.derivados[modelo];
+  if (!registroGo.conocido && RE_ID_GO.test(modelo)) return PROVISIONAL;
+  return null;
+}
+
+/** Los ids que se ofrecen: la tabla (el de siempre primero) y los derivados del catálogo, por id. */
+function idsGo() {
+  return [...Object.keys(MODELOS_GO), ...Object.keys(registroGo.derivados).sort()];
+}
+
+/**
+ * `null`, o por qué este modelo no se puede usar en este motor. FEAT-247 (D7) — `provisional: true` (solo la carga no
+ * estricta de `validarRoles`): sin catálogo, un id de Go con forma válida no se bloquea, para no perder un rol guardado. Una
+ * llamada con un modelo explícito, la escritura y `armar` no lo aceptan: sin catálogo no se sabe si existe.
+ */
+function modeloBloqueado(motor, modelo, { provisional = false } = {}) {
   if (!modelo || typeof modelo !== 'string') return null;
   if (motor === 'deepseek') return modelo === MODELO_DEEPSEEK ? null : `el motor deepseek solo usa ${MODELO_DEEPSEEK}`;
-  if (motor === 'opencode-go') return modeloGo(modelo) ? null : `el motor opencode-go solo usa los modelos de su tabla (${Object.keys(MODELOS_GO).join(', ')})`;
+  if (motor === 'opencode-go') {
+    const f = modeloGo(modelo);
+    if (!f) return `OpenCode Go no ofrece ${modelo}: solo los modelos de su tabla y los de chat de su catálogo que hablan chat-completions`;
+    return f.provisional && !provisional ? `todavía no se leyó el catálogo de OpenCode Go: no se sabe si ofrece ${modelo}` : null;
+  }
   if (motor !== 'claude') return null;
   return RE_FABLE.test(modelo) ? MOTIVO_FABLE : null;
 }
@@ -175,7 +284,7 @@ function admiteNivel(motor, modelo, esfuerzo) {
  * según code.claude.com/docs/en/model-config (2026-09-25); `claude-opus-5-5`
  * pide Claude Code 2.1.280 o más. Fable no se ofrece (BE-045).
  */
-const MODELOS = Object.freeze({
+const MODELOS = Object.freeze(Object.defineProperty({
   // BE-127 — Sin Gemini Pro desde 2026-10-12; un Pro ya guardado se sigue viendo por `extras`.
   // FEAT-158 — Los Claude y GPT-OSS de agy (agy 1.3.4), sufijados: el esfuerzo va en el id.
   // BE-138 — Gemini 4 Argon (agy 1.3.6), sufijado y con cuota semanal propia y escasa: se elige a mano.
@@ -189,18 +298,23 @@ const MODELOS = Object.freeze({
     'claude-sonnet-5', 'claude-opus-5-5', 'claude-opus-5', 'claude-opus-4-8', 'claude-haiku-5-5', 'claude-haiku-4-5'
   ]),
   // FEAT-166 — Solo para `alma*` y `consolidar*` (lo valida `roles.js`).
-  deepseek: Object.freeze([MODELO_DEEPSEEK]),
-  // FEAT-202 S2 — Los de la tabla, el de siempre primero. Qué rol corre cada uno lo valida `roles.js`.
-  'opencode-go': Object.freeze(Object.keys(MODELOS_GO))
-});
+  deepseek: Object.freeze([MODELO_DEEPSEEK])
+}, 'opencode-go', {
+  // FEAT-202 S2 — Los de la tabla, el de siempre primero. FEAT-247 (R1 F11) — Más los derivados del catálogo: un getter,
+  // así quien guardó la referencia a `MODELOS` (`admiten.js`) ve lo nuevo sin recargar el módulo.
+  get: () => Object.freeze(idsGo()),
+  enumerable: true
+}));
 
 /**
  * `[{ motor, modelos: [{ modelo, admite, niveles, implicito, conocido }] }]`.
  * `extras` (`[{ motor, modelo }]`, p. ej. los que ya están guardados) se suman
  * al final de su motor si no están: un modelo escrito a mano se sigue viendo.
+ * FEAT-247 — `incluir(motor, modelo)`: un filtro de los sugeridos (las casillas de Go, D6); los extras no se filtran.
  */
-function catalogo(extras = []) {
-  return Object.entries(MODELOS).map(([motor, sugeridos]) => {
+function catalogo(extras = [], { incluir = null } = {}) {
+  return Object.entries(MODELOS).map(([motor, todos]) => {
+    const sugeridos = typeof incluir === 'function' ? todos.filter((m) => incluir(motor, m)) : todos;
     const modelos = [...sugeridos];
     for (const e of extras) {
       if (e && e.motor === motor && e.modelo && !modelos.includes(e.modelo)) modelos.push(e.modelo);
@@ -209,4 +323,9 @@ function catalogo(extras = []) {
   });
 }
 
-module.exports = { COMPLETO, MODELO_GEMINI, SOLO_A_PEDIDO, RE_SUFIJO_ESFUERZO, MODELOS, MODELO_DEEPSEEK, MODELO_OPENCODE_GO, MODELOS_GO, modeloGo, nivelesPara, admiteNivel, catalogo, modeloBloqueado };
+module.exports = {
+  COMPLETO, MODELO_GEMINI, SOLO_A_PEDIDO, RE_SUFIJO_ESFUERZO, MODELOS, MODELO_DEEPSEEK, MODELO_OPENCODE_GO, MODELOS_GO, modeloGo, nivelesPara, admiteNivel,
+  catalogo, modeloBloqueado,
+  // FEAT-247
+  RE_ID_GO, ofrecibleGo, fijarCatalogoGo, olvidarCatalogoGo, catalogoGoConocido, fichaGo, fichasGo, entrenaGo, idsGo
+};

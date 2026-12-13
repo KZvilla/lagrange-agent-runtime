@@ -387,6 +387,17 @@ export function rutasMutacionV2({ nucleo, cola, ctx, registro, idem, almacen = n
       if (!r || r.ok === false) return r;
       return motoresV2(await nucleo.motoresV2());
     } },
+    // FEAT-247 (D9) — El catálogo de Go: refrescar y sondear un modelo. Responden con la vista v2.
+    { metodo: 'POST', patron: /^\/api\/v2\/motores\/opencode-go:refrescar$/, fn: async () => {
+      const r = await nucleo.refrescarGo();
+      if (!r || (r.ok === false && Number.isInteger(r.codigo))) return r;
+      return { ...r, vista: motoresV2(await nucleo.motoresV2()) };
+    } },
+    { metodo: 'POST', patron: /^\/api\/v2\/motores\/opencode-go:sondear$/, fn: async ({ cuerpo }) => {
+      const r = await nucleo.sondearGo(cuerpo);
+      if (!r || (r.ok === false && Number.isInteger(r.codigo))) return r;
+      return { ...r, vista: motoresV2(await nucleo.motoresV2()) };
+    } },
     // FEAT-203 S0 — Ajustes (motores y general): validación propia, el núcleo y la respuesta proyectada.
     // FEAT-212 — 256 KB: los perfiles propios llevan reglas largas.
     { metodo: 'POST', topeCuerpo: 256 * 1024, patron: /^\/api\/v2\/ajustes\/?$/, fn: ({ cuerpo }) => guardarAjustesV2(nucleo, cuerpo, { comfy }) },
