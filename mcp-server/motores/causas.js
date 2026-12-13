@@ -45,7 +45,8 @@ const TEXTO_DE_CAUSA = Object.freeze({
   manual: 'en modo manual',
   // FEAT-247
   catalogo: 'no tiene ese modelo en su catálogo',
-  apagado: 'tiene apagado «Todos los modelos de Go»',
+  // FEAT-248 — Dos casillas pueden apagar un modelo: el detalle va en el motivo.
+  apagado: 'tiene apagada una casilla del catálogo de Go',
   privacidad: 'no manda nada a un modelo que entrena con lo que recibe'
 });
 

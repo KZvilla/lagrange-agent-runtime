@@ -305,6 +305,11 @@ async function despachar({ motor, pedido, pre = {}, ejecutores, opciones = {}, e
     if (armado && typeof armado.limpiar === 'function') armado.limpiar();
   }
   const resultado = motor.interpretar(crudo, pedido);
+  // FEAT-248 (R3 F4) — Go rechazó (400) un turno real de un derivado: su sonda queda en `falla` y el próximo turno no
+  // repite el pedido (cae al respaldo hasta «Sondear»). Los de la tabla no cambian.
+  if (motor.id === 'opencode-go' && resultado.status === 400 && pedido && pedido.modelo) {
+    require('./sondas-opencode-go.js').tumbarPorRechazo(pedido.modelo, pedido.perfil || 'sin-tools', resultado.error, { homeDir });
+  }
   if (!resultado.hilo && crudo && crudo.lanzado && armado.hiloPrevisto) resultado.hilo = armado.hiloPrevisto;
   return resultado;
 }
@@ -418,7 +423,9 @@ function estimadosGo(modelos, conKey, dependencias = {}) {
       vision: Boolean(fila && fila.vision), herramientas: usaHerramientas(m.perfiles),
       contexto: ficha ? ficha.contexto : null, precio: ficha ? ficha.precio : null, tope: ficha ? ficha.tope : null,
       entrena: niveles.entrenaGo(m.modelo), zdr: ficha ? ficha.zdr === true : null, beta: Boolean(ficha && ficha.beta),
-      derivado: Boolean(fila && fila.derivado)
+      derivado: Boolean(fila && fila.derivado),
+      // FEAT-248 (D6) — Si Go lo traduce desde otra API, y cuál (`responses`, `messages`, `generate-content`…).
+      traducido: niveles.traducidoGo(m.modelo), apiReal: niveles.apiRealGo(m.modelo)
     };
   });
   const ofrecidos = modelos.map((m) => m.modelo);
@@ -438,7 +445,10 @@ function motivosDeOtros(fichas, ofrecidos, config) {
   const motivos = {};
   for (const f of Array.isArray(fichas) ? fichas : []) {
     if (!f || typeof f.id !== 'string' || ofrecidos.includes(f.id) || f.tipo !== 'chat') continue;
-    if (niveles.ofrecibleGo(f)) motivos[f.id] = go.catalogoCompleto ? null : 'apagado: «Todos los modelos de Go»';
+    if (niveles.ofrecibleGo(f)) {
+      // FEAT-248 (D5) — Un traducido con su casilla apagada; «Todos los modelos de Go» manda sobre ella.
+      motivos[f.id] = !go.catalogoCompleto ? 'apagado: «Todos los modelos de Go»' : (!go.traducidos && niveles.traducidoGo(f.id) ? 'apagado: «Modelos de otras APIs»' : null);
+    }
     else {
       const api = Array.isArray(f.apis) && f.apis.length ? f.apis[0] : null;
       motivos[f.id] = api ? `habla la API ${NOMBRE_API[api] || api}: todavía no` : 'no dice qué API habla';
@@ -461,7 +471,9 @@ function modelosDe(motorId, config = null) {
   // FEAT-247 (D6, R2 F13) — Con «Todos los modelos de Go» apagado, la ficha muestra solo la tabla (los derivados van a
   // `otrosModelos`). La casilla de privacidad no filtra la ficha: los muestra con su chip; filtra solo `admiten`.
   const go = require('./roles.js').ajustesGoDe(config);
-  const incluir = (motor, modelo) => motor !== 'opencode-go' || go.catalogoCompleto || Object.prototype.hasOwnProperty.call(MODELOS_GO, modelo);
+  // FEAT-248 (D5) — Con «Modelos de otras APIs» apagada, tampoco los traducidos (un rol guardado con uno se sigue viendo).
+  const incluir = (motor, modelo) => motor !== 'opencode-go' || Object.prototype.hasOwnProperty.call(MODELOS_GO, modelo)
+    || (go.catalogoCompleto && (go.traducidos || !require('./niveles.js').traducidoGo(modelo)));
   const fila = catalogo(extras, { incluir }).find((c) => c.motor === motorId);
   return fila ? fila.modelos.map((m) => ({ ...m, perfiles: m.modelo ? perfilesDe(motorId, m.modelo) : perfilesDe(motorId) })) : [];
 }

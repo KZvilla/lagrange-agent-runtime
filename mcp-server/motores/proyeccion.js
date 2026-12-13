@@ -91,6 +91,9 @@ function capacidadesV2(c) {
   };
 }
 
+/** FEAT-248 — Las APIs de un modelo que Go traduce (las de `niveles.APIS_GO` menos `chat-completions`). */
+const APIS_TRADUCIDAS = Object.freeze(['responses', 'messages', 'generate-content', 'interactions']);
+
 /** Un modelo de la tabla (D4) con sus niveles, sus perfiles y el estado de su sonda (`vigente` | `no-vigente` | null). */
 function modeloV2(m) {
   const o = m && typeof m === 'object' ? m : {};
@@ -114,7 +117,9 @@ function modeloV2(m) {
     declara: o.declara && typeof o.declara === 'object' ? { vision: Boolean(o.declara.vision), herramientas: Boolean(o.declara.herramientas) } : null,
     vision: Boolean(o.vision), herramientas: Boolean(o.herramientas),
     contexto: numero(o.contexto), precio: precioV2(o.precio), tope: numero(o.tope),
-    entrena: Boolean(o.entrena), zdr: boolONull(o.zdr), beta: Boolean(o.beta), derivado: Boolean(o.derivado)
+    entrena: Boolean(o.entrena), zdr: boolONull(o.zdr), beta: Boolean(o.beta), derivado: Boolean(o.derivado),
+    // FEAT-248 (D6) — Si Go lo traduce desde otra API, y cuál (solo una de las que se aceptan).
+    traducido: Boolean(o.traducido), apiReal: APIS_TRADUCIDAS.includes(o.apiReal) ? o.apiReal : null
   };
 }
 

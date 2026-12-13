@@ -4359,6 +4359,8 @@ export function capacidadesV2({ eventLoop = false, secretos = false, leerConfig 
       tallerRestaurar: true,
       // FEAT-247 — Todos los modelos de OpenCode Go desde su catálogo: los campos nuevos de la ficha, :refrescar y :sondear.
       catalogoGo: true,
+      // FEAT-248 — Los modelos que Go traduce desde otra API: `traducido`/`apiReal` en la ficha y `go_modelos_traducidos`.
+      modelosTraducidosGo: true,
       // FEAT-237 D7 — La cuarentena de un alma en su panel (sección y aprobar o descartar).
       cuarentenaAlma: true,
       // FEAT-244 — Pendientes y avisos de un alma (sección `pendientes` del panel, sus rutas y `pendientes.cambio`).

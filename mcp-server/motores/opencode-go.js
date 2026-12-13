@@ -26,7 +26,7 @@ const { CAPACIDADES, perfilesDe } = require('./capacidades.js');
 const agente = require('../almas/agente.js');
 const hiloLocal = require('../almas/hilo-local.js');
 const { verificarPoliticas } = require('./politicas.js');
-const { nivelesPara, modeloBloqueado, modeloGo, entrenaGo, MODELO_OPENCODE_GO } = require('./niveles.js');
+const { nivelesPara, modeloBloqueado, modeloGo, entrenaGo, traducidoGo, MODELO_OPENCODE_GO } = require('./niveles.js');
 const { ajustesGoDe } = require('./roles.js');
 const { URL_CHAT, VARIABLE_KEY, leerKeyConMotivo, usoOpencodeGo, usoSinEsperar, usoVistoEn, modelosSinEsperar } = require('./opencode-go-ejecutar.js');
 const cupo = require('./cupo.js');
@@ -104,7 +104,8 @@ async function preflight(pedido, contexto = {}) {
  * FEAT-247 — Es el único punto por el que pasan los dos caminos (`preflight` de las almas y los textos, y
  * `despacharApi` de audit, review, plan y run; R2 F1), así que acá cortan también:
  * - `catalogo`: el modelo ya no está, o el catálogo todavía no se leyó (la entrada provisional, D7);
- * - `apagado`: un derivado con «Todos los modelos de Go» apagado (D6);
+ * - `apagado`: un derivado con «Todos los modelos de Go» apagado (D6), o uno traducido con «Modelos de otras APIs»
+ *   apagada (FEAT-248 D5);
  * - `privacidad`: un modelo que entrena con lo que se le manda, con su casilla apagada (D5).
  * Las tres caen al respaldo del rol (`causas.js`); `run`, que no tiene respaldo, termina con el motivo sin mandar nada.
  */
@@ -119,6 +120,8 @@ async function disponible(modelo, contexto = {}) {
   if (cat && cat.ok && !cat.ids.includes(m)) return { ok: false, causa: 'catalogo', motivo: `OpenCode Go ya no sirve ${m} (catálogo de Go)` };
   const go = ajustesGoDe(contexto.config);
   if (fila.derivado && !go.catalogoCompleto) return { ok: false, causa: 'apagado', motivo: `${m} es del catálogo de OpenCode Go, y «Todos los modelos de Go» está apagado` };
+  // FEAT-248 (D5) — Un modelo que Go traduce, con «Modelos de otras APIs» apagada.
+  if (fila.derivado && !go.traducidos && traducidoGo(m)) return { ok: false, causa: 'apagado', motivo: `${m} habla otra API (la traduce OpenCode Go), y «Modelos de otras APIs» está apagado` };
   if (entrenaGo(m) && !go.entrenan) {
     return { ok: false, causa: 'privacidad', motivo: `${m} entrena con lo que se le manda (lo declara OpenCode Go), y «Modelos que entrenan con lo que les mandás» está apagado: no se le mandó nada` };
   }
@@ -195,7 +198,8 @@ function armar(pedido, { env = process.env, uuid = crypto.randomUUID, ahora = ne
     ...(fila && fila.thinking ? { thinking: { type: 'enabled' } } : {}),
     ...(nivel ? { reasoning_effort: nivel } : {}),
     stream: false,
-    user_id: clave ? `alma-${clave}` : 'lagrange'
+    // FEAT-248 (D2) — Un modelo que Go traduce desde otra API no lleva `user_id`: no se traduce y Go responde 400.
+    ...(traducidoGo(modelo) ? {} : { user_id: clave ? `alma-${clave}` : 'lagrange' })
   };
   const hiloPrevisto = aislado ? null : (previo ? hilo : (charla && pedido.hiloPrevisto) || uuid());
   const headers = { 'x-opencode-session': hiloPrevisto || uuid() };

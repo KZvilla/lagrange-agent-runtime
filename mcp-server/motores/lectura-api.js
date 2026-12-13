@@ -58,7 +58,7 @@ const { ejecutarDeepseek, URL_BASE, VARIABLE_KEY, leerKeyConMotivo, normalizarKe
 const deepseek = require('./deepseek.js');
 const opencodeGo = require('./opencode-go.js');
 const go = require('./opencode-go-ejecutar.js');
-const { MODELO_DEEPSEEK, MODELO_OPENCODE_GO, modeloGo } = require('./niveles.js');
+const { MODELO_DEEPSEEK, MODELO_OPENCODE_GO, modeloGo, traducidoGo } = require('./niveles.js');
 const sondasGo = require('./sondas-opencode-go.js');
 const protocolo = require('./protocolo-tools.js');
 
@@ -302,7 +302,7 @@ async function correrTool(raiz, permitidos, nombre, args, { grep = grepEnWorker 
 
 /**
  * El cuerpo de un paso, solo con las claves de la lista blanca. S2 — `thinking: false` y `esfuerzo: null` no viajan
- * (un modelo de Go que no los usa).
+ * (un modelo de Go que no los usa). FEAT-248 (R2 F1) — Sin `userId` (un modelo que Go traduce), la clave no viaja.
  */
 function armarCuerpo({ messages, esfuerzo, modelo = MODELO_DEEPSEEK, thinking = true, tools = TOOLS, userId = 'lagrange-lectura' }) {
   const cuerpo = {
@@ -312,7 +312,7 @@ function armarCuerpo({ messages, esfuerzo, modelo = MODELO_DEEPSEEK, thinking = 
     ...(thinking ? { thinking: { type: 'enabled' } } : {}),
     ...(esfuerzo ? { reasoning_effort: esfuerzo } : {}),
     stream: false,
-    user_id: userId
+    ...(userId ? { user_id: userId } : {})
   };
   for (const k of Object.keys(cuerpo)) if (!CLAVES_DEL_CUERPO.includes(k)) throw new Error(`deepseek-lectura: clave no permitida en el cuerpo (${k})`);
   return cuerpo;
@@ -370,6 +370,8 @@ async function revisarConLectura({
   }
   const correr = ejecutar || m0.ejecutar;
   const nombre = m0.nombre;
+  // FEAT-248 (D2, R2 F2) — Un modelo que Go traduce no lleva `user_id`, pise lo que pise: también el de `editarRepo`.
+  const idUsuario = motor === 'opencode-go' && traducidoGo(ajustes.modelo) ? null : userId;
   const headers = m0.sesion ? { 'x-opencode-session': uuid() } : null;
   const inicio = ahora();
   const plazo = inicio + timeoutMinutes * 60 * 1000;
@@ -397,7 +399,7 @@ async function revisarConLectura({
     }
     pasos = paso;
     const crudo = await correr(
-      { url: m0.url, cuerpo: armarCuerpo({ messages, esfuerzo: ajustes.esfuerzo, modelo: ajustes.modelo, thinking: ajustes.thinking, tools, userId }), hiloPrevisto: null, user: null, ...(headers ? { headers } : {}) },
+      { url: m0.url, cuerpo: armarCuerpo({ messages, esfuerzo: ajustes.esfuerzo, modelo: ajustes.modelo, thinking: ajustes.thinking, tools, userId: idUsuario }), hiloPrevisto: null, user: null, ...(headers ? { headers } : {}) },
       { timeoutMinutes: restante / 60000, signal, ...(leer ? { leer } : {}), ...(fetchImpl ? { fetchImpl } : {}) }
     );
     if (crudo.cancelled) return fin({ cancelado: true, error: 'Cancelado.' });
@@ -405,6 +407,11 @@ async function revisarConLectura({
       const error = crudo.status === 400
         ? `${nombre} rechazó el pedido en el paso ${paso} (contexto excedido o pedido inválido).`
         : `${crudo.error || `${nombre} no respondió.`} (paso ${paso})`;
+      // FEAT-248 (R3 F4) — Un 400 de Go en una corrida real de un derivado deja su sonda de este perfil en `falla`: la
+      // siguiente no repite el pedido. La sonda misma (`sinSonda`) guarda su propio resultado.
+      if (crudo.status === 400 && motor === 'opencode-go' && !sinSonda) {
+        sondasGo.tumbarPorRechazo(ajustes.modelo, perfil, crudo.error, homeDir ? { homeDir } : {});
+      }
       // FEAT-206 — La causa del ejecutor primero (solo él distingue el 429 upstream de Go); si no la trae, por status.
       return fin({ error, causa: crudo.causa !== undefined ? crudo.causa : causaPorEstado(crudo.status) });
     }

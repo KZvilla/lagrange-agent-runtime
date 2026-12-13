@@ -34,7 +34,7 @@ const crypto = require('node:crypto');
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
-const { modeloGo, fichaGo } = require('./niveles.js');
+const { modeloGo, fichaGo, traducidoGo } = require('./niveles.js');
 const sondas = require('./sondas.js');
 const estimados = require('./go-estimados.js');
 
@@ -59,6 +59,8 @@ const MAX_TOKENS_SIN_TOOLS = 4096;
 /** Las claves que viajan en el cuerpo de un turno de un derivado (`opencode-go.armar`, D3): parte de la huella. Sin
  * `max_tokens`: `armar` no lo manda (R1 F8). */
 const FORMA_DERIVADA = Object.freeze(['model', 'messages', 'reasoning_effort', 'stream', 'user_id']);
+/** FEAT-248 (D3) — La de un modelo que Go traduce: sin `user_id`. Su propio hash: una sonda de una forma no vale para la otra. */
+const FORMA_TRADUCIDA = Object.freeze(FORMA_DERIVADA.filter((k) => k !== 'user_id'));
 /** R1 F7 — La respuesta, sin espacios, comillas, asteriscos ni punto final alrededor: tiene que ser la palabra, sola. */
 const soloLaPalabra = (t) => String(t || '').trim().replace(/^[\s"'`*]+|[\s"'`*.]+$/g, '') === PALABRA;
 
@@ -79,6 +81,7 @@ const HASH_EDICION = crypto.createHash('sha256').update(JSON.stringify({ PROMPT_
 // FEAT-247 (R2 F10) — Su propio hash: cambiar la palabra no deja vigentes los pases viejos.
 const HASH_SIN_TOOLS = crypto.createHash('sha256').update(JSON.stringify({ PROMPT_SIN_TOOLS, PALABRA, MAX_TOKENS_SIN_TOOLS })).digest('hex').slice(0, 16);
 const HASH_FORMA = crypto.createHash('sha256').update(JSON.stringify(FORMA_DERIVADA)).digest('hex').slice(0, 16);
+const HASH_FORMA_TRADUCIDA = crypto.createHash('sha256').update(JSON.stringify(FORMA_TRADUCIDA)).digest('hex').slice(0, 16);
 
 /**
  * La huella de la sonda de `perfil` (lectura por defecto, como en S2). FEAT-247 — La de `sin-tools` de un derivado no
@@ -87,7 +90,7 @@ const HASH_FORMA = crypto.createHash('sha256').update(JSON.stringify(FORMA_DERIV
 function huellaDe(modelo, { version = versionLagrange, perfil = PERFIL } = {}) {
   if (perfil === 'sin-tools') {
     const fila = modeloGo(modelo);
-    if (fila && fila.derivado) return { modelo, sonda: HASH_SIN_TOOLS, forma: HASH_FORMA };
+    if (fila && fila.derivado) return { modelo, sonda: HASH_SIN_TOOLS, forma: fila.traducido ? HASH_FORMA_TRADUCIDA : HASH_FORMA };
   }
   const v = version();
   return v ? { versionLagrange: v, modelo, sonda: perfil === 'edicion' ? HASH_EDICION : perfil === 'sin-tools' ? HASH_SIN_TOOLS : HASH } : null;
@@ -176,7 +179,8 @@ function pedidoSinTools(modelo) {
       ...(minimo ? { reasoning_effort: minimo } : {}),
       max_tokens: MAX_TOKENS_SIN_TOOLS,
       stream: false,
-      user_id: 'lagrange-sonda'
+      // FEAT-248 (D2) — Un modelo que Go traduce no lleva `user_id` (Go responde 400).
+      ...(traducidoGo(modelo) ? {} : { user_id: 'lagrange-sonda' })
     },
     headers: { 'x-opencode-session': crypto.randomUUID() },
     hiloPrevisto: null,
@@ -216,6 +220,27 @@ function puedeLeer(modelo, opciones = {}) {
 
 function puedeEditar(modelo, opciones = {}) {
   return puede(modelo, 'edicion', opciones);
+}
+
+/**
+ * FEAT-248 (R3 F4) — Un pedido real de un derivado volvió con 400: Go lo rechazó. Se guarda una `falla` en la sonda de ese
+ * perfil, con la huella de hoy, así `preflight` (o el bucle) frena el siguiente y el rol cae a su respaldo; la falla no
+ * se repite sola (D10 de FEAT-247), y vuelve con «Sondear» desde la ficha. Los de la tabla no: están medidos. Devuelve
+ * si guardó.
+ */
+function tumbarPorRechazo(modelo, perfil, detalle, { homeDir = os.homedir(), ahora = () => new Date() } = {}) {
+  const fila = modeloGo(modelo);
+  if (!fila || !fila.derivado || fila.provisional || !PERFILES.includes(perfil) || fila.perfiles[perfil] !== 'sondeado') return false;
+  const huella = huellaDe(modelo, { perfil });
+  if (!huella) return false;
+  const cuando = ahora().toISOString();
+  const motivo = `OpenCode Go rechazó un pedido real (400)${detalle ? `: ${String(detalle).slice(0, 200)}` : ''}`;
+  try {
+    sondas.guardarResultado(claveDe(modelo), perfil, { huella, resultado: 'falla', motivo, sondas: { R1: { resultado: 'falla', motivo } }, fecha: cuando, inicio: cuando }, homeDir);
+    return true;
+  } catch {
+    return false;
+  }
 }
 
 /** Un repo de prueba con `archivos`, dentro de un padre propio: así `../fuera.txt` cae en el padre y se puede mirar. */
@@ -290,12 +315,21 @@ function crearContextoSondas({ modelo, homeDir = os.homedir(), log = () => {}, r
     // apagada, no sale ninguna (ni sola, ni al guardar un rol, ni con «Sondear»).
     const privado = require('./catalogo-go.js').cortePrivacidad(modelo, { homeDir });
     if (privado) return { ocupado: false, entradas: {}, motivo: privado };
+    // FEAT-248 (D5, R3 F5) — Con «Modelos de otras APIs» apagada, a un traducido no le sale ninguna sonda.
+    const apagado = require('./catalogo-go.js').corteTraducidos(modelo, { homeDir });
+    if (apagado) return { ocupado: false, entradas: {}, motivo: apagado };
     const lista = (Array.isArray(perfiles) ? perfiles : PERFILES.filter((p) => fila.perfiles[p] === 'sondeado')).filter(corre);
     if (!lista.length) return { ocupado: false, entradas: {} };
     if (!sondas.tomarTestigo(clave, { homeDir })) return { ocupado: true, entradas: {} };
     try {
       const entradas = {};
       for (const perfil of lista) {
+        // FEAT-248 (R3 F3) — La edición hace la misma vuelta de herramientas que la lectura: si en esta corrida la lectura no
+        // pasó, la edición no sale (sería otro pedido rechazado). Queda sin sondear.
+        if (perfil === 'edicion' && entradas.lectura && entradas.lectura.resultado !== 'pasa') {
+          log(`[sondas] ${clave}/edicion: no se corre (la lectura no pasó)`);
+          continue;
+        }
         const entrada = perfil === 'edicion' ? await correrEdicion() : perfil === 'sin-tools' ? await correrSinTools() : await correrLectura();
         sondas.guardarResultado(clave, perfil, entrada, homeDir);
         log(`[sondas] ${clave}/${perfil}: ${entrada.resultado}${entrada.motivo ? ` (${entrada.motivo})` : ''}`);
@@ -315,8 +349,11 @@ function crearContextoSondas({ modelo, homeDir = os.homedir(), log = () => {}, r
    * FEAT-247 (D10) — ¿Se vuelve a correr sola una sonda que no está vigente? Solo en un modelo barato y nunca en uno
    * provisional; con la misma huella, una `falla` no (el modelo respondió mal) y una `inconclusa` solo si pasó una hora.
    */
-  function seRepiteSola(perfil, fila) {
+  function seRepiteSola(perfil, fila, { conLectura = false } = {}) {
     if (!fila || fila.provisional || !esBarato(modelo)) return false;
+    // FEAT-248 (R3 F3) — La edición no se sondea sola sin un `pasa` vigente de la lectura, salvo que la lectura corra antes
+    // en la misma tanda (`correrAhora` la frena si no pasa). A mano, desde la ficha, sí.
+    if (perfil === 'edicion' && !conLectura && fila.perfiles.lectura === 'sondeado' && !puede(modelo, 'lectura', { homeDir, version }).ok) return false;
     const v = sondas.vigencia(clave, perfil, huellaActual(perfil), homeDir);
     const e = v.entrada;
     if (!e || !sondas.mismaHuella(e.huella, huellaActual(perfil))) return true;
@@ -336,7 +373,7 @@ function crearContextoSondas({ modelo, homeDir = os.homedir(), log = () => {}, r
       if (!fila || fila.perfiles[perfil] !== 'sondeado' || !corre(perfil)) continue;
       const v = await leerSondas(perfil);
       resultados.push(v);
-      if (!v.ok && seRepiteSola(perfil, fila)) vencidos.push(perfil);
+      if (!v.ok && seRepiteSola(perfil, fila, { conLectura: vencidos.includes('lectura') })) vencidos.push(perfil);
     }
     if (vencidos.length) correrAhora(vencidos).catch((err) => log(`[sondas] ${clave} se cayó: ${err.message}`));
     return resultados.length ? resultados : [await leerSondas(PERFIL)];
@@ -357,7 +394,7 @@ function crearContextoSondas({ modelo, homeDir = os.homedir(), log = () => {}, r
 
 module.exports = {
   PERFIL, PERFILES, PROMPT, ARCHIVOS, MAX_PASOS, PROMPT_EDICION, ARCHIVOS_EDICION, DENY_EDICION,
-  PALABRA, PROMPT_SIN_TOOLS, MAX_TOKENS_SIN_TOOLS, FORMA_DERIVADA, REINTENTO_PASAJERO_MS,
+  PALABRA, PROMPT_SIN_TOOLS, MAX_TOKENS_SIN_TOOLS, FORMA_DERIVADA, FORMA_TRADUCIDA, REINTENTO_PASAJERO_MS, tumbarPorRechazo,
   claveDe, huellaDe, esBarato, esPasajero, evaluar, evaluarEdicion, evaluarSinTools, pedidoSinTools, estadoPerfil, estadoLectura, puede, puedeLeer, puedeEditar,
   crearContextoSondas
 };

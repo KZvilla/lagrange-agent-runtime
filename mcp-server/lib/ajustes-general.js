@@ -25,12 +25,13 @@ const ESFUERZOS = ['low', 'medium', 'high'];
 const MOTORES_CON_FRENO = Object.freeze(Object.keys(CAPACIDADES).filter((m) => CAPACIDADES[m].cupo === 'ventanas'));
 // FEAT-191 — `agy_modo`: auto (Lagrange lanza agy) o manual (nunca lo lanza; lo maneja el usuario).
 const MODOS_AGY = ['auto', 'manual'];
-const CLAVES = ['model', 'effort', 'timeout_minutes', 'background_toasts', 'frenos', 'agy_modo', 'agy_auto_recoger', 'almas_traspaso', 'almas_web', 'almas_web_tope', 'almas_web_apagada_por', 'almas_herramientas', 'almas_herramientas_fuera', 'almas_avisos_repetidos', 'go_catalogo_completo', 'go_modelos_que_entrenan'];
+const CLAVES = ['model', 'effort', 'timeout_minutes', 'background_toasts', 'frenos', 'agy_modo', 'agy_auto_recoger', 'almas_traspaso', 'almas_web', 'almas_web_tope', 'almas_web_apagada_por', 'almas_herramientas', 'almas_herramientas_fuera', 'almas_avisos_repetidos', 'go_catalogo_completo', 'go_modelos_que_entrenan', 'go_modelos_traducidos'];
 /**
  * FEAT-247 (D6) — Las dos casillas del catálogo de Go, en Ajustes → General → Motores; viven en `motores.opencode-go` y se
  * escriben con `fusionarMotores`. `null` es el valor de fábrica: «Todos los modelos» prendida, «Modelos que entrenan» apagada.
  */
-const CASILLAS_GO = Object.freeze({ go_catalogo_completo: 'catalogo_completo', go_modelos_que_entrenan: 'modelos_que_entrenan' });
+// FEAT-248 (D5) — Y «Modelos de otras APIs», prendida de fábrica (`null`).
+const CASILLAS_GO = Object.freeze({ go_catalogo_completo: 'catalogo_completo', go_modelos_que_entrenan: 'modelos_que_entrenan', go_modelos_traducidos: 'modelos_traducidos' });
 const casillaGo = (datos, clave) => {
   const s = datos && esObjeto(datos.motores) && esObjeto(datos.motores['opencode-go']) ? datos.motores['opencode-go'] : {};
   return s[clave] ?? null;
@@ -76,6 +77,7 @@ function crudoGeneral(datos) {
     almas_avisos_repetidos: datos.almas_avisos_repetidos ?? null,
     go_catalogo_completo: casillaGo(datos, 'catalogo_completo'),
     go_modelos_que_entrenan: casillaGo(datos, 'modelos_que_entrenan'),
+    go_modelos_traducidos: casillaGo(datos, 'modelos_traducidos'),
     frenos: Object.fromEntries(MOTORES_CON_FRENO.map((m) => [m, frenoDe(datos, m) ?? null]))
   };
 }
@@ -87,7 +89,7 @@ function crudoGeneral(datos) {
 function leerGeneral(datos) {
   const avisos = [];
   const c = crudoGeneral(datos);
-  const general = { model: null, effort: null, timeout_minutes: null, background_toasts: null, agy_modo: null, agy_auto_recoger: null, almas_traspaso: null, almas_web: null, almas_web_tope: null, almas_web_apagada_por: null, almas_herramientas: null, almas_herramientas_fuera: [], almas_avisos_repetidos: null, go_catalogo_completo: null, go_modelos_que_entrenan: null, frenos: {} };
+  const general = { model: null, effort: null, timeout_minutes: null, background_toasts: null, agy_modo: null, agy_auto_recoger: null, almas_traspaso: null, almas_web: null, almas_web_tope: null, almas_web_apagada_por: null, almas_herramientas: null, almas_herramientas_fuera: [], almas_avisos_repetidos: null, go_catalogo_completo: null, go_modelos_que_entrenan: null, go_modelos_traducidos: null, frenos: {} };
   // FEAT-191 — Con la misma regla que el runtime (motores/antigravity/modo.js): "Manual " es manual.
   if (c.agy_modo === null) general.agy_modo = null;
   else if (normalizarModo(c.agy_modo)) general.agy_modo = normalizarModo(c.agy_modo);
@@ -232,6 +234,10 @@ function aplicarGeneral(datos, pedido) {
   if (pedido.go_modelos_que_entrenan !== undefined) {
     if (pedido.go_modelos_que_entrenan !== null && typeof pedido.go_modelos_que_entrenan !== 'boolean') throw new ErrorAjuste('go_modelos_que_entrenan tiene que ser booleano o null', 'general.go_modelos_que_entrenan');
     go.modelos_que_entrenan = pedido.go_modelos_que_entrenan === true ? true : null;
+  }
+  if (pedido.go_modelos_traducidos !== undefined) {
+    if (pedido.go_modelos_traducidos !== null && typeof pedido.go_modelos_traducidos !== 'boolean') throw new ErrorAjuste('go_modelos_traducidos tiene que ser booleano o null', 'general.go_modelos_traducidos');
+    go.modelos_traducidos = pedido.go_modelos_traducidos === false ? false : null;
   }
   if (Object.keys(go).length) {
     try {

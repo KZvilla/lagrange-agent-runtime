@@ -126,6 +126,23 @@ function cortePrivacidad(modelo, { config = null, homeDir = homeDe() } = {}) {
   return `${modelo} entrena con lo que se le manda (lo declara OpenCode Go), y «Modelos que entrenan con lo que les mandás» está apagado: no se le mandó nada`;
 }
 
+/**
+ * FEAT-248 (D5, R3 F5) — El corte de «Modelos de otras APIs» para quien no tiene la config en mano (las sondas): `null` si
+ * se puede mandar; si no, el motivo. Solo mira el disco cuando el modelo es traducido; un archivo ilegible vale como
+ * casilla prendida (su valor de fábrica). Con «Todos los modelos de Go» apagado, también corta: el derivado no se ofrece.
+ */
+function corteTraducidos(modelo, { config = null, homeDir = homeDe() } = {}) {
+  if (!niveles.traducidoGo(modelo)) return null;
+  let cfg = config;
+  if (!cfg) {
+    try { cfg = JSON.parse(fs.readFileSync(rutaGlobal.rutaConfigGlobal(homeDir), 'utf8')); } catch { cfg = null; }
+  }
+  const s = esObjeto(cfg) && esObjeto(cfg.motores) && esObjeto(cfg.motores['opencode-go']) ? cfg.motores['opencode-go'] : {};
+  if (s.modelos_traducidos === false) return `${modelo} habla otra API (la traduce OpenCode Go), y «Modelos de otras APIs» está apagado: no se le mandó nada`;
+  if (s.catalogo_completo === false) return `${modelo} es del catálogo de OpenCode Go, y «Todos los modelos de Go» está apagado: no se le mandó nada`;
+  return null;
+}
+
 /** Guarda las fichas (lo que se leyó bien). Devuelve `true` si se escribió; un error no se propaga. */
 function guardar(fichas, { homeDir = homeDe(), ahora = new Date() } = {}) {
   try {
@@ -197,4 +214,4 @@ function cargarSiHaceFalta({ homeDir = homeDe(), log = () => {} } = {}) {
   return true;
 }
 
-module.exports = { VERSION, MAX_MODELOS, MAX_ARCHIVO, ORDEN_ESFUERZO, normalizar, fichaDe, rutaCatalogo, guardar, leerDelDisco, cargarSiHaceFalta, cortePrivacidad };
+module.exports = { VERSION, MAX_MODELOS, MAX_ARCHIVO, ORDEN_ESFUERZO, normalizar, fichaDe, rutaCatalogo, guardar, leerDelDisco, cargarSiHaceFalta, cortePrivacidad, corteTraducidos };

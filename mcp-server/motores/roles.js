@@ -83,18 +83,20 @@ const CLAVES_DE_SECCION = Object.freeze({
   antigravity: Object.freeze(['freno_cuota', 'freno_cuota_5h']),
   claude: Object.freeze(['bin', 'freno_cuota', 'freno_cuota_5h']),
   // FEAT-247 (D6) — Las dos casillas del catálogo de Go: solo de la config global (como los roles en Go).
-  'opencode-go': Object.freeze(['freno_cuota', 'catalogo_completo', 'modelos_que_entrenan'])
+  // FEAT-248 (D5, R3 F1) — Y la tercera, «Modelos de otras APIs».
+  'opencode-go': Object.freeze(['freno_cuota', 'catalogo_completo', 'modelos_que_entrenan', 'modelos_traducidos'])
 });
 /** FEAT-247 (D6) — Las casillas de `motores.opencode-go`, booleanas y solo globales. */
-const CASILLAS_GO = Object.freeze(['catalogo_completo', 'modelos_que_entrenan']);
+const CASILLAS_GO = Object.freeze(['catalogo_completo', 'modelos_que_entrenan', 'modelos_traducidos']);
 
 /**
  * FEAT-247 (D6) — Lo que rige de las dos casillas, de la config ya cargada: «Todos los modelos de Go» prendida salvo
- * `false`; «Modelos que entrenan con lo que les mandás» apagada salvo `true`.
+ * `false`; «Modelos que entrenan con lo que les mandás» apagada salvo `true`. FEAT-248 (D5) — «Modelos de otras APIs»
+ * prendida salvo `false`.
  */
 function ajustesGoDe(config) {
   const s = config && config.motores && config.motores['opencode-go'] && typeof config.motores['opencode-go'] === 'object' ? config.motores['opencode-go'] : {};
-  return { catalogoCompleto: s.catalogo_completo !== false, entrenan: s.modelos_que_entrenan === true };
+  return { catalogoCompleto: s.catalogo_completo !== false, entrenan: s.modelos_que_entrenan === true, traducidos: s.modelos_traducidos !== false };
 }
 /**
  * Los motores que mandan contenido a un tercero con la key del usuario: solo los elige la config global (un repo
