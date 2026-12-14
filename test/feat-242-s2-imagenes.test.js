@@ -134,7 +134,8 @@ async function main() {
     check('está en la lista, y `herramienta` sigue siendo de las de siempre', J(t.herramientas) === '[{"tipo":"imagen","n":1}]' && t.herramienta === null, J([t.herramientas, t.herramienta]));
     const prompt = texto(g.reg[0].ms.at(-1));
     check('la consigna nombra la herramienta y no repite la línea', prompt.includes('llamá a `pedir_imagen`') && !prompt.includes('imagen-desde-') && !/^imagen:/m.test(prompt));
-    check('las cinco, en la petición', J(g.reg[0].cuerpo.tools.map((x) => x.function.name)) === J(H.NOMBRES));
+    // FEAT-249 — Sin carpetas habilitadas, los encargos no se ofrecen.
+    check('las cinco, en la petición', J(g.reg[0].cuerpo.tools.map((x) => x.function.name)) === J(H.NOMBRES.filter((n) => !['encargar', 'cancelar_encargo'].includes(n))));
     const d = diario.ultimas('alya', 3, env).find((e) => e.imagen);
     check('el diario la anota, sin `no-pedida`', d && d.imagen.pedida === 'un faro de noche' && !d.imagen.rechazo.length && d.herramientas[0].tipo === 'imagen', J(d && d.imagen));
 

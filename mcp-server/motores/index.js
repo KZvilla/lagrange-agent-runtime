@@ -18,6 +18,8 @@ const opencodeGo = require('./opencode-go.js');
 const roles = require('./roles.js');
 const { faltaParaRol, perfilesDe, PROBADOS, ROLES_INTENCION } = require('./capacidades.js');
 const { nivelesPara, modeloBloqueado, MODELO_DEEPSEEK, MODELO_OPENCODE_GO } = require('./niveles.js');
+/** FEAT-249 D4 — El rol `encargo` sin entrada en la config: Go, el modelo de siempre, `high`. */
+const ENCARGO_DE_FABRICA = Object.freeze({ modelo: MODELO_OPENCODE_GO, esfuerzo: 'high' });
 const { ORIGENES, verificarPoliticas } = require('./politicas.js');
 const { destinoManual } = require('./manual.js');
 const { prepararAislamiento } = require('./aislamiento.js');
@@ -40,6 +42,8 @@ function elegir(config, rol) {
   let entrada = tabla[rol] || null;
   if (!entrada && rol.startsWith('alma:')) entrada = tabla.alma || null;
   if (!entrada && rol.startsWith('consolidar:')) entrada = tabla.consolidar || null;
+  // FEAT-249 D4 — `encargo` tiene un valor de fábrica propio (Go, el modelo de siempre, high): nunca corre en agy.
+  if (!entrada && rol === 'encargo') return { ...ENCARGO_DE_FABRICA, motor: opencodeGo, cuenta: null, fijo: true, seleccion: 'defecto' };
   const motor = (entrada && motorPorId(entrada.motor)) || antigravity;
   return {
     motor,
@@ -232,7 +236,10 @@ async function despacharApi({ eleccion, pedido, contexto = {}, perfilEsperado })
   const r = await correr({
     repo: pedido.cwd, denyPaths: aislamiento.denyPaths, prompt: pedido.prompt, esfuerzo, motor: motor.id, modelo,
     timeoutMinutes: pedido.timeoutMinutes || 25, signal: contexto.signal || null, ...(contexto.homeDir ? { homeDir: contexto.homeDir } : {}),
-    ...(edicion ? { permisos: { edit: Boolean(pedido.permisos && pedido.permisos.edit) } } : {})
+    ...(edicion ? { permisos: { edit: Boolean(pedido.permisos && pedido.permisos.edit) } } : {}),
+    // FEAT-249 (H1, G2) — Un encargo lee la carpeta en el lugar, con su lista de permitidos y su propio prefijo.
+    ...(!edicion && pedido.enLugar ? { enLugar: true, permitidos: pedido.permitidos } : {}),
+    ...(!edicion && typeof pedido.prefijo === 'string' ? { prefijo: pedido.prefijo } : {})
   });
   const resultado = { ...r, ok: Boolean(r.ok), codigo: r.ok ? null : 'motor', motivo: r.ok ? null : r.error, motor: motor.id, modelo, esfuerzo, aviso: eleccion.aviso || null };
   // 8. El uso, con `origen`. Los perfiles de API que no retoman no registran hilo (D3).
@@ -600,8 +607,13 @@ function crearContextoSondas({ agyBin, homeDir = os.homedir(), log = () => {}, c
   };
 }
 
+/** FEAT-249 (G6) — El modelo de un motor de API cuando nadie dice otro (el respaldo de un encargo). */
+const modeloPorDefectoDe = (id) => MODELO_POR_DEFECTO[id] || null;
+
 module.exports = {
   MOTORES,
+  ENCARGO_DE_FABRICA,
+  modeloPorDefectoDe,
   ROLES_BASE: roles.ROLES_BASE,
   motorPorId,
   elegir,

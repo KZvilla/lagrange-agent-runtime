@@ -32,7 +32,7 @@ const retoquesImagen = () => ajustesImagen().RETOQUES;
 const PRINCIPAL = 'principal';
 const RE_CUENTA = /^[a-z0-9][a-z0-9-]{0,31}$/;
 // BE-185 — Sin `readonly_isolation` (el contenedor se retiró en 3.0.0): el PUT la rechaza con un motivo claro.
-const CLAVES_GENERAL = Object.freeze(['model', 'effort', 'timeout_minutes', 'background_toasts', 'agy_modo', 'agy_auto_recoger', 'almas_traspaso', 'almas_web', 'almas_web_tope', 'almas_web_apagada_por', 'almas_herramientas', 'almas_herramientas_fuera', 'almas_avisos_repetidos', 'go_catalogo_completo', 'go_modelos_que_entrenan', 'go_modelos_traducidos', 'frenos']);
+const CLAVES_GENERAL = Object.freeze(['model', 'effort', 'timeout_minutes', 'background_toasts', 'agy_modo', 'agy_auto_recoger', 'almas_traspaso', 'almas_web', 'almas_web_tope', 'almas_web_apagada_por', 'almas_herramientas', 'almas_herramientas_fuera', 'almas_avisos_repetidos', 'almas_encargos', 'almas_encargos_carpetas', 'almas_encargos_por_dia', 'almas_encargos_entrega', 'almas_encargos_respaldo', 'go_catalogo_completo', 'go_modelos_que_entrenan', 'go_modelos_traducidos', 'frenos']);
 // FEAT-242 — Las herramientas de las almas que se pueden apagar: la lista es la del módulo.
 const apagables = () => requireCjs('../../../mcp-server/almas/herramientas.js').APAGABLES;
 const CLAVES_MOTORES = Object.freeze(['fallback_agy']);
@@ -101,6 +101,14 @@ function generalV2(g, motoresConFreno) {
     almas_herramientas_fuera: apagables().filter((n) => Array.isArray(o.almas_herramientas_fuera) && o.almas_herramientas_fuera.includes(n)),
     // FEAT-245 — null es prendido. La terminal oculta la casilla si el campo no viene (un daemon anterior).
     almas_avisos_repetidos: typeof o.almas_avisos_repetidos === 'boolean' ? o.almas_avisos_repetidos : null,
+    // FEAT-249 (D9) — Los encargos. null es el valor de fábrica (prendidos, 5 por día, sin respaldo). La terminal oculta la
+    // sección si los campos no vienen (un daemon anterior). La ruta viaja: es configuración del usuario.
+    almas_encargos: typeof o.almas_encargos === 'boolean' ? o.almas_encargos : null,
+    almas_encargos_carpetas: Array.isArray(o.almas_encargos_carpetas) ? o.almas_encargos_carpetas.slice(0, 12)
+      .filter((c) => esObjeto(c) && typeof c.nombre === 'string' && typeof c.ruta === 'string').map((c) => ({ nombre: c.nombre.slice(0, 40), ruta: c.ruta.slice(0, 400) })) : [],
+    almas_encargos_por_dia: Number.isInteger(o.almas_encargos_por_dia) && o.almas_encargos_por_dia >= 1 && o.almas_encargos_por_dia <= 20 ? o.almas_encargos_por_dia : null,
+    almas_encargos_entrega: typeof o.almas_encargos_entrega === 'boolean' ? o.almas_encargos_entrega : null,
+    almas_encargos_respaldo: o.almas_encargos_respaldo === 'deepseek' || o.almas_encargos_respaldo === 'opencode-go' ? o.almas_encargos_respaldo : null,
     // FEAT-247 (D6) — Las casillas del catálogo de Go: null es el valor de fábrica (prendida y apagada). La terminal oculta las
     // casillas si los campos no vienen (un daemon anterior).
     go_catalogo_completo: typeof o.go_catalogo_completo === 'boolean' ? o.go_catalogo_completo : null,
@@ -504,6 +512,14 @@ export async function guardarAjustesV2(nucleo, cuerpo, { comfy = null } = {}) {
   if (comfy && esObjeto(arranque)) {
     const v = await comfy.validarArranque(arranque);
     if (v && v.ok === false) return error(400, v.motivo, `imagenes.comfyui.arranque${v.campo}`);
+  }
+  // FEAT-249 (D3) — Cada carpeta de los encargos tiene que estar en un repo git y no pasar el tope: asíncrono, antes del núcleo.
+  if (esObjeto(cuerpo.general) && Array.isArray(cuerpo.general.almas_encargos_carpetas)) {
+    const enc = requireCjs('../../../mcp-server/lib/encargos-config.js');
+    const forma = enc.normalizarCarpetas(cuerpo.general.almas_encargos_carpetas);
+    if (!forma.ok) return error(400, `Las carpetas de los encargos: ${forma.motivo}`, 'general.almas_encargos_carpetas');
+    const v = await enc.verificarCarpetas(forma.carpetas);
+    if (!v.ok) return error(400, `Las carpetas de los encargos: ${v.motivo}`, 'general.almas_encargos_carpetas');
   }
   const pedido = {};
   // FEAT-204 — Las secciones de v2 (FEAT-210: también `imagenes`): sin ellas acá, el núcleo recibiría `{}` y daría 400.

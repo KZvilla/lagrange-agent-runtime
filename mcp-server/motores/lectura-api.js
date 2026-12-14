@@ -119,6 +119,17 @@ You can only read the project through three tools: list_files, read_file and gre
 
 `;
 
+/**
+ * FEAT-249 (G2, H1, H2) — El prefijo de un encargo: lee la carpeta real, en el lugar, sin copia ni historia de git, y el
+ * informe empieza con un resumen corto (la consigna del alma lleva hasta 12.000 caracteres).
+ */
+const PREFIJO_ENCARGO = `[ENTORNO DE SOLO LECTURA]
+You can only read the folder through three tools: list_files, read_file and grep. They read the folder as it is right now (its git-tracked and new files); there is no git history, no shell, no network and no way to write. Files matching the deny_paths policy, gitignored files and .env files are not listed, on purpose: if something is missing from list_files, say it was not available instead of claiming it does not exist. Use folder-relative paths. Cite file:line for every finding.
+Start the report with a short summary (at most 10 lines) of what matters most, then the details.
+[END ENTORNO DE SOLO LECTURA]
+
+`;
+
 // ---------------------------------------------------------------- la lista y las rutas
 
 /** Los archivos regulares de la raíz (rutas con `/`), sin enlaces y sin `.env*`. */
@@ -340,6 +351,9 @@ function ajustesDeCorrida(motor, modelo, esfuerzo, { sinSonda = false, homeDir, 
   const id = modelo || MODELO_OPENCODE_GO;
   const fila = modeloGo(id);
   if (!fila) return { error: `${id} no está en la tabla de modelos de OpenCode Go.` };
+  // FEAT-249 (H4) — Sin catálogo conocido, un modelo del catálogo es provisional: no se sabe qué API habla ni si lleva
+  // `user_id`, y Go rechazaría el pedido (400). No se manda nada, aunque el llamador se haya salteado `disponible`.
+  if (fila.provisional) return { error: `OpenCode Go: ${id} no está en el catálogo conocido todavía; no se manda nada.`, causa: 'catalogo' };
   if (!sinSonda) {
     const p = sondasGo.puede(id, perfil, homeDir ? { homeDir } : {});
     if (!p.ok) return { error: `OpenCode Go: ${p.motivo}.`, causa: 'sondas' };
@@ -473,7 +487,7 @@ function barrerViejas(raiz, ahora = Date.now()) {
  * borra. `{ ...resultado, instantanea: { archivos, excluidos } }`, o
  * `{ ok: false, error }` si no se pudo armar (p. ej. no es un repo git).
  */
-async function revisarRepo({ repo, denyPaths = [], tmp, modoSnapshot = null, maxArchivoBytes = undefined, instantanea = require('../lib/instantanea.js'), ...opciones }) {
+async function revisarRepo({ repo, denyPaths = [], tmp, modoSnapshot = null, maxArchivoBytes = undefined, instantanea = require('../lib/instantanea.js'), enLugar = false, ...opciones }) {
   // Sin key no se copia el repo para nada (el ejecutor la vuelve a leer en cada paso).
   const m0 = motorDeLectura(opciones.motor || 'deepseek');
   // S2 — Un modelo de Go que no puede leer tampoco copia el repo.
@@ -483,6 +497,12 @@ async function revisarRepo({ repo, denyPaths = [], tmp, modoSnapshot = null, max
   const sinKey = opciones.ejecutar ? null : normalizarKey(await (opciones.leer || m0.leer)());
   if (sinKey && !sinKey.key) {
     return { ok: false, texto: '', error: textoFalta(m0.variable, sinKey.motivo, 'en el .env unificado del bridge'), causa: 'sin-key', cancelado: false, uso: null, pasos: 0, herramientas: 0, motor: opciones.motor || 'deepseek' };
+  }
+  // FEAT-249 (H1) — Un encargo lee la carpeta en el lugar: sin instantánea, con la lista de permitidos que armó quien
+  // llama (`git ls-files` menos `deny_paths`). El confinamiento es el de siempre (`resolver`, `dentroDeLaRaiz`).
+  if (enLugar) {
+    if (!(opciones.permitidos instanceof Set)) return { ok: false, texto: '', error: 'falta la lista de archivos de la carpeta', cancelado: false, uso: null, pasos: 0, herramientas: 0 };
+    return revisarConLectura({ ...opciones, raiz: fs.realpathSync(repo) });
   }
   const base = raizTemporal(tmp);
   fs.mkdirSync(base, { recursive: true });
@@ -504,7 +524,7 @@ async function revisarRepo({ repo, denyPaths = [], tmp, modoSnapshot = null, max
 }
 
 module.exports = {
-  MODELO: MODELO_DEEPSEEK, MOTORES, motorDeLectura, CLAVES_DEL_CUERPO, MAX_PASOS, MARGEN_FINAL, TOPE_CONTEXTO, AVISO_FINAL, TOOL_CERRADA, PREFIJO, TOOLS, GREP_MS,
+  MODELO: MODELO_DEEPSEEK, MOTORES, motorDeLectura, CLAVES_DEL_CUERPO, MAX_PASOS, MARGEN_FINAL, TOPE_CONTEXTO, AVISO_FINAL, TOOL_CERRADA, PREFIJO, PREFIJO_ENCARGO, TOOLS, GREP_MS, RE_ENV,
   listarPermitidos, normalizar, resolver, correrTool, grepEnWorker, armarCuerpo, ajustesDeCorrida,
   revisarConLectura, raizTemporal, barrerViejas, revisarRepo, trajoCodigo
 };

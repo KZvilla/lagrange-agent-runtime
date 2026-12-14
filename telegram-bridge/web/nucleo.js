@@ -16,6 +16,8 @@ import { guardarAdjunto, explicarMotivo, dirAdjuntos, TOPE_ARCHIVO_BYTES } from 
 const { esRolRetirado, textoRolRetirado } = createRequire(import.meta.url)('../../mcp-server/motores/roles.js');
 // FEAT-245 — La regla de los avisos que se repiten y el `cuando` de los avisos a mano. Puro: no toca disco.
 const cuandoLib = createRequire(import.meta.url)('../../mcp-server/almas/cuando.js');
+// FEAT-249 — El almacén de los encargos (perezoso: los tests pueden inyectarlo en `almas.encargos`).
+const encargosReal = () => createRequire(import.meta.url)('../../mcp-server/almas/encargos.js');
 const ESTADOS_VEZ = Object.freeze(['hecho', 'fallido', 'cancelado', 'tarde']);
 
 /** FEAT-237 D7 — El tope del almacén de cuarentena de un alma (`almas/cuarentena.js`). */
@@ -326,7 +328,7 @@ export function crearNucleoWeb({
       })),
       avisos: d.avisos.filter((x) => /^a\d{1,6}$/.test(x.id) && typeof x.texto === 'string').slice(-200).map((x) => ({
         id: x.id, texto: textoPendiente(x.texto), cuando: String(x.cuando || ''), creado: typeof x.creado === 'string' ? x.creado : null,
-        nivel: x.nivel === 'interna' ? 'interna' : 'externa', fuente: Array.isArray(x.fuente) ? x.fuente.slice(0, 8).map(String) : [],
+        nivel: x.nivel === 'interna' ? 'interna' : 'externa', fuente: Array.isArray(x.fuente) ? x.fuente.slice(0, 8).map((s) => String(s).slice(0, 64)) : [],
         estado: almas.pendientes.ESTADOS.includes(x.estado) ? x.estado : 'fallido', detalle: textoPendiente(x.detalle), terminado: typeof x.terminado === 'string' ? x.terminado : null,
         // FEAT-245 (R2 F3) — Normalizados como lo demás: un archivo editado a mano no rompe el esquema.
         por: x.por === 'usuario' ? 'usuario' : 'alma', modo: x.modo === 'texto' ? 'texto' : 'alma',
@@ -347,6 +349,41 @@ export function crearNucleoWeb({
     try { r = fn(almas.pendientes, a.clave); } catch (err) { r = { ok: false, codigo: 500, motivo: err.message }; }
     if (!r || !r.ok) return error([400, 404, 409, 503].includes(r?.codigo) ? r.codigo : 500, String(r?.motivo || 'sin detalle').slice(0, 200));
     return vistaPendientes(a.clave);
+  };
+  /**
+   * FEAT-249 (D10, C8) — Los encargos de un alma: sin la ruta de la carpeta (solo su nombre), con su procedencia y el
+   * resultado (ya limpio de secretos al guardarse; acá se redacta otra vez, como todo lo que sale).
+   */
+  const libEncargos = () => (almas && almas.encargos) || encargosReal();
+  const vistaEncargos = (clave) => {
+    const a = alma(clave);
+    if (!a) return error(404, 'No existe esa alma.');
+    let d;
+    try { d = libEncargos().listar(a.clave); } catch (err) { return error(503, `No se pudieron leer los encargos: ${String(err?.message || err).slice(0, 160)}`); }
+    if (!d.ok) return error(503, String(d.motivo || 'No se pudieron leer los encargos.').slice(0, 200));
+    const E = libEncargos();
+    const iso = (t) => (typeof t === 'string' ? t.slice(0, 40) : null);
+    return {
+      ok: true,
+      encargos: d.lista.filter((x) => E.RE_ENCARGO.test(x.id) && typeof x.tarea === 'string').slice(-200).map((x) => ({
+        id: x.id, tarea: textoPendiente(x.tarea), carpeta: typeof x.carpeta === 'string' ? x.carpeta.slice(0, 40) : '',
+        estado: E.ESTADOS.includes(x.estado) ? x.estado : 'fallido', por: x.por === 'usuario' ? 'usuario' : 'alma',
+        nivel: x.nivel === 'interna' ? 'interna' : 'externa', fuente: Array.isArray(x.fuente) ? x.fuente.slice(0, 8).map((s) => String(s).slice(0, 64)) : [],
+        creado: iso(x.creado), inicio: iso(x.inicio), fin: iso(x.fin),
+        motor: typeof x.motor === 'string' ? x.motor.slice(0, 40) : null, modelo: typeof x.modelo === 'string' ? x.modelo.slice(0, 80) : null,
+        uso: x.uso && typeof x.uso === 'object' ? { pedidos: Number.isInteger(x.uso.pedidos) ? x.uso.pedidos : 0, tokens: Number.isFinite(x.uso.tokens) ? x.uso.tokens : 0 } : null,
+        resultado: typeof x.resultado === 'string' ? redactarTexto(x.resultado).slice(0, E.MAX_RESULTADO) : null,
+        error: textoPendiente(x.error), entrega: typeof x.entrega === 'string' ? x.entrega.slice(0, 20) : null
+      }))
+    };
+  };
+  const conEncargos = (clave, fn) => {
+    const a = alma(clave);
+    if (!a) return error(404, 'No existe esa alma.');
+    let r;
+    try { r = fn(libEncargos(), a.clave); } catch (err) { r = { ok: false, codigo: 500, motivo: err.message }; }
+    if (!r || !r.ok) return error([400, 404, 409, 503].includes(r?.codigo) ? r.codigo : 500, String(r?.motivo || 'sin detalle').slice(0, 200));
+    return vistaEncargos(a.clave);
   };
   const textoCuarentena = (t) => {
     if (typeof t !== 'string') return null;
@@ -924,6 +961,18 @@ export function crearNucleoWeb({
         fecha = c.fecha;
       }
       return conPendientes(clave, (p, k) => p.editarAviso(k, id, { texto: cuerpo.texto, cuando: fecha, repite: cuerpo.repite, modo: cuerpo.modo }));
+    },
+
+    /** FEAT-249 (D10) — Los encargos de un alma. */
+    encargosAlma(clave) {
+      return vistaEncargos(clave);
+    },
+
+    /** FEAT-249 (D10) — `aprobar` o `descartar` uno que espera el OK, o `cancelar` uno abierto. */
+    accionEncargo(clave, id, accion) {
+      const hacer = { aprobar: (e, c) => e.aprobar(c, id), descartar: (e, c) => e.descartar(c, id), cancelar: (e, c) => e.cancelar(c, id, { por: 'usuario' }) }[accion];
+      if (!hacer) return error(400, 'Acción desconocida.');
+      return conEncargos(clave, hacer);
     },
 
     /** `aprobar` o `descartar` uno que espera el OK, o `cancelar` uno agendado. */

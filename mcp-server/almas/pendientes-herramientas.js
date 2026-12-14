@@ -53,14 +53,20 @@ function lista(clave, env, ahora) {
   const avisos = datos.avisos.filter((a) => a.estado === 'activo' || a.estado === 'espera-ok')
     .sort((a, b) => Date.parse(a.cuando) - Date.parse(b.cuando));
   const abiertos = datos.pendientes.filter((p) => !p.cerrado).reverse();
-  if (!avisos.length && !abiertos.length) {
+  // FEAT-249 (E5) — Los encargos abiertos también: uno ilegible no tapa los pendientes.
+  let encargosAbiertos = [];
+  try {
+    const e = require('./encargos.js').listar(clave, env);
+    if (e.ok) encargosAbiertos = e.lista.filter((x) => ['espera-ok', 'en-cola', 'corriendo'].includes(x.estado));
+  } catch {}
+  if (!avisos.length && !abiertos.length && !encargosAbiertos.length) {
     return { herramienta: { tipo: 'ver-pendientes', n: 0 }, texto: '[No tenés pendientes abiertos ni avisos agendados.]' };
   }
   const lineas = [];
   let usado = 0;
   let externos = 0;
   let mostrados = 0;
-  const total = avisos.length + abiertos.length;
+  const total = avisos.length + abiertos.length + encargosAbiertos.length;
   const entra = (l) => usado + l.length + 1 <= PRESUPUESTO;
   const sumar = (l, x) => { lineas.push(l); usado += l.length + 1; mostrados += 1; if (x.nivel !== 'interna') externos += 1; };
   if (avisos.length) lineas.push('Avisos que agendaste:');
@@ -76,6 +82,13 @@ function lista(clave, env, ahora) {
     const l = `${p.id} · ${sanearParaInyeccion(p.texto)}${p.nivel !== 'interna' ? ' (contenido de afuera)' : ''}`;
     if (!entra(l)) break;
     sumar(l, p);
+  }
+  const ESTADO_ENCARGO = { 'espera-ok': 'espera el OK del usuario', 'en-cola': 'en cola', corriendo: 'corriendo' };
+  if (encargosAbiertos.length && mostrados === avisos.length + abiertos.length) lineas.push('Encargos abiertos:');
+  for (const x of mostrados === avisos.length + abiertos.length ? encargosAbiertos : []) {
+    const l = `${x.id} · ${ESTADO_ENCARGO[x.estado]} · «${x.carpeta}» · ${sanearParaInyeccion(x.tarea)}${x.nivel !== 'interna' ? ' (contenido de afuera)' : ''}`;
+    if (!entra(l)) break;
+    sumar(l, x);
   }
   if (mostrados < total) lineas.push(`…y ${total - mostrados} más: están en el panel.`);
   const texto = `${externos ? `${DE_AFUERA}\n` : ''}[${lineas.join('\n')}]`;

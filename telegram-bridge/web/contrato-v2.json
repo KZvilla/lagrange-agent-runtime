@@ -172,6 +172,10 @@
             "avisosAMano": {
               "type": "boolean",
               "description": "FEAT-245 — true si los avisos de un alma se crean y se editan a mano (POST …/avisos, PATCH …/avisos/aN), pueden repetirse (repite) y escribirse sin turno (modo texto); los avisos del agregado pendientes traen por, modo, repite, veces y ultima."
+            },
+            "encargosAlma": {
+              "type": "boolean",
+              "description": "FEAT-249 — true si las almas tienen encargos: GET …/encargos, POST …/encargos/eN:aprobar|descartar|cancelar, el evento encargos.cambio, el rol encargo en GET motores y las claves almas_encargos* de Ajustes."
             }
           }
         },
@@ -468,7 +472,9 @@
                       "ver-pendientes",
                       "cerrar-pendiente",
                       "aviso",
-                      "cancelar-aviso"
+                      "cancelar-aviso",
+                      "encargo",
+                      "cancelar-encargo"
                     ]
                   },
                   "consulta": {
@@ -1262,6 +1268,145 @@
         }
       }
     },
+    "encargos": {
+      "type": "object",
+      "description": "FEAT-249 — Los encargos de un alma (GET …/encargos). La carpeta va por su nombre, nunca su ruta.",
+      "required": [
+        "ok",
+        "encargos"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "ok": {
+          "type": "boolean",
+          "enum": [
+            true
+          ]
+        },
+        "encargos": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": [
+              "id",
+              "tarea",
+              "carpeta",
+              "estado",
+              "nivel",
+              "fuente"
+            ],
+            "additionalProperties": false,
+            "properties": {
+              "id": {
+                "type": "string",
+                "maxLength": 8
+              },
+              "tarea": {
+                "type": "string",
+                "maxLength": 400
+              },
+              "carpeta": {
+                "type": "string",
+                "maxLength": 40,
+                "description": "El nombre de la carpeta habilitada."
+              },
+              "estado": {
+                "type": "string",
+                "enum": [
+                  "espera-ok",
+                  "en-cola",
+                  "corriendo",
+                  "hecho",
+                  "fallido",
+                  "cancelado"
+                ]
+              },
+              "por": {
+                "type": "string",
+                "enum": [
+                  "alma",
+                  "usuario"
+                ]
+              },
+              "nivel": {
+                "type": "string",
+                "enum": [
+                  "interna",
+                  "externa"
+                ]
+              },
+              "fuente": {
+                "type": "array",
+                "items": {
+                  "type": "string",
+                  "maxLength": 64
+                }
+              },
+              "creado": {
+                "type": "string",
+                "nullable": true,
+                "maxLength": 40
+              },
+              "inicio": {
+                "type": "string",
+                "nullable": true,
+                "maxLength": 40
+              },
+              "fin": {
+                "type": "string",
+                "nullable": true,
+                "maxLength": 40
+              },
+              "motor": {
+                "type": "string",
+                "nullable": true,
+                "maxLength": 40
+              },
+              "modelo": {
+                "type": "string",
+                "nullable": true,
+                "maxLength": 80
+              },
+              "uso": {
+                "type": "object",
+                "nullable": true,
+                "additionalProperties": false,
+                "required": [
+                  "pedidos",
+                  "tokens"
+                ],
+                "properties": {
+                  "pedidos": {
+                    "type": "integer"
+                  },
+                  "tokens": {
+                    "type": "number"
+                  }
+                },
+                "description": "Pedidos (pasos) y tokens que usó."
+              },
+              "resultado": {
+                "type": "string",
+                "nullable": true,
+                "maxLength": 65600,
+                "description": "El informe, sin secretos; hasta 64 KB (pasados 7 días, recortado)."
+              },
+              "error": {
+                "type": "string",
+                "nullable": true,
+                "maxLength": 400
+              },
+              "entrega": {
+                "type": "string",
+                "nullable": true,
+                "maxLength": 20,
+                "description": "Cómo le llegó al alma: ok, fallida, texto, sin-turno o cancelada; null si todavía no."
+              }
+            }
+          }
+        }
+      }
+    },
     "motor": {
       "type": "object",
       "required": [
@@ -1614,6 +1759,7 @@
             "taller.imagen",
             "memoria.cambio",
             "pendientes.cambio",
+            "encargos.cambio",
             "consolidacion.fin",
             "carriles",
             "salud",
@@ -2350,6 +2496,19 @@
       }
     },
     "pendientes.cambio": {
+      "type": "object",
+      "required": [
+        "sujeto"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "sujeto": {
+          "type": "string",
+          "maxLength": 64
+        }
+      }
+    },
+    "encargos.cambio": {
       "type": "object",
       "required": [
         "sujeto"

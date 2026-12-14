@@ -85,6 +85,7 @@ import { crearRecolectorRendimiento } from './rendimiento.js';
 import { ARCHIVO_API_V2, nuevoToken as nuevoTokenV2, escribirCredencial as escribirCredencialV2, borrarCredencial as borrarCredencialV2 } from './web/v2/credencial.js';
 import { crearNucleoWeb } from './web/nucleo.js';
 import { crearReloj as crearRelojAvisos } from './avisos-reloj.js';
+import { crearColaEncargos } from './encargos-cola.js';
 import { crearSesionesClaudeWeb, inspeccionarParada } from './sesiones-claude-web.js';
 
 
@@ -123,6 +124,8 @@ const almasCuarentena = { ...almasCuarentenaMod, promover: (clave, id, opciones 
 const almasDiario = requireCjs('../mcp-server/almas/diario.js');
 // FEAT-244 — Los pendientes y los avisos de cada alma.
 const almasPendientes = requireCjs('../mcp-server/almas/pendientes.js');
+// FEAT-249 — Los encargos de las almas (su almacén; los corre `encargos-cola.js`).
+const almasEncargos = requireCjs('../mcp-server/almas/encargos.js');
 const { executeAgyStreaming } = requireCjs('../mcp-server/agy-stream.js');
 const { terminateTree } = requireCjs('../mcp-server/lib/process-tree.js');
 const { crearAlmacenUso } = requireCjs('../mcp-server/lib/uso.js');
@@ -757,7 +760,9 @@ function datosDeTarea(task) {
     motivo: esReaccion ? 'reaccion' : task.origen === 'aviso' ? 'aviso' : 'mensaje',
     proyecto: task.workspaceName || null,
     // FEAT-244 — El turno de un aviso: lo que se ve es el aviso, no la consigna (R2 F8).
-    ...(task.origen === 'aviso' && task.aviso ? { pedido: `⏰ Aviso: ${task.aviso.texto}`, aviso: task.aviso } : {})
+    ...(task.origen === 'aviso' && task.aviso ? { pedido: `⏰ Aviso: ${task.aviso.texto}`, aviso: task.aviso } : {}),
+    // FEAT-249 (E9) — La entrega de un encargo viaja como un aviso: lo que se ve es el encargo.
+    ...(task.origen === 'aviso' && task.aviso && task.aviso.encargo ? { pedido: `🧾 Encargo: ${task.aviso.texto}` } : {})
   };
 }
 
@@ -1281,6 +1286,7 @@ async function processTaskQueue(carril) {
           // FEAT-244 (R1 F2) — El origen de la task: `aviso` para el turno que arranca el reloj.
           origen: task.origen || 'usuario',
           ...(task.aviso ? { aviso: task.aviso.id } : {}),
+          ...(task.externo ? { externo: task.externo } : {}),
           ...modeloPorDefecto(),
           diario: { ...(task.diario || {}), superficie: esChatWeb(chatId) ? 'web' : 'telegram' },
           // FEAT-172 — El cancelador de una pasada también marca la bandera: un
@@ -1536,6 +1542,23 @@ function destinoDeAviso(clave) {
 
 /** FEAT-244 — El reloj de avisos, o `null` (los tests importan el módulo sin arrancar `main`). */
 let relojAvisos = null;
+/** FEAT-249 — Quien corre los encargos, o `null` (los tests importan el módulo sin arrancar `main`). */
+let colaEncargos = null;
+
+/**
+ * FEAT-249 (D7, E9) — Despacha la entrega de un encargo: un turno con `origen: 'aviso'` (no abre «Pensando…» ni se guarda
+ * como algo que dijo el usuario), con lo de afuera sembrado. `alCerrar` dice si el turno salió (G9).
+ */
+async function despacharEncargo(clave, item, { alCerrar, texto }) {
+  const alma = almasDisponibles().find((a) => a.clave === clave);
+  if (!alma) return { ok: false, motivo: 'esa alma ya no existe' };
+  const destino = destinoDeAviso(clave);
+  if (!destino) return { ok: false, motivo: 'no hay a quién avisarle' };
+  return dispatchCharla(ctxSintetico(destino), {
+    clave, voz: alma.voz, texto, origen: 'aviso', aviso: { id: item.id, texto: item.tarea, cuando: item.fin, encargo: true }, alCerrar,
+    externo: { motivos: ['encargo'], tokens: [] }
+  });
+}
 
 /** FEAT-244 D3 — Despacha el turno de un aviso vencido: un turno de charla con `origen: 'aviso'`. */
 async function despacharAviso(clave, aviso, { alCerrar, texto }) {
@@ -2212,7 +2235,7 @@ function almaDeMensajeRespondido(respondido, idDelBot, ref) {
  * Encola un turno de charla en su carril. No toca la sesión de trabajo del chat:
  * el hilo del alma lo resuelve `charlar()` desde su propio estado.
  */
-export async function dispatchCharla(ctx, { clave, voz, texto, diario = null, imagen = null, imagenPerdida = false, alEncolar = null, taller = false, origen = 'usuario', aviso = null, alCerrar = null }) {
+export async function dispatchCharla(ctx, { clave, voz, texto, diario = null, imagen = null, imagenPerdida = false, alEncolar = null, taller = false, origen = 'usuario', aviso = null, alCerrar = null, externo = null }) {
   const chatId = ctx.chat.id;
   const ref = refDe(ctx);
   const task = {
@@ -2222,6 +2245,8 @@ export async function dispatchCharla(ctx, { clave, voz, texto, diario = null, im
     taller: taller === true,
     // FEAT-244 — El turno que arranca un aviso: su origen, el aviso y su cierre (una vez, `cerrarAvisoDeTask`).
     ...(origen === 'aviso' ? { origen: 'aviso', aviso, alCerrar: typeof alCerrar === 'function' ? alCerrar : null } : {}),
+    // FEAT-249 (D7, E9) — La entrega de un encargo siembra lo de afuera del turno (el hilo queda marcado).
+    ...(origen === 'aviso' && externo ? { externo } : {}),
     prompt: texto, mode: 'alma', conversationId: null, statusMessageId: null
   };
   const carril = carrilDe(task);
@@ -2285,6 +2310,9 @@ export function pieDeMemoria(turno) {
     if (h?.tipo === 'cerrar-pendiente') lineas.push(h.rechazo ? `✅ no cerró ${h.consulta || 'el pendiente'}: ${h.rechazo}` : `✅ cerró ${h.consulta}`);
     if (h?.tipo === 'aviso') lineas.push(h.rechazo ? `⏰ no agendó el aviso: ${h.rechazo}` : `⏰ agendó ${h.consulta}`);
     if (h?.tipo === 'cancelar-aviso') lineas.push(h.rechazo ? `⏰ no canceló ${h.consulta || 'el aviso'}: ${h.rechazo}` : `⏰ canceló ${h.consulta}`);
+    // FEAT-249 (G4) — Los encargos.
+    if (h?.tipo === 'encargo') lineas.push(h.rechazo ? `🧾 no encargó: ${h.rechazo}` : `🧾 encargó ${h.consulta}`);
+    if (h?.tipo === 'cancelar-encargo') lineas.push(h.rechazo ? `🧾 no canceló ${h.consulta || 'el encargo'}: ${h.rechazo}` : `🧾 canceló ${h.consulta}`);
   }
   if (turno.externo?.includes('foto')) lineas.push('🖼️ vio la foto (descrita por DeepSeek)');
   // FEAT-210 §2.2 — La foto segura no es de afuera: la vio la visión, entera.
@@ -2681,11 +2709,15 @@ async function comandoCharla(ctx, match, { almaFija = null } = {}) {
  * FEAT-244 D4 — `/pendientes`: los pendientes abiertos y los avisos que no terminaron de un alma, con un botón por
  * acción. Se manda con `replyWithSmartChunks` (la lección de 4.1.1). `{ texto, teclado }`.
  */
-export function textoPendientesTelegram(alma, { datos = almasPendientes.listar(alma.clave), cuando = requireCjs('../mcp-server/almas/cuando.js') } = {}) {
+export function textoPendientesTelegram(alma, { datos = almasPendientes.listar(alma.clave), cuando = requireCjs('../mcp-server/almas/cuando.js'), encargos = null } = {}) {
   const abiertos = datos.pendientes.filter((p) => !p.cerrado);
   const avisos = datos.avisos.filter((a) => a.estado === 'activo' || a.estado === 'espera-ok')
     .sort((a, b) => Date.parse(a.cuando) - Date.parse(b.cuando));
-  if (!abiertos.length && !avisos.length) return { texto: `📋 ${alma.voz} no tiene pendientes abiertos ni avisos agendados.`, teclado: null };
+  // FEAT-249 (C7) — Los encargos abiertos, con sus botones propios (`pe:`).
+  let enc = encargos;
+  if (!enc) { try { const e = almasEncargos.listar(alma.clave); enc = e.ok ? e.lista : []; } catch { enc = []; } }
+  const encAbiertos = enc.filter((x) => almasEncargos.ABIERTOS.includes(x.estado));
+  if (!abiertos.length && !avisos.length && !encAbiertos.length) return { texto: `📋 ${alma.voz} no tiene pendientes abiertos ni avisos agendados.`, teclado: null };
   const afuera = (x) => (x.nivel === 'externa' ? ' ⚠️ contenido de afuera' : '');
   const lineas = [`📋 *Pendientes de ${alma.voz}*`];
   if (abiertos.length) lineas.push('', ...abiertos.map((p) => `• \`${p.id}\` ${p.texto}${afuera(p)}`));
@@ -2714,6 +2746,18 @@ export function textoPendientesTelegram(alma, { datos = almasPendientes.listar(a
     if (a.estado === 'espera-ok') { if (!boton(`👍 ${a.id}`, 'o', a.id)) break; boton(`🗑 ${a.id}`, 'd', a.id); } else if (!boton(`🛑 ${a.id}`, 'c', a.id)) break;
     teclado.row(); filas += 1;
   }
+  if (encAbiertos.length) {
+    const ESTADO = { 'espera-ok': 'espera tu OK', 'en-cola': 'en cola', corriendo: 'corriendo' };
+    lineas.push('', '🧾 *Encargos*', ...encAbiertos.map((x) => `• \`${x.id}\` ${ESTADO[x.estado]} · «${x.carpeta}» · ${x.tarea}${afuera(x)}`));
+    const botonE = (etiqueta, accion, id) => {
+      const data = `pe:${accion}:${id}:${alma.clave}`;
+      return Buffer.byteLength(data) <= 64 ? teclado.text(etiqueta, data) : null;
+    };
+    for (const x of encAbiertos) {
+      if (x.estado === 'espera-ok') { if (!botonE(`👍 ${x.id}`, 'o', x.id)) break; botonE(`🗑 ${x.id}`, 'd', x.id); } else if (!botonE(`🛑 ${x.id}`, 'c', x.id)) break;
+      teclado.row(); filas += 1;
+    }
+  }
   lineas.push('', '_✅ hecho · 👁 revisado · 👍 aprobar · 🗑 descartar · 🛑 cancelar_');
   return { texto: lineas.join('\n'), teclado: filas ? teclado : null };
 }
@@ -2730,6 +2774,19 @@ export function accionPendienteTelegram(clave, accion, id) {
   if (!hacer) return { ok: false, texto: 'Botón desconocido.' };
   const r = hacer();
   const hecho = { h: 'cerrado', r: 'revisado', o: 'aprobado', d: 'descartado', c: 'cancelado' }[accion];
+  return r.ok ? { ok: true, texto: `${id}: ${hecho}.` } : { ok: false, texto: `No se pudo: ${String(r.motivo || 'sin detalle').slice(0, 150)}` };
+}
+
+/** FEAT-249 (C7, E8) — Lo que hace un botón de encargo de `/pendientes`: `{ ok, texto }`. */
+export function accionEncargoTelegram(clave, accion, id) {
+  const hacer = {
+    o: () => almasEncargos.aprobar(clave, id),
+    d: () => almasEncargos.descartar(clave, id),
+    c: () => almasEncargos.cancelar(clave, id, { por: 'usuario' })
+  }[accion];
+  if (!hacer) return { ok: false, texto: 'Acción desconocida.' };
+  const r = hacer();
+  const hecho = { o: 'aprobado', d: 'descartado', c: 'cancelado' }[accion];
   return r.ok ? { ok: true, texto: `${id}: ${hecho}.` } : { ok: false, texto: `No se pudo: ${String(r.motivo || 'sin detalle').slice(0, 150)}` };
 }
 
@@ -3471,13 +3528,14 @@ ${status.extraDirs.length > 0 ? `• *Directorios extra:* \`${status.extraDirs.j
   bot.on('callback_query:data', async (ctx) => {
     const data = ctx.callbackQuery.data;
 
-    // FEAT-244 — Un botón de `/pendientes`: `pd:<acción>:<id>:<clave>`.
-    const mPend = /^pd:([hrodc]):([pa]\d{1,6}):([a-z0-9-]{1,64})$/.exec(data);
+    // FEAT-244 — Un botón de `/pendientes`: `pd:<acción>:<id>:<clave>`. FEAT-249 (E8) — Uno de encargo: `pe:…`.
+    const mPend = /^pd:([hrodc]):([pa]\d{1,6}):([a-z0-9-]{1,64})$/.exec(data) || /^pe:([odc]):(e\d{1,6}):([a-z0-9-]{1,64})$/.exec(data);
     if (mPend) {
       const [, accion, id, clave] = mPend;
+      const deEncargo = data.startsWith('pe:');
       if (!almasDisponibles().some((a) => a.clave === clave)) return ctx.answerCallbackQuery({ text: 'Esa alma ya no existe.' });
       let r;
-      try { r = accionPendienteTelegram(clave, accion, id); } catch (err) { r = { ok: false, texto: `No se pudo: ${redactSecrets(err.message).slice(0, 150)}` }; }
+      try { r = deEncargo ? accionEncargoTelegram(clave, accion, id) : accionPendienteTelegram(clave, accion, id); } catch (err) { r = { ok: false, texto: `No se pudo: ${redactSecrets(err.message).slice(0, 150)}` }; }
       await ctx.answerCallbackQuery({ text: r.texto });
       if (r.ok) {
         try { await ctx.editMessageReplyMarkup({ reply_markup: undefined }); } catch {}
@@ -4366,7 +4424,9 @@ export function capacidadesV2({ eventLoop = false, secretos = false, leerConfig 
       // FEAT-244 — Pendientes y avisos de un alma (sección `pendientes` del panel, sus rutas y `pendientes.cambio`).
       pendientesAlma: true,
       // FEAT-245 — Avisos a mano (POST y PATCH), que se repiten y en modo texto.
-      avisosAMano: true },
+      avisosAMano: true,
+      // FEAT-249 — Encargos de las almas (sección `encargos` de Pendientes, sus rutas y `encargos.cambio`).
+      encargosAlma: true },
     limites: { borrador: 8192, texto: registroTareas.TOPE_TEXTO, fotoBytes: TOPE_ARCHIVO_BYTES }
   };
 }
@@ -4421,6 +4481,8 @@ function servirApiV2({ armado, puerto, respaldo = 0, archivoV2 }) {
   publicarMemoria = (clave) => almacenV2.publicar(`sujeto:${clave}`, 'memoria.cambio', { sujeto: clave });
   // FEAT-244 — Todo cambio de pendientes o avisos (por herramienta, el panel, Telegram o el reloj), al panel del alma.
   const bajaPendientes = almasPendientes.alCambiar((clave) => almacenV2.publicar(`sujeto:${clave}`, 'pendientes.cambio', { sujeto: clave }));
+  // FEAT-249 (C6) — Todo cambio de encargos (herramienta, cola, panel o Telegram), al panel del alma.
+  const bajaEncargos = almasEncargos.alCambiar((clave) => almacenV2.publicar(`sujeto:${clave}`, 'encargos.cambio', { sujeto: clave }));
   let avisarComfy = () => {};
   const comfyV2 = comfyuiV2({ alCambiar: () => avisarComfy() });
   // FEAT-201 F0 S5 — La tabla de idempotencia, junto a api-v2.json. Sus extras (tid, idCliente, reintentoDe) viajan
@@ -4480,7 +4542,7 @@ function servirApiV2({ armado, puerto, respaldo = 0, archivoV2 }) {
   const v2 = { token: tokenV2, capacidades: capacidadesConSalud, almacen: almacenV2, rutas: rutasV2, secretos: secretosV2 };
   const cerrarV2 = () => {
     if (publicarImagenes === publicarCambio) { publicarImagenes = null; redactarImagenes = redactSecrets; }
-    productoresV2.cerrar(); productoresLecturaV2.cerrar(); recolectorV2.cerrar(); bajaResueltos(); bajaPendientes(); clearInterval(relojBarridoV2);
+    productoresV2.cerrar(); productoresLecturaV2.cerrar(); recolectorV2.cerrar(); bajaResueltos(); bajaPendientes(); bajaEncargos(); clearInterval(relojBarridoV2);
     if (secretosV2) { intermediarioV2.olvidarTodo(); borrarCredencialV2(archivoSecretosV2); }
   };
   const servidor = crearServidorV2({ v2 });
@@ -4733,6 +4795,12 @@ async function main() {
   // se descartaría en silencio (`notifyChat` sin el bot en el proceso).
   relojAvisos = crearRelojAvisos({ despachar: despacharAviso, notificar: notificarAviso, vozDe: (clave) => almasDisponibles().find((a) => a.clave === clave)?.voz || null });
   relojAvisos.arrancar();
+  // FEAT-249 (E7) — Quien corre los encargos: también después de los bots (su texto sin modelo usa `notifyChat`).
+  colaEncargos = crearColaEncargos({
+    config: configDelFreno, despachar: despacharEncargo, notificar: notificarAviso, registrarUso: registrarUsoBot,
+    vozDe: (clave) => almasDisponibles().find((a) => a.clave === clave)?.voz || null
+  });
+  colaEncargos.arrancar();
 
   let api = null;
   borrarCredencialesRetiradas();
