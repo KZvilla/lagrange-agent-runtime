@@ -2624,7 +2624,7 @@ async function ejecutarSoloLectura({ herramienta, args, config, perms, prompt, c
     const fotoAntes = fotoDelRepo(cwdVigilado);
     const ds = await correrDeepseekLectura({ herramienta, args, config, perms, prompt, timeoutMin, contexto, fallback: false, motor: pretendido, eleccion });
     const origenDelRol = `${etiqueta} (${eleccion.seleccion === 'engine' ? 'requested' : 'configured'}; agy was not launched)`;
-    // FEAT-206 — Si el motor del rol no pudo (sin cupo, sin key, caído, sondas vencidas), corre su respaldo. Un
+    // FEAT-206 — Si el motor del rol no pudo (sin cupo, sin key, caído, sin sondas vigentes), corre su respaldo. Un
     // `engine` de API no cae (`eleccionDeRespaldo` lo dice), y un fallo del pedido tampoco (`motivoMotor` da null).
     const motivo = ds.ok || ds.cancelado ? null : fallbackAgy.motivoMotor(pretendido, ds);
     const respaldo = motivo ? fallbackAgy.eleccionDeRespaldo(config, eleccion, 'lectura', { rol }) : null;

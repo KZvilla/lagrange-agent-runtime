@@ -40,7 +40,8 @@ const TEXTO_DE_CAUSA = Object.freeze({
   'sin-key': 'sin key',
   'sin-cli': 'sin CLI',
   sin_agy: 'no está instalado',
-  sondas: 'con las sondas vencidas',
+  // 4.6.2 — Vale para las tres: nunca sondeado, vencida o fallada (el motivo dice cuál).
+  sondas: 'sin sondas vigentes',
   caido: 'no responde',
   manual: 'en modo manual',
   // FEAT-247
