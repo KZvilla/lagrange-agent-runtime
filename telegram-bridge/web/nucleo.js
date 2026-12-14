@@ -368,7 +368,8 @@ export function crearNucleoWeb({
       encargos: d.lista.filter((x) => E.RE_ENCARGO.test(x.id) && typeof x.tarea === 'string').slice(-200).map((x) => ({
         id: x.id, tarea: textoPendiente(x.tarea), carpeta: typeof x.carpeta === 'string' ? x.carpeta.slice(0, 40) : '',
         estado: E.ESTADOS.includes(x.estado) ? x.estado : 'fallido', por: x.por === 'usuario' ? 'usuario' : 'alma',
-        nivel: x.nivel === 'interna' ? 'interna' : 'externa', fuente: Array.isArray(x.fuente) ? x.fuente.slice(0, 8).map((s) => String(s).slice(0, 64)) : [],
+        // FEAT-250 D1 — `local` sale tal cual; lo desconocido, `externa`.
+        nivel: x.nivel === 'interna' || x.nivel === 'local' ? x.nivel : 'externa', fuente: Array.isArray(x.fuente) ? x.fuente.slice(0, 8).map((s) => String(s).slice(0, 64)) : [],
         creado: iso(x.creado), inicio: iso(x.inicio), fin: iso(x.fin),
         motor: typeof x.motor === 'string' ? x.motor.slice(0, 40) : null, modelo: typeof x.modelo === 'string' ? x.modelo.slice(0, 80) : null,
         uso: x.uso && typeof x.uso === 'object' ? { pedidos: Number.isInteger(x.uso.pedidos) ? x.uso.pedidos : 0, tokens: Number.isFinite(x.uso.tokens) ? x.uso.tokens : 0 } : null,

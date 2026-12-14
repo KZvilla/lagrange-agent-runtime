@@ -54,6 +54,11 @@ owned by a Voicebox profile: the voice is the sound, the Soul is the identity an
   and is kept in `<soul>/traspaso.json`. That closing turn is a single try on the same engine, with no fallback,
   tools, images or memory block; a thread of fewer than two turns or a fallback turn gets no note. Turn it off with `almas_traspaso: false` in the global configuration. The terminal shows the cut and the
   note; on Telegram, the reply's footer only marks a thread that changed by itself.
+- **The local thread keeps your words, not the instructions** (since 4.8.0). On engines without server-side threads
+  (DeepSeek, OpenCode Go) each turn is stored in `<soul>/hilos/<id>.jsonl`. The instructions for the memory block travel
+  only with the current turn: the stored turn drops that exact suffix. They were about half of every stored turn.
+  Measured on 2026-12-14 (FEAT-250 S0): the memory block comes out just as well, the cache costs the same, and the
+  prompt of turn 7 is 60 % smaller.
 
 ## Names and keys
 
@@ -157,6 +162,17 @@ writes it shorter in the same turn. The agent is told which folder it reads: tha
   like reminders. The delivery turn counts as outside content: the thread is marked for 7 days, like a web search, so
   memory written there goes to quarantine and a new errand asked there waits for your OK. The report reaches the Soul
   without secrets and framed as data, not instructions.
+- **Trusted folders** (since 4.8.0): each errand folder has a `confianza` checkbox, off by default.
+  - The delivery of an errand on a folder that is still enabled and marked as trusted marks the thread with the `local`
+    level instead of `externa`. The checkbox is read at delivery time; a folder that was unmarked or removed counts as
+    outside content.
+  - The thread is still marked: memory goes to quarantine, the web stays restricted, images and the mid-thread memory
+    search behave as with outside content, and the diary records it.
+  - The only difference is that the next errand asked in that thread starts queued, without waiting for your OK.
+  - To-dos and reminders created in a `local` thread are still stored as outside content (a reminder waits for your
+    OK), so text that came from the repo is not laundered into something internal.
+  - `vendor/` and `third_party/` are not excluded: a trusted repo still has third-party files, which is why the thread
+    stays marked.
 - **Delivery:** like a reminder — a turn in the Soul's current thread, on its Telegram destination (Desktop sees it in
   the same thread). Up to 12 000 characters of the report go to the Soul; the whole report (up to 64 KB) stays in
   `<soul>/encargos.json`, trimmed to 4 KB after 7 days and deleted after 30. If the turn cannot be sent or fails, you

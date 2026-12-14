@@ -149,7 +149,12 @@ async function main() {
     const t3 = await turno(e3, { texto: 'Segundo mensaje' });
     const msgs3 = e3.specs[0].cuerpo.messages;
     check('tercer turno retoma: system + 2 guardados + user nuevo', t3.ok && t3.continuado && msgs3.length === 4);
-    check('prefijo idéntico al del turno anterior', JSON.stringify(msgs3.slice(0, 2)) === JSON.stringify(e2.specs[0].cuerpo.messages.slice(0, 2)));
+    // FEAT-250 D2 — El turno guardado va sin la consigna del bloque <alma>: el system es idéntico y el user guardado es un
+    // prefijo exacto del que se mandó (la caché llega hasta ahí; medido en S0: los tokens sin caché no cambian).
+    const enviados2 = e2.specs[0].cuerpo.messages;
+    check('prefijo idéntico al del turno anterior', JSON.stringify(msgs3[0]) === JSON.stringify(enviados2[0])
+      && typeof msgs3[1].content === 'string' && enviados2[1].content.startsWith(msgs3[1].content)
+      && msgs3[1].content.length < enviados2[1].content.length && !/Una operación por línea/.test(msgs3[1].content));
 
     // Registro sin archivo: el id está en estado.json pero el archivo no.
     const huerfano = '22222222-2222-4222-8222-222222222222';

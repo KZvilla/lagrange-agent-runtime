@@ -131,17 +131,36 @@ function rutasEnElHilo(motor, clave, hilo, env) {
  * memoria en cada vuelta duplica tokens y deja conviviendo la versión vieja y
  * la nueva de un recuerdo que se reemplazó a mitad de la charla.
  */
-function armarPrompt({ clave, mensaje, hilo, env, ahora = new Date(), profundos = [], pedidos = [], conFecha = false, puedePedirImagen = false, puedePedirAnterior = false, pideImagen: pide = false, versiones = null, hiloExterno = false, traspaso = null, imagenNativa = false, sinEncargos = null }) {
+function armarPromptYCierre({ clave, mensaje, hilo, env, ahora = new Date(), profundos = [], pedidos = [], conFecha = false, puedePedirImagen = false, puedePedirAnterior = false, pideImagen: pide = false, versiones = null, hiloExterno = false, traspaso = null, imagenNativa = false, sinEncargos = null }) {
   const cierre = bloque.instruccionDeCierre({ conTema: true, pedidos, puedePedirImagen, puedePedirAnterior, pideImagen: pide, versiones, hiloExterno, imagenNativa, sinEncargos });
   // FEAT-172 — Qué día es, en cada turno: un hilo puede cruzar la medianoche y
   // el alma tiene que poder leer «mañana tengo la entrevista». El motor que ya
   // la pone él (deepseek, `fechaEnTurno`) no la recibe dos veces.
   const fecha = conFecha ? `[Hoy es ${fechaDeHoy(ahora)}]\n\n` : '';
   const cuerpo = `${fecha}${mensaje}`;
-  if (hilo) return `${cuerpo}\n${cierre}`;
+  if (hilo) return { prompt: `${cuerpo}\n${cierre}`, cierre };
   // FEAT-228 — La nota de traspaso solo entra cuando nace el hilo (acá), y solo si la pasa `charlar`.
   const ctx = contexto.componerContexto(clave, { conMemoria: true, profundos, traspaso }, env);
-  return `${ctx}\n\n---\n\n${cuerpo}\n${cierre}`;
+  return { prompt: `${ctx}\n\n---\n\n${cuerpo}\n${cierre}`, cierre };
+}
+
+/** El prompt del turno (lo que exportaba siempre). FEAT-250 D2 — `armarPromptYCierre` devuelve además la consigna. */
+function armarPrompt(opciones) {
+  return armarPromptYCierre(opciones).prompt;
+}
+
+/**
+ * FEAT-250 D2 — Lo que se guarda del turno en el hilo local: sin la consigna del bloque `<alma>`, que viaja solo en el turno
+ * en curso. Se quita el sufijo exacto `\n${cierre}` de alguna de las consignas que armó este turno (cada pasada arma la
+ * suya); si ninguna calza, se guarda entero, como antes. Medido en S0: el bloque no empeora y la caché no cuesta.
+ */
+function sinConsigna(user, cierres) {
+  const texto = String(user || '');
+  for (const c of cierres) {
+    const sufijo = `\n${c}`;
+    if (c && texto.endsWith(sufijo)) return texto.slice(0, -sufijo.length);
+  }
+  return texto;
 }
 
 /**
@@ -714,6 +733,9 @@ async function charlar({
   let vistas = null;
   // FEAT-237 D4 — La búsqueda del turno, una por modo (nacer o a mitad del hilo), aunque haya reintento o respaldo.
   const busquedas = {};
+  // FEAT-250 D2 — Las consignas que armó este turno (una por pasada o reintento), para quitarlas al guardar.
+  const cierresDelTurno = [];
+  const promptYCierre = (o) => { const r = armarPromptYCierre(o); cierresDelTurno.unshift(r.cierre); return r.prompt; };
   const SIN_BUSQUEDA = { resultados: [], omitidas: [] };
   const buscarDelTurno = async (modo, hiloDelIntento, motorDelHilo) => {
     if (!modo || (modo === 'medio' && archivo.tokensSignificativos(mensaje).length < MIN_PALABRAS_A_MITAD)) return SIN_BUSQUEDA;
@@ -1145,7 +1167,7 @@ async function charlar({
     // FEAT-249 H9 — Si este turno no puede encargar y el alma ya tuvo encargos, la consigna dice por qué (la segunda
     // pasada, en texto, tampoco lleva herramientas nativas). Un turno sin ninguna herramienta (una reacción) no la lleva:
     // la causa no es el modelo (R2 F1).
-    const promptCon = (mensajeArmado) => armarPrompt({ clave, mensaje: mensajeArmado, hilo, env, profundos, pedidos: conNativas ? [] : herramientas, conFecha: !motor.fechaEnTurno, puedePedirImagen, puedePedirAnterior: ofreceAnterior, pideImagen: recordarLinea(), versiones: ofrecidas, hiloExterno: conLineas(sinImagenPorAfuera(externo && !fotoSegura ? externo : null, hilo)), traspaso: !hilo && alNacer ? alNacer.inyectar : null, imagenNativa: conNativas && nativas.includes('imagen'), sinEncargos: nativas.length ? encargosHerr.motivoSinEncargos(clave, contextoMotor.config, env, { nativas: conNativas }) : null });
+    const promptCon = (mensajeArmado) => promptYCierre({ clave, mensaje: mensajeArmado, hilo, env, profundos, pedidos: conNativas ? [] : herramientas, conFecha: !motor.fechaEnTurno, puedePedirImagen, puedePedirAnterior: ofreceAnterior, pideImagen: recordarLinea(), versiones: ofrecidas, hiloExterno: conLineas(sinImagenPorAfuera(externo && !fotoSegura ? externo : null, hilo)), traspaso: !hilo && alNacer ? alNacer.inyectar : null, imagenNativa: conNativas && nativas.includes('imagen'), sinEncargos: nativas.length ? encargosHerr.motivoSinEncargos(clave, contextoMotor.config, env, { nativas: conNativas }) : null });
     const pedido = {
       perfil: conNativas ? motor.PERFIL_CHARLA : 'sin-tools',
       prompt: turno ? turno.prompt : promptCon(await mensajeCon(miradas)),
@@ -1305,7 +1327,7 @@ async function charlar({
       const imagenes = porGuardar.map((i) => ({ ruta: i.ruta, tipo: i.tipo, texto: texto(i) }));
       // FEAT-230 — Lo que descontó esta pasada y cuánto del prompt salió de la caché (cada pasada, lo suyo).
       motor.agregarTurno({
-        clave, hilo: hiloNuevo, user: r.userEnviado, assistant, promptTokens: r.promptTokens, ...(imagenes.length ? { imagenes } : {}),
+        clave, hilo: hiloNuevo, user: sinConsigna(r.userEnviado, cierresDelTurno), assistant, promptTokens: r.promptTokens, ...(imagenes.length ? { imagenes } : {}),
         // FEAT-242 — Con herramientas, una sola escritura: sus pasos, y el costo de todas las peticiones del turno.
         ...(nativo && nativo.pasos.length ? { pasos: nativo.pasos } : {}),
         costoUsd: (nativo ? nativo.costoUsd : r.costoUsd) ?? null, cacheTokens: (r.uso && r.uso.cache_read_tokens) ?? null
@@ -1360,7 +1382,7 @@ async function charlar({
     if (Array.isArray(ejecucion.ids)) idsDelPedido = ejecucion.ids;
     externo = sumarExterno(externo, ejecucion.externo);
     if (cancelado()) return cancelada();
-    const prompt = armarPrompt({ clave, mensaje: ejecucion.mensaje, hilo: hiloNuevo, env, conFecha: !motor.fechaEnTurno, puedePedirImagen, puedePedirAnterior: ofreceAnterior, pideImagen: recordarLinea(), versiones: ofrecidas, hiloExterno: conLineas(sinImagenPorAfuera(externo, hiloNuevo)), sinEncargos: encargosHerr.motivoSinEncargos(clave, contextoMotor.config, env, { nativas: false }) });
+    const prompt = promptYCierre({ clave, mensaje: ejecucion.mensaje, hilo: hiloNuevo, env, conFecha: !motor.fechaEnTurno, puedePedirImagen, puedePedirAnterior: ofreceAnterior, pideImagen: recordarLinea(), versiones: ofrecidas, hiloExterno: conLineas(sinImagenPorAfuera(externo, hiloNuevo)), sinEncargos: encargosHerr.motivoSinEncargos(clave, contextoMotor.config, env, { nativas: false }) });
     const segundo = await intentarCon(eleccion, { prompt, hilo: hiloNuevo });
     if (segundo.resultado.preflight) return { ...base(), ok: false, motivo: segundo.resultado.error, herramienta };
     resultado = segundo.resultado;
@@ -1475,6 +1497,6 @@ async function charlar({
   };
 }
 
-module.exports = { charlar, referidasDelTurno, armarPrompt, aplicarOperaciones, registrarRechazosPorTope, registrarSinRomper, mensajeConFoto, loQueSabeDelUsuario,
+module.exports = { charlar, referidasDelTurno, armarPrompt, sinConsigna, aplicarOperaciones, registrarRechazosPorTope, registrarSinRomper, mensajeConFoto, loQueSabeDelUsuario,
   // FEAT-240 — Para los tests del enchufe de la web (D6).
   pedidoDeAfuera, proveedorWeb };

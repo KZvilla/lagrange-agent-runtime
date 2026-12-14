@@ -1330,8 +1330,10 @@
               },
               "nivel": {
                 "type": "string",
+                "description": "FEAT-250 D1 — local: nació en un hilo con la entrega de una carpeta de confianza (no espera el OK, pero cuenta como de afuera).",
                 "enum": [
                   "interna",
+                  "local",
                   "externa"
                 ]
               },

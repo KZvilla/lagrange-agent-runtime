@@ -102,7 +102,8 @@ function limpiarResultado(texto) {
   return t.length > MAX_RESULTADO ? `${t.slice(0, MAX_RESULTADO)}\n[…cortado a 64 KB]` : t;
 }
 
-const nivelValido = (n) => (n === 'externa' ? 'externa' : 'interna');
+/** FEAT-250 D1 — `interna`, `local` (desde un hilo con la entrega de una carpeta de confianza) o `externa`; lo demás, `externa`. */
+const nivelValido = (n) => (n === 'interna' || n === 'local' ? n : 'externa');
 const fuenteValida = (f) => (Array.isArray(f) ? [...new Set(f.map(String))].slice(0, 8) : []);
 /**
  * Un fallido que dice que no mandó ningún pedido (`uso.pedidos === 0`: sin cupo, carpeta quitada, encargos apagados) no
@@ -117,6 +118,7 @@ const cuentaDelDia = (x, ahora) => ahora - Date.parse(x.creado || '') < DIA_MS &
 
 /**
  * D1, D5, D6 — Un encargo nuevo. `porDia`: el tope de las últimas 24 h. Con `nivel: 'externa'` queda `espera-ok`.
+ * FEAT-250 D1 — Con `local` nace `en-cola`, pero guarda su nivel y su fuente: `ver_pendientes` lo sigue contando como de afuera.
  * Devuelve `{ ok, item }` o `{ ok: false, codigo, motivo }`; el motivo de un tope dice cuándo se libera.
  */
 function crear(clave, { tarea, carpeta, nivel = 'interna', fuente = [], porDia = 5, por = 'alma' } = {}, env = process.env, ahora = Date.now()) {
@@ -135,10 +137,10 @@ function crear(clave, { tarea, carpeta, nivel = 'interna', fuente = [], porDia =
       const libre = Date.parse(delDia[delDia.length - tope].creado) + DIA_MS;
       return error(429, `ya se usaron los ${tope} encargos de las últimas 24 h; se libera uno el ${ISO(libre)}`);
     }
-    const externa = nivelValido(nivel) === 'externa' && por !== 'usuario';
+    const n = por === 'usuario' ? 'interna' : nivelValido(nivel);
     const item = {
       id: `e${tabla.proximo}`, tarea: e.texto.slice(0, MAX_TAREA).trim(), carpeta: nombre,
-      estado: externa ? 'espera-ok' : 'en-cola', nivel: externa ? 'externa' : 'interna', fuente: externa ? fuenteValida(fuente) : [], por,
+      estado: n === 'externa' ? 'espera-ok' : 'en-cola', nivel: n, fuente: n === 'interna' ? [] : fuenteValida(fuente), por,
       creado: ISO(ahora), inicio: null, fin: null, motor: null, modelo: null, uso: null, resultado: null, error: null, entrega: null
     };
     tabla.proximo += 1;
