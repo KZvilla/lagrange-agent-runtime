@@ -176,6 +176,10 @@
             "encargosAlma": {
               "type": "boolean",
               "description": "FEAT-249 — true si las almas tienen encargos: GET …/encargos, POST …/encargos/eN:aprobar|descartar|cancelar, el evento encargos.cambio, el rol encargo en GET motores y las claves almas_encargos* de Ajustes."
+            },
+            "avisosConTarea": {
+              "type": "boolean",
+              "description": "FEAT-251 — true si los avisos pueden tener tarea: avisos[].tarea y tareaVigente en GET …/pendientes, y tarea en POST …/avisos y PATCH …/avisos/aN; las claves almas_avisos_tarea y almas_avisos_encargan de Ajustes."
             }
           }
         },
@@ -1262,6 +1266,15 @@
                     "maxLength": 400
                   }
                 }
+              },
+              "tarea": {
+                "type": "string",
+                "maxLength": 600,
+                "description": "FEAT-251 — Lo que el alma hace cuando llega la hora (solo si tiene). Un aviso de modo texto no tiene."
+              },
+              "tareaVigente": {
+                "type": "boolean",
+                "description": "FEAT-251 — Solo con tarea: si corre. La del usuario siempre; la del alma, si almas_avisos_tarea no está apagada."
               }
             }
           }

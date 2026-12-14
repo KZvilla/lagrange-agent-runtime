@@ -376,6 +376,10 @@ function loadConfig(cwd = process.cwd()) {
     almasHerramientasFuera: [],
     // FEAT-245 D3 — Que el alma agende avisos que se repiten. Prendido por defecto (solo `false` lo apaga); solo global.
     almasAvisosRepetidos: true,
+    // FEAT-251 — Avisos con tarea: la del alma (prendida; solo `false` la apaga) y si el turno de uno con tarea puede
+    // encargar (apagada; solo `true` la prende: gasta cupo sin el usuario delante). Solo global.
+    almasAvisosTarea: true,
+    almasAvisosEncargan: false,
     // FEAT-249 — Los encargos de las almas: la casilla, las carpetas habilitadas (`[{ nombre, ruta }]`), el tope por día,
     // si el alma cuenta el resultado y el respaldo (`deepseek`, `opencode-go` o null). Solo global.
     almasEncargos: true,
@@ -425,6 +429,8 @@ function loadConfig(cwd = process.cwd()) {
       aplicarAutoRecoger(config, parsed);
       aplicarTraspaso(config, parsed);
       aplicarBooleanoDeAlmas(config, parsed, 'almas_avisos_repetidos', 'almasAvisosRepetidos');
+      aplicarBooleanoDeAlmas(config, parsed, 'almas_avisos_tarea', 'almasAvisosTarea');
+      aplicarBooleanoDeAlmas(config, parsed, 'almas_avisos_encargan', 'almasAvisosEncargan');
       aplicarEncargos(config, parsed);
       aplicarAlmasWeb(config, parsed);
       aplicarImagenes(config, parsed);
@@ -455,6 +461,8 @@ function loadConfig(cwd = process.cwd()) {
       aplicarAutoRecoger(config, parsed, { global: false });
       aplicarTraspaso(config, parsed, { global: false });
       aplicarBooleanoDeAlmas(config, parsed, 'almas_avisos_repetidos', 'almasAvisosRepetidos', { global: false });
+      aplicarBooleanoDeAlmas(config, parsed, 'almas_avisos_tarea', 'almasAvisosTarea', { global: false });
+      aplicarBooleanoDeAlmas(config, parsed, 'almas_avisos_encargan', 'almasAvisosEncargan', { global: false });
       aplicarEncargos(config, parsed, { global: false });
       aplicarAlmasWeb(config, parsed, { global: false });
       aplicarImagenes(config, parsed, { global: false });

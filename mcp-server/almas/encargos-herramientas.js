@@ -11,11 +11,13 @@
 const encargos = require('./encargos.js');
 const { carpetaDe } = require('../lib/encargos-config.js');
 const { procedencia } = require('./pendientes-herramientas.js');
-const { encargosDeLaConfig } = require('./herramientas.js');
+const { encargosDeLaConfig, avisosEncarganDeLaConfig } = require('./herramientas.js');
 
 const MAX_EN_PIE = 60;
 /** Un encargo no se encadena: ni desde un aviso ni desde la entrega de otro encargo (los dos llegan con `origen: 'aviso'`). */
 const DESDE_UN_AVISO = 'no se encarga nada desde un aviso ni desde el resultado de otro encargo';
+/** FEAT-251 D3 — Un aviso con tarea vigente podría encargar, pero la casilla está apagada (lo dice: la lección de H9). */
+const AVISOS_NO_ENCARGAN = 'los avisos no pueden encargar: lo apagó el usuario en Ajustes (Los avisos con tarea pueden encargar)';
 const ESPERA_OK = '[Quedó esperando el OK del usuario: este hilo trajo contenido de afuera. Decíselo: lo aprueba en Desktop → Pendientes o con /pendientes.]';
 
 const corto = (t) => (t.length > MAX_EN_PIE ? `${t.slice(0, MAX_EN_PIE - 1).trimEnd()}…` : t);
@@ -24,12 +26,19 @@ const no = (tipo, motivo, consulta = null) => ({
 });
 
 /**
- * Corre una. `ctx`: `{ clave, env, hilo, externo, origen, ahora, config }`. `null` si el nombre no es de las dos.
+ * Corre una. `ctx`: `{ clave, env, hilo, externo, origen, ahora, config, avisoInfo }`. `null` si el nombre no es de las dos.
+ * FEAT-251 D3 — `avisoInfo` (`{ tareaVigente, encargo }`) solo llega en un turno de aviso.
  */
-function ejecutar(nombre, args, { clave, env = process.env, hilo = null, externo = null, origen = 'usuario', ahora = Date.now(), config = null } = {}) {
+function ejecutar(nombre, args, { clave, env = process.env, hilo = null, externo = null, origen = 'usuario', ahora = Date.now(), config = null, avisoInfo = null } = {}) {
   try {
     if (nombre === 'encargar') {
-      if (origen === 'aviso') return no('encargo', DESDE_UN_AVISO);
+      // FEAT-251 D3 — Desde un aviso, solo uno con tarea vigente que no sea la entrega de un encargo, y con la casilla
+      // prendida. Sin `avisoInfo` (o sin alguno de sus datos), falla cerrado como antes (R1 F1, R2 F5).
+      if (origen === 'aviso') {
+        const conTarea = Boolean(avisoInfo && avisoInfo.tareaVigente === true && avisoInfo.encargo !== true);
+        if (!conTarea) return no('encargo', DESDE_UN_AVISO);
+        if (!avisosEncarganDeLaConfig(config)) return no('encargo', AVISOS_NO_ENCARGAN);
+      }
       if (!config || config.almasEncargos === false) return no('encargo', 'los encargos están apagados en Ajustes');
       const carpetas = Array.isArray(config.almasEncargosCarpetas) ? config.almasEncargosCarpetas : [];
       if (!carpetas.length) return no('encargo', 'no hay carpetas habilitadas para encargos');
@@ -80,4 +89,4 @@ function motivoSinEncargos(clave, config, env = process.env, { nativas = true } 
   return 'este turno corre con un modelo sin herramientas';
 }
 
-module.exports = { ejecutar, motivoSinEncargos, NOMBRES, DESDE_UN_AVISO, ESPERA_OK };
+module.exports = { ejecutar, motivoSinEncargos, NOMBRES, DESDE_UN_AVISO, AVISOS_NO_ENCARGAN, ESPERA_OK };

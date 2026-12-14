@@ -18,6 +18,11 @@ const DESDE_UN_AVISO = 'no se agenda un aviso desde un aviso';
 const ESPERA_OK = '[Quedó esperando el OK del usuario: este hilo trajo contenido de afuera. Decíselo.]';
 const DE_AFUERA = '[Algunos tienen contenido de afuera.]';
 const REPETIDOS_APAGADOS = 'los avisos que se repiten están apagados';
+/** FEAT-251 D4 — Con `almas_avisos_tarea: false`. */
+const TAREA_APAGADA = 'los avisos con tarea están apagados: agendalo sin tarea, solo para recordarle';
+/** FEAT-251 D1 (R2 F6) — La tarea en la lista del alma, acotada. */
+const MAX_TAREA_EN_LISTA = 200;
+const acotar = (t, max) => (t.length > max ? `${t.slice(0, max - 1).trimEnd()}…` : t);
 
 const corto = (t) => (t.length > MAX_EN_PIE ? `${t.slice(0, MAX_EN_PIE - 1).trimEnd()}…` : t);
 const no = (tipo, motivo, consulta = null) => ({
@@ -45,7 +50,7 @@ function procedencia(clave, { hilo, externo }, env) {
 }
 
 /** `ver_pendientes`: los avisos que vienen y los pendientes abiertos más nuevos, hasta el presupuesto. */
-function lista(clave, env, ahora) {
+function lista(clave, env, ahora, { conTarea = true } = {}) {
   let datos;
   try { datos = pendientes.listar(clave, env); } catch (err) {
     return no('ver-pendientes', `no pude leer tus pendientes (${err.message})`);
@@ -73,7 +78,9 @@ function lista(clave, env, ahora) {
   for (const a of avisos) {
     const regla = a.repite ? ` · 🔁 ${cuandoLib.describir(a.repite, { conHora: false })}` : '';
     const delUsuario = a.por === 'usuario' ? ' (lo pidió el usuario)' : '';
-    const l = `${a.id} · ${cuandoLib.corto(new Date(a.cuando))}${regla} · ${sanearParaInyeccion(a.texto)}${delUsuario}${a.estado === 'espera-ok' ? ' (espera el OK del usuario)' : ''}${a.nivel !== 'interna' ? ' (contenido de afuera)' : ''}`;
+    // FEAT-251 D1 (R1 N6) — Uno con tarea vigente: «🔧» y la tarea acotada.
+    const tarea = pendientes.tareaVigente(a, { conTarea }) ? ` · 🔧 tarea: ${acotar(sanearParaInyeccion(a.tarea), MAX_TAREA_EN_LISTA)}` : '';
+    const l = `${a.id} · ${cuandoLib.corto(new Date(a.cuando))}${regla} · ${sanearParaInyeccion(a.texto)}${tarea}${delUsuario}${a.estado === 'espera-ok' ? ' (espera el OK del usuario)' : ''}${a.nivel !== 'interna' ? ' (contenido de afuera)' : ''}`;
     if (!entra(l)) break;
     sumar(l, a);
   }
@@ -96,12 +103,13 @@ function lista(clave, env, ahora) {
 }
 
 /**
- * Corre una. `ctx`: `{ clave, env, hilo, externo, origen, ahora, repetidos }` (`externo`, lo que el turno trajo de afuera hasta
- * ahora; `repetidos`, si los avisos que se repiten están prendidos). `null` si el nombre no es de las cinco.
+ * Corre una. `ctx`: `{ clave, env, hilo, externo, origen, ahora, repetidos, tarea }` (`externo`, lo que el turno trajo de
+ * afuera hasta ahora; `repetidos`, si los avisos que se repiten están prendidos; `tarea`, FEAT-251, si los avisos con
+ * tarea lo están). `null` si el nombre no es de las cinco.
  */
-function ejecutar(nombre, args, { clave, env = process.env, hilo = null, externo = null, origen = 'usuario', ahora = Date.now(), repetidos = true } = {}) {
+function ejecutar(nombre, args, { clave, env = process.env, hilo = null, externo = null, origen = 'usuario', ahora = Date.now(), repetidos = true, tarea = true } = {}) {
   try {
-    if (nombre === 'ver_pendientes') return lista(clave, env, ahora);
+    if (nombre === 'ver_pendientes') return lista(clave, env, ahora, { conTarea: tarea });
     if (nombre === 'anotar_pendiente') {
       const p = procedencia(clave, { hilo, externo }, env);
       const r = pendientes.anotar(clave, { texto: args.texto, por: 'alma', hilo, ...p }, env, ahora);
@@ -122,6 +130,8 @@ function ejecutar(nombre, args, { clave, env = process.env, hilo = null, externo
       if (origen === 'aviso') return no('aviso', DESDE_UN_AVISO);
       // FEAT-245 D3 — Con los que se repiten apagados, un `repite` que llegue igual se rechaza: no se agenda de una vez.
       if (args.repite && !repetidos) return no('aviso', REPETIDOS_APAGADOS);
+      // FEAT-251 D4 — Lo mismo con una tarea que llegue con la casilla apagada.
+      if (args.tarea && !tarea) return no('aviso', TAREA_APAGADA);
       const c = cuandoLib.interpretar(args.cuando, new Date(ahora));
       if (!c.ok) return no('aviso', c.motivo);
       let repite = null;
@@ -131,15 +141,15 @@ function ejecutar(nombre, args, { clave, env = process.env, hilo = null, externo
         repite = rr.repite;
       }
       const p = procedencia(clave, { hilo, externo }, env);
-      const r = pendientes.agendar(clave, { cuando: c.fecha, texto: args.texto, hilo, repite, ...p }, env, ahora);
+      const r = pendientes.agendar(clave, { cuando: c.fecha, texto: args.texto, hilo, repite, ...(args.tarea ? { tarea: args.tarea } : {}), ...p }, env, ahora);
       if (!r.ok) return no('aviso', r.motivo);
       const espera = r.item.estado === 'espera-ok';
       const primera = new Date(r.item.cuando);
       const despues = repite ? `, y después ${cuandoLib.describir(repite, { conHora: false })} a las ${repite.hora}` : '';
-      const enPie = repite ? ` · 🔁 ${cuandoLib.describir(repite, { conHora: false })}` : '';
+      const enPie = `${repite ? ` · 🔁 ${cuandoLib.describir(repite, { conHora: false })}` : ''}${r.item.tarea ? ' · 🔧' : ''}`;
       return {
         herramienta: { tipo: 'aviso', consulta: `${r.item.id} para ${cuandoLib.corto(primera)}${enPie}${espera ? ' (espera tu OK: /pendientes)' : ''}`, n: 1 },
-        texto: `[Agendado ${r.item.id}: ${cuandoLib.enPalabras(primera, new Date(ahora))}${despues}. Confirmáselo al usuario.]${espera ? `\n${ESPERA_OK}` : ''}`
+        texto: `[Agendado ${r.item.id}: ${cuandoLib.enPalabras(primera, new Date(ahora))}${despues}${r.item.tarea ? ', con su tarea: a esa hora la hacés y después le contás' : ''}. Confirmáselo al usuario.]${espera ? `\n${ESPERA_OK}` : ''}`
       };
     }
     if (nombre === 'cancelar_aviso') {
@@ -157,9 +167,10 @@ function ejecutar(nombre, args, { clave, env = process.env, hilo = null, externo
 /** R2 F4 — Los textos de pendientes y avisos, para lo que la web no se puede llevar (`loQueSabeDelUsuario`). */
 function textos(clave, env = process.env) {
   const d = pendientes.listar(clave, env);
-  return [...d.pendientes.map((p) => p.texto), ...d.avisos.map((a) => a.texto)];
+  // FEAT-251 (R1 N6) — La tarea también: la web no se la lleva.
+  return [...d.pendientes.map((p) => p.texto), ...d.avisos.flatMap((a) => (a.tarea ? [a.texto, a.tarea] : [a.texto]))];
 }
 
 const NOMBRES = Object.freeze(['anotar_pendiente', 'ver_pendientes', 'cerrar_pendiente', 'programar_aviso', 'cancelar_aviso']);
 
-module.exports = { ejecutar, textos, procedencia, NOMBRES, PRESUPUESTO, DESDE_UN_AVISO, ESPERA_OK, REPETIDOS_APAGADOS };
+module.exports = { ejecutar, textos, procedencia, NOMBRES, PRESUPUESTO, DESDE_UN_AVISO, ESPERA_OK, REPETIDOS_APAGADOS, TAREA_APAGADA, MAX_TAREA_EN_LISTA };

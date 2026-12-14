@@ -47,16 +47,27 @@ export function textoSolo(aviso) {
  * La consigna del turno: lo que el alma lee. No es algo que dijo el usuario (R2 F8). FEAT-245 — Uno que se repite dice la
  * regla (así no lo trata como algo nuevo) y uno del usuario dice que lo pidió él, no que lo agendó ella (R1 F5).
  */
-export function consigna(aviso, ahora = Date.now(), cuando = cuandoReal()) {
+export function consigna(aviso, ahora = Date.now(), cuando = cuandoReal(), { conTarea = true } = {}) {
   const de = cuando.corto(new Date(aviso.creado));
   const para = cuando.corto(new Date(aviso.cuando));
   const tarde = ahora - Date.parse(aviso.cuando) > TOLERANCIA_MS ? ` Llega tarde: era para ${para}.` : '';
   const delUsuario = aviso.por === 'usuario';
+  // FEAT-251 D2 — Con tarea vigente, la cabeza dice «con tarea» y la consigna pide hacerla. Sin tarea vigente, la de siempre,
+  // carácter por carácter (la caché de los avisos de antes).
+  const tarea = tareaVigente(aviso, conTarea);
+  const con = tarea ? ' con tarea' : '';
   let cabeza;
-  if (aviso.repite) cabeza = `Aviso que se repite (${cuando.describir(aviso.repite)}), ${delUsuario ? 'que te pidió el usuario' : `agendado el ${de}`}`;
-  else cabeza = delUsuario ? `Aviso que te pidió el usuario para ${para}` : `Aviso que agendaste el ${de} para ${para}`;
+  if (aviso.repite) cabeza = `Aviso${con} que se repite (${cuando.describir(aviso.repite)}), ${delUsuario ? 'que te pidió el usuario' : `agendado el ${de}`}`;
+  else cabeza = delUsuario ? `Aviso${con} que te pidió el usuario para ${para}` : `Aviso${con} que agendaste el ${de} para ${para}`;
+  if (tarea) return `[${cabeza}: «${aviso.texto}». La tarea: «${aviso.tarea}». Hacela con tus herramientas y después contale al usuario lo que encontraste. Si no se puede, decile por qué.${tarde}]`;
   return `[${cabeza}: «${aviso.texto}». Escribile al usuario.${tarde}]`;
 }
+
+/**
+ * FEAT-251 D4 (R2 F3) — La tarea corre si es del usuario o la casilla del alma está prendida. La misma regla que
+ * `pendientes.tareaVigente`, sin depender del almacén.
+ */
+export const tareaVigente = (aviso, conTarea = true) => Boolean(aviso && typeof aviso.tarea === 'string' && aviso.tarea && (aviso.por === 'usuario' || conTarea));
 
 /**
  * @param {object} d
@@ -65,9 +76,10 @@ export function consigna(aviso, ahora = Date.now(), cuando = cuandoReal()) {
  * @param {(clave: string, aviso: object, o: { alCerrar: Function, texto: string }) => Promise<{ok: boolean, tareaId?: string|null, motivo?: string}>} d.despachar
  * @param {(clave: string, texto: string) => Promise<unknown>|unknown} d.notificar   el texto sin modelo
  * @param {(clave: string) => string|null} [d.vozDe]
+ * @param {(clave: string) => boolean} [d.conTarea]  FEAT-251 D4: si los avisos con tarea del alma están prendidos
  * @param {() => number} [d.ahora]
  */
-export function crearReloj({ claves = () => rutasReal().listarClaves(), pendientes = pendientesReal(), despachar, notificar, vozDe = () => null, ahora = Date.now, log = console, corteEnvioMs = CORTE_ENVIO_MS } = {}) {
+export function crearReloj({ claves = () => rutasReal().listarClaves(), pendientes = pendientesReal(), despachar, notificar, vozDe = () => null, conTarea = () => true, ahora = Date.now, log = console, corteEnvioMs = CORTE_ENVIO_MS } = {}) {
   let timer = null;
   let corriendo = false;
   const enVuelo = new Set();
@@ -144,7 +156,10 @@ export function crearReloj({ claves = () => rutasReal().listarClaves(), pendient
     }
     const alCerrar = alCerrarDe(clave, m.item);
     try {
-      const r = await despachar(clave, m.item, { alCerrar, texto: consigna(m.item, ahora()) });
+      // FEAT-251 — La casilla se lee una vez por disparo: la consigna y lo que se le pasa al turno (D3) dicen lo mismo.
+      let prendida = true;
+      try { prendida = conTarea(clave) !== false; } catch {}
+      const r = await despachar(clave, m.item, { alCerrar, texto: consigna(m.item, ahora(), undefined, { conTarea: prendida }), tareaVigente: tareaVigente(m.item, prendida) });
       if (!r || !r.ok) await alCerrar({ estado: 'fallido', motivo: (r && r.motivo) || 'no se pudo encolar' });
       else if (r.tareaId) pendientes.anotarTurno(clave, aviso.id, r.tareaId, undefined, ahora());
     } catch (err) {

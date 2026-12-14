@@ -258,7 +258,7 @@ function registrarRechazosPorTope(clave, rechazadas, { compartido = false, env =
   });
 }
 
-function anotarEnDiario(clave, { aviso = null, respuesta, dicho = null, externo = false, aplicadas, rechazadas, metadatos, motor = null, modeloReal = null, cuenta = null, hilo = null, fallback = false, recuerdos: dados = null, herramienta = null, herramientas = [], imagen = null, fotoSegura = null, vision = null, origenOps = 'turno' }, env) {
+function anotarEnDiario(clave, { aviso = null, avisoTarea = false, respuesta, dicho = null, externo = false, aplicadas, rechazadas, metadatos, motor = null, modeloReal = null, cuenta = null, hilo = null, fallback = false, recuerdos: dados = null, herramienta = null, herramientas = [], imagen = null, fotoSegura = null, vision = null, origenOps = 'turno' }, env) {
   try {
     // FEAT-053 — La superficie la dice quien llama (web o telegram). Sin
     // dato se asume telegram, que era el único origen antes de la consola web.
@@ -294,7 +294,7 @@ function anotarEnDiario(clave, { aviso = null, respuesta, dicho = null, externo 
     const conImagen = imagen ? { imagen } : {};
     const conFotoSegura = fotoSegura ? { fotoSegura } : {};
     // FEAT-244 (R2 F8) — El turno de un aviso: la consigna no es algo que dijo el usuario (`dicho` va vacío), y queda cuál.
-    diario.anotar(clave, { superficie, ...(aviso ? { aviso } : {}), ...origen, ...quien, ...conRecuerdos, ...conHerramienta, ...conDicho, ...conExterno, ...conImagen, ...conFotoSegura, ...(vision ? { vision } : {}), resumen: respuesta }, env);
+    diario.anotar(clave, { superficie, ...(aviso ? { aviso } : {}), ...(aviso && avisoTarea ? { aviso_tarea: true } : {}), ...origen, ...quien, ...conRecuerdos, ...conHerramienta, ...conDicho, ...conExterno, ...conImagen, ...conFotoSegura, ...(vision ? { vision } : {}), resumen: respuesta }, env);
     // Igual que la consolidación de voz: registrar cada cambio deja trazabilidad.
     // En `olvidar`, a.texto es el valor quitado y preserva la única copia que
     // deja de existir en el archivo; en `reemplazar` es el nuevo valor aplicado.
@@ -839,9 +839,9 @@ async function charlar({
       else if (nombre === 'pedir_imagen') r = ejecutarImagen(args, hilo);
       // FEAT-244 — Pendientes y avisos: locales, sin red. Lo de afuera del turno decide su nivel.
       // FEAT-245 D7 (R2 F8) — El hilo del motor manda: en un hilo nuevo el del cierre sigue en null.
-      else if (pendientesHerr.NOMBRES.includes(nombre)) r = pendientesHerr.ejecutar(nombre, args, { clave, env, hilo: hiloDelBucle || hilo, externo, origen, repetidos: herramientasLib.repetidosDeLaConfig(contextoMotor.config) });
+      else if (pendientesHerr.NOMBRES.includes(nombre)) r = pendientesHerr.ejecutar(nombre, args, { clave, env, hilo: hiloDelBucle || hilo, externo, origen, repetidos: herramientasLib.repetidosDeLaConfig(contextoMotor.config), tarea: herramientasLib.tareaDeLaConfig(contextoMotor.config) });
       // FEAT-249 (C4) — Los encargos: solo encolan, antes del camino de la web (que se quedaría con un nombre desconocido).
-      else if (encargosHerr.NOMBRES.includes(nombre)) r = encargosHerr.ejecutar(nombre, args, { clave, env, hilo: hiloDelBucle || hilo, externo, origen, config: contextoMotor.config });
+      else if (encargosHerr.NOMBRES.includes(nombre)) r = encargosHerr.ejecutar(nombre, args, { clave, env, hilo: hiloDelBucle || hilo, externo, origen, config: contextoMotor.config, avisoInfo: origen === 'aviso' ? (opciones.avisoInfo || null) : null });
       else if (nombre === 'ver_imagen') {
         r = ejecutarVer(args.numero, sinImagenes ? null : ojos, { yaVan, lugares: ojosLib.MAX_POR_TURNO - yaVan.size - miradas });
         if (r.url) miradas += 1;
@@ -1171,7 +1171,7 @@ async function charlar({
     const pedido = {
       perfil: conNativas ? motor.PERFIL_CHARLA : 'sin-tools',
       prompt: turno ? turno.prompt : promptCon(await mensajeCon(miradas)),
-      ...(conNativas ? { tools: herramientasLib.definicionesDe(nativas, { repetidos: herramientasLib.repetidosDeLaConfig(contextoMotor.config) }) } : {}),
+      ...(conNativas ? { tools: herramientasLib.definicionesDe(nativas, { repetidos: herramientasLib.repetidosDeLaConfig(contextoMotor.config), tarea: herramientasLib.tareaDeLaConfig(contextoMotor.config) }) } : {}),
       // FEAT-244 D3 — Con `programar_aviso` ofrecida, la línea de fecha suma la hora.
       ...(conNativas && nativas.includes('aviso') ? { conHora: true } : {}),
       hilo,
@@ -1470,7 +1470,7 @@ async function charlar({
   const diarioImagen = linea || rechazosImagen.length
     ? { pedida: linea ? linea.texto : null, desdeFoto: Boolean(linea && linea.desdeFoto && imagen), ...(linea && linea.desdeAnterior ? { desdeAnterior: true } : {}), ...(imagenPedida && imagenPedida.desde ? { desde: imagenPedida.desde } : {}), rechazo: imagenPedida ? rechazosImagen.filter((m) => m === 'una-por-turno' || m === 'pasada-descartada') : rechazosImagen }
     : null;
-  anotarEnDiario(clave, { aviso: origen === 'aviso' && opciones.aviso ? String(opciones.aviso) : null, respuesta, dicho: origen === 'aviso' ? null : mensaje, externo: contaminado, aplicadas, rechazadas, metadatos: opciones.diario, motor: motor.id, modeloReal: resultado.modeloReal, cuenta, hilo: hiloNuevo, fallback: Boolean(fallback), recuerdos: dados, herramienta, herramientas: listaHerramientas, imagen: diarioImagen, fotoSegura, vision: comoVio() }, env);
+  anotarEnDiario(clave, { aviso: origen === 'aviso' && opciones.aviso ? String(opciones.aviso) : null, avisoTarea: origen === 'aviso' && Boolean(opciones.avisoInfo && opciones.avisoInfo.tareaVigente === true), respuesta, dicho: origen === 'aviso' ? null : mensaje, externo: contaminado, aplicadas, rechazadas, metadatos: opciones.diario, motor: motor.id, modeloReal: resultado.modeloReal, cuenta, hilo: hiloNuevo, fallback: Boolean(fallback), recuerdos: dados, herramienta, herramientas: listaHerramientas, imagen: diarioImagen, fotoSegura, vision: comoVio() }, env);
 
   return {
     ...base(),
