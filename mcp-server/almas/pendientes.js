@@ -18,6 +18,8 @@ const cuandoLib = require('./cuando.js');
 
 const MAX_TEXTO = 300;
 const MAX_NOTA = 200;
+/** FEAT-251 D1 — La tarea de un aviso: lo que el alma hace a esa hora. El mismo tope que la de un encargo. */
+const MAX_TAREA = 600;
 const TOPE_ABIERTOS = 50;
 const TOPE_AVISOS = 20;
 /** Lo cerrado o terminado se poda al escribir, pasado esto. */
@@ -97,6 +99,29 @@ const textoValido = (texto, max = MAX_TEXTO) => {
   if (!e.ok) return { ok: false, motivo: e.motivo === 'vacío' ? 'falta el texto' : `no se guardó: ${e.motivo}` };
   return { ok: true, texto: e.texto.slice(0, max).trim() };
 };
+
+/**
+ * FEAT-251 D1 — La tarea: `null`/`undefined`/vacía → sin tarea; más larga que el tope se rechaza con el motivo (no se
+ * corta: el alma la reescribe más corta). Pasa por el mismo escaneo que el texto.
+ */
+function tareaValida(tarea) {
+  if (tarea === null || tarea === undefined || (typeof tarea === 'string' && !tarea.trim())) return { ok: true, tarea: null };
+  if (typeof tarea !== 'string') return { ok: false, motivo: 'la tarea tiene que ser texto' };
+  // impl R1 N3 — El motivo dice el largo real, aunque el escaneo mire solo el principio.
+  if (tarea.trim().length > MAX_TAREA * 4) return { ok: false, motivo: `la tarea tiene ${tarea.trim().length} caracteres y el tope es ${MAX_TAREA}: escribila más corta` };
+  const e = escanearPendiente(tarea);
+  if (!e.ok) return e.motivo === 'vacío' ? { ok: true, tarea: null } : { ok: false, motivo: `la tarea no se guardó: ${e.motivo}` };
+  const t = e.texto.trim();
+  if (t.length > MAX_TAREA) return { ok: false, motivo: `la tarea tiene ${t.length} caracteres y el tope es ${MAX_TAREA}: escribila más corta` };
+  return { ok: true, tarea: t };
+}
+/**
+ * FEAT-251 D2/D4 (R2 F3) — La tarea corre si el aviso la tiene y es del usuario (la escribió él) o la casilla
+ * `almas_avisos_tarea` está prendida (gobierna al alma, como `almas_avisos_repetidos`).
+ */
+const tareaVigente = (x, { conTarea = true } = {}) => Boolean(x && typeof x.tarea === 'string' && x.tarea && (x.por === 'usuario' || conTarea));
+/** FEAT-251 D1 — Un aviso de solo texto no tiene turno: no puede tener tarea. */
+const SIN_TAREA_EN_TEXTO = 'un aviso de solo texto no tiene turno, así que no puede tener tarea';
 
 // ── Pendientes ────────────────────────────────────────────────────────────────────────────────────────────────────
 
@@ -194,9 +219,11 @@ const modoDe = (x) => (x && x.modo === 'texto' ? 'texto' : 'alma');
  * Uno del usuario (`por: 'usuario'`) nace `interna` y `activo`, y puede ser `modo: 'texto'` (sin turno); uno del alma es
  * siempre `modo: 'alma'`.
  */
-function agendar(clave, { cuando, texto, hilo = null, fuente = [], nivel = 'interna', repite = null, por = 'alma', modo = 'alma' } = {}, env = process.env, ahora = Date.now()) {
+function agendar(clave, { cuando, texto, hilo = null, fuente = [], nivel = 'interna', repite = null, por = 'alma', modo = 'alma', tarea = null } = {}, env = process.env, ahora = Date.now()) {
   const t = textoValido(texto);
   if (!t.ok) return error(400, t.motivo);
+  const ta = tareaValida(tarea);
+  if (!ta.ok) return error(400, ta.motivo);
   if (!(cuando instanceof Date) || !Number.isFinite(cuando.getTime())) return error(400, 'falta cuándo');
   const regla = repite === null || repite === undefined ? null : cuandoLib.normalizarRepite(repite);
   if (repite && !regla) return error(400, 'la regla de repetición no es válida');
@@ -204,6 +231,7 @@ function agendar(clave, { cuando, texto, hilo = null, fuente = [], nivel = 'inte
   if (!primera) return error(400, 'la regla de repetición no es válida');
   const delUsuario = por === 'usuario';
   if (delUsuario && !MODOS.includes(modo)) return error(400, `modo tiene que ser ${MODOS.join(' o ')}`);
+  if (ta.tarea && delUsuario && modo === 'texto') return error(400, SIN_TAREA_EN_TEXTO);
   return cambiar(clave, 'avisos', (tabla) => {
     if (vivos(tabla.lista).length >= TOPE_AVISOS) return error(409, `hay ${TOPE_AVISOS} avisos agendados: hay que cancelar alguno antes`);
     const externa = !delUsuario && nivelValido(nivel) === 'externa';
@@ -211,7 +239,9 @@ function agendar(clave, { cuando, texto, hilo = null, fuente = [], nivel = 'inte
       id: `a${tabla.proximo}`, texto: t.texto, cuando: primera.toISOString(), creado: ISO(ahora),
       hilo: typeof hilo === 'string' && hilo ? hilo : null, nivel: externa ? 'externa' : 'interna', fuente: delUsuario ? [] : fuenteValida(fuente),
       estado: externa ? 'espera-ok' : 'activo', turno: null, detalle: null, terminado: null,
-      por: delUsuario ? 'usuario' : 'alma', modo: delUsuario && modo === 'texto' ? 'texto' : 'alma', repite: regla, veces: 0, ultima: null
+      por: delUsuario ? 'usuario' : 'alma', modo: delUsuario && modo === 'texto' ? 'texto' : 'alma', repite: regla, veces: 0, ultima: null,
+      // FEAT-251 D1 — Solo si tiene: los avisos sin tarea conservan la forma de antes.
+      ...(ta.tarea ? { tarea: ta.tarea } : {})
     };
     tabla.proximo += 1;
     tabla.lista.push(item);
@@ -273,9 +303,12 @@ function aprobarAviso(clave, id, env = process.env, ahora = Date.now()) {
  * sacarlo; `undefined` no lo toca) y `modo`. Solo uno `activo` o `espera-ok`, y no aprueba. Si cambia `cuando`, la hora
  * de la regla sale de ahí (R1 F4).
  */
-function editarAviso(clave, id, { texto, cuando, repite, modo } = {}, env = process.env, ahora = Date.now()) {
+function editarAviso(clave, id, { texto, cuando, repite, modo, tarea } = {}, env = process.env, ahora = Date.now()) {
   const t = texto === undefined ? null : textoValido(texto);
   if (t && !t.ok) return error(400, t.motivo);
+  // FEAT-251 D1 — `tarea`: `undefined` no la toca; `null` (o vacía) la quita.
+  const ta = tarea === undefined ? null : tareaValida(tarea);
+  if (ta && !ta.ok) return error(400, ta.motivo);
   if (cuando !== undefined && (!(cuando instanceof Date) || !Number.isFinite(cuando.getTime()))) return error(400, 'falta cuándo');
   if (modo !== undefined && !MODOS.includes(modo)) return error(400, `modo tiene que ser ${MODOS.join(' o ')}`);
   return conAviso(clave, id, (item) => {
@@ -291,8 +324,13 @@ function editarAviso(clave, id, { texto, cuando, repite, modo } = {}, env = proc
     }
     const primera = regla && (cuando || repite !== undefined) ? cuandoLib.primeraVez(regla, fecha) : fecha;
     if (!primera) return error(400, 'la regla de repetición no es válida');
+    // FEAT-251 (R1 N3) — El estado que queda: uno de solo texto no puede tener tarea, se cambie el modo o la tarea.
+    const modoFinal = modo !== undefined ? modo : modoDe(item);
+    const tareaFinal = ta ? ta.tarea : (item.tarea || null);
+    if (modoFinal === 'texto' && tareaFinal) return error(400, SIN_TAREA_EN_TEXTO);
     if (t) item.texto = t.texto;
     if (modo !== undefined) item.modo = modo;
+    if (ta) { if (ta.tarea) item.tarea = ta.tarea; else delete item.tarea; }
     item.repite = regla;
     item.cuando = primera.toISOString();
     item.editado = ISO(ahora);
@@ -360,7 +398,7 @@ function listar(clave, env = process.env) {
 }
 
 module.exports = {
-  MAX_TEXTO, MAX_NOTA, TOPE_ABIERTOS, TOPE_AVISOS, PODA_MS, TARDE_MS, VIVOS, ESTADOS, RE_PENDIENTE, RE_AVISO,
+  MAX_TEXTO, MAX_NOTA, MAX_TAREA, tareaValida, tareaVigente, SIN_TAREA_EN_TEXTO, TOPE_ABIERTOS, TOPE_AVISOS, PODA_MS, TARDE_MS, VIVOS, ESTADOS, RE_PENDIENTE, RE_AVISO,
   alCambiar, leer, listar,
   anotar, editar, cerrar, reabrir, revisar, borrar,
   agendar, cancelarAviso, aprobarAviso, descartarAviso, marcarDisparando, anotarTurno, cerrarAviso,

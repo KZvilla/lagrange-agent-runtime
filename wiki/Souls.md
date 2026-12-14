@@ -122,6 +122,14 @@ never required: nothing is injected into the prompt, the Soul looks at its list 
   The one exception: a `modo: "texto"` reminder cut by a restart while it was being sent is marked failed ("may not have
   arrived") and not sent again, so you never get it twice.
   A reminder turn cannot schedule another one, does not reopen the chat window and cannot be retried.
+- **Reminders with a task** (since 4.9.0, capability `avisosConTarea`): `programar_aviso` takes an optional `tarea`
+  (up to 600 characters) — what the Soul does when the time comes (search, read a link, hand an errand) before it
+  writes to you; `texto` stays what you see. The turn's instruction tells it to do the task with its tools and then
+  tell you what it found, or why it could not. A task scheduled in a thread with outside content waits for your OK,
+  and you approve it seeing the whole task (Desktop shows it next to Approve; Telegram's `/pendientes` sends it in its
+  own message with its 👍). `almas_avisos_tarea: false` stops the Soul from giving tasks (yours still run);
+  `almas_avisos_encargan: true` lets a reminder with a task hand one errand per firing. The result of that errand
+  cannot hand another one: reminder → errand → result, and it ends there. A `modo: "texto"` reminder has no task.
 - `/pendientes [soul]` on Telegram lists both, with buttons to close, review, approve, discard or cancel. Desktop
   shows them in the Soul panel (capability `pendientesAlma`, event `pendientes.cambio`).
 

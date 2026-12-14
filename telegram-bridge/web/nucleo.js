@@ -312,12 +312,17 @@ export function crearNucleoWeb({
   const ID_CUARENTENA_ALMA = /^qa_[a-z0-9]{6,40}$/;
   // FEAT-244 — La vista de pendientes y avisos, con los campos de siempre y el texto redactado.
   const textoPendiente = (t) => (typeof t === 'string' ? redactarTexto(t).slice(0, 400) : null);
+  // FEAT-251 D7 (R1 F3) — La tarea con su propio tope (600), no con el corte de 400 del texto.
+  const tareaPendiente = (t) => (typeof t === 'string' && t ? redactarTexto(t).slice(0, 600) : null);
+  /** FEAT-251 D4 — La casilla del alma, de la config vigente; sin motores, prendida (el de fábrica). */
+  const avisosConTarea = () => { try { const c = motores ? motores.config() : null; return !(c && c.almasAvisosTarea === false); } catch { return true; } };
   const vistaPendientes = (clave) => {
     const a = alma(clave);
     if (!a) return error(404, 'No existe esa alma.');
     if (!almas || !almas.pendientes) return error(503, 'Sin pendientes.');
     let d;
     try { d = almas.pendientes.listar(a.clave); } catch (err) { return error(503, `No se pudieron leer los pendientes: ${String(err?.message || err).slice(0, 160)}`); }
+    const conTarea = avisosConTarea();
     return {
       ok: true,
       // R2 impl F4 — Un ítem editado a mano sin id canónico o sin texto no viaja: rompería el esquema del agregado.
@@ -333,6 +338,8 @@ export function crearNucleoWeb({
         // FEAT-245 (R2 F3) — Normalizados como lo demás: un archivo editado a mano no rompe el esquema.
         por: x.por === 'usuario' ? 'usuario' : 'alma', modo: x.modo === 'texto' ? 'texto' : 'alma',
         repite: cuandoLib.normalizarRepite(x.repite), veces: Number.isInteger(x.veces) && x.veces >= 0 ? x.veces : 0,
+        // FEAT-251 D7 (R2 F6, F7) — Solo si tiene tarea: la tarea (hasta 600) y si corre con la casilla vigente.
+        ...(tareaPendiente(x.tarea) ? { tarea: tareaPendiente(x.tarea), tareaVigente: typeof almas.pendientes.tareaVigente === 'function' ? almas.pendientes.tareaVigente(x, { conTarea }) : Boolean(x.por === 'usuario' || conTarea) } : {}),
         ultima: x.ultima && typeof x.ultima === 'object' && typeof x.ultima.en === 'string' ? {
           en: x.ultima.en.slice(0, 40), cuando: String(x.ultima.cuando || '').slice(0, 40),
           estado: ESTADOS_VEZ.includes(x.ultima.estado) ? x.ultima.estado : 'fallido', detalle: textoPendiente(x.ultima.detalle)
@@ -940,7 +947,8 @@ export function crearNucleoWeb({
 
     /**
      * FEAT-245 D4 — Un aviso que crea el usuario: `{ texto, cuando: "AAAA-MM-DD HH:MM", repite?: { cada, dias?, dia? } | null,
-     * modo?: "alma" | "texto" }`. Nace `interna` y `activo`. La hora de la regla sale de `cuando`.
+     * modo?: "alma" | "texto", tarea?: string }`. Nace `interna` y `activo`. La hora de la regla sale de `cuando`.
+     * FEAT-251 (R2 F3) — La tarea del usuario se acepta aunque la casilla del alma esté apagada: la escribió él.
      */
     crearAviso(clave, cuerpo = {}) {
       const c = cuandoLib.interpretar(cuerpo.cuando);
@@ -948,20 +956,20 @@ export function crearNucleoWeb({
       const r = cuandoLib.repeticionDeApi(cuerpo.repite, c.fecha);
       if (!r.ok) return error(400, r.motivo);
       const modo = cuerpo.modo === undefined ? 'alma' : cuerpo.modo;
-      return conPendientes(clave, (p, k) => p.agendar(k, { cuando: c.fecha, texto: cuerpo.texto, repite: r.repite, por: 'usuario', modo }));
+      return conPendientes(clave, (p, k) => p.agendar(k, { cuando: c.fecha, texto: cuerpo.texto, repite: r.repite, por: 'usuario', modo, ...(cuerpo.tarea !== undefined ? { tarea: cuerpo.tarea } : {}) }));
     },
 
-    /** FEAT-245 D4 — Editar texto, `cuando`, `repite` o `modo` de uno `activo` o `espera-ok`; no lo aprueba. */
+    /** FEAT-245 D4 — Editar texto, `cuando`, `repite`, `modo` o (FEAT-251) `tarea` (`null` la quita) de uno `activo` o `espera-ok`; no lo aprueba. */
     editarAviso(clave, id, cuerpo = {}) {
-      const campos = ['texto', 'cuando', 'repite', 'modo'].filter((k) => cuerpo[k] !== undefined);
-      if (!campos.length) return error(400, 'No hay nada que cambiar: texto, cuando, repite o modo.');
+      const campos = ['texto', 'cuando', 'repite', 'modo', 'tarea'].filter((k) => cuerpo[k] !== undefined);
+      if (!campos.length) return error(400, 'No hay nada que cambiar: texto, cuando, repite, modo o tarea.');
       let fecha;
       if (cuerpo.cuando !== undefined) {
         const c = cuandoLib.interpretar(cuerpo.cuando);
         if (!c.ok) return error(400, `cuando: ${c.motivo}`);
         fecha = c.fecha;
       }
-      return conPendientes(clave, (p, k) => p.editarAviso(k, id, { texto: cuerpo.texto, cuando: fecha, repite: cuerpo.repite, modo: cuerpo.modo }));
+      return conPendientes(clave, (p, k) => p.editarAviso(k, id, { texto: cuerpo.texto, cuando: fecha, repite: cuerpo.repite, modo: cuerpo.modo, tarea: cuerpo.tarea }));
     },
 
     /** FEAT-249 (D10) — Los encargos de un alma. */

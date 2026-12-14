@@ -1287,6 +1287,8 @@ async function processTaskQueue(carril) {
           // FEAT-244 (R1 F2) — El origen de la task: `aviso` para el turno que arranca el reloj.
           origen: task.origen || 'usuario',
           ...(task.aviso ? { aviso: task.aviso.id } : {}),
+          // FEAT-251 D3 (R1 F1) — Lo que el ejecutor de `encargar` necesita saber del aviso; `aviso` sigue siendo el id (el diario).
+          ...(task.aviso ? { avisoInfo: { tareaVigente: task.aviso.tareaVigente === true, encargo: task.aviso.encargo === true } } : {}),
           ...(task.externo ? { externo: task.externo } : {}),
           ...modeloPorDefecto(),
           diario: { ...(task.diario || {}), superficie: esChatWeb(chatId) ? 'web' : 'telegram' },
@@ -1570,13 +1572,15 @@ async function despacharEncargo(clave, item, { alCerrar, texto }) {
 }
 
 /** FEAT-244 D3 — Despacha el turno de un aviso vencido: un turno de charla con `origen: 'aviso'`. */
-async function despacharAviso(clave, aviso, { alCerrar, texto }) {
+async function despacharAviso(clave, aviso, { alCerrar, texto, tareaVigente = false }) {
   const alma = almasDisponibles().find((a) => a.clave === clave);
   if (!alma) return { ok: false, motivo: 'esa alma ya no existe' };
   const destino = destinoDeAviso(clave);
   if (!destino) return { ok: false, motivo: 'no hay a quién avisarle' };
+  // FEAT-251 D3 — La tarea y si corre (el reloj lo decidió con la casilla vigente): llegan hasta el ejecutor de `encargar`.
   return dispatchCharla(ctxSintetico(destino), {
-    clave, voz: alma.voz, texto, origen: 'aviso', aviso: { id: aviso.id, texto: aviso.texto, cuando: aviso.cuando }, alCerrar
+    clave, voz: alma.voz, texto, origen: 'aviso', alCerrar,
+    aviso: { id: aviso.id, texto: aviso.texto, cuando: aviso.cuando, ...(aviso.tarea ? { tarea: aviso.tarea } : {}), tareaVigente: tareaVigente === true }
   });
 }
 
@@ -2718,7 +2722,14 @@ async function comandoCharla(ctx, match, { almaFija = null } = {}) {
  * FEAT-244 D4 — `/pendientes`: los pendientes abiertos y los avisos que no terminaron de un alma, con un botón por
  * acción. Se manda con `replyWithSmartChunks` (la lección de 4.1.1). `{ texto, teclado }`.
  */
-export function textoPendientesTelegram(alma, { datos = almasPendientes.listar(alma.clave), cuando = requireCjs('../mcp-server/almas/cuando.js'), encargos = null } = {}) {
+/** FEAT-251 D5 — La tarea de un aviso en la lista de `/pendientes`, y en su mensaje aparte (el tope del almacén). */
+const TAREA_EN_LISTA = 200;
+const TAREA_APARTE = 600;
+/** FEAT-251 D4 — La casilla de los avisos con tarea del alma, de la config vigente (sin config, prendida). */
+function avisosConTareaPrendida() { const c = configDelFreno(); return !(c && c.almasAvisosTarea === false); }
+export function textoPendientesTelegram(alma, { datos = almasPendientes.listar(alma.clave), cuando = requireCjs('../mcp-server/almas/cuando.js'), encargos = null, conTarea = null } = {}) {
+  // impl R2 F1 — Si la tarea corre: la del usuario siempre; la del alma, con la casilla.
+  const prendida = conTarea === null ? avisosConTareaPrendida() : conTarea !== false;
   const abiertos = datos.pendientes.filter((p) => !p.cerrado);
   const avisos = datos.avisos.filter((a) => a.estado === 'activo' || a.estado === 'espera-ok')
     .sort((a, b) => Date.parse(a.cuando) - Date.parse(b.cuando));
@@ -2732,13 +2743,21 @@ export function textoPendientesTelegram(alma, { datos = almasPendientes.listar(a
   const lineas = [`📋 *Pendientes de ${alma.voz}*`];
   if (abiertos.length) lineas.push('', ...abiertos.map((p) => `• \`${p.id}\` ${p.texto}${afuera(p)}`));
   else lineas.push('', '_(ningún pendiente abierto)_');
+  // FEAT-251 (impl R1 N4) — Un archivo editado a mano puede traer una tarea que no es texto: se ignora.
+  const tareaDe = (a) => (typeof a.tarea === 'string' && a.tarea ? a.tarea : null);
+  // FEAT-251 (impl R1 F1) — Los que van aparte salen del mismo recorte que los botones (10): la nota «más abajo» solo para
+  // esos; los que quedan fuera no prometen un mensaje que no se manda.
+  const conAparte = new Set(avisos.slice(0, 10).filter((x) => x.estado === 'espera-ok' && tareaDe(x)).map((x) => x.id));
   if (avisos.length) {
     // FEAT-245 D6 — La regla y la última vez de uno que se repite; «🛑» corta la serie entera.
     const VEZ = { hecho: 'hecha', fallido: 'falló', cancelado: 'cortada', tarde: 'tarde' };
     const regla = (a) => (a.repite ? ` · 🔁 ${cuando.describir(a.repite, { conHora: false })}` : '');
     const ultima = (a) => (a.ultima && a.ultima.cuando ? ` (última: ${cuando.corto(new Date(a.ultima.cuando))}, ${VEZ[a.ultima.estado] || a.ultima.estado})` : '');
     const solo = (a) => (a.modo === 'texto' ? ' · solo el texto' : '');
-    lineas.push('', '⏰ *Avisos*', ...avisos.map((a) => `• \`${a.id}\` ${cuando.corto(new Date(a.cuando))}${regla(a)} · ${a.texto}${solo(a)}${ultima(a)}${a.estado === 'espera-ok' ? ' (espera tu OK)' : ''}${afuera(a)}`));
+    // FEAT-251 D5 (R2 F2) — La tarea, acotada en la lista; uno que espera el OK la muestra entera en su propio mensaje.
+    const tarea = (a) => (tareaDe(a) ? `\n   🔧 ${tareaDe(a).length > TAREA_EN_LISTA ? `${tareaDe(a).slice(0, TAREA_EN_LISTA - 1).trimEnd()}…` : tareaDe(a)}` : '');
+    const aparteAbajo = (a) => (a.estado === 'espera-ok' && conAparte.has(a.id) ? ' (espera tu OK: más abajo, con la tarea entera)' : a.estado === 'espera-ok' ? ' (espera tu OK)' : '');
+    lineas.push('', '⏰ *Avisos*', ...avisos.map((a) => `• \`${a.id}\` ${cuando.corto(new Date(a.cuando))}${regla(a)} · ${a.texto}${solo(a)}${ultima(a)}${aparteAbajo(a)}${afuera(a)}${tarea(a)}`));
   }
   // Un botón por acción; `callback_data` tiene 64 bytes: con una clave muy larga, sin botones (el panel de Desktop sirve).
   const teclado = new InlineKeyboard();
@@ -2752,7 +2771,22 @@ export function textoPendientesTelegram(alma, { datos = almasPendientes.listar(a
     if (p.nivel === 'externa') boton(`👁 revisado ${p.id}`, 'r', p.id);
     teclado.row(); filas += 1;
   }
+  // FEAT-251 D5 (R2 F2) — Uno que espera el OK y tiene tarea no lleva 👍 en la lista: va aparte, con la tarea entera y sus
+  // botones en el mismo mensaje (la lista se parte a los 3800 y su teclado va solo en el último trozo).
+  const aparte = [];
+  for (const a of avisos.slice(0, 10).filter((x) => conAparte.has(x.id))) {
+    const t = new InlineKeyboard();
+    const b = (etiqueta, accion) => { const data = `pd:${accion}:${a.id}:${alma.clave}`; return Buffer.byteLength(data) <= 64 ? t.text(etiqueta, data) : null; };
+    const conBotones = Boolean(b(`👍 aprobar ${a.id}`, 'o') && b(`🗑 descartar ${a.id}`, 'd'));
+    aparte.push({
+      // impl R2 F2 — Acotada al tope del almacén: un archivo editado a mano no la parte en dos mensajes (y el 👍 lejos).
+      // impl R2 F1 — Si no corre (la del alma con la casilla apagada), lo dice: aprobarlo solo deja el recordatorio.
+      texto: `⏰ \`${a.id}\` ${cuando.corto(new Date(a.cuando))}${a.repite ? ` · 🔁 ${cuando.describir(a.repite, { conHora: false })}` : ''} · ${a.texto}${afuera(a)}\n🔧 *Tarea* (lo que ${alma.voz} va a hacer a esa hora):\n${tareaDe(a).length > TAREA_APARTE ? `${tareaDe(a).slice(0, TAREA_APARTE - 1).trimEnd()}… (recortada)` : tareaDe(a)}\n\n${almasPendientes.tareaVigente(a, { conTarea: prendida }) ? '_Aprobalo solo si esto es lo que querés que haga._' : '_No corre: los avisos con tarea del alma están apagados. Si lo aprobás, a esa hora solo te lo recuerda._'}`,
+      teclado: conBotones ? t : null
+    });
+  }
   for (const a of avisos.slice(0, 10)) {
+    if (conAparte.has(a.id)) continue;
     if (a.estado === 'espera-ok') { if (!boton(`👍 ${a.id}`, 'o', a.id)) break; boton(`🗑 ${a.id}`, 'd', a.id); } else if (!boton(`🛑 ${a.id}`, 'c', a.id)) break;
     teclado.row(); filas += 1;
   }
@@ -2769,7 +2803,13 @@ export function textoPendientesTelegram(alma, { datos = almasPendientes.listar(a
     }
   }
   lineas.push('', '_✅ hecho · 👁 revisado · 👍 aprobar · 🗑 descartar · 🛑 cancelar_');
-  return { texto: lineas.join('\n'), teclado: filas ? teclado : null };
+  return { texto: lineas.join('\n'), teclado: filas ? teclado : null, aparte };
+}
+
+/** FEAT-251 (R2 F2) — Manda `/pendientes`: la lista y, después, cada aviso con tarea que espera el OK en su mensaje. */
+async function mandarPendientes(ctx, salida) {
+  await replyWithSmartChunks(ctx, salida.texto, salida.teclado ? { reply_markup: salida.teclado } : {});
+  for (const m of salida.aparte || []) await replyWithSmartChunks(ctx, m.texto, m.teclado ? { reply_markup: m.teclado } : {});
 }
 
 /** FEAT-244 — Lo que hace un botón de `/pendientes`: `{ ok, texto }` para el aviso del botón. */
@@ -2829,7 +2869,7 @@ async function comandoPendientes(ctx, match, { almaFija = null } = {}) {
   try { salida = textoPendientesTelegram(alma); } catch (err) {
     return sendSafeChunk(ctx, `⚠️ No pude leer los pendientes de ${alma.voz}: ${redactSecrets(err.message)}`);
   }
-  return replyWithSmartChunks(ctx, salida.texto, salida.teclado ? { reply_markup: salida.teclado } : {});
+  return mandarPendientes(ctx, salida);
 }
 
 async function comandoAlma(ctx, match, { almaFija = null } = {}) {
@@ -3550,7 +3590,7 @@ ${status.extraDirs.length > 0 ? `• *Directorios extra:* \`${status.extraDirs.j
       if (r.ok) {
         try { await ctx.editMessageReplyMarkup({ reply_markup: undefined }); } catch {}
         const alma = almasDisponibles().find((a) => a.clave === clave);
-        try { const s = textoPendientesTelegram(alma); await replyWithSmartChunks(ctx, s.texto, s.teclado ? { reply_markup: s.teclado } : {}); } catch {}
+        try { await mandarPendientes(ctx, textoPendientesTelegram(alma)); } catch {}
       }
       return;
     }
@@ -4436,7 +4476,9 @@ export function capacidadesV2({ eventLoop = false, secretos = false, leerConfig 
       // FEAT-245 — Avisos a mano (POST y PATCH), que se repiten y en modo texto.
       avisosAMano: true,
       // FEAT-249 — Encargos de las almas (sección `encargos` de Pendientes, sus rutas y `encargos.cambio`).
-      encargosAlma: true },
+      encargosAlma: true,
+      // FEAT-251 — Avisos con tarea (`avisos[].tarea`, `tareaVigente`, y la tarea en POST y PATCH).
+      avisosConTarea: true },
     limites: { borrador: 8192, texto: registroTareas.TOPE_TEXTO, fotoBytes: TOPE_ARCHIVO_BYTES }
   };
 }
@@ -4803,7 +4845,11 @@ async function main() {
 
   // FEAT-244 D3 (R2 F14) — El reloj de los avisos, después de crear todos los bots: antes, el texto sin modelo de un aviso
   // se descartaría en silencio (`notifyChat` sin el bot en el proceso).
-  relojAvisos = crearRelojAvisos({ despachar: despacharAviso, notificar: notificarAviso, vozDe: (clave) => almasDisponibles().find((a) => a.clave === clave)?.voz || null });
+  relojAvisos = crearRelojAvisos({
+    despachar: despacharAviso, notificar: notificarAviso, vozDe: (clave) => almasDisponibles().find((a) => a.clave === clave)?.voz || null,
+    // FEAT-251 D4 (R1 F4) — La casilla de los avisos con tarea, leída de la config vigente en cada disparo.
+    conTarea: avisosConTareaPrendida
+  });
   relojAvisos.arrancar();
   // FEAT-249 (E7) — Quien corre los encargos: también después de los bots (su texto sin modelo usa `notifyChat`).
   colaEncargos = crearColaEncargos({

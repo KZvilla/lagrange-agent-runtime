@@ -32,7 +32,7 @@ const retoquesImagen = () => ajustesImagen().RETOQUES;
 const PRINCIPAL = 'principal';
 const RE_CUENTA = /^[a-z0-9][a-z0-9-]{0,31}$/;
 // BE-185 — Sin `readonly_isolation` (el contenedor se retiró en 3.0.0): el PUT la rechaza con un motivo claro.
-const CLAVES_GENERAL = Object.freeze(['model', 'effort', 'timeout_minutes', 'background_toasts', 'agy_modo', 'agy_auto_recoger', 'almas_traspaso', 'almas_web', 'almas_web_tope', 'almas_web_apagada_por', 'almas_herramientas', 'almas_herramientas_fuera', 'almas_avisos_repetidos', 'almas_encargos', 'almas_encargos_carpetas', 'almas_encargos_por_dia', 'almas_encargos_entrega', 'almas_encargos_respaldo', 'go_catalogo_completo', 'go_modelos_que_entrenan', 'go_modelos_traducidos', 'frenos']);
+const CLAVES_GENERAL = Object.freeze(['model', 'effort', 'timeout_minutes', 'background_toasts', 'agy_modo', 'agy_auto_recoger', 'almas_traspaso', 'almas_web', 'almas_web_tope', 'almas_web_apagada_por', 'almas_herramientas', 'almas_herramientas_fuera', 'almas_avisos_repetidos', 'almas_avisos_tarea', 'almas_avisos_encargan', 'almas_encargos', 'almas_encargos_carpetas', 'almas_encargos_por_dia', 'almas_encargos_entrega', 'almas_encargos_respaldo', 'go_catalogo_completo', 'go_modelos_que_entrenan', 'go_modelos_traducidos', 'frenos']);
 // FEAT-242 — Las herramientas de las almas que se pueden apagar: la lista es la del módulo.
 const apagables = () => requireCjs('../../../mcp-server/almas/herramientas.js').APAGABLES;
 const CLAVES_MOTORES = Object.freeze(['fallback_agy']);
@@ -101,6 +101,9 @@ function generalV2(g, motoresConFreno) {
     almas_herramientas_fuera: apagables().filter((n) => Array.isArray(o.almas_herramientas_fuera) && o.almas_herramientas_fuera.includes(n)),
     // FEAT-245 — null es prendido. La terminal oculta la casilla si el campo no viene (un daemon anterior).
     almas_avisos_repetidos: typeof o.almas_avisos_repetidos === 'boolean' ? o.almas_avisos_repetidos : null,
+    // FEAT-251 — Los avisos con tarea.
+    almas_avisos_tarea: typeof o.almas_avisos_tarea === 'boolean' ? o.almas_avisos_tarea : null,
+    almas_avisos_encargan: typeof o.almas_avisos_encargan === 'boolean' ? o.almas_avisos_encargan : null,
     // FEAT-249 (D9) — Los encargos. null es el valor de fábrica (prendidos, 5 por día, sin respaldo). La terminal oculta la
     // sección si los campos no vienen (un daemon anterior). La ruta viaja: es configuración del usuario. FEAT-250 D1 —
     // `confianza` viaja solo prendida (R1 F1 de la implementación: sin ella, Desktop la borraba al volver a guardar).
