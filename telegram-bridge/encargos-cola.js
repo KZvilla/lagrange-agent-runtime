@@ -100,9 +100,11 @@ export function crearColaEncargos({
 
   async function correr(clave, item) {
     const cfg = config() || {};
+    // F5 — Lo que falla antes de mandar nada lo dice (`pedidos: 0`): no gasta el tope del día.
+    const SIN_PEDIDOS = { pedidos: 0, tokens: 0 };
     const fallar = (motivo) => {
       encargos.marcarCorriendo(clave, item.id);
-      return encargos.terminar(clave, item.id, { ok: false, error: motivo });
+      return encargos.terminar(clave, item.id, { ok: false, error: motivo, uso: SIN_PEDIDOS });
     };
     let t;
     if (cfg.almasEncargos === false) t = fallar('los encargos están apagados en Ajustes');
@@ -122,7 +124,7 @@ export function crearColaEncargos({
           // Lo cancelaron mientras se armaba la lista: no se manda nada.
           t = encargos.terminar(clave, item.id, { ok: false, error: 'cancelado' });
         } else if (!lista.ok) {
-          t = encargos.terminar(clave, item.id, { ok: false, error: lista.motivo });
+          t = encargos.terminar(clave, item.id, { ok: false, error: lista.motivo, uso: SIN_PEDIDOS });
         } else {
           const pedido = {
             rol: 'encargo', perfil: 'lectura', origen: 'encargo', cwd: lista.raiz, prompt: `[La carpeta «${carpeta.nombre}» es la raíz de lo que ves con list_files: las rutas son relativas a ella.]\n\n${item.tarea}`, timeoutMinutes: MINUTOS,
@@ -130,6 +132,8 @@ export function crearColaEncargos({
           };
           let usada = eleccion;
           let r = await correrCon(eleccion, pedido, cfg, ac);
+          // F5 — Los pedidos de las dos corridas: el tope del día cuenta un fallido solo si alguna llegó a mandar uno.
+          let pedidosAntes = 0;
           // G6 — El respaldo propio, una vez, solo con una causa que cae y un destino que corre encargos.
           const resp = cfg.almasEncargosRespaldo;
           const cae = (causas.CAUSAS_QUE_CAEN[eleccion.motor.id] || []).includes(r.causa);
@@ -141,13 +145,15 @@ export function crearColaEncargos({
               // vuelve a mirar el perfil y la disponibilidad de esa elección.
               usada = { motor: motorResp, modelo: modeloResp, esfuerzo: 'high', seleccion: 'respaldo', fijo: true };
               log.log(`[encargos] ${clave}/${item.id}: ${eleccion.motor.id} no pudo (${r.causa}); corre el respaldo ${resp}.`);
+              pedidosAntes = r.pasos || 0;
               r = await correrCon(usada, pedido, cfg, ac);
             } else {
               // No se calla: el motivo del encargo dice que el respaldo no se pudo armar.
               r = { ...r, motivo: `${r.motivo || r.error || r.causa}; el respaldo ${resp} no se pudo armar` };
             }
           }
-          const uso = r.uso ? { pedidos: r.pasos || 0, tokens: r.uso.total_tokens || 0 } : { pedidos: r.pasos || 0, tokens: 0 };
+          const pedidos = pedidosAntes + (r.pasos || 0);
+          const uso = { pedidos, tokens: r.uso ? r.uso.total_tokens || 0 : 0 };
           t = encargos.terminar(clave, item.id, {
             ok: Boolean(r.ok && r.texto), resultado: r.texto, error: r.ok && !r.texto ? 'el agente no devolvió un informe' : (r.motivo || r.error),
             motor: usada.motor.id, modelo: r.modeloReal || usada.modelo, uso

@@ -11,6 +11,7 @@
 const encargos = require('./encargos.js');
 const { carpetaDe } = require('../lib/encargos-config.js');
 const { procedencia } = require('./pendientes-herramientas.js');
+const { encargosDeLaConfig } = require('./herramientas.js');
 
 const MAX_EN_PIE = 60;
 /** Un encargo no se encadena: ni desde un aviso ni desde la entrega de otro encargo (los dos llegan con `origen: 'aviso'`). */
@@ -62,4 +63,21 @@ function ejecutar(nombre, args, { clave, env = process.env, hilo = null, externo
 
 const NOMBRES = Object.freeze(['encargar', 'cancelar_encargo']);
 
-module.exports = { ejecutar, NOMBRES, DESDE_UN_AVISO, ESPERA_OK };
+/**
+ * H9 — Por qué esta alma no puede encargar en este turno, o `null`. Solo si ya tuvo algún encargo: a quien nunca los
+ * usó no se le nombra lo que no conoce. Sin esto, con la casilla apagada inventaba un motivo y hasta un `e4`.
+ * `nativas`: si este turno lleva herramientas nativas (los encargos solo existen como herramienta nativa).
+ */
+function motivoSinEncargos(clave, config, env = process.env, { nativas = true } = {}) {
+  if (!config) return null;
+  const fuera = Array.isArray(config.almasHerramientasFuera) && config.almasHerramientasFuera.includes('encargar');
+  if (encargosDeLaConfig(config) && !fuera && config.almasHerramientas === 'nativas' && nativas) return null;
+  try { if (!encargos.leer(clave, env).lista.length) return null; } catch { return null; }
+  if (config.almasEncargos === false) return 'los encargos están apagados en Ajustes';
+  if (!encargosDeLaConfig(config)) return 'no hay carpetas habilitadas para encargos';
+  if (fuera) return 'la herramienta de encargar está apagada en Ajustes';
+  if (config.almasHerramientas !== 'nativas') return 'tus herramientas están en modo texto, y los encargos solo andan con las nativas';
+  return 'este turno corre con un modelo sin herramientas';
+}
+
+module.exports = { ejecutar, motivoSinEncargos, NOMBRES, DESDE_UN_AVISO, ESPERA_OK };
