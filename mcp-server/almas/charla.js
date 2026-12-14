@@ -864,7 +864,7 @@ async function charlar({
         if (!x.pedido || String(x.respuesta || '').trim() || x.imagenPedida) return null;
         const nombre = herramientasLib.nombreDeTipo(x.pedido.tipo);
         const args = herramientasLib.limpiarArgs(nombre, x.pedido);
-        return args ? { nombre, args } : null;
+        return args && !args.error ? { nombre, args } : null;
       },
       rechazoImagenes: (r) => SIN_IMAGEN.has(r.status) && conFotos(),
       cancelado,

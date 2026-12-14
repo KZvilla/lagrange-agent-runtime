@@ -79,7 +79,29 @@ async function main() {
     check('apagar encargar la saca (almasHerramientasFuera)', !H.tiposDeLaConfig({ almasEncargosCarpetas: carpetas, almasHerramientasFuera: ['encargar'] }).includes('encargo'));
     check('limpiar: tarea obligatoria, carpeta opcional', H.limpiarArgs('encargar', { carpeta: 'x' }) === null && J(H.limpiarArgs('encargar', { tarea: ' revisá  esto ' })) === '{"tarea":"revisá esto"}');
     check('«e3», «3» y 3; la letra equivocada no', H.limpiarArgs('cancelar_encargo', { numero: 'e3' }).numero === 3 && H.limpiarArgs('cancelar_encargo', { numero: 3 }).numero === 3 && H.limpiarArgs('cancelar_encargo', { numero: 'a3' }) === null);
-    check('la tarea se corta en 600', H.limpiarArgs('encargar', { tarea: 'x'.repeat(900) }).tarea.length === 600);
+    // H6 (4.7.1) — Más larga que el tope no se corta en silencio: se rechaza con el motivo.
+    const larga = H.limpiarArgs('encargar', { tarea: 'x'.repeat(900) });
+    check('una tarea de más de 600 se rechaza con el motivo (H6)', larga && /tiene 900 caracteres y el tope es 600/.test(larga.error || '') && !larga.tarea, J(larga));
+    check('600 justos pasan enteros', H.limpiarArgs('encargar', { tarea: 'x'.repeat(600) }).tarea.length === 600);
+  });
+
+  await group('H6: el rechazo por largo no gasta el encargo del turno', async () => {
+    const bucle = require(path.join(MCP, 'almas', 'bucle.js'));
+    const ll = (args, id) => ({ id, type: 'function', function: { name: 'encargar', arguments: J(args) } });
+    const guion = [[ll({ tarea: 'y'.repeat(700) }, 'c1')], [ll({ tarea: 'leé el README' }, 'c2')], 'Listo.'];
+    const ejecutadas = []; let n = 0; const vistos = [];
+    const r = await bucle.correr({
+      tipos: ['encargo'], visible: (t) => t, pedidoEnTexto: () => null,
+      despachar: async (p) => {
+        const g = guion[n++]; vistos.push(structuredClone(p.enCurso));
+        if (typeof g === 'string') return { ok: true, texto: g, hilo: 'h', llamadas: [], mensaje: { content: g } };
+        return { ok: true, texto: '', hilo: 'h', llamadas: g, mensaje: { content: '', tool_calls: g } };
+      },
+      ejecutar: async (nombre, args) => { ejecutadas.push([nombre, args]); return { herramienta: { tipo: 'encargo', n: 1 }, texto: '[Encargado e1.]' }; }
+    });
+    const devuelto = J(vistos[1] || []);
+    check('la larga no corre y el alma recibe el motivo', ejecutadas.length === 1 && /el tope es 600/.test(devuelto), devuelto.slice(0, 300));
+    check('la corta, en el mismo turno, sí corre', J(ejecutadas[0]) === J(['encargar', { tarea: 'leé el README' }]) && r.resultado.texto === 'Listo.');
   });
 
   await group('carpetas: la forma y la lista (lectura en el lugar)', async () => {
@@ -270,6 +292,7 @@ async function main() {
     check('lo corre y queda hecho, con su uso', hecho.estado === 'hecho' && hecho.uso.pedidos === 4 && hecho.uso.tokens === 99, J(hecho));
     const p = llamadas[0] && llamadas[0].pedido;
     check('el pedido: encargo, en el lugar, con la lista de la carpeta y los deny_paths de fábrica más los globales', p && p.rol === 'encargo' && p.origen === 'encargo' && p.enLugar && p.permitidos.has('a.js') && !p.permitidos.has('.env') && J(p.denyPaths) === '[".env*","**/*.key","**/*.pem"]', J(p && p.denyPaths));
+    check('la consigna nombra la carpeta como la raíz (H8)', p && p.prompt.startsWith('[La carpeta «proyecto» es la raíz de lo que ves con list_files') && p.prompt.endsWith('revisá a.js'), p && p.prompt);
     check('el contexto lleva config, signal y registrarUso (C2)', llamadas[0] && llamadas[0].contexto.config === cfg && llamadas[0].contexto.signal && typeof llamadas[0].contexto.registrarUso === 'function');
     check('el uso se registra con origen encargo (F11)', /tool: 'encargo', origen: 'encargo'/.test(leerFuente('telegram-bridge/encargos-cola.js')));
     const cero = E.crear('cero', { tarea: 'tope roto', carpeta: 'proyecto', porDia: 0 }, env);

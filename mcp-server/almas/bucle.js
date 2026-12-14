@@ -81,6 +81,8 @@ async function correr({
     if (!h || !tipos.includes(h.tipo)) return { texto: '[Esa herramienta no existe o está apagada.]', rechazada: true, ...(h ? { herramienta: { tipo: h.tipo, n: 0, rechazo: 'está apagada' } } : {}) };
     const args = errorDeArgs ? null : herramientas.limpiarArgs(nombre, crudos);
     if (!args) return rechazo(h.tipo, null, errorDeArgs ? 'no se entendió el pedido' : h.falta);
+    // FEAT-249 (H6) — `limpiar` puede rechazar con su propio motivo (`{ error }`): no gasta el tope y el alma reintenta.
+    if (args.error) return rechazo(h.tipo, null, args.error);
     const clave = `${nombre} ${JSON.stringify(args).toLowerCase()}`;
     if (vistas.has(clave)) return { ...rechazo(h.tipo, args, 'ya lo pediste en este turno; el resultado está más arriba'), muda: true };
     if ((enEsta[nombre] || 0) >= h.porVuelta) return { ...rechazo(h.tipo, args, 'una por vez: mirá lo que trae la anterior y, si hace falta, pedí otra'), muda: true };
