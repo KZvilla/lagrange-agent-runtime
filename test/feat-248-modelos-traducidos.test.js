@@ -193,6 +193,7 @@ async function main() {
     check('disponible: de fábrica pasa; mimo pasa con la casilla apagada', (await go.disponible(EMBER, { ...SERVIDO, config: null })).ok && (await go.disponible('mimo-v2.6-flash', { ...SERVIDO, config: APAGADA })).ok);
     check('«Todos» apagado manda: Ember se corta con su motivo', /Todos los modelos de Go/.test((await go.disponible(EMBER, { ...SERVIDO, config: { motores: { 'opencode-go': { catalogo_completo: false } } } })).motivo || ''));
     check('causas: apagado cae al respaldo, con un texto que vale para las dos', causas.CAUSAS_QUE_CAEN['opencode-go'].includes('apagado') && /una casilla del catálogo de Go/.test(causas.TEXTO_DE_CAUSA.apagado));
+    check('4.6.2: la causa sondas no dice «vencidas» (vale para un modelo nunca sondeado)', causas.describirCausa('opencode-go', 'sondas') === 'OpenCode Go sin sondas vigentes');
     check('apagarla no invalida un rol guardado', roles.validarRoles({ 'alma:bananero': { motor: 'opencode-go', modelo: EMBER } }, { estricto: true }).ok);
     const estado = async (config) => (await motores.estadoDeMotores({
       config, modoManual: true,
