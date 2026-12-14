@@ -219,6 +219,71 @@ async function main() {
     check('Souls.md explica los avisos con tarea', /Reminders with a task/.test(leerFuente('wiki/Souls.md')));
   });
 
+  await group('impl R1 F2: el reloj, con la casilla vigente', async () => {
+    const { crearReloj } = await import(pathToFileURL(path.join(TB, 'avisos-reloj.js')).href);
+    const c = 'reloj251';
+    semilla.sembrar(c, { name: c, description: 'x', personality: 'y', language: 'es' }, { env });
+    const corrida = async (prendida, por = 'alma') => {
+      const capt = [];
+      let t = Date.now();
+      const reloj = crearReloj({
+        claves: () => [c], pendientes: P, ahora: () => t, log: { error: () => {} }, vozDe: () => 'R', corteEnvioMs: 50,
+        conTarea: () => prendida, notificar: async () => true,
+        despachar: async (k, aviso, o) => { capt.push(o); return { ok: true, tareaId: null }; }
+      });
+      const a = P.agendar(c, { cuando: new Date(t + 3 * 60000), texto: 'Node', tarea: TAREA, por }, env, t);
+      t = Date.parse(a.item.cuando) + 1000;
+      await reloj.pasada();
+      if (capt[0] && capt[0].alCerrar) await capt[0].alCerrar({ estado: 'hecho' });
+      return capt[0];
+    };
+    const on = await corrida(true);
+    check('prendida: la consigna lleva la tarea y despachar recibe tareaVigente true', on && /La tarea: «/.test(on.texto) && on.tareaVigente === true, J(on && { t: on.texto, v: on.tareaVigente }));
+    const off = await corrida(false);
+    check('apagada: la del alma, sin la tarea y tareaVigente false', off && !/La tarea/.test(off.texto) && /Escribile al usuario/.test(off.texto) && off.tareaVigente === false, J(off && { t: off.texto, v: off.tareaVigente }));
+    const usr = await corrida(false, 'usuario');
+    check('apagada: la del usuario corre igual', usr && /La tarea: «/.test(usr.texto) && usr.tareaVigente === true);
+  });
+
+  await group('impl R1 F3: las dos claves en Ajustes', async () => {
+    const t = AG.aplicarGeneral({}, { almas_avisos_tarea: false });
+    check('tarea: se guarda false; true o null la sacan del archivo', t.almas_avisos_tarea === false && !('almas_avisos_tarea' in AG.aplicarGeneral(t, { almas_avisos_tarea: true })) && !('almas_avisos_tarea' in AG.aplicarGeneral(t, { almas_avisos_tarea: null })));
+    const e = AG.aplicarGeneral({}, { almas_avisos_encargan: true });
+    check('encargan: se guarda true; false o null la sacan (apagada de fábrica)', e.almas_avisos_encargan === true && !('almas_avisos_encargan' in AG.aplicarGeneral(e, { almas_avisos_encargan: false })) && !('almas_avisos_encargan' in AG.aplicarGeneral(e, { almas_avisos_encargan: null })));
+    let tiro = null;
+    try { AG.aplicarGeneral({}, { almas_avisos_encargan: 'sí' }); } catch (x) { tiro = x; }
+    check('un valor que no es booleano → error de ajuste', Boolean(tiro && /booleano/.test(tiro.message)));
+    const l = AG.leerGeneral({ almas_avisos_tarea: false, almas_avisos_encargan: true });
+    check('leerGeneral las devuelve', l.general.almas_avisos_tarea === false && l.general.almas_avisos_encargan === true && AG.leerGeneral({}).general.almas_avisos_encargan === null);
+    const v2 = await import(pathToFileURL(path.join(TB, 'web', 'v2', 'ajustes.js')).href);
+    check('la v2 las acepta al guardar', v2.validarPedidoV2({ general: { versionSeccion: 'v', almas_avisos_tarea: false, almas_avisos_encargan: true } }) === null);
+    const vista = v2.ajustesV2({ general: { almas_avisos_tarea: false, almas_avisos_encargan: true } });
+    check('… y las muestra', vista.general.almas_avisos_tarea === false && vista.general.almas_avisos_encargan === true && v2.ajustesV2({ general: {} }).general.almas_avisos_encargan === null, J(vista.general));
+    // La global vive en HOME (el del test); se borra al final del grupo.
+    const global = path.join(home, '.claude', 'antigravity.json');
+    const proy = path.join(raiz, 'proy251');
+    fs.mkdirSync(path.dirname(global), { recursive: true });
+    fs.mkdirSync(path.join(proy, '.claude'), { recursive: true });
+    fs.writeFileSync(global, J({ almas_avisos_tarea: false, almas_avisos_encargan: true }));
+    fs.writeFileSync(path.join(proy, '.claude', 'antigravity.json'), J({ almas_avisos_tarea: true, almas_avisos_encargan: false }));
+    const cfg = loadConfig(proy);
+    fs.rmSync(global, { force: true });
+    check('loadConfig: solo global; la del proyecto se ignora con aviso', cfg.almasAvisosTarea === false && cfg.almasAvisosEncargan === true && cfg.avisos.some((a) => /almas_avisos_tarea solo se lee/.test(a)), J({ t: cfg.almasAvisosTarea, e: cfg.almasAvisosEncargan, a: cfg.avisos }));
+  });
+
+  await group('impl R1 F1, N3, N4: bordes', async () => {
+    const bot = await import(pathToFileURL(path.join(TB, 'bot.js')).href);
+    const muchos = Array.from({ length: 12 }, (_, i) => ({ id: `a${i + 1}`, texto: `t${i + 1}`, cuando: EN_2H().toISOString(), estado: 'espera-ok', nivel: 'externa', tarea: `tarea ${i + 1}` }));
+    const s = bot.textoPendientesTelegram({ clave: 'tg', voz: 'Tg' }, { datos: { pendientes: [], avisos: muchos }, encargos: [] });
+    const lineaDe = (id) => s.texto.split('\n').find((l) => l.includes(`\`${id}\``)) || '';
+    check('F1: aparte, los mismos 10 que tendrían botones', s.aparte.length === 10 && /pd:o:a10:tg/.test(J(s.aparte[9].teclado)));
+    check('F1: el 11.º no promete un mensaje que no llega', !/más abajo/.test(lineaDe('a11')) && /más abajo/.test(lineaDe('a10')), lineaDe('a11'));
+    const raro = bot.textoPendientesTelegram({ clave: 'tg', voz: 'Tg' }, { datos: { pendientes: [], avisos: [{ id: 'a1', texto: 'x', cuando: EN_2H().toISOString(), estado: 'espera-ok', nivel: 'externa', tarea: 5 }] }, encargos: [] });
+    check('N4: una tarea que no es texto (editado a mano) no rompe /pendientes', /`a1`/.test(raro.texto) && raro.aparte.length === 0 && /pd:o:a1:tg/.test(J(raro.teclado)));
+    const r = P.agendar('vera', { cuando: EN_2H(), texto: 'x', tarea: 'y'.repeat(3000) }, env);
+    check('N3: el motivo dice el largo real', !r.ok && /3000 caracteres/.test(r.motivo), r.motivo);
+  });
+
   fs.rmSync(raiz, { recursive: true, force: true, maxRetries: 3 });
   report();
 }

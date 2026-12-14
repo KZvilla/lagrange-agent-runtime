@@ -339,7 +339,7 @@ export function crearNucleoWeb({
         por: x.por === 'usuario' ? 'usuario' : 'alma', modo: x.modo === 'texto' ? 'texto' : 'alma',
         repite: cuandoLib.normalizarRepite(x.repite), veces: Number.isInteger(x.veces) && x.veces >= 0 ? x.veces : 0,
         // FEAT-251 D7 (R2 F6, F7) — Solo si tiene tarea: la tarea (hasta 600) y si corre con la casilla vigente.
-        ...(tareaPendiente(x.tarea) ? { tarea: tareaPendiente(x.tarea), tareaVigente: Boolean(x.por === 'usuario' || conTarea) } : {}),
+        ...(tareaPendiente(x.tarea) ? { tarea: tareaPendiente(x.tarea), tareaVigente: typeof almas.pendientes.tareaVigente === 'function' ? almas.pendientes.tareaVigente(x, { conTarea }) : Boolean(x.por === 'usuario' || conTarea) } : {}),
         ultima: x.ultima && typeof x.ultima === 'object' && typeof x.ultima.en === 'string' ? {
           en: x.ultima.en.slice(0, 40), cuando: String(x.ultima.cuando || '').slice(0, 40),
           estado: ESTADOS_VEZ.includes(x.ultima.estado) ? x.ultima.estado : 'fallido', detalle: textoPendiente(x.ultima.detalle)

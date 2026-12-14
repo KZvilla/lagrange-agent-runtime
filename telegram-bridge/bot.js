@@ -2738,6 +2738,11 @@ export function textoPendientesTelegram(alma, { datos = almasPendientes.listar(a
   const lineas = [`📋 *Pendientes de ${alma.voz}*`];
   if (abiertos.length) lineas.push('', ...abiertos.map((p) => `• \`${p.id}\` ${p.texto}${afuera(p)}`));
   else lineas.push('', '_(ningún pendiente abierto)_');
+  // FEAT-251 (impl R1 N4) — Un archivo editado a mano puede traer una tarea que no es texto: se ignora.
+  const tareaDe = (a) => (typeof a.tarea === 'string' && a.tarea ? a.tarea : null);
+  // FEAT-251 (impl R1 F1) — Los que van aparte salen del mismo recorte que los botones (10): la nota «más abajo» solo para
+  // esos; los que quedan fuera no prometen un mensaje que no se manda.
+  const conAparte = new Set(avisos.slice(0, 10).filter((x) => x.estado === 'espera-ok' && tareaDe(x)).map((x) => x.id));
   if (avisos.length) {
     // FEAT-245 D6 — La regla y la última vez de uno que se repite; «🛑» corta la serie entera.
     const VEZ = { hecho: 'hecha', fallido: 'falló', cancelado: 'cortada', tarde: 'tarde' };
@@ -2745,8 +2750,8 @@ export function textoPendientesTelegram(alma, { datos = almasPendientes.listar(a
     const ultima = (a) => (a.ultima && a.ultima.cuando ? ` (última: ${cuando.corto(new Date(a.ultima.cuando))}, ${VEZ[a.ultima.estado] || a.ultima.estado})` : '');
     const solo = (a) => (a.modo === 'texto' ? ' · solo el texto' : '');
     // FEAT-251 D5 (R2 F2) — La tarea, acotada en la lista; uno que espera el OK la muestra entera en su propio mensaje.
-    const tarea = (a) => (a.tarea ? `\n   🔧 ${a.tarea.length > TAREA_EN_LISTA ? `${a.tarea.slice(0, TAREA_EN_LISTA - 1).trimEnd()}…` : a.tarea}` : '');
-    const aparteAbajo = (a) => (a.estado === 'espera-ok' && a.tarea ? ' (espera tu OK: más abajo, con la tarea entera)' : a.estado === 'espera-ok' ? ' (espera tu OK)' : '');
+    const tarea = (a) => (tareaDe(a) ? `\n   🔧 ${tareaDe(a).length > TAREA_EN_LISTA ? `${tareaDe(a).slice(0, TAREA_EN_LISTA - 1).trimEnd()}…` : tareaDe(a)}` : '');
+    const aparteAbajo = (a) => (a.estado === 'espera-ok' && conAparte.has(a.id) ? ' (espera tu OK: más abajo, con la tarea entera)' : a.estado === 'espera-ok' ? ' (espera tu OK)' : '');
     lineas.push('', '⏰ *Avisos*', ...avisos.map((a) => `• \`${a.id}\` ${cuando.corto(new Date(a.cuando))}${regla(a)} · ${a.texto}${solo(a)}${ultima(a)}${aparteAbajo(a)}${afuera(a)}${tarea(a)}`));
   }
   // Un botón por acción; `callback_data` tiene 64 bytes: con una clave muy larga, sin botones (el panel de Desktop sirve).
@@ -2764,17 +2769,17 @@ export function textoPendientesTelegram(alma, { datos = almasPendientes.listar(a
   // FEAT-251 D5 (R2 F2) — Uno que espera el OK y tiene tarea no lleva 👍 en la lista: va aparte, con la tarea entera y sus
   // botones en el mismo mensaje (la lista se parte a los 3800 y su teclado va solo en el último trozo).
   const aparte = [];
-  for (const a of avisos.filter((x) => x.estado === 'espera-ok' && x.tarea).slice(0, 10)) {
+  for (const a of avisos.slice(0, 10).filter((x) => conAparte.has(x.id))) {
     const t = new InlineKeyboard();
     const b = (etiqueta, accion) => { const data = `pd:${accion}:${a.id}:${alma.clave}`; return Buffer.byteLength(data) <= 64 ? t.text(etiqueta, data) : null; };
     const conBotones = Boolean(b(`👍 aprobar ${a.id}`, 'o') && b(`🗑 descartar ${a.id}`, 'd'));
     aparte.push({
-      texto: `⏰ \`${a.id}\` ${cuando.corto(new Date(a.cuando))}${a.repite ? ` · 🔁 ${cuando.describir(a.repite, { conHora: false })}` : ''} · ${a.texto}${afuera(a)}\n🔧 *Tarea* (lo que ${alma.voz} va a hacer a esa hora):\n${a.tarea}\n\n_Aprobalo solo si esto es lo que querés que haga._`,
+      texto: `⏰ \`${a.id}\` ${cuando.corto(new Date(a.cuando))}${a.repite ? ` · 🔁 ${cuando.describir(a.repite, { conHora: false })}` : ''} · ${a.texto}${afuera(a)}\n🔧 *Tarea* (lo que ${alma.voz} va a hacer a esa hora):\n${tareaDe(a)}\n\n_Aprobalo solo si esto es lo que querés que haga._`,
       teclado: conBotones ? t : null
     });
   }
   for (const a of avisos.slice(0, 10)) {
-    if (a.estado === 'espera-ok' && a.tarea) continue;
+    if (conAparte.has(a.id)) continue;
     if (a.estado === 'espera-ok') { if (!boton(`👍 ${a.id}`, 'o', a.id)) break; boton(`🗑 ${a.id}`, 'd', a.id); } else if (!boton(`🛑 ${a.id}`, 'c', a.id)) break;
     teclado.row(); filas += 1;
   }

@@ -107,7 +107,9 @@ const textoValido = (texto, max = MAX_TEXTO) => {
 function tareaValida(tarea) {
   if (tarea === null || tarea === undefined || (typeof tarea === 'string' && !tarea.trim())) return { ok: true, tarea: null };
   if (typeof tarea !== 'string') return { ok: false, motivo: 'la tarea tiene que ser texto' };
-  const e = escanearPendiente(tarea.slice(0, MAX_TAREA * 4));
+  // impl R1 N3 — El motivo dice el largo real, aunque el escaneo mire solo el principio.
+  if (tarea.trim().length > MAX_TAREA * 4) return { ok: false, motivo: `la tarea tiene ${tarea.trim().length} caracteres y el tope es ${MAX_TAREA}: escribila más corta` };
+  const e = escanearPendiente(tarea);
   if (!e.ok) return e.motivo === 'vacío' ? { ok: true, tarea: null } : { ok: false, motivo: `la tarea no se guardó: ${e.motivo}` };
   const t = e.texto.trim();
   if (t.length > MAX_TAREA) return { ok: false, motivo: `la tarea tiene ${t.length} caracteres y el tope es ${MAX_TAREA}: escribila más corta` };
