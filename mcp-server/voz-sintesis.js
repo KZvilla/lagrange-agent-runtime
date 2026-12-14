@@ -80,6 +80,15 @@ function servidoresVoz(voiceboxUrl, config) {
 }
 
 /**
+ * El servidor de Voicebox que arrancaría el autoarranque: con la config (`voicebox_server_exe`) y la carpeta de datos
+ * (el backend CUDA), igual que `ensureVoicebox`. Sin ellas, el snapshot decía «no instalado» con un override o con
+ * solo el backend CUDA.
+ */
+function ejecutableVoicebox(config, { env = process.env, platform = process.platform, existe } = {}) {
+  return vb.resolverEjecutable({ env, config: config || {}, dataDir: vb.voiceboxDataDir(env, platform), platform, ...(existe ? { existe } : {}) }).exe;
+}
+
+/**
  * Resuelve Voicebox, la voz, el proveedor (OmniVoice o Voicebox) y deja la
  * VRAM lista, o devuelve el error ya formateado para el cliente.
  *
@@ -143,6 +152,7 @@ async function buildVoiceSnapshot(args, config, { allowStart = false } = {}) {
   const omniUrl = om.urlOmni(config);
   const omniHealth = omniInstalled ? await vb.salud(omniUrl, 1500) : { ok: false };
   const souls = await almasDisponibles();
+  const exeVoicebox = ejecutableVoicebox(config);
   return {
     voiceboxUrl,
     health,
@@ -152,8 +162,8 @@ async function buildVoiceSnapshot(args, config, { allowStart = false } = {}) {
       profiles,
       voicebox: {
         reachable: Boolean(health.ok),
-        installed: Boolean(vb.resolverEjecutable().exe),
-        startable: Boolean(health.ok || vb.resolverEjecutable().exe),
+        installed: Boolean(exeVoicebox),
+        startable: Boolean(health.ok || exeVoicebox),
         models
       },
       omnivoice: {
@@ -669,6 +679,7 @@ module.exports = {
   getVoiceboxProfiles,
   servidoresVoz,
   buildVoiceSnapshot,
+  ejecutableVoicebox,
   textOnlyTarget,
   prepareNarrationTarget,
   sendVoiceboxGenerate,

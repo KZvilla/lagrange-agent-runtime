@@ -283,6 +283,19 @@ async function main() {
     }
   });
 
+  await group('el snapshot ve el Voicebox que arrancaría el autoarranque', () => {
+    const pf = 'C:\\Program Files';
+    const envWin = { ProgramFiles: pf, APPDATA: 'C:\\Users\\x\\AppData\\Roaming' };
+    const cuda = path.join('C:\\Users\\x\\AppData\\Roaming', 'sh.voicebox.app', 'backends', 'cuda', 'voicebox-server-cuda.exe');
+    const solo = (ruta) => (p) => p === ruta;
+    check('con voicebox_server_exe en la config, ese', voz.ejecutableVoicebox({ voiceboxServerExe: 'D:\\vb\\server.exe' }, { env: envWin, platform: 'win32', existe: solo('D:\\vb\\server.exe') }) === 'D:\\vb\\server.exe');
+    check('con solo el backend CUDA de la carpeta de datos, ese', voz.ejecutableVoicebox({}, { env: envWin, platform: 'win32', existe: solo(cuda) }) === cuda);
+    check('sin nada instalado, null', voz.ejecutableVoicebox({}, { env: envWin, platform: 'win32', existe: () => false }) === null);
+    check('una config null no rompe', voz.ejecutableVoicebox(null, { env: envWin, platform: 'win32', existe: () => false }) === null);
+    const fuente = fs.readFileSync(path.join(__dirname, '..', 'mcp-server', 'voz-sintesis.js'), 'utf8');
+    check('el snapshot ya no llama a resolverEjecutable sin argumentos', !/resolverEjecutable\(\)/.test(fuente) && /installed: Boolean\(exeVoicebox\)/.test(fuente));
+  });
+
   fs.rmSync(tmp, { recursive: true, force: true, maxRetries: 20, retryDelay: 50 });
   process.exit(report() ? 0 : 1);
 }

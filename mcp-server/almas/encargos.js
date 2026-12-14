@@ -104,8 +104,16 @@ function limpiarResultado(texto) {
 
 const nivelValido = (n) => (n === 'externa' ? 'externa' : 'interna');
 const fuenteValida = (f) => (Array.isArray(f) ? [...new Set(f.map(String))].slice(0, 8) : []);
-/** Los que cuentan para el tope por día: los de las últimas 24 h, salvo los descartados sin correr. */
-const cuentaDelDia = (x, ahora) => ahora - Date.parse(x.creado || '') < DIA_MS && !(x.estado === 'cancelado' && !x.inicio);
+/**
+ * Un fallido que dice que no mandó ningún pedido (`uso.pedidos === 0`: sin cupo, carpeta quitada, encargos apagados) no
+ * gastó nada. Sin `uso` no se sabe (el reinicio cortó uno que corría, una excepción): cuenta.
+ */
+const fallidoSinPedidos = (x) => x.estado === 'fallido' && Boolean(x.uso) && Number(x.uso.pedidos) === 0;
+/**
+ * Los que cuentan para el tope por día: los de las últimas 24 h, salvo los descartados sin correr y (F5) los fallidos
+ * sin pedidos.
+ */
+const cuentaDelDia = (x, ahora) => ahora - Date.parse(x.creado || '') < DIA_MS && !(x.estado === 'cancelado' && !x.inicio) && !fallidoSinPedidos(x);
 
 /**
  * D1, D5, D6 — Un encargo nuevo. `porDia`: el tope de las últimas 24 h. Con `nivel: 'externa'` queda `espera-ok`.
@@ -246,5 +254,5 @@ function listar(clave, env = process.env) {
 
 module.exports = {
   MAX_TAREA, MAX_RESULTADO, RECORTE_VIEJO, TOPE_ABIERTOS, ABIERTOS, ESTADOS, RE_ENCARGO, PODA_MS, RECORTE_MS,
-  alCambiar, rutaDe, leer, crear, aprobar, descartar, cancelar, marcarCorriendo, terminar, marcarEntrega, alArrancar, listar, limpiarResultado
+  alCambiar, rutaDe, leer, crear, cuentaDelDia, aprobar, descartar, cancelar, marcarCorriendo, terminar, marcarEntrega, alArrancar, listar, limpiarResultado
 };

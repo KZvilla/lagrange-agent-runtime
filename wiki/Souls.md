@@ -145,7 +145,14 @@ writes it shorter in the same turn. The agent is told which folder it reads: tha
   probes, catalog), never after a failed request.
 - **Limits:** one errand running at a time in the whole daemon, at most 3 open per Soul, `almas_encargos_por_dia` per
   Soul in 24 hours (5 by default, 1–20), 80 steps and 20 minutes each. Measured on 2026-12-14: 19–38 requests and 3–7
-  minutes with `deepseek-v4.1-flash`; Ember (free) did it in 6 requests.
+  minutes with `deepseek-v4.1-flash`; Ember (free) did it in 6 requests. Since 4.7.2 an errand that failed before
+  sending a single request (no quota, folder removed, errands off) does not count toward the daily cap; one that sent
+  at least one request, from the role's engine or its fallback, does, and so does one cut by a daemon restart or an
+  unexpected error (it is not known how many it sent).
+- **Errands off:** since 4.7.2, a Soul that already had errands is told why it cannot ask for one in this turn (the
+  checkbox is off, there are no folders, the `encargar` tool is off, tools are in text mode, or this turn runs on a
+  model without tools, such as a fallback), so it says that instead of inventing a reason. A Soul that never had one is
+  not told anything.
 - **Outside content:** an errand asked from a turn or thread with outside content waits for your OK (`espera-ok`),
   like reminders. The delivery turn counts as outside content: the thread is marked for 7 days, like a web search, so
   memory written there goes to quarantine and a new errand asked there waits for your OK. The report reaches the Soul

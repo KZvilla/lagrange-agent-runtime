@@ -86,7 +86,7 @@ function parsearImagen(linea) {
  * FEAT-237 D6 — En el cierre del hilo: `maxOperaciones` es el tope propio del cierre y `enCierre` dice que `olvidar` se
  * aplica como `archivar` (borrar de verdad queda para cuando el usuario lo pide en la charla).
  */
-function instruccionDeCierre({ encabezado = ENCABEZADO_CHARLA, conTema = false, pedidos = [], puedePedirImagen = false, puedePedirAnterior = false, pideImagen = false, versiones = null, hiloExterno = false, maxOperaciones = MAX_OPERACIONES, enCierre = false, imagenNativa = false } = {}) {
+function instruccionDeCierre({ encabezado = ENCABEZADO_CHARLA, conTema = false, pedidos = [], puedePedirImagen = false, puedePedirAnterior = false, pideImagen = false, versiones = null, hiloExterno = false, maxOperaciones = MAX_OPERACIONES, enCierre = false, imagenNativa = false, sinEncargos = null } = {}) {
   // FEAT-171 — El tema lo piden la charla y los cierres (el del hilo y, desde FEAT-237 D6b, el de la voz).
   const archivar = conTema ? 'archivar m5 #tema' : 'archivar m5';
   const sobreTema = conTema
@@ -195,7 +195,11 @@ function instruccionDeCierre({ encabezado = ENCABEZADO_CHARLA, conTema = false, 
     'una memoria vacía es peor que ninguna. Lo que escribas ahí no se le muestra al usuario.',
     ...sobreTema,
     ...sobrePedidos,
-    ...sobreImagen
+    ...sobreImagen,
+    // FEAT-249 H9 — Sin encargos este turno, el alma sabe por qué y no inventa otro motivo ni números.
+    ...(sinEncargos
+      ? ['', `Ahora no podés encargar lecturas de carpetas: ${sinEncargos}. Si el usuario pide un encargo o pregunta por qué no hay, decíselo así; no inventes otro motivo ni números de encargo.`]
+      : [])
   ].join('\n');
 }
 

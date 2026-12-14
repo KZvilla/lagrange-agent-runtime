@@ -253,6 +253,49 @@ async function main() {
     check('charla ejecuta los encargos antes del camino de la web (C4)', fuente.indexOf('encargosHerr.NOMBRES.includes(nombre)') > 0 && fuente.indexOf('encargosHerr.NOMBRES.includes(nombre)') < fuente.indexOf("nombre === 'buscar_web' ? { tipo: 'web'"));
   });
 
+  await group('F5: un fallido sin pedidos no gasta el tope del día', () => {
+    const t = new Date(AHORA).toISOString();
+    const base = { creado: t, inicio: t };
+    check('un fallido sin uso cuenta: no se sabe si mandó pedidos (el reinicio lo cortó) (R1 F1)', E.cuentaDelDia({ ...base, estado: 'fallido', uso: null }, AHORA));
+    check('un fallido con 0 pedidos no cuenta', !E.cuentaDelDia({ ...base, estado: 'fallido', uso: { pedidos: 0, tokens: 0 } }, AHORA));
+    check('un fallido con pedidos cuenta', E.cuentaDelDia({ ...base, estado: 'fallido', uso: { pedidos: 2, tokens: 10 } }, AHORA));
+    check('un hecho cuenta, y un descartado sin correr no (como antes)', E.cuentaDelDia({ ...base, estado: 'hecho' }, AHORA) && !E.cuentaDelDia({ creado: t, inicio: null, estado: 'cancelado' }, AHORA));
+    const clave = 'f5';
+    semilla.sembrar(clave, { name: 'F5', description: 'x', personality: 'y', language: 'es' }, { env });
+    const uno = (ahora) => E.crear(clave, { tarea: 'algo', carpeta: 'proyecto', porDia: 1 }, env, ahora);
+    const a = uno(AHORA);
+    E.marcarCorriendo(clave, a.item.id, {}, env, AHORA + 1);
+    E.terminar(clave, a.item.id, { ok: false, error: 'sin cupo', uso: { pedidos: 0, tokens: 0 } }, env, AHORA + 2);
+    const b = uno(AHORA + 3);
+    check('con tope 1, otro entra después de un fallido sin pedidos', b.ok, J(b));
+    E.marcarCorriendo(clave, b.item.id, {}, env, AHORA + 4);
+    E.terminar(clave, b.item.id, { ok: false, error: '400', uso: { pedidos: 1, tokens: 5 } }, env, AHORA + 5);
+    const c = uno(AHORA + 6);
+    check('… y no después de uno que mandó un pedido', !c.ok && c.codigo === 429, J(c));
+  });
+
+  await group('H9: el alma sabe por qué no hay encargos', () => {
+    const bloque = require(path.join(MCP, 'almas', 'bloque.js'));
+    const clave = 'h9';
+    semilla.sembrar(clave, { name: 'H9', description: 'x', personality: 'y', language: 'es' }, { env });
+    const on = { almasEncargos: true, almasEncargosCarpetas: carpetas, almasHerramientas: 'nativas' };
+    check('sin encargos previos, nada (no se nombra lo que no usa)', EH.motivoSinEncargos(clave, { ...on, almasEncargos: false }, env) === null);
+    E.crear(clave, { tarea: 'uno viejo', carpeta: 'proyecto', porDia: 20 }, env);
+    check('prendidos y con carpetas, nada', EH.motivoSinEncargos(clave, on, env) === null);
+    check('casilla apagada: lo dice', EH.motivoSinEncargos(clave, { ...on, almasEncargos: false }, env) === 'los encargos están apagados en Ajustes');
+    check('sin carpetas: lo dice', EH.motivoSinEncargos(clave, { ...on, almasEncargosCarpetas: [] }, env) === 'no hay carpetas habilitadas para encargos');
+    check('encargar apagada en las herramientas: lo dice', /herramienta de encargar está apagada/.test(EH.motivoSinEncargos(clave, { ...on, almasHerramientasFuera: ['encargar'] }, env) || ''));
+    check('sin config, nada', EH.motivoSinEncargos(clave, null, env) === null);
+    check('herramientas en modo texto: lo dice (R1 F4)', /modo texto/.test(EH.motivoSinEncargos(clave, { ...on, almasHerramientas: null }, env) || ''));
+    check('un turno sin herramientas nativas (respaldo sin tools): lo dice', /modelo sin herramientas/.test(EH.motivoSinEncargos(clave, on, env, { nativas: false }) || ''));
+    check('… y con todo prendido y nativas, nada', EH.motivoSinEncargos(clave, on, env, { nativas: true }) === null);
+    const con = bloque.instruccionDeCierre({ conTema: true, sinEncargos: 'los encargos están apagados en Ajustes' });
+    check('la consigna lleva el motivo y pide no inventar', /no podés encargar lecturas de carpetas: los encargos están apagados en Ajustes/.test(con) && /no inventes otro motivo ni números de encargo/.test(con));
+    check('sin motivo, la consigna no nombra los encargos', !/encarg/.test(bloque.instruccionDeCierre({ conTema: true })));
+    const fuente = leerFuente('mcp-server/almas/charla.js');
+    check('las dos pasadas del turno pasan el motivo: la primera según sus nativas (nada en un turno sin herramientas), la segunda sin', /promptCon = [^\n]*sinEncargos: nativas\.length \? encargosHerr\.motivoSinEncargos\(clave, contextoMotor\.config, env, \{ nativas: conNativas \}\) : null \}\);/.test(fuente) && /const prompt = armarPrompt\([^\n]*sinEncargos: encargosHerr\.motivoSinEncargos\(clave, contextoMotor\.config, env, \{ nativas: false \}\) \}\);/.test(fuente));
+  });
+
   await group('quien corre los encargos', async () => {
     const { crearColaEncargos, consignaDe, textoSinModelo, MAX_CONSIGNA } = await import(pathToFileURL(path.join(TB, 'encargos-cola.js')).href);
     const largo = consignaDe({ id: 'e9', estado: 'hecho', tarea: 't', carpeta: 'c', resultado: 'x'.repeat(MAX_CONSIGNA + 50) });
@@ -317,6 +360,24 @@ async function main() {
     await cola.bombear();
     await esperar();
     check('un fallo que no es «no puede» no cae al respaldo', llamadas.length === 1 && E.leer(clave, env).lista.find((x) => x.id === n3.item.id).estado === 'fallido');
+    // F5 — Los pedidos de las dos corridas se suman: el principal mandó uno y el respaldo ninguno.
+    llamadas.length = 0;
+    respuestas = [{ ok: false, causa: 'cupo', motivo: 'upstream', pasos: 1 }, { ok: false, causa: 'cupo', motivo: 'sin cupo', pasos: 0 }];
+    const n3b = E.crear(clave, { tarea: 'suma de pedidos', carpeta: 'proyecto', porDia: 20 }, env);
+    await cola.bombear();
+    await esperar();
+    const sumado = E.leer(clave, env).lista.find((x) => x.id === n3b.item.id);
+    check('F5: el fallido guarda los pedidos de las dos corridas (cuenta para el tope)', llamadas.length === 2 && sumado.estado === 'fallido' && sumado.uso.pedidos === 1 && E.cuentaDelDia(sumado, Date.now()), J(sumado.uso));
+    // F5 — Lo que falla antes de mandar nada (carpeta que ya no está) lo dice con pedidos 0, y no cuenta.
+    llamadas.length = 0;
+    const n3c = E.crear(clave, { tarea: 'carpeta vieja', carpeta: 'proyecto', porDia: 20 }, env);
+    const cfgPrevio = cfg;
+    cfg = { ...cfg, almasEncargosCarpetas: [] };
+    await cola.bombear();
+    await esperar();
+    cfg = cfgPrevio;
+    const sinCarpeta = E.leer(clave, env).lista.find((x) => x.id === n3c.item.id);
+    check('F5: fallar sin mandar nada guarda pedidos 0 y no cuenta', llamadas.length === 0 && sinCarpeta.estado === 'fallido' && sinCarpeta.uso && sinCarpeta.uso.pedidos === 0 && !E.cuentaDelDia(sinCarpeta, Date.now()), J(sinCarpeta));
     // F1 — Si el respaldo no se puede armar, el motivo lo dice (no se calla).
     llamadas.length = 0;
     const sinModelo = motoresFalsos.modeloPorDefectoDe;
