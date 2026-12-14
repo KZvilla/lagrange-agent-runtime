@@ -71,7 +71,9 @@ export function actividadDe(lista) {
 const TIPOS_HERRAMIENTA = new Set(['archivo', 'web', 'link']);
 // FEAT-242 S2 — Solo en `herramientas`: `herramienta` es la de siempre, para quien lee una sola.
 // FEAT-244 (R1 F3) — Y las de pendientes y avisos.
-const TIPOS_NATIVOS = new Set([...TIPOS_HERRAMIENTA, 'imagen', 'ver-imagen', 'pendiente', 'ver-pendientes', 'cerrar-pendiente', 'aviso', 'cancelar-aviso']);
+const TIPOS_NATIVOS = new Set([...TIPOS_HERRAMIENTA, 'imagen', 'ver-imagen', 'pendiente', 'ver-pendientes', 'cerrar-pendiente', 'aviso', 'cancelar-aviso',
+  // FEAT-249 (G4) — Los encargos.
+  'encargo', 'cancelar-encargo']);
 const MAX_HERRAMIENTAS = 10;
 
 /** Lo que pidió un alma antes de contestar, con los campos y topes del esquema, o `undefined`. */

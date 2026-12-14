@@ -19,13 +19,14 @@ const { CAPACIDADES } = require('../motores/capacidades.js');
 const { CLAVES_DE_SECCION } = require('../motores/roles.js');
 const { normalizarModo } = require('../motores/antigravity/modo.js');
 const webConfig = require('../almas/web-config.js');
+const encargosConfig = require('./encargos-config.js');
 
 const ESFUERZOS = ['low', 'medium', 'high'];
 // FEAT-203 S0 — Los motores con cupo por ventanas (antes, una lista fija de dos): Ajustes y la ficha de Motores no divergen.
 const MOTORES_CON_FRENO = Object.freeze(Object.keys(CAPACIDADES).filter((m) => CAPACIDADES[m].cupo === 'ventanas'));
 // FEAT-191 — `agy_modo`: auto (Lagrange lanza agy) o manual (nunca lo lanza; lo maneja el usuario).
 const MODOS_AGY = ['auto', 'manual'];
-const CLAVES = ['model', 'effort', 'timeout_minutes', 'background_toasts', 'frenos', 'agy_modo', 'agy_auto_recoger', 'almas_traspaso', 'almas_web', 'almas_web_tope', 'almas_web_apagada_por', 'almas_herramientas', 'almas_herramientas_fuera', 'almas_avisos_repetidos', 'go_catalogo_completo', 'go_modelos_que_entrenan', 'go_modelos_traducidos'];
+const CLAVES = ['model', 'effort', 'timeout_minutes', 'background_toasts', 'frenos', 'agy_modo', 'agy_auto_recoger', 'almas_traspaso', 'almas_web', 'almas_web_tope', 'almas_web_apagada_por', 'almas_herramientas', 'almas_herramientas_fuera', 'almas_avisos_repetidos', 'almas_encargos', 'almas_encargos_carpetas', 'almas_encargos_por_dia', 'almas_encargos_entrega', 'almas_encargos_respaldo', 'go_catalogo_completo', 'go_modelos_que_entrenan', 'go_modelos_traducidos'];
 /**
  * FEAT-247 (D6) — Las dos casillas del catálogo de Go, en Ajustes → General → Motores; viven en `motores.opencode-go` y se
  * escriben con `fusionarMotores`. `null` es el valor de fábrica: «Todos los modelos» prendida, «Modelos que entrenan» apagada.
@@ -75,6 +76,12 @@ function crudoGeneral(datos) {
     almas_herramientas: datos.almas_herramientas ?? null,
     almas_herramientas_fuera: datos.almas_herramientas_fuera ?? null,
     almas_avisos_repetidos: datos.almas_avisos_repetidos ?? null,
+    // FEAT-249 — Los encargos de las almas.
+    almas_encargos: datos.almas_encargos ?? null,
+    almas_encargos_carpetas: datos.almas_encargos_carpetas ?? null,
+    almas_encargos_por_dia: datos.almas_encargos_por_dia ?? null,
+    almas_encargos_entrega: datos.almas_encargos_entrega ?? null,
+    almas_encargos_respaldo: datos.almas_encargos_respaldo ?? null,
     go_catalogo_completo: casillaGo(datos, 'catalogo_completo'),
     go_modelos_que_entrenan: casillaGo(datos, 'modelos_que_entrenan'),
     go_modelos_traducidos: casillaGo(datos, 'modelos_traducidos'),
@@ -89,7 +96,7 @@ function crudoGeneral(datos) {
 function leerGeneral(datos) {
   const avisos = [];
   const c = crudoGeneral(datos);
-  const general = { model: null, effort: null, timeout_minutes: null, background_toasts: null, agy_modo: null, agy_auto_recoger: null, almas_traspaso: null, almas_web: null, almas_web_tope: null, almas_web_apagada_por: null, almas_herramientas: null, almas_herramientas_fuera: [], almas_avisos_repetidos: null, go_catalogo_completo: null, go_modelos_que_entrenan: null, go_modelos_traducidos: null, frenos: {} };
+  const general = { model: null, effort: null, timeout_minutes: null, background_toasts: null, agy_modo: null, agy_auto_recoger: null, almas_traspaso: null, almas_web: null, almas_web_tope: null, almas_web_apagada_por: null, almas_herramientas: null, almas_herramientas_fuera: [], almas_avisos_repetidos: null, almas_encargos: null, almas_encargos_carpetas: [], almas_encargos_por_dia: null, almas_encargos_entrega: null, almas_encargos_respaldo: null, go_catalogo_completo: null, go_modelos_que_entrenan: null, go_modelos_traducidos: null, frenos: {} };
   // FEAT-191 — Con la misma regla que el runtime (motores/antigravity/modo.js): "Manual " es manual.
   if (c.agy_modo === null) general.agy_modo = null;
   else if (normalizarModo(c.agy_modo)) general.agy_modo = normalizarModo(c.agy_modo);
@@ -102,6 +109,20 @@ function leerGeneral(datos) {
   // FEAT-245 D3 — Igual: `null` es prendido y en el archivo solo queda `false`.
   if (c.almas_avisos_repetidos === null || typeof c.almas_avisos_repetidos === 'boolean') general.almas_avisos_repetidos = c.almas_avisos_repetidos;
   else avisos.push(`almas_avisos_repetidos = ${JSON.stringify(c.almas_avisos_repetidos)} se ignora (rige true)`);
+  // FEAT-249 — Los encargos: `null` es el valor de fábrica (prendidos, 5 por día, sin respaldo).
+  for (const k of ['almas_encargos', 'almas_encargos_entrega']) {
+    if (c[k] === null || typeof c[k] === 'boolean') general[k] = c[k];
+    else avisos.push(`${k} = ${JSON.stringify(c[k]).slice(0, 40)} se ignora (rige true)`);
+  }
+  {
+    const r = encargosConfig.normalizarCarpetas(c.almas_encargos_carpetas);
+    if (r.ok) general.almas_encargos_carpetas = r.carpetas;
+    else avisos.push(`almas_encargos_carpetas se ignora: ${r.motivo}`);
+  }
+  if (c.almas_encargos_por_dia === null || encargosConfig.porDiaValido(c.almas_encargos_por_dia)) general.almas_encargos_por_dia = c.almas_encargos_por_dia;
+  else avisos.push(`almas_encargos_por_dia = ${JSON.stringify(c.almas_encargos_por_dia)} se ignora (de 1 a 20)`);
+  if (c.almas_encargos_respaldo === null || encargosConfig.RESPALDOS.includes(c.almas_encargos_respaldo)) general.almas_encargos_respaldo = c.almas_encargos_respaldo;
+  else avisos.push(`almas_encargos_respaldo = ${JSON.stringify(c.almas_encargos_respaldo)} se ignora (deepseek, opencode-go o ninguno)`);
   // FEAT-247 (D6) — Las casillas de Go: `null` es el valor de fábrica.
   for (const [k, clave] of Object.entries(CASILLAS_GO)) {
     if (c[k] === null || typeof c[k] === 'boolean') general[k] = c[k];
@@ -200,6 +221,26 @@ function aplicarGeneral(datos, pedido) {
   if (pedido.almas_avisos_repetidos !== undefined) {
     if (pedido.almas_avisos_repetidos !== null && typeof pedido.almas_avisos_repetidos !== 'boolean') throw new ErrorAjuste('almas_avisos_repetidos tiene que ser booleano o null', 'general.almas_avisos_repetidos');
     poner('almas_avisos_repetidos', pedido.almas_avisos_repetidos === false ? false : null);
+  }
+  // FEAT-249 — Los encargos. La forma de las carpetas se valida acá; que cada ruta sea una carpeta de un repo lo mira
+  // la API antes de guardar (`verificarCarpetas`, asíncrono).
+  for (const k of ['almas_encargos', 'almas_encargos_entrega']) {
+    if (pedido[k] === undefined) continue;
+    if (pedido[k] !== null && typeof pedido[k] !== 'boolean') throw new ErrorAjuste(`${k} tiene que ser booleano o null`, `general.${k}`);
+    poner(k, pedido[k] === false ? false : null);
+  }
+  if (pedido.almas_encargos_carpetas !== undefined) {
+    const r = encargosConfig.normalizarCarpetas(pedido.almas_encargos_carpetas);
+    if (!r.ok) throw new ErrorAjuste(`Las carpetas de los encargos: ${r.motivo}`, 'general.almas_encargos_carpetas');
+    poner('almas_encargos_carpetas', r.carpetas.length ? r.carpetas : null);
+  }
+  if (pedido.almas_encargos_por_dia !== undefined) {
+    if (pedido.almas_encargos_por_dia !== null && !encargosConfig.porDiaValido(pedido.almas_encargos_por_dia)) throw new ErrorAjuste('Los encargos por día son un entero de 1 a 20', 'general.almas_encargos_por_dia');
+    poner('almas_encargos_por_dia', pedido.almas_encargos_por_dia === 5 ? null : pedido.almas_encargos_por_dia);
+  }
+  if (pedido.almas_encargos_respaldo !== undefined) {
+    if (pedido.almas_encargos_respaldo !== null && !encargosConfig.RESPALDOS.includes(pedido.almas_encargos_respaldo)) throw new ErrorAjuste('El respaldo de los encargos es deepseek, opencode-go o ninguno', 'general.almas_encargos_respaldo');
+    poner('almas_encargos_respaldo', pedido.almas_encargos_respaldo);
   }
   // FEAT-240 D1 — La web de las almas. `almas_web_apagada_por` es del runtime: un guardado que la trae se ignora (los
   // borradores reenvían la sección), y el que pasa a "agy" desde otro valor la borra.

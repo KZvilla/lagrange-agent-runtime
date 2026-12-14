@@ -135,10 +135,10 @@ async function main() {
 
   await group('las herramientas: lista, números y apagar', () => {
     check('las de FEAT-242 no cambian de orden', J(H.NOMBRES.slice(0, 5)) === '["buscar_memoria","buscar_web","leer_link","pedir_imagen","ver_imagen"]');
-    check('las cinco nuevas al final', J(H.NOMBRES.slice(5)) === '["anotar_pendiente","ver_pendientes","cerrar_pendiente","programar_aviso","cancelar_aviso"]');
+    check('las cinco de FEAT-244 después (FEAT-249 suma las suyas al final)', J(H.NOMBRES.slice(5, 10)) === '["anotar_pendiente","ver_pendientes","cerrar_pendiente","programar_aviso","cancelar_aviso"]');
     check('R2 F9: «p4», «4» y 4', H.limpiarArgs('cerrar_pendiente', { numero: 'p4' }).numero === 4 && H.limpiarArgs('cerrar_pendiente', { numero: '4' }).numero === 4 && H.limpiarArgs('cerrar_pendiente', { numero: 4 }).numero === 4);
     check('… «a3» para un aviso, y la letra equivocada no', H.limpiarArgs('cancelar_aviso', { numero: 'a3' }).numero === 3 && H.limpiarArgs('cancelar_aviso', { numero: 'p3' }) === null);
-    for (const n of H.NOMBRES.slice(5)) {
+    for (const n of H.NOMBRES.slice(5, 10)) {
       const tipo = H.HERRAMIENTAS[n].tipo;
       check(`apagar ${n} la saca`, !H.tiposDeLaConfig({ almasHerramientasFuera: [n] }).includes(tipo) && H.tiposDeLaConfig({}).includes(tipo));
     }

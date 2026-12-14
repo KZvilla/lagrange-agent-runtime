@@ -56,6 +56,7 @@ const buscadorReal = require('./buscador.js');
 const indiceImagenes = require('../imagenes/indice.js');
 // FEAT-244 — Pendientes y avisos.
 const pendientesHerr = require('./pendientes-herramientas.js');
+const encargosHerr = require('./encargos-herramientas.js');
 
 const MOTIVO_EXTERNO = 'hilo con contenido externo';
 
@@ -583,7 +584,11 @@ async function charlar({
 
   // FEAT-172 — La foto la mira el mediador, que no sabe nada del alma. Si la
   // vio, lo que trajo es de afuera y el hilo queda contaminado.
-  let externo = null;
+  // FEAT-249 (D7, R1 F2) — Quien despacha el turno puede sembrar lo de afuera: la entrega de un encargo trae texto de una
+  // carpeta, y el hilo queda marcado como con una búsqueda en la web (la memoria del turno va a la cuarentena).
+  let externo = opciones.externo && Array.isArray(opciones.externo.motivos) && opciones.externo.motivos.length
+    ? { motivos: opciones.externo.motivos.map(String).slice(0, 4), tokens: Array.isArray(opciones.externo.tokens) ? opciones.externo.tokens : [] }
+    : null;
   // FEAT-210 §2.2 — Una foto segura (marcada por el usuario o reconocida como propia): no contamina, y la describe la
   // visión en detalle. El bot ya decidió si cuenta (`imagenes.fotos_seguras`); acá solo se respeta.
   const fotoSegura = imagen && imagen.segura ? (imagen.origen === 'reconocida' ? 'reconocida' : 'marcada') : null;
@@ -813,6 +818,8 @@ async function charlar({
       // FEAT-244 — Pendientes y avisos: locales, sin red. Lo de afuera del turno decide su nivel.
       // FEAT-245 D7 (R2 F8) — El hilo del motor manda: en un hilo nuevo el del cierre sigue en null.
       else if (pendientesHerr.NOMBRES.includes(nombre)) r = pendientesHerr.ejecutar(nombre, args, { clave, env, hilo: hiloDelBucle || hilo, externo, origen, repetidos: herramientasLib.repetidosDeLaConfig(contextoMotor.config) });
+      // FEAT-249 (C4) — Los encargos: solo encolan, antes del camino de la web (que se quedaría con un nombre desconocido).
+      else if (encargosHerr.NOMBRES.includes(nombre)) r = encargosHerr.ejecutar(nombre, args, { clave, env, hilo: hiloDelBucle || hilo, externo, origen, config: contextoMotor.config });
       else if (nombre === 'ver_imagen') {
         r = ejecutarVer(args.numero, sinImagenes ? null : ojos, { yaVan, lugares: ojosLib.MAX_POR_TURNO - yaVan.size - miradas });
         if (r.url) miradas += 1;

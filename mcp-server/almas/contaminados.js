@@ -35,7 +35,8 @@ const TOPE_FUENTES = 30;
  * D7 — De dónde puede venir lo que contamina y con qué nivel. `foto`: la descripción de una foto no segura; `web` y
  * `link`: una búsqueda o una página; `imagen`: una imagen vista o tomada como base que vino de afuera.
  */
-const ORIGENES = Object.freeze({ foto: 'externa', web: 'externa', link: 'externa', imagen: 'externa' });
+// FEAT-249 (D7) — `encargo`: el resultado de un encargo trae texto de una carpeta, que el usuario no escribió entero.
+const ORIGENES = Object.freeze({ foto: 'externa', web: 'externa', link: 'externa', imagen: 'externa', encargo: 'externa' });
 
 /**
  * D7 — ¿Este origen contamina el hilo, y con qué nivel? Un origen desconocido contamina como externo: falla cerrado.

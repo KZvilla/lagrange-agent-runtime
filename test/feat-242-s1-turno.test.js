@@ -260,7 +260,7 @@ async function main() {
     const items = structuredClone(props && props.herramientas.items);
     const enumUna = props && props.herramienta.properties.tipo.enum;
     check('el contrato: una sola, los tres de FEAT-172', J(enumUna) === '["archivo","web","link"]', J(enumUna));
-    check('el contrato: la lista, esos tres + imágenes + pendientes', items && J(items.properties.tipo.enum) === J([...enumUna, 'imagen', 'ver-imagen', 'pendiente', 'ver-pendientes', 'cerrar-pendiente', 'aviso', 'cancelar-aviso']), J(items && items.properties.tipo.enum));
+    check('el contrato: la lista, esos tres + imágenes + pendientes + encargos (FEAT-249)', items && J(items.properties.tipo.enum) === J([...enumUna, 'imagen', 'ver-imagen', 'pendiente', 'ver-pendientes', 'cerrar-pendiente', 'aviso', 'cancelar-aviso', 'encargo', 'cancelar-encargo']), J(items && items.properties.tipo.enum));
     if (items) items.properties.tipo.enum = enumUna;
     check('el contrato: fuera del enum, la lista tiene el mismo esquema que una', items && props.herramientas.type === 'array' && J(items) === J(props.herramienta));
   });

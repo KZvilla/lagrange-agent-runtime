@@ -40,6 +40,8 @@ A **role** is a recurring kind of work outside the `agy_*` tools:
 **Intention roles (2.5.0 and later).** `audit`, `review`, `plan`, `research`, `run`, `texto`, `imagen` and `voz` name
 the work a tool does. An engine takes a role only if it has the profile the role needs (`lectura` for `audit`,
 `edicion` for `run`, no tools for `texto`…), and for an intention role that profile must be verified or probed.
+Since 4.7.0 there is one more, `encargo` (a Soul's errand, see [[Souls]]): `lectura`, and without an entry it runs on
+OpenCode Go · `deepseek-v4.1-flash` · `high` instead of agy. It only runs on `deepseek` or `opencode-go`.
 Since 2.8.0, `audit`, `review` and `plan` read their role: with `roles.audit` on `opencode-go` (any model of its
 table) or `deepseek`, the audit runs on that engine's read-only tools over a snapshot of the working tree, without
 launching agy, also in agy manual mode, and without falling back. Without the role, everything runs where it runs
@@ -271,6 +273,7 @@ Also **global only**.
   | `texto`, `alma`, `alma:<x>`, `consolidar`, `consolidar:<x>` | `"claude@<account>"`, `"deepseek"`, `"opencode-go"`, `"antigravity"` |
   | `audit`, `review`, `plan` | `"deepseek"`, `"opencode-go"`, `"antigravity"` |
   | `research`, `run`, `imagen`, `voz` | none |
+  | `encargo` | none here: its own `almas_encargos_respaldo` (`deepseek` or `opencode-go`) |
 
   A `claude@<account>` must be in `motores.cuentas` and cannot be `principal`. Writing an entry a role does not
   accept fails (terminal, `set_config`, Ajustes); a hand-written one is ignored on load with a warning.

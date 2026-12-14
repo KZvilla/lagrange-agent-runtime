@@ -120,6 +120,43 @@ never required: nothing is injected into the prompt, the Soul looks at its list 
 - `/pendientes [soul]` on Telegram lists both, with buttons to close, review, approve, discard or cancel. Desktop
   shows them in the Soul panel (capability `pendientesAlma`, event `pendientes.cambio`).
 
+## Errands
+
+Since 4.7.0 (FEAT-249), a Soul on native tools can hand a long reading job to a separate agent and keep chatting: an
+**errand** (`encargar`). The agent reads a folder you enabled, writes a report, and when it is done the Soul tells you
+what matters. `cancelar_encargo` cancels one; `ver_pendientes` also lists the open ones. Both tools can be turned off
+in `almas_herramientas_fuera`, and they are offered only with `almas_encargos` on and at least one folder enabled.
+
+- **Folders** (`almas_encargos_carpetas`, global only): `[{ nombre, ruta }]`, at most 12, empty by default. The Soul
+  only sees the names, never the paths. Each folder has to be inside a git repo; saving checks it (and that it lists no
+  more than 200 000 files). A folder without git is rejected for now.
+- **Read in place, read only.** There is no copy: the agent reads the folder as it is, only the files git lists (new
+  ones included, ignored ones left out), minus `.env*` and the `deny_paths` of the **global** config plus the
+  defaults (`.env*`, `**/*.key`, `**/*.pem`); a project config cannot loosen them. Only `list_files`, `read_file`
+  and `grep`, with the usual confinement (no `..`, no absolute paths, no links out of the folder). No shell, no writes,
+  no web, no git history. A big repo on disk does not matter: what is ignored is not listed, and Go is charged for what
+  the agent reads.
+- **Engine:** the `encargo` role in the Roles table. By default OpenCode Go · `deepseek-v4.1-flash` · `high`; it
+  never runs on agy or claude. It goes through the same dispatch as `audit`: quota brake, the Go catalog boxes, privacy,
+  probes and the usage log (`tool: encargo`). Its fallback is its own, `almas_encargos_respaldo` (`deepseek`,
+  `opencode-go` or none, the default): used once when the role's engine cannot run (no quota, no key, no current
+  probes, catalog), never after a failed request.
+- **Limits:** one errand running at a time in the whole daemon, at most 3 open per Soul, `almas_encargos_por_dia` per
+  Soul in 24 hours (5 by default, 1–20), 80 steps and 20 minutes each. Measured on 2026-12-14: 19–38 requests and 3–7
+  minutes with `deepseek-v4.1-flash`; Ember (free) did it in 6 requests.
+- **Outside content:** an errand asked from a turn or thread with outside content waits for your OK (`espera-ok`),
+  like reminders. The delivery turn counts as outside content: the thread is marked for 7 days, like a web search, so
+  memory written there goes to quarantine and a new errand asked there waits for your OK. The report reaches the Soul
+  without secrets and framed as data, not instructions.
+- **Delivery:** like a reminder — a turn in the Soul's current thread, on its Telegram destination (Desktop sees it in
+  the same thread). Up to 12 000 characters of the report go to the Soul; the whole report (up to 64 KB) stays in
+  `<soul>/encargos.json`, trimmed to 4 KB after 7 days and deleted after 30. If the turn cannot be sent or fails, you
+  get the text without a model. `almas_encargos_entrega: false` skips the turn: the errand only shows in Desktop.
+- **Restarts:** an errand running when the daemon restarts is marked failed and is never relaunched by itself.
+- `/pendientes [soul]` on Telegram lists open errands, with buttons to approve, discard or cancel. Desktop shows them in
+  Pendientes (capability `encargosAlma`, `GET …/encargos`, `POST …/encargos/eN:aprobar|descartar|cancelar`, event
+  `encargos.cambio`).
+
 ## Images in the thread
 
 Since 2.18.0 a Soul can make an image as part of its reply. It asks for it with a line in its closing block, which

@@ -164,6 +164,12 @@ export function rutasLecturaV2({ nucleo, estadoDeCarriles, recorte, extras = nul
       if (!s) return error(404, 'No existe ese sujeto.');
       return nucleo.pendientesAlma(s.id);
     } },
+    // FEAT-249 (D10) — Los encargos de un alma (sin la ruta de la carpeta).
+    { metodo: 'GET', patron: /^\/api\/v2\/sujetos\/([^/]+)\/encargos\/?$/, fn: async ({ p }) => {
+      const s = await resolverSujeto(p[0]);
+      if (!s) return error(404, 'No existe ese sujeto.');
+      return nucleo.encargosAlma(s.id);
+    } },
     // FEAT-211 — Los fragmentos de la voz de un turno (`tid` o `tareaId`, como `:escuchar`).
     { metodo: 'GET', patron: /^\/api\/v2\/turnos\/([^/:]+)\/voz\/?$/, fn: ({ p }) => {
       const e = idem ? idem.porId(p[0]) : null;

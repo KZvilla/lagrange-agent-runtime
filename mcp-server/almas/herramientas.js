@@ -51,6 +51,11 @@ const numeroCon = (letra) => {
 };
 const numeroDePendiente = numeroCon('p');
 const numeroDeAviso = numeroCon('a');
+const numeroDeEncargo = numeroCon('e');
+/** FEAT-249 D1 — Topes de los textos de un encargo. */
+const MAX_TAREA = 600;
+const MAX_NOMBRE_CARPETA = 40;
+const DESC_ENCARGO = 'Encarga un trabajo largo de lectura a un agente que corre aparte: lee una carpeta habilitada por el usuario (código o documentos) y te devuelve un informe, que llega DESPUÉS, en otro mensaje (no en esta respuesta). Solo cuando el usuario lo pide o lo acuerdan, y para algo que necesita leer muchos archivos; nunca por costumbre. Solo lee: no cambia nada. Devuelve el número (e3) y si quedó en cola o esperando el OK del usuario: decíselo.';
 /** FEAT-244 D1 — Topes de los textos. `cuando` lo interpreta `cuando.js`: acá solo se recorta. */
 const MAX_PENDIENTE = 300;
 const MAX_NOTA = 200;
@@ -176,11 +181,36 @@ const HERRAMIENTAS = Object.freeze({
     linea: (a) => `cancelar-aviso: a${a.numero}`,
     definicion: fn('cancelar_aviso', 'Cancela un aviso que agendaste, por su número.',
       { numero: { type: 'integer', description: 'El número del aviso (2 para a2).' } }, ['numero'])
+  }),
+  // FEAT-249 D1 — Al final de la lista: las de antes no cambian de orden (FEAT-242 D5, la caché).
+  encargar: Object.freeze({
+    tipo: 'encargo', porTurno: 1, porVuelta: 1, falta: 'falta la tarea',
+    limpiar: (a) => {
+      const tarea = texto(a.tarea, MAX_TAREA);
+      if (!tarea) return null;
+      const carpeta = texto(a.carpeta, MAX_NOMBRE_CARPETA);
+      return { tarea, ...(carpeta ? { carpeta } : {}) };
+    },
+    linea: (a) => `encargo: ${a.carpeta ? `${a.carpeta} · ` : ''}${a.tarea}`,
+    definicion: fn('encargar', DESC_ENCARGO, {
+      tarea: { type: 'string', description: 'Qué tiene que leer y qué te tiene que contestar, claro y completo: el agente no lee esta charla.' },
+      carpeta: { type: 'string', description: 'El nombre de la carpeta habilitada. Si hay una sola, se puede omitir.' }
+    }, ['tarea'])
+  }),
+  cancelar_encargo: Object.freeze({
+    tipo: 'cancelar-encargo', porTurno: 3, porVuelta: 3, falta: 'falta el número del encargo',
+    limpiar: (a) => { const numero = numeroDeEncargo(a.numero); return numero ? { numero } : null; },
+    linea: (a) => `cancelar-encargo: e${a.numero}`,
+    definicion: fn('cancelar_encargo', 'Cancela un encargo que todavía no terminó, por su número.',
+      { numero: { type: 'integer', description: 'El número del encargo (2 para e2).' } }, ['numero'])
   })
 });
 
 /** FEAT-244 — Los tipos de pendientes y avisos. */
 const DE_PENDIENTES = Object.freeze(['pendiente', 'ver-pendientes', 'cerrar-pendiente', 'aviso', 'cancelar-aviso']);
+/** FEAT-249 — Los tipos de los encargos: solo con la casilla prendida y al menos una carpeta habilitada (D3, D9). */
+const DE_ENCARGOS = Object.freeze(['encargo', 'cancelar-encargo']);
+const encargosDeLaConfig = (config) => Boolean(config && config.almasEncargos !== false && Array.isArray(config.almasEncargosCarpetas) && config.almasEncargosCarpetas.length);
 
 /** FEAT-242 S2 (H2) — Con `leer_link` apagada y la web prendida, buscar no reemplaza a leer: el alma lo tiene que saber. */
 const SIN_LEER = 'No podés abrir páginas: leer links está apagado en Ajustes. Si el usuario te pasa un link, decíselo; una búsqueda trae fragmentos, no la página.';
@@ -220,7 +250,8 @@ function normalizarFuera(v) {
 function tiposDeLaConfig(config, { imagenes = false } = {}) {
   const fuera = (config && config.almasHerramientasFuera) || [];
   const sinWeb = Boolean(config && config.almasWeb === 'apagada');
-  return NOMBRES.filter((n) => !fuera.includes(n)).map((n) => HERRAMIENTAS[n].tipo).filter((t) => !(sinWeb && (t === 'web' || t === 'link')) && (imagenes || !DE_IMAGEN.includes(t)));
+  const conEncargos = encargosDeLaConfig(config);
+  return NOMBRES.filter((n) => !fuera.includes(n)).map((n) => HERRAMIENTAS[n].tipo).filter((t) => !(sinWeb && (t === 'web' || t === 'link')) && (imagenes || !DE_IMAGEN.includes(t)) && (conEncargos || !DE_ENCARGOS.includes(t)));
 }
 
 /** FEAT-245 D3 — `programar_aviso` con `almas_avisos_repetidos: false`: la de FEAT-244, sin `repite`. */
@@ -246,4 +277,4 @@ const argsDeImagen = (l) => (l.nums || l.desdeFoto || l.desdeAnterior ? { cambio
 /** FEAT-245 D3 — Si el alma puede agendar avisos que se repiten: `almas_avisos_repetidos`, prendido salvo `false`. */
 const repetidosDeLaConfig = (config) => !(config && config.almasAvisosRepetidos === false);
 
-module.exports = { repetidosDeLaConfig, DEFINICION_SIN_REPITE, HERRAMIENTAS, NOMBRES, APAGABLES, DE_IMAGEN, DE_PENDIENTES, MAX_CONSULTA, MAX_IMAGEN, ANOTADA, SIN_LEER, imagenDeArgs, argsDeImagen, definida, nombreDeTipo, limpiarArgs, lineaDe, normalizarFuera, tiposDeLaConfig, definicionesDe };
+module.exports = { DE_ENCARGOS, encargosDeLaConfig, MAX_TAREA, repetidosDeLaConfig, DEFINICION_SIN_REPITE, HERRAMIENTAS, NOMBRES, APAGABLES, DE_IMAGEN, DE_PENDIENTES, MAX_CONSULTA, MAX_IMAGEN, ANOTADA, SIN_LEER, imagenDeArgs, argsDeImagen, definida, nombreDeTipo, limpiarArgs, lineaDe, normalizarFuera, tiposDeLaConfig, definicionesDe };

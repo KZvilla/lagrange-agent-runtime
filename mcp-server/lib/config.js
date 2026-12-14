@@ -11,6 +11,8 @@ const fs = require('node:fs');
 const path = require('node:path');
 const vb = require('../voicebox-server.js');
 const { DENY_MATAR_POR_NOMBRE } = require('./higiene-procesos.js');
+/** Los `deny_paths` de fábrica. FEAT-249 (E3): un encargo los usa siempre, además de los globales. */
+const { DENY_PATHS_DE_FABRICA } = require('./encargos-config.js');
 const rutaGlobal = require('./ruta-config-global.js');
 const roles = require('../motores/roles.js');
 const { SOLO_A_PEDIDO } = require('../motores/niveles.js');
@@ -348,7 +350,7 @@ function loadConfig(cwd = process.cwd()) {
     permissions: {
       allow: ['read', 'edit', 'commands', 'network'],
       deny: [],
-      deny_paths: ['.env*', '**/*.key', '**/*.pem'],
+      deny_paths: [...DENY_PATHS_DE_FABRICA],
       // BE-032 — Complemento de las reglas: matar procesos por nombre se lleva lo ajeno.
       deny_commands: ['git push*', 'git reset --hard*', 'npm publish*', 'rm -rf /*', ...DENY_MATAR_POR_NOMBRE],
       sandbox: false
@@ -374,6 +376,15 @@ function loadConfig(cwd = process.cwd()) {
     almasHerramientasFuera: [],
     // FEAT-245 D3 — Que el alma agende avisos que se repiten. Prendido por defecto (solo `false` lo apaga); solo global.
     almasAvisosRepetidos: true,
+    // FEAT-249 — Los encargos de las almas: la casilla, las carpetas habilitadas (`[{ nombre, ruta }]`), el tope por día,
+    // si el alma cuenta el resultado y el respaldo (`deepseek`, `opencode-go` o null). Solo global.
+    almasEncargos: true,
+    almasEncargosCarpetas: [],
+    almasEncargosPorDia: 5,
+    almasEncargosEntrega: true,
+    almasEncargosRespaldo: null,
+    // FEAT-249 (E3) — Los `deny_paths` de la config global más los de fábrica: los de un encargo. Un repo no los afloja.
+    denyPathsGlobales: [...DENY_PATHS_DE_FABRICA],
     // FEAT-169 — Las sesiones remotas de `/claude`. Solo global.
     sesionesClaude: sesionesClaudePorDefecto(),
     // FEAT-210 — Las imágenes de las almas, normalizadas. Solo global.
@@ -414,6 +425,7 @@ function loadConfig(cwd = process.cwd()) {
       aplicarAutoRecoger(config, parsed);
       aplicarTraspaso(config, parsed);
       aplicarBooleanoDeAlmas(config, parsed, 'almas_avisos_repetidos', 'almasAvisosRepetidos');
+      aplicarEncargos(config, parsed);
       aplicarAlmasWeb(config, parsed);
       aplicarImagenes(config, parsed);
       config.configFile = globalPath;
@@ -443,6 +455,7 @@ function loadConfig(cwd = process.cwd()) {
       aplicarAutoRecoger(config, parsed, { global: false });
       aplicarTraspaso(config, parsed, { global: false });
       aplicarBooleanoDeAlmas(config, parsed, 'almas_avisos_repetidos', 'almasAvisosRepetidos', { global: false });
+      aplicarEncargos(config, parsed, { global: false });
       aplicarAlmasWeb(config, parsed, { global: false });
       aplicarImagenes(config, parsed, { global: false });
       config.configFile = projectPath;
@@ -512,6 +525,36 @@ function aplicarBooleanoDeAlmas(config, parsed, clave, campo, { global = true } 
   }
   if (typeof parsed[clave] === 'boolean') config[campo] = parsed[clave];
   else config.avisos.push(`${clave} = ${JSON.stringify(parsed[clave])} se ignora: tiene que ser booleano`);
+}
+
+/**
+ * FEAT-249 — Las claves de los encargos (solo globales) y los `deny_paths` de un encargo: los globales unidos a los de
+ * fábrica (E3). Que la ruta exista y sea un repo se mira al guardar y al correr, no acá.
+ */
+function aplicarEncargos(config, parsed, { global = true } = {}) {
+  const claves = ['almas_encargos', 'almas_encargos_carpetas', 'almas_encargos_por_dia', 'almas_encargos_entrega', 'almas_encargos_respaldo'].filter((k) => Object.prototype.hasOwnProperty.call(parsed, k));
+  if (!global) {
+    for (const k of claves) config.avisos.push(`${k} solo se lee de la configuración global (~/.claude/antigravity.json); la del proyecto se ignora`);
+    return;
+  }
+  const dp = parsed.permissions && Array.isArray(parsed.permissions.deny_paths) ? parsed.permissions.deny_paths.filter((p) => typeof p === 'string' && p.trim()) : [];
+  config.denyPathsGlobales = [...new Set([...DENY_PATHS_DE_FABRICA, ...dp])];
+  aplicarBooleanoDeAlmas(config, parsed, 'almas_encargos', 'almasEncargos');
+  aplicarBooleanoDeAlmas(config, parsed, 'almas_encargos_entrega', 'almasEncargosEntrega');
+  const enc = require('./encargos-config.js');
+  if (Object.prototype.hasOwnProperty.call(parsed, 'almas_encargos_carpetas')) {
+    const r = enc.normalizarCarpetas(parsed.almas_encargos_carpetas);
+    if (r.ok) config.almasEncargosCarpetas = r.carpetas;
+    else config.avisos.push(`almas_encargos_carpetas se ignora: ${r.motivo}`);
+  }
+  if (Object.prototype.hasOwnProperty.call(parsed, 'almas_encargos_por_dia')) {
+    if (enc.porDiaValido(parsed.almas_encargos_por_dia)) config.almasEncargosPorDia = parsed.almas_encargos_por_dia;
+    else config.avisos.push(`almas_encargos_por_dia = ${JSON.stringify(parsed.almas_encargos_por_dia)} se ignora (de 1 a 20)`);
+  }
+  if (Object.prototype.hasOwnProperty.call(parsed, 'almas_encargos_respaldo')) {
+    if (enc.RESPALDOS.includes(parsed.almas_encargos_respaldo) || parsed.almas_encargos_respaldo === null) config.almasEncargosRespaldo = parsed.almas_encargos_respaldo;
+    else config.avisos.push(`almas_encargos_respaldo = ${JSON.stringify(parsed.almas_encargos_respaldo)} se ignora (deepseek, opencode-go o null)`);
+  }
 }
 
 /** FEAT-240 D1, FEAT-242 D1 — `almas_web`, su tope y su nota, y `almas_herramientas` con las apagadas: solo globales, normalizadas por `web-config.js`. */
