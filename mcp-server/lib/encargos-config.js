@@ -4,7 +4,8 @@
  * FEAT-249 — Las carpetas de los encargos: su forma (al cargar y al guardar) y la lista de archivos que un encargo puede
  * leer (H1), con `git ls-files` asíncrono. Nada sincrónico pesado: corre en el daemon.
  *
- * Una carpeta: `{ nombre, ruta }`. El nombre es lo único que ve el alma (hasta 40 caracteres, único sin mayúsculas); la
+ * Una carpeta: `{ nombre, ruta, confianza? }`. El nombre es lo único que ve el alma (hasta 40 caracteres, único sin
+ * mayúsculas). FEAT-250 D1 — `confianza: true` (apagada de fábrica): su entrega marca el hilo con nivel `local`. La
  * ruta, absoluta. Que sea una carpeta dentro de un repo git y que su lista no pase de `MAX_LISTA` se mira al guardar
  * (`verificarCarpeta`) y en cada corrida (`listarCarpeta`).
  */
@@ -38,17 +39,29 @@ function normalizarCarpetas(v) {
   const carpetas = [];
   const vistos = new Set();
   for (const c of v) {
-    if (!c || typeof c !== 'object' || Array.isArray(c)) return { ok: false, motivo: 'cada carpeta es { nombre, ruta }' };
+    if (!c || typeof c !== 'object' || Array.isArray(c)) return { ok: false, motivo: 'cada carpeta es { nombre, ruta, confianza? }' };
     const nombre = typeof c.nombre === 'string' ? c.nombre.trim() : '';
     const ruta = typeof c.ruta === 'string' ? c.ruta.trim() : '';
     if (!RE_NOMBRE.test(nombre)) return { ok: false, motivo: `el nombre «${nombre.slice(0, MAX_NOMBRE)}» no vale (letras, números, espacio, . _ -; hasta ${MAX_NOMBRE})` };
     if (!ruta || ruta.length > MAX_RUTA || !path.isAbsolute(ruta)) return { ok: false, motivo: `la ruta de «${nombre}» tiene que ser absoluta` };
     const k = nombre.toLocaleLowerCase();
     if (vistos.has(k)) return { ok: false, motivo: `el nombre «${nombre}» está repetido` };
+    if (c.confianza !== undefined && c.confianza !== null && typeof c.confianza !== 'boolean') return { ok: false, motivo: `«confianza» de «${nombre}» es true o false` };
     vistos.add(k);
-    carpetas.push({ nombre, ruta });
+    // Solo se guarda prendida: una carpeta sin el campo no es de confianza.
+    carpetas.push({ nombre, ruta, ...(c.confianza === true ? { confianza: true } : {}) });
   }
   return { ok: true, carpetas };
+}
+
+/**
+ * FEAT-250 D1 — ¿La carpeta de ese nombre sigue habilitada y marcada de confianza? Se mira al entregar, con la config
+ * vigente: desmarcada, quitada o sin config, `false` (falla cerrado).
+ */
+function esDeConfianza(carpetas, nombre) {
+  if (!nombre) return false;
+  const c = carpetaDe(carpetas, nombre);
+  return Boolean(c && c.confianza === true);
 }
 
 /** La carpeta de ese nombre (sin mayúsculas), o la única si no se dio nombre y hay una sola. */
@@ -105,4 +118,5 @@ async function verificarCarpetas(carpetas, opciones = {}) {
   return { ok: true };
 }
 
-module.exports = { DENY_PATHS_DE_FABRICA, denyDeEncargo, MAX_CARPETAS, MAX_NOMBRE, MAX_LISTA, RESPALDOS, porDiaValido, normalizarCarpetas, carpetaDe, listarCarpeta, verificarCarpetas };
+module.exports = {
+  DENY_PATHS_DE_FABRICA, denyDeEncargo, MAX_CARPETAS, MAX_NOMBRE, MAX_LISTA, RESPALDOS, porDiaValido, normalizarCarpetas, carpetaDe, esDeConfianza, listarCarpeta, verificarCarpetas };

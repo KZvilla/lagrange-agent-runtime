@@ -102,10 +102,11 @@ function generalV2(g, motoresConFreno) {
     // FEAT-245 — null es prendido. La terminal oculta la casilla si el campo no viene (un daemon anterior).
     almas_avisos_repetidos: typeof o.almas_avisos_repetidos === 'boolean' ? o.almas_avisos_repetidos : null,
     // FEAT-249 (D9) — Los encargos. null es el valor de fábrica (prendidos, 5 por día, sin respaldo). La terminal oculta la
-    // sección si los campos no vienen (un daemon anterior). La ruta viaja: es configuración del usuario.
+    // sección si los campos no vienen (un daemon anterior). La ruta viaja: es configuración del usuario. FEAT-250 D1 —
+    // `confianza` viaja solo prendida (R1 F1 de la implementación: sin ella, Desktop la borraba al volver a guardar).
     almas_encargos: typeof o.almas_encargos === 'boolean' ? o.almas_encargos : null,
     almas_encargos_carpetas: Array.isArray(o.almas_encargos_carpetas) ? o.almas_encargos_carpetas.slice(0, 12)
-      .filter((c) => esObjeto(c) && typeof c.nombre === 'string' && typeof c.ruta === 'string').map((c) => ({ nombre: c.nombre.slice(0, 40), ruta: c.ruta.slice(0, 400) })) : [],
+      .filter((c) => esObjeto(c) && typeof c.nombre === 'string' && typeof c.ruta === 'string').map((c) => ({ nombre: c.nombre.slice(0, 40), ruta: c.ruta.slice(0, 400), ...(c.confianza === true ? { confianza: true } : {}) })) : [],
     almas_encargos_por_dia: Number.isInteger(o.almas_encargos_por_dia) && o.almas_encargos_por_dia >= 1 && o.almas_encargos_por_dia <= 20 ? o.almas_encargos_por_dia : null,
     almas_encargos_entrega: typeof o.almas_encargos_entrega === 'boolean' ? o.almas_encargos_entrega : null,
     almas_encargos_respaldo: o.almas_encargos_respaldo === 'deepseek' || o.almas_encargos_respaldo === 'opencode-go' ? o.almas_encargos_respaldo : null,

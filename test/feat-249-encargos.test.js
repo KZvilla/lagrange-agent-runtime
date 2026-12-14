@@ -293,7 +293,7 @@ async function main() {
     check('la consigna lleva el motivo y pide no inventar', /no podés encargar lecturas de carpetas: los encargos están apagados en Ajustes/.test(con) && /no inventes otro motivo ni números de encargo/.test(con));
     check('sin motivo, la consigna no nombra los encargos', !/encarg/.test(bloque.instruccionDeCierre({ conTema: true })));
     const fuente = leerFuente('mcp-server/almas/charla.js');
-    check('las dos pasadas del turno pasan el motivo: la primera según sus nativas (nada en un turno sin herramientas), la segunda sin', /promptCon = [^\n]*sinEncargos: nativas\.length \? encargosHerr\.motivoSinEncargos\(clave, contextoMotor\.config, env, \{ nativas: conNativas \}\) : null \}\);/.test(fuente) && /const prompt = armarPrompt\([^\n]*sinEncargos: encargosHerr\.motivoSinEncargos\(clave, contextoMotor\.config, env, \{ nativas: false \}\) \}\);/.test(fuente));
+    check('las dos pasadas del turno pasan el motivo: la primera según sus nativas (nada en un turno sin herramientas), la segunda sin', /promptCon = [^\n]*sinEncargos: nativas\.length \? encargosHerr\.motivoSinEncargos\(clave, contextoMotor\.config, env, \{ nativas: conNativas \}\) : null \}\);/.test(fuente) && /const prompt = promptYCierre\([^\n]*sinEncargos: encargosHerr\.motivoSinEncargos\(clave, contextoMotor\.config, env, \{ nativas: false \}\) \}\);/.test(fuente));
   });
 
   await group('quien corre los encargos', async () => {

@@ -126,6 +126,7 @@ const almasDiario = requireCjs('../mcp-server/almas/diario.js');
 const almasPendientes = requireCjs('../mcp-server/almas/pendientes.js');
 // FEAT-249 — Los encargos de las almas (su almacén; los corre `encargos-cola.js`).
 const almasEncargos = requireCjs('../mcp-server/almas/encargos.js');
+const encargosConfig = requireCjs('../mcp-server/lib/encargos-config.js');
 const { executeAgyStreaming } = requireCjs('../mcp-server/agy-stream.js');
 const { terminateTree } = requireCjs('../mcp-server/lib/process-tree.js');
 const { crearAlmacenUso } = requireCjs('../mcp-server/lib/uso.js');
@@ -1546,6 +1547,14 @@ let relojAvisos = null;
 let colaEncargos = null;
 
 /**
+ * FEAT-250 D1 — Con qué motivo marca el hilo la entrega de un encargo: `encargo-local` (nivel `local`) si su carpeta sigue
+ * habilitada y marcada de confianza en la config vigente; si no (desmarcada, quitada, config ilegible), `encargo`.
+ */
+export function motivoDeEntrega(item, cfg = configDelFreno()) {
+  try { return encargosConfig.esDeConfianza(cfg && cfg.almasEncargosCarpetas, item.carpeta) ? 'encargo-local' : 'encargo'; } catch { return 'encargo'; }
+}
+
+/**
  * FEAT-249 (D7, E9) — Despacha la entrega de un encargo: un turno con `origen: 'aviso'` (no abre «Pensando…» ni se guarda
  * como algo que dijo el usuario), con lo de afuera sembrado. `alCerrar` dice si el turno salió (G9).
  */
@@ -1556,7 +1565,7 @@ async function despacharEncargo(clave, item, { alCerrar, texto }) {
   if (!destino) return { ok: false, motivo: 'no hay a quién avisarle' };
   return dispatchCharla(ctxSintetico(destino), {
     clave, voz: alma.voz, texto, origen: 'aviso', aviso: { id: item.id, texto: item.tarea, cuando: item.fin, encargo: true }, alCerrar,
-    externo: { motivos: ['encargo'], tokens: [] }
+    externo: { motivos: [motivoDeEntrega(item)], tokens: [] }
   });
 }
 
@@ -2718,7 +2727,8 @@ export function textoPendientesTelegram(alma, { datos = almasPendientes.listar(a
   if (!enc) { try { const e = almasEncargos.listar(alma.clave); enc = e.ok ? e.lista : []; } catch { enc = []; } }
   const encAbiertos = enc.filter((x) => almasEncargos.ABIERTOS.includes(x.estado));
   if (!abiertos.length && !avisos.length && !encAbiertos.length) return { texto: `📋 ${alma.voz} no tiene pendientes abiertos ni avisos agendados.`, teclado: null };
-  const afuera = (x) => (x.nivel === 'externa' ? ' ⚠️ contenido de afuera' : '');
+  // FEAT-250 D1 (R3 F1) — `local`, de una carpeta de confianza; lo demás que no sea `interna`, de afuera (falla cerrado).
+  const afuera = (x) => (x.nivel === 'interna' ? '' : x.nivel === 'local' ? ' · 📁 carpeta de confianza' : ' ⚠️ contenido de afuera');
   const lineas = [`📋 *Pendientes de ${alma.voz}*`];
   if (abiertos.length) lineas.push('', ...abiertos.map((p) => `• \`${p.id}\` ${p.texto}${afuera(p)}`));
   else lineas.push('', '_(ningún pendiente abierto)_');

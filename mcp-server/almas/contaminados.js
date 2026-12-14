@@ -36,7 +36,33 @@ const TOPE_FUENTES = 30;
  * `link`: una búsqueda o una página; `imagen`: una imagen vista o tomada como base que vino de afuera.
  */
 // FEAT-249 (D7) — `encargo`: el resultado de un encargo trae texto de una carpeta, que el usuario no escribió entero.
-const ORIGENES = Object.freeze({ foto: 'externa', web: 'externa', link: 'externa', imagen: 'externa', encargo: 'externa' });
+// FEAT-244 — `pendiente`: `ver_pendientes` mostró uno con contenido de afuera.
+// FEAT-250 D1 — `encargo-local`: la entrega de un encargo sobre una carpeta que el usuario marcó de confianza. El hilo queda
+// marcado igual (cuarentena, freno web, imágenes, búsqueda a mitad del hilo y diario no cambian); el nivel `local` solo
+// cambia `procedencia`: un `encargar` desde ese hilo no espera el OK, y los pendientes y avisos lo guardan como `externa`.
+const ORIGENES = Object.freeze({ foto: 'externa', web: 'externa', link: 'externa', imagen: 'externa', encargo: 'externa', pendiente: 'externa', 'encargo-local': 'local' });
+const NIVELES = Object.freeze(['interna', 'local', 'externa']);
+
+/**
+ * FEAT-250 D1 — Qué hace cada herramienta del alma con la marca del hilo. `siempre`: trae texto de afuera cada vez;
+ * `condicional`: según lo que lee (los motivos van en su `externo`); `nunca`: no trae texto de afuera al invocarse. Un test
+ * falla si una herramienta de `herramientas.js` no está acá: una nueva tiene que declarar su política.
+ */
+const POLITICA_HERRAMIENTAS = Object.freeze({
+  buscar_web: Object.freeze({ politica: 'siempre', motivos: ['web'] }),
+  leer_link: Object.freeze({ politica: 'siempre', motivos: ['link'] }),
+  ver_pendientes: Object.freeze({ politica: 'condicional', motivos: ['pendiente'] }),
+  pedir_imagen: Object.freeze({ politica: 'condicional', motivos: ['imagen'] }),
+  ver_imagen: Object.freeze({ politica: 'condicional', motivos: ['imagen'] }),
+  buscar_memoria: Object.freeze({ politica: 'nunca', motivos: [] }),
+  anotar_pendiente: Object.freeze({ politica: 'nunca', motivos: [] }),
+  cerrar_pendiente: Object.freeze({ politica: 'nunca', motivos: [] }),
+  programar_aviso: Object.freeze({ politica: 'nunca', motivos: [] }),
+  cancelar_aviso: Object.freeze({ politica: 'nunca', motivos: [] }),
+  // La entrega es asíncrona y marca con `encargo` o `encargo-local` (`bot.js`, `despacharEncargo`).
+  encargar: Object.freeze({ politica: 'nunca', motivos: [] }),
+  cancelar_encargo: Object.freeze({ politica: 'nunca', motivos: [] })
+});
 
 /**
  * D7 — ¿Este origen contamina el hilo, y con qué nivel? Un origen desconocido contamina como externo: falla cerrado.
@@ -48,13 +74,16 @@ function esContaminante(origen) {
 }
 
 /**
- * El nivel de un conjunto de orígenes: `externa` si alguno lo es. Sin ninguno (el hilo está contaminado pero no se sabe
- * por qué, por ejemplo con `contaminados.json` ilegible) también es `externa`: falla cerrado.
+ * El nivel de un conjunto de orígenes: `externa` si alguno lo es; si no, `local` si alguno lo es (FEAT-250 D1); si no,
+ * `interna`. Sin ninguno (el hilo está contaminado pero no se sabe por qué, por ejemplo con `contaminados.json` ilegible)
+ * también es `externa`: falla cerrado.
  */
 function nivelDe(origenes) {
   const lista = origenes || [];
   if (!lista.length) return 'externa';
-  return lista.some((o) => esContaminante(o).nivel === 'externa') ? 'externa' : 'interna';
+  const niveles = lista.map((o) => esContaminante(o).nivel);
+  if (niveles.includes('externa')) return 'externa';
+  return niveles.includes('local') ? 'local' : 'interna';
 }
 
 /** D7 — De un `externo` del turno (`{ motivos }`), ¿alguno contamina? */
@@ -103,7 +132,7 @@ function origenDe(clave, conversationId, env = process.env) {
     const h = leer(clave, env).hilos[conversationId];
     if (!h) return null;
     const fuente = Array.isArray(h.motivos) ? h.motivos : [];
-    return { fuente, nivel: h.nivel === 'interna' || h.nivel === 'externa' ? h.nivel : nivelDe(fuente) };
+    return { fuente, nivel: NIVELES.includes(h.nivel) ? h.nivel : nivelDe(fuente) };
   } catch {
     return null;
   }
@@ -143,4 +172,4 @@ function marcar(clave, conversationId, { motivo, tokens = [], fuentes = [] } = {
   });
 }
 
-module.exports = { VIDA_MS, TOPE_TOKENS, TOPE_FUENTES, ORIGENES, ruta, contaminado, tokensDe, fuentesDe, origenDe, marcar, esContaminante, nivelDe, contaminaElTurno };
+module.exports = { VIDA_MS, TOPE_TOKENS, TOPE_FUENTES, ORIGENES, NIVELES, POLITICA_HERRAMIENTAS, ruta, contaminado, tokensDe, fuentesDe, origenDe, marcar, esContaminante, nivelDe, contaminaElTurno };

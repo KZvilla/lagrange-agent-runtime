@@ -89,7 +89,8 @@ function vencido(x, ahora) {
   return Number.isFinite(marca) && ahora - marca > PODA_MS;
 }
 
-const nivelValido = (n) => (n === 'externa' ? 'externa' : 'interna');
+/** FEAT-250 D1 — Falla cerrado: solo `interna` es interna; `local` (una carpeta de confianza) y lo desconocido, `externa`. */
+const nivelValido = (n) => (n === 'interna' ? 'interna' : 'externa');
 const fuenteValida = (f) => (Array.isArray(f) ? [...new Set(f.map(String))].slice(0, 8) : []);
 const textoValido = (texto, max = MAX_TEXTO) => {
   const e = escanearPendiente(String(texto ?? '').slice(0, max * 2));

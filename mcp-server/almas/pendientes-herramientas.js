@@ -108,7 +108,7 @@ function ejecutar(nombre, args, { clave, env = process.env, hilo = null, externo
       if (!r.ok) return no('pendiente', r.motivo);
       return {
         herramienta: { tipo: 'pendiente', consulta: `${r.item.id}: ${corto(r.item.texto)}`, n: 1 },
-        texto: `[Anotado como ${r.item.id}.${p.nivel === 'externa' ? ' Queda marcado: este hilo trajo contenido de afuera.' : ''}]`
+        texto: `[Anotado como ${r.item.id}.${p.nivel !== 'interna' ? ' Queda marcado: este hilo trajo contenido de afuera.' : ''}]`
       };
     }
     if (nombre === 'cerrar_pendiente') {
