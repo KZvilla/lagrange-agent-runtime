@@ -2722,9 +2722,14 @@ async function comandoCharla(ctx, match, { almaFija = null } = {}) {
  * FEAT-244 D4 — `/pendientes`: los pendientes abiertos y los avisos que no terminaron de un alma, con un botón por
  * acción. Se manda con `replyWithSmartChunks` (la lección de 4.1.1). `{ texto, teclado }`.
  */
-/** FEAT-251 D5 — La tarea de un aviso en la lista de `/pendientes`. */
+/** FEAT-251 D5 — La tarea de un aviso en la lista de `/pendientes`, y en su mensaje aparte (el tope del almacén). */
 const TAREA_EN_LISTA = 200;
-export function textoPendientesTelegram(alma, { datos = almasPendientes.listar(alma.clave), cuando = requireCjs('../mcp-server/almas/cuando.js'), encargos = null } = {}) {
+const TAREA_APARTE = 600;
+/** FEAT-251 D4 — La casilla de los avisos con tarea del alma, de la config vigente (sin config, prendida). */
+function avisosConTareaPrendida() { const c = configDelFreno(); return !(c && c.almasAvisosTarea === false); }
+export function textoPendientesTelegram(alma, { datos = almasPendientes.listar(alma.clave), cuando = requireCjs('../mcp-server/almas/cuando.js'), encargos = null, conTarea = null } = {}) {
+  // impl R2 F1 — Si la tarea corre: la del usuario siempre; la del alma, con la casilla.
+  const prendida = conTarea === null ? avisosConTareaPrendida() : conTarea !== false;
   const abiertos = datos.pendientes.filter((p) => !p.cerrado);
   const avisos = datos.avisos.filter((a) => a.estado === 'activo' || a.estado === 'espera-ok')
     .sort((a, b) => Date.parse(a.cuando) - Date.parse(b.cuando));
@@ -2774,7 +2779,9 @@ export function textoPendientesTelegram(alma, { datos = almasPendientes.listar(a
     const b = (etiqueta, accion) => { const data = `pd:${accion}:${a.id}:${alma.clave}`; return Buffer.byteLength(data) <= 64 ? t.text(etiqueta, data) : null; };
     const conBotones = Boolean(b(`👍 aprobar ${a.id}`, 'o') && b(`🗑 descartar ${a.id}`, 'd'));
     aparte.push({
-      texto: `⏰ \`${a.id}\` ${cuando.corto(new Date(a.cuando))}${a.repite ? ` · 🔁 ${cuando.describir(a.repite, { conHora: false })}` : ''} · ${a.texto}${afuera(a)}\n🔧 *Tarea* (lo que ${alma.voz} va a hacer a esa hora):\n${tareaDe(a)}\n\n_Aprobalo solo si esto es lo que querés que haga._`,
+      // impl R2 F2 — Acotada al tope del almacén: un archivo editado a mano no la parte en dos mensajes (y el 👍 lejos).
+      // impl R2 F1 — Si no corre (la del alma con la casilla apagada), lo dice: aprobarlo solo deja el recordatorio.
+      texto: `⏰ \`${a.id}\` ${cuando.corto(new Date(a.cuando))}${a.repite ? ` · 🔁 ${cuando.describir(a.repite, { conHora: false })}` : ''} · ${a.texto}${afuera(a)}\n🔧 *Tarea* (lo que ${alma.voz} va a hacer a esa hora):\n${tareaDe(a).length > TAREA_APARTE ? `${tareaDe(a).slice(0, TAREA_APARTE - 1).trimEnd()}… (recortada)` : tareaDe(a)}\n\n${almasPendientes.tareaVigente(a, { conTarea: prendida }) ? '_Aprobalo solo si esto es lo que querés que haga._' : '_No corre: los avisos con tarea del alma están apagados. Si lo aprobás, a esa hora solo te lo recuerda._'}`,
       teclado: conBotones ? t : null
     });
   }
@@ -4841,7 +4848,7 @@ async function main() {
   relojAvisos = crearRelojAvisos({
     despachar: despacharAviso, notificar: notificarAviso, vozDe: (clave) => almasDisponibles().find((a) => a.clave === clave)?.voz || null,
     // FEAT-251 D4 (R1 F4) — La casilla de los avisos con tarea, leída de la config vigente en cada disparo.
-    conTarea: () => { const c = configDelFreno(); return !(c && c.almasAvisosTarea === false); }
+    conTarea: avisosConTareaPrendida
   });
   relojAvisos.arrancar();
   // FEAT-249 (E7) — Quien corre los encargos: también después de los bots (su texto sin modelo usa `notifyChat`).

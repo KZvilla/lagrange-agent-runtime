@@ -107,7 +107,7 @@ async function main() {
     check('R2 F3: … y la del usuario corre igual', /La tarea:/.test(consigna({ ...base, tarea: TAREA, por: 'usuario' }, t, undefined, { conTarea: false })));
     check('tareaVigente del reloj = la del almacén', tareaVigente({ tarea: 't' }, false) === P.tareaVigente({ tarea: 't' }, { conTarea: false }) && tareaVigente({ tarea: 't', por: 'usuario' }, false));
     const f = leerFuente('telegram-bridge/bot.js');
-    check('R1 F4: el reloj lee la casilla de la config vigente', /conTarea: \(\) => \{ const c = configDelFreno\(\); return !\(c && c\.almasAvisosTarea === false\); \}/.test(f));
+    check('R1 F4: el reloj lee la casilla de la config vigente', /conTarea: avisosConTareaPrendida/.test(f) && /function avisosConTareaPrendida\(\) \{ const c = configDelFreno\(\); return !\(c && c\.almasAvisosTarea === false\); \}/.test(f));
   });
 
   await group('D3: encargar desde un aviso, la matriz', () => {
@@ -280,6 +280,11 @@ async function main() {
     check('F1: el 11.º no promete un mensaje que no llega', !/más abajo/.test(lineaDe('a11')) && /más abajo/.test(lineaDe('a10')), lineaDe('a11'));
     const raro = bot.textoPendientesTelegram({ clave: 'tg', voz: 'Tg' }, { datos: { pendientes: [], avisos: [{ id: 'a1', texto: 'x', cuando: EN_2H().toISOString(), estado: 'espera-ok', nivel: 'externa', tarea: 5 }] }, encargos: [] });
     check('N4: una tarea que no es texto (editado a mano) no rompe /pendientes', /`a1`/.test(raro.texto) && raro.aparte.length === 0 && /pd:o:a1:tg/.test(J(raro.teclado)));
+    const largo = bot.textoPendientesTelegram({ clave: 'tg', voz: 'Tg' }, { datos: { pendientes: [], avisos: [{ id: 'a1', texto: 'x', cuando: EN_2H().toISOString(), estado: 'espera-ok', nivel: 'externa', tarea: 'k'.repeat(4000) }] }, encargos: [], conTarea: true });
+    check('impl R2 F2: la tarea aparte se acota a 600 (un solo trozo con su 👍)', largo.aparte[0].texto.length < 3800 && /k{599}… \(recortada\)/.test(largo.aparte[0].texto) && !/k{601}/.test(largo.aparte[0].texto));
+    const conAlma = (conTarea, por = 'alma') => bot.textoPendientesTelegram({ clave: 'tg', voz: 'Tg' }, { datos: { pendientes: [], avisos: [{ id: 'a1', texto: 'x', cuando: EN_2H().toISOString(), estado: 'espera-ok', nivel: 'externa', tarea: 'buscá algo', por }] }, encargos: [], conTarea }).aparte[0].texto;
+    check('impl R2 F1: con la casilla apagada, la del alma dice que no corre', /No corre: los avisos con tarea del alma están apagados/.test(conAlma(false)) && !/No corre/.test(conAlma(true)));
+    check('… y la del usuario no lo dice (corre igual)', !/No corre/.test(conAlma(false, 'usuario')));
     const r = P.agendar('vera', { cuando: EN_2H(), texto: 'x', tarea: 'y'.repeat(3000) }, env);
     check('N3: el motivo dice el largo real', !r.ok && /3000 caracteres/.test(r.motivo), r.motivo);
   });
