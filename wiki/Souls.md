@@ -126,6 +126,8 @@ Since 4.7.0 (FEAT-249), a Soul on native tools can hand a long reading job to a 
 **errand** (`encargar`). The agent reads a folder you enabled, writes a report, and when it is done the Soul tells you
 what matters. `cancelar_encargo` cancels one; `ver_pendientes` also lists the open ones. Both tools can be turned off
 in `almas_herramientas_fuera`, and they are offered only with `almas_encargos` on and at least one folder enabled.
+The task is up to 600 characters; since 4.7.1 a longer one is refused with the reason (it is not cut), so the Soul
+writes it shorter in the same turn. The agent is told which folder it reads: that folder is the root it lists.
 
 - **Folders** (`almas_encargos_carpetas`, global only): `[{ nombre, ruta }]`, at most 12, empty by default. The Soul
   only sees the names, never the paths. Each folder has to be inside a git repo; saving checks it (and that it lists no

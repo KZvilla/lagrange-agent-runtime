@@ -186,8 +186,12 @@ const HERRAMIENTAS = Object.freeze({
   encargar: Object.freeze({
     tipo: 'encargo', porTurno: 1, porVuelta: 1, falta: 'falta la tarea',
     limpiar: (a) => {
-      const tarea = texto(a.tarea, MAX_TAREA);
-      if (!tarea) return null;
+      // H6 — Una tarea más larga que el tope no se corta en silencio (el agente recibía el pedido por la mitad): se
+      // rechaza con el motivo y el alma la reescribe más corta.
+      const cruda = texto(a.tarea, MAX_TAREA * 20);
+      if (!cruda) return null;
+      if (cruda.length > MAX_TAREA) return { error: `la tarea tiene ${cruda.length} caracteres y el tope es ${MAX_TAREA}: escribila más corta y volvé a encargar` };
+      const tarea = cruda;
       const carpeta = texto(a.carpeta, MAX_NOMBRE_CARPETA);
       return { tarea, ...(carpeta ? { carpeta } : {}) };
     },

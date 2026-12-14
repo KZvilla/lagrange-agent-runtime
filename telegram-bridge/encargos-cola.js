@@ -125,7 +125,7 @@ export function crearColaEncargos({
           t = encargos.terminar(clave, item.id, { ok: false, error: lista.motivo });
         } else {
           const pedido = {
-            rol: 'encargo', perfil: 'lectura', origen: 'encargo', cwd: lista.raiz, prompt: item.tarea, timeoutMinutes: MINUTOS,
+            rol: 'encargo', perfil: 'lectura', origen: 'encargo', cwd: lista.raiz, prompt: `[La carpeta «${carpeta.nombre}» es la raíz de lo que ves con list_files: las rutas son relativas a ella.]\n\n${item.tarea}`, timeoutMinutes: MINUTOS,
             denyPaths: deny, enLugar: true, permitidos: lista.permitidos, prefijo
           };
           let usada = eleccion;
