@@ -287,6 +287,17 @@ export function crearColaEncargos({
     return l.join('\n');
   }
 
+  /**
+   * BE-198 (R3 F2) — Ya no viene otro pedido al agente: `nota()` rechaza desde acá, y las notas que esperaban se avisan
+   * como no entregadas (con el texto del usuario). Lo llaman todas las salidas de `correrCambio` que pasan por una nota
+   * aceptada; el `finally` lo repite por si alguna se escapó.
+   */
+  function cerrarNotas(paso) {
+    if (corriendo) corriendo.fase = 'cerrando';
+    for (const x of notas) { try { paso(null, { tipo: 'nota-no-entregada', texto: x.texto }); } catch {} }
+    notas = [];
+  }
+
   /** D5 — Las notas que esperan entran a la tarea que corre. */
   function tomarNotas(n) {
     const out = notas.map((x) => {
@@ -361,7 +372,11 @@ export function crearColaEncargos({
     let borrarAlFinal = false;
     try {
       w = await git.prepararWorktree({ repo: carpeta.ruta, base: plan.base || null, rama, dir });
-      if (!w.ok) return encargos.terminar(clave, item.id, { ok: false, error: w.motivo, uso: SIN_PEDIDOS });
+      if (!w.ok) {
+        // R3 F2 — Una nota aceptada mientras se armaba el worktree no se pierde en silencio.
+        cerrarNotas(paso);
+        return encargos.terminar(clave, item.id, { ok: false, error: w.motivo, uso: SIN_PEDIDOS });
+      }
       encargos.anotarCambio(clave, item.id, { base: { ref: plan.base || null, sha: w.sha, rama: w.ramaBase }, rama: { nombre: rama, estado: 'pendiente' } });
       const inicio = ahoraMs();
       const hechas = [];
@@ -436,8 +451,7 @@ export function crearColaEncargos({
         delete revision.pedidos;
         delete revision.tokens;
       }
-      for (const x of notas) paso(null, { tipo: 'nota-no-entregada', texto: x.texto });
-      notas = [];
+      cerrarNotas(paso);
       // Sin commits, la rama no tiene nada que revisar: se borra (después de quitar el worktree: git no borra una rama
       // que un worktree tiene sacada).
       const stat = conCommits ? await git.stat(carpeta.ruta, w.sha, ultimo) : [];
@@ -455,9 +469,7 @@ export function crearColaEncargos({
       });
     } catch (err) {
       // BE-198 (R1 F3) — Una nota que quedó sin tomar se avisa, en vez de borrarse en silencio en el `finally`.
-      if (corriendo) corriendo.fase = 'cerrando';
-      for (const x of notas) { try { paso(null, { tipo: 'nota-no-entregada', texto: x.texto }); } catch {} }
-      notas = [];
+      cerrarNotas(paso);
       // impl R2 F10 — Sin commits, la rama no sirve: se borra al final, como en el camino normal.
       if (w && w.ok && !tareas.some((t) => t.commit)) {
         borrarAlFinal = true;
@@ -467,8 +479,8 @@ export function crearColaEncargos({
     } finally {
       if (w && w.ok) { try { await git.quitarWorktree(carpeta.ruta, dir); } catch {} }
       if (borrarAlFinal) { try { await git.borrarRama(carpeta.ruta, rama); } catch {} }
+      cerrarNotas(paso);
       corriendo = null;
-      notas = [];
     }
   }
 

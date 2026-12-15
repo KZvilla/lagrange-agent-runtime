@@ -119,12 +119,15 @@ async function main() {
     check('… y la nota vuelve como no entregada (R2 F1)', J(d.r.notasNoEntregadas) === J([d.nota]), J(d.r.notasNoEntregadas));
     const d2 = await correr({ respuestas: [final('listo 1'), final('')], notasEn: 2 });
     check('… también si vuelve vacía', d2.r.ok === true && d2.r.texto === 'listo 1', J([d2.r.ok, d2.r.texto, d2.r.error]));
+    check('… y una respuesta vacía no cuenta como respuesta a la nota (R3 F1)', J(d2.r.notasNoEntregadas) === J([d2.nota]), J(d2.r.notasNoEntregadas));
     const e = await correr({ respuestas: [final('listo 1'), final('no debería')], notasEn: 2, abortarEnNota: true });
     check('si se cancela, es cancelado', e.r.cancelado === true && e.r.ok === false && e.pedidos.length === 1, J([e.r.ok, e.r.cancelado, e.pedidos.length]));
     check('… y la nota vuelve como no entregada (R2 F1)', J(e.r.notasNoEntregadas) === J([e.nota]), J(e.r.notasNoEntregadas));
     // Una nota de arriba del pedido (no tardía) cuyo pedido falla: tampoco llegó.
     const g = await correr({ respuestas: [conTool(), () => ({ success: false, status: 429, error: 'cupo' })], notasEn: 2 });
     check('nota entre pasos con el pedido fallido: falla y la devuelve (R2 F1)', g.r.ok === false && g.pedidos.length === 2 && J(g.r.notasNoEntregadas) === J([g.nota]), J([g.r.ok, g.pedidos.length, g.r.notasNoEntregadas]));
+    const x = await correr({ respuestas: [conTool(), () => { throw new Error('se rompió el ejecutor'); }], notasEn: 2 });
+    check('si el ejecutor lanza, editarRepo devuelve la nota sin respuesta (R3 F5)', x.r.ok === false && /se cortó/.test(x.r.error || '') && J(x.r.notasNoEntregadas) === J([x.nota]), J([x.r.ok, x.r.error, x.r.notasNoEntregadas]));
     const h = await correr({ respuestas: [conTool(), final('listo')], notasEn: 2 });
     check('… y con respuesta, no la devuelve', h.r.ok === true && h.r.notasNoEntregadas === undefined, J([h.r.ok, h.r.notasNoEntregadas]));
     const f = await correr({ respuestas: [final('listo 1')], notasEn: 99 });
@@ -207,6 +210,23 @@ async function main() {
     const pasosDev = E.leerPasos('cola', id, env).filter((p) => p.tipo === 'nota-no-entregada');
     check('la nota devuelta se avisa como no entregada, con el texto crudo y la tarea 1', td.r && td.r.ok === true && pasosDev.length === 1 && pasosDev[0].texto === 'se perdió en el pedido' && pasosDev[0].tarea === '1', J([td.r, pasosDev]));
     check('… y el encargo siguió (la tarea 2 corrió)', E.leer('cola', env).lista.find((x) => x.id === id).tareas[1].estado === 'ok');
+
+    // R3 F2 — Una nota aceptada mientras se arma el worktree, y el worktree falla: se avisa, no se borra en silencio.
+    const gitReal = require(path.join(MCP, 'lib', 'git-seguro.js'));
+    let cola2 = null;
+    let r2 = null;
+    let tras = null;
+    cola2 = crearColaEncargos({
+      claves: () => ['cola'], motores: motoresFalsos, config: () => cfg, log: { log: () => {}, error: () => {} }, intervaloMs: 3600000, dirRamas: () => path.join(raiz, 'ramas'),
+      despachar: async () => ({ ok: true }), notificar: async () => {}, publicar: () => {},
+      git: { ...gitReal, prepararWorktree: async () => { r2 = cola2.nota('cola', id, 'mientras se armaba'); return { ok: false, motivo: 'la rama ya existe' }; } }
+    });
+    id = dos('sin-worktree').item.id;
+    await cola2.bombear();
+    for (let i = 0; i < 300 && cola2.estado(); i += 1) await new Promise((r) => setTimeout(r, 20));
+    tras = E.leerPasos('cola', id, env).filter((p) => p.tipo === 'nota-no-entregada');
+    check('worktree fallido (R3 F2): la nota aceptada se avisa como no entregada', r2 && r2.ok === true && tras.length === 1 && tras[0].texto === 'mientras se armaba', J([r2, tras]));
+    check('… y el encargo terminó fallido', E.leer('cola', env).lista.find((x) => x.id === id).estado === 'fallido');
   });
 
   await group('D3: ajustes.cambio', async () => {
