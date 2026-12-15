@@ -252,6 +252,9 @@ export function crearColaEncargos({
         if (e.ok && e.tool === 'edit_file') { e.mas = lineas(a.new); e.menos = lineas(a.old); }
         if (e.ok && e.tool === 'write_file') e.mas = lineas(a.content);
       } else if (ev.texto) e.texto = limpio(ev.texto);
+      // BE-197 (H2) — Lo que va del encargo (las tareas anteriores más esta llamada), si la cola lo sumó.
+      if (Number.isFinite(ev.tokensEncargo) && ev.tokensEncargo >= 0) e.tokens = Math.round(ev.tokensEncargo);
+      if (Number.isInteger(ev.pedidosEncargo) && ev.pedidosEncargo >= 0) e.pedidos = ev.pedidosEncargo;
       emitir('encargo.paso', clave, { id, ...e });
       if (destino && n < encargos.MAX_PASOS_GUARDADOS) {
         n += 1;
@@ -341,6 +344,8 @@ export function crearColaEncargos({
     const anotarTareas = () => { encargos.anotarCambio(clave, item.id, { tareas: tareas.map((t) => ({ ...t })) }); emitir('encargo.tarea', clave, { id: item.id, tareas }); };
     let pedidos = 0;
     let tokens = 0;
+    // BE-197 (H2) — Un paso con lo que va del encargo: lo sumado de las tareas anteriores más lo de la llamada en curso.
+    const conAcumulado = (ev) => ({ ...ev, tokensEncargo: tokens + (Number.isFinite(ev.tokens) ? ev.tokens : 0), pedidosEncargo: pedidos + (Number.isInteger(ev.paso) ? ev.paso : 0) });
     let modeloUsado = eleccion.modelo;
     let w = null;
     let borrarAlFinal = false;
@@ -365,7 +370,7 @@ export function crearColaEncargos({
         };
         const r = await motores.despacharEdicion({
           eleccion, pedido,
-          contexto: { config: cfg, signal: ac.signal, registrarUso: registrar, alPaso: (ev) => paso(i + 1, ev), notasPendientes: () => tomarNotas(i + 1) }
+          contexto: { config: cfg, signal: ac.signal, registrarUso: registrar, alPaso: (ev) => paso(i + 1, conAcumulado(ev)), notasPendientes: () => tomarNotas(i + 1) }
         });
         pedidos += r.pasos || 0;
         tokens += r.uso ? r.uso.total_tokens || 0 : 0;
@@ -403,7 +408,7 @@ export function crearColaEncargos({
       let revision = null;
       if (conCommits && !ac.signal.aborted && cfg.almasEncargosRevision !== false && plan.revision !== false) {
         emitir('encargo.tarea', clave, { id: item.id, tareas, revision: { estado: 'corriendo' } });
-        revision = await revisarCambio(item, w, dir, deny, cfg, ac, paso);
+        revision = await revisarCambio(item, w, dir, deny, cfg, ac, (t, ev) => paso(t, conAcumulado(ev)));
         pedidos += revision.pedidos || 0;
         tokens += revision.tokens || 0;
         delete revision.pedidos;

@@ -407,7 +407,8 @@ async function revisarConLectura({
     modeloReal, motor, duracion: (ahora() - inicio) / 1000, avisado, motivoAviso, ...extra
   });
   // FEAT-252 D5 — Quien escucha nunca corta el bucle.
-  const avisar = (ev) => { if (typeof alPaso === 'function') { try { alPaso(ev); } catch {} } };
+  // BE-197 (H2) — Cada evento lleva los tokens que van de esta llamada, para que el pie del Taller los muestre en vivo.
+  const avisar = (ev) => { if (typeof alPaso === 'function') { try { alPaso({ ...ev, tokens: total.total_tokens }); } catch {} } };
 
   for (let paso = 1; paso <= maxPasos; paso++) {
     if (signal && signal.aborted) return fin({ cancelado: true, error: 'Cancelado.' });

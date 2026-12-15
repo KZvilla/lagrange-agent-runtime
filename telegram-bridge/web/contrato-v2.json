@@ -2805,6 +2805,14 @@
               "texto": {
                 "type": "string",
                 "maxLength": 300
+              },
+              "tokens": {
+                "type": "integer",
+                "description": "BE-197 — Los tokens que iba gastando el encargo hasta este paso (las tareas anteriores más la llamada en curso)."
+              },
+              "pedidos": {
+                "type": "integer",
+                "description": "BE-197 — Los pedidos que iba haciendo el encargo hasta este paso."
               }
             }
           }
@@ -3134,6 +3142,14 @@
         "texto": {
           "type": "string",
           "maxLength": 300
+        },
+        "tokens": {
+          "type": "integer",
+          "description": "BE-197 — Los tokens que iba gastando el encargo hasta este paso (las tareas anteriores más la llamada en curso)."
+        },
+        "pedidos": {
+          "type": "integer",
+          "description": "BE-197 — Los pedidos que iba haciendo el encargo hasta este paso."
         }
       }
     },

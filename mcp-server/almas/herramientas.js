@@ -55,7 +55,7 @@ const numeroDeEncargo = numeroCon('e');
 /** FEAT-249 D1 — Topes de los textos de un encargo. */
 const MAX_TAREA = 600;
 const MAX_NOMBRE_CARPETA = 40;
-const DESC_ENCARGO = 'Encarga un trabajo largo de lectura a un agente que corre aparte: lee una carpeta habilitada por el usuario (código o documentos) y te devuelve un informe, que llega DESPUÉS, en otro mensaje (no en esta respuesta). Solo cuando el usuario lo pide o lo acuerdan, y para algo que necesita leer muchos archivos; nunca por costumbre. Solo lee: no cambia nada. Devuelve el número (e3) y si quedó en cola o esperando el OK del usuario: decíselo.';
+const DESC_ENCARGO = 'Encarga un trabajo largo de lectura a un agente que corre aparte: lee una carpeta habilitada por el usuario (código o documentos) y te devuelve un informe, que llega DESPUÉS, en otro mensaje (no en esta respuesta). Solo cuando el usuario lo pide o lo acuerdan, y para algo que necesita leer muchos archivos; nunca por costumbre. Solo lee: no cambia nada, así que no sirve para un pedido de cambio: no la uses en su lugar ni le digas al usuario que algo va a cambiar. Devuelve el número (e3) y si quedó en cola o esperando el OK del usuario: decíselo.';
 /** FEAT-252 D1 — Los topes de un encargo de cambio escrito por el alma. */
 const MAX_TITULO_CAMBIO = 80;
 const MAX_TAREAS_CAMBIO = 6;

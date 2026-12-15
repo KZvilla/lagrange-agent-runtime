@@ -149,4 +149,21 @@ function motivoSinEncargos(clave, config, env = process.env, { nativas = true } 
   return 'este turno corre con un modelo sin herramientas';
 }
 
-module.exports = { ejecutar, motivoSinEncargos, NOMBRES, DESDE_UN_AVISO, AVISOS_NO_ENCARGAN, ESPERA_OK, CAMBIO_DESDE_UN_AVISO, CAMBIOS_APAGADOS, ESPERA_OK_PREPARADO };
+/**
+ * BE-197 (H4) — Por qué esta alma no puede encargar cambios en este turno, o `null`. Como `motivoSinEncargos`: solo si ya
+ * tuvo algún encargo de cambio (a quien nunca los usó no se le nombra lo que no conoce). Sin esto, con los cambios
+ * apagados, el alma respondía un pedido de cambio con `encargar` (que solo lee) y prometía el cambio.
+ */
+function motivoSinCambios(clave, config, env = process.env, { nativas = true } = {}) {
+  if (!config) return null;
+  const fuera = Array.isArray(config.almasHerramientasFuera) && config.almasHerramientasFuera.includes('encargar_cambio');
+  if (cambiosDeLaConfig(config) && !fuera && config.almasHerramientas === 'nativas' && nativas) return null;
+  try { if (!encargos.leer(clave, env).lista.some((x) => x && x.tipo === 'cambio')) return null; } catch { return null; }
+  if (config.almasEncargos === false || config.almasEncargosCambios !== true) return 'los encargos de cambio están apagados en Ajustes';
+  if (!cambiosDeLaConfig(config)) return 'ninguna carpeta acepta cambios';
+  if (fuera) return 'la herramienta de encargar cambios está apagada en Ajustes';
+  if (config.almasHerramientas !== 'nativas') return 'tus herramientas están en modo texto, y los encargos solo andan con las nativas';
+  return 'este turno corre con un modelo sin herramientas';
+}
+
+module.exports = { ejecutar, motivoSinEncargos, motivoSinCambios, NOMBRES, DESDE_UN_AVISO, AVISOS_NO_ENCARGAN, ESPERA_OK, CAMBIO_DESDE_UN_AVISO, CAMBIOS_APAGADOS, ESPERA_OK_PREPARADO };
