@@ -468,6 +468,16 @@ async function main() {
     check('GET diff: el diff, redactado (R2 F13)', d.ok && /\+a|\+clave/.test(d.diff) && !d.diff.includes('sk-proj-A1b2') && d.stat.length === 1, J(d).slice(0, 200));
     check('GET diff valida', (() => { const r = validar(contrato, 'diffEncargo', d); return r === true || (r && r.ok === true) || (Array.isArray(r) && !r.length); })());
     check('GET diff de una tarea', (await nucleo.diffEncargo('api', n.item.id, 1)).ok);
+    // BE-199 (H3) — Mientras corre, la rama no tiene commit (se pone al terminar), pero la tarea 1 ya commiteó: su diff
+    // sale; el entero sigue en 409.
+    const vivo = E.crearCambio('api', { plan: { titulo: 'Vivo', tareas: [{ titulo: 't1', detalle: 'd' }, { titulo: 't2', detalle: 'd' }] }, carpeta: 'api' }, env);
+    E.marcarCorriendo('api', vivo.item.id, {}, env);
+    E.anotarCambio('api', vivo.item.id, { base: { ref: null, sha: w.sha, rama: 'main' }, rama: { nombre: 'alma/api/e1-x', estado: 'pendiente' }, tareas: [{ titulo: 't1', estado: 'ok', commit: c1.commit, tocados: [] }, { titulo: 't2', estado: 'corriendo' }] }, env);
+    const dTareaViva = await nucleo.diffEncargo('api', vivo.item.id, 1);
+    check('BE-199: el diff de una tarea hecha mientras corre sale, sin el commit de la rama', dTareaViva.ok && /\+clave/.test(dTareaViva.diff) && dTareaViva.stat.length === 1, J(dTareaViva).slice(0, 200));
+    check('BE-199: … el entero sigue en 409 «no dejó cambios»', (await nucleo.diffEncargo('api', vivo.item.id)).codigo === 409);
+    check('BE-199: … y la tarea que corre (sin commit), 404', (await nucleo.diffEncargo('api', vivo.item.id, 2)).codigo === 404);
+    E.cancelar('api', vivo.item.id, { por: 'usuario' }, env);
     const pasos = nucleo.pasosEncargo('api', n.item.id);
     check('GET pasos (vacío) valida', pasos.ok && Array.isArray(pasos.pasos) && (() => { const r = validar(contrato, 'pasosEncargo', pasos); return r === true || (r && r.ok === true) || (Array.isArray(r) && !r.length); })());
     // BE-197 (H2) — `tokens` y `pedidos` en un paso: el contrato los admite en el evento y en el agregado.
