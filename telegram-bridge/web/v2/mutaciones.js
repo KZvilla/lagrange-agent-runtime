@@ -380,6 +380,11 @@ export function rutasMutacionV2({ nucleo, cola, ctx, registro, idem, almacen = n
     { metodo: 'POST', patron: /^\/api\/v2\/sujetos\/([^/]+)\/avisos\/(a\d{1,6}):(aprobar|descartar|cancelar)$/, fn: ({ p }) => nucleo.accionAviso(p[0], p[1], p[2]) },
     // FEAT-249 (D10) — Aprobar o descartar un encargo que espera el OK, o cancelar uno abierto.
     { metodo: 'POST', patron: /^\/api\/v2\/sujetos\/([^/]+)\/encargos\/(e\d{1,6}):(aprobar|descartar|cancelar)$/, fn: ({ p }) => nucleo.accionEncargo(p[0], p[1], p[2]) },
+    // FEAT-252 — La nota al agente, aplicar, borrar la rama y darle un encargo armado a un alma.
+    { metodo: 'POST', patron: /^\/api\/v2\/sujetos\/([^/]+)\/encargos\/(e\d{1,6}):nota$/, fn: ({ p, cuerpo }) => nucleo.notaEncargo(p[0], p[1], cuerpo && cuerpo.texto) },
+    { metodo: 'POST', patron: /^\/api\/v2\/sujetos\/([^/]+)\/encargos\/(e\d{1,6}):aplicar$/, fn: ({ p }) => nucleo.aplicarEncargo(p[0], p[1]) },
+    { metodo: 'POST', patron: /^\/api\/v2\/sujetos\/([^/]+)\/encargos\/(e\d{1,6}):borrar-rama$/, fn: ({ p }) => nucleo.borrarRamaEncargo(p[0], p[1]) },
+    { metodo: 'POST', patron: /^\/api\/v2\/sujetos\/([^/]+)\/encargos\/?$/, fn: ({ p, cuerpo }) => nucleo.darPreparado(p[0], cuerpo || {}) },
     // FEAT-245 D5 — Avisos a mano: crear y editar.
     { metodo: 'POST', patron: /^\/api\/v2\/sujetos\/([^/]+)\/avisos\/?$/, fn: ({ p, cuerpo }) => nucleo.crearAviso(p[0], cuerpo || {}) },
     { metodo: 'PATCH', patron: /^\/api\/v2\/sujetos\/([^/]+)\/avisos\/(a\d{1,6})$/, fn: ({ p, cuerpo }) => nucleo.editarAviso(p[0], p[1], cuerpo || {}) },

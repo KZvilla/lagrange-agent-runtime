@@ -20,6 +20,13 @@ const { faltaParaRol, perfilesDe, PROBADOS, ROLES_INTENCION } = require('./capac
 const { nivelesPara, modeloBloqueado, MODELO_DEEPSEEK, MODELO_OPENCODE_GO } = require('./niveles.js');
 /** FEAT-249 D4 — El rol `encargo` sin entrada en la config: Go, el modelo de siempre, `high`. */
 const ENCARGO_DE_FABRICA = Object.freeze({ modelo: MODELO_OPENCODE_GO, esfuerzo: 'high' });
+/** FEAT-252 D6 (R1 F8) — Los encargos de cambio escriben con el modelo de `encargo`; los revisa otro (S0: glm-5.3). */
+const MODELO_REVISION_DE_FABRICA = 'glm-5.3';
+const DE_FABRICA_POR_ROL = Object.freeze({
+  encargo: ENCARGO_DE_FABRICA,
+  'encargo-cambio': ENCARGO_DE_FABRICA,
+  'encargo-revision': Object.freeze({ modelo: MODELO_REVISION_DE_FABRICA, esfuerzo: 'high' })
+});
 const { ORIGENES, verificarPoliticas } = require('./politicas.js');
 const { destinoManual } = require('./manual.js');
 const { prepararAislamiento } = require('./aislamiento.js');
@@ -43,7 +50,8 @@ function elegir(config, rol) {
   if (!entrada && rol.startsWith('alma:')) entrada = tabla.alma || null;
   if (!entrada && rol.startsWith('consolidar:')) entrada = tabla.consolidar || null;
   // FEAT-249 D4 — `encargo` tiene un valor de fábrica propio (Go, el modelo de siempre, high): nunca corre en agy.
-  if (!entrada && rol === 'encargo') return { ...ENCARGO_DE_FABRICA, motor: opencodeGo, cuenta: null, fijo: true, seleccion: 'defecto' };
+  // FEAT-252 — Y los dos roles de los encargos de cambio, cada uno con el suyo.
+  if (!entrada && Object.prototype.hasOwnProperty.call(DE_FABRICA_POR_ROL, rol)) return { ...DE_FABRICA_POR_ROL[rol], motor: opencodeGo, cuenta: null, fijo: true, seleccion: 'defecto' };
   const motor = (entrada && motorPorId(entrada.motor)) || antigravity;
   return {
     motor,
@@ -239,7 +247,14 @@ async function despacharApi({ eleccion, pedido, contexto = {}, perfilEsperado })
     ...(edicion ? { permisos: { edit: Boolean(pedido.permisos && pedido.permisos.edit) } } : {}),
     // FEAT-249 (H1, G2) — Un encargo lee la carpeta en el lugar, con su lista de permitidos y su propio prefijo.
     ...(!edicion && pedido.enLugar ? { enLugar: true, permitidos: pedido.permitidos } : {}),
-    ...(!edicion && typeof pedido.prefijo === 'string' ? { prefijo: pedido.prefijo } : {})
+    ...(!edicion && typeof pedido.prefijo === 'string' ? { prefijo: pedido.prefijo } : {}),
+    // FEAT-252 (R1 F7) — Lista blanca: el tope de pasos y, en un encargo de cambio, el tope de archivos y `no_se_puede`.
+    // Los oyentes (`alPaso`, `notasPendientes`) viajan en el contexto, como `signal` y `registrarUso`.
+    ...(Number.isInteger(pedido.maxPasos) && pedido.maxPasos > 0 ? { maxPasos: pedido.maxPasos } : {}),
+    ...(edicion && Number.isInteger(pedido.maxTocados) ? { maxTocados: pedido.maxTocados } : {}),
+    ...(edicion && pedido.conNoSePuede === true ? { conNoSePuede: true } : {}),
+    ...(typeof contexto.alPaso === 'function' ? { alPaso: contexto.alPaso } : {}),
+    ...(typeof contexto.notasPendientes === 'function' ? { notasPendientes: contexto.notasPendientes } : {})
   });
   const resultado = { ...r, ok: Boolean(r.ok), codigo: r.ok ? null : 'motor', motivo: r.ok ? null : r.error, motor: motor.id, modelo, esfuerzo, aviso: eleccion.aviso || null };
   // 8. El uso, con `origen`. Los perfiles de API que no retoman no registran hilo (D3).

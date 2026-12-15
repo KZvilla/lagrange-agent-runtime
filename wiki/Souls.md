@@ -190,6 +190,56 @@ writes it shorter in the same turn. The agent is told which folder it reads: tha
   Pendientes (capability `encargosAlma`, `GET …/encargos`, `POST …/encargos/eN:aprobar|descartar|cancelar`, event
   `encargos.cambio`).
 
+### Change errands
+
+Since 4.10.0 (FEAT-252), a Soul can also hand a **change**: an agent on OpenCode Go edits the code **in a branch of its
+own**, task by task, and you decide whether to apply it. Nothing is ever applied by itself.
+
+- **Off by default.** It needs `almas_encargos_cambios` on and at least one errand folder with `cambios: true` (the
+  «Accepts changes» checkbox). The folder has to be a git repo with commits and without submodules, and the daemon's
+  git has to be 2.40 or newer.
+- **Two tools** (both can be turned off in `almas_herramientas_fuera`):
+  - `encargar_cambio`, in one of two forms: a `titulo` and 1–6 `tareas` (each with a title, a detail up to 600 and an
+    optional «done when»), written by the Soul; or `preparado`: the name of a **prepared errand** that you (or Claude
+    Code) wrote, taken as is, with an optional note.
+  - `encargos_preparados`, which lists the prepared ones. Their titles come from the repo, so listing them marks the
+    thread as an errand delivery (`encargo-local` when every folder is trusted).
+- **Prepared errands:** `<folder>/.lagrange/encargos/<name>.md`, read from the working tree (they do not need to be
+  committed) and frozen into the errand when it is taken. A header between `---` lines (`encargo` = the file name,
+  `titulo`, optional `carpeta`, `base` and `revision`), a context up to 2000, and tasks `## 1. title` with their detail
+  (up to 2000), an optional `Listo cuando:` line and an optional `Archivos:` line; 1–12 tasks, 16 KB per file. A file
+  that does not fit is listed with its reason and cannot be taken. It is scanned for secrets, hidden characters and
+  «ignore the instructions» (an identifier written in backticks is fine).
+- **Where it waits for your OK:** a Soul's tasks follow the errand rule (outside content in the thread → wait).
+  A prepared errand from a **trusted** folder starts queued only if the thread has no outside content; from a folder
+  that is not trusted it always waits. One you give from Desktop («Give this errand») starts queued.
+- **How it runs:** a `git worktree` of its own in the daemon's data folder, on branch `alma/<soul>/<id>-<slug>`, from
+  your checkout's HEAD (what you have not committed does not go in). Each task is its own run of the edit agent
+  (`list_files`, `read_file`, `grep`, `edit_file`, `write_file` and `no_se_puede`), up to 30 steps, with one commit per
+  task. A task that ran out of steps, called `no_se_puede` or failed is discarded and the next ones are skipped; the
+  branch keeps the tasks that went well. Limits: 45 minutes and 40 files per change.
+- **Git never runs code from the repo** in the agent's branch: no hooks, no `fsmonitor`, no `.gitattributes` filters,
+  `core.autocrlf=false` (the agent sees the bytes git stores). The agent cannot write `.lagrange/encargos/`. No shell,
+  no network: the change is **not tested**.
+- **Review** (`almas_encargos_revision`, on by default; a prepared errand can say `revision: false`): another model
+  (role `encargo-revision`, `glm-5.3` by default) reads the tasks and the diff and gives a verdict — ok, doubts or
+  problems — with notes. It blocks nothing.
+- **Live:** each step goes out as the `encargo.paso` event (redacted) and is saved in
+  `<soul>/encargos/<id>/pasos.jsonl`; `encargo.tarea` tells each task's state. While it runs you can send a note to the
+  agent (`POST …/encargos/eN:nota`): it goes in before its next request.
+- **Applying:** only from Desktop, with the whole diff in view. It merges (`--no-ff`) into the branch it started from,
+  in your checkout, with your hooks: only if the checkout is on that branch, has no uncommitted changes in tracked
+  files and has no merge, rebase, cherry-pick or revert half done. On a conflict it aborts its own merge and leaves
+  everything as it was. «Delete the branch» (`:borrar-rama`) works on any finished change. A change whose branch is
+  still pending is never pruned.
+- **Telegram:** `/pendientes` sends a change that waits for your OK in its own message with the whole plan, and lists
+  finished changes with a pending branch, with a button to delete the branch. Applying is only in Desktop.
+- **Engines:** roles `encargo-cambio` (OpenCode Go, the `encargo` model, `high`; only Go has the edit profile) and
+  `encargo-revision`. No fallback.
+- API: capability `encargosDeCambio`; `encargos[]` with `tipo: 'cambio'`, `plan`, `base`, `rama`, `tareas`,
+  `revision`; `GET …/encargos/eN/pasos`, `GET …/encargos/eN/diff[?tarea=N]` (redacted), `POST …/encargos/eN:nota|aplicar|borrar-rama`,
+  `POST …/encargos` with `{ preparado }`, `GET /api/v2/encargos/preparados`.
+
 ## Images in the thread
 
 Since 2.18.0 a Soul can make an image as part of its reply. It asks for it with a line in its closing block, which

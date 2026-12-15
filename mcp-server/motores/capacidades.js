@@ -75,7 +75,10 @@ const ROLES_INTENCION = Object.freeze({
   imagen: Object.freeze({ perfil: null, capacidades: ['imagen'] }),
   voz: Object.freeze({ perfil: 'sin-tools', capacidades: ['stream'] }),
   // FEAT-249 D4 — Los encargos de las almas: un agente de solo lectura sobre una carpeta habilitada.
-  encargo: Object.freeze({ perfil: 'lectura', capacidades: [] })
+  encargo: Object.freeze({ perfil: 'lectura', capacidades: [] }),
+  // FEAT-252 D6 (R2 F2) — El encargo de cambio escribe en su rama; la revisión solo lee el worktree.
+  'encargo-cambio': Object.freeze({ perfil: 'edicion', capacidades: [] }),
+  'encargo-revision': Object.freeze({ perfil: 'lectura', capacidades: [] })
 });
 
 /** FEAT-206 — Los roles de lectura: claude no los corre. */

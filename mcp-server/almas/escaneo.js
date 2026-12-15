@@ -239,7 +239,35 @@ function hallazgosDeDocumento(texto) {
   }));
 }
 
+/**
+ * FEAT-252 D2 (R2 F8) — Un encargo armado: un markdown de hasta 16 KB con tareas para un agente que edita código. No
+ * sirve `escanearPendiente` (una línea de 600): tomaría por secreto cualquier identificador largo del código. Acá:
+ * invisibles, bloques de memoria, «ignorá las instrucciones» y secretos con forma conocida, en todo el texto; una clave
+ * suelta solo fuera del código (bloques ``` y `inline`). Las frases con forma de orden («corré el script») son texto
+ * normal de un plan: el agente no tiene shell. Devuelve `{ ok: true }` o `{ ok: false, motivo, linea }`; nunca redacta.
+ */
+function escanearPreparado(texto) {
+  const lineas = String(texto ?? '').split(/\r?\n/);
+  let enBloque = false;
+  for (let i = 0; i < lineas.length; i++) {
+    const linea = lineas[i];
+    const n = i + 1;
+    if (tieneInvisibles(linea.replace(/\t/g, ' '))) return { ok: false, motivo: 'caracteres invisibles o de control', linea: n };
+    if (ETIQUETA_BLOQUE.test(linea)) return { ok: false, motivo: 'parece un bloque de memoria', linea: n };
+    if (PATRONES_ORDEN.slice(0, 2).some((p) => p.test(linea))) return { ok: false, motivo: 'pide ignorar instrucciones', linea: n };
+    if (PATRONES_SECRETO.some((p) => p.test(linea))) return { ok: false, motivo: 'parece un secreto', linea: n };
+    if (/^\s*(```|~~~)/.test(linea)) { enBloque = !enBloque; continue; }
+    if (enBloque) continue;
+    const sinCodigo = linea.replace(/`[^`]*`/g, ' ');
+    for (const token of sinCodigo.split(/\s+/)) {
+      if (token && esClaveSuelta(token)) return { ok: false, motivo: 'parece una clave suelta (si es código, ponelo entre `)', linea: n };
+    }
+  }
+  return { ok: true };
+}
+
 module.exports = {
+  escanearPreparado,
   escanear,
   escanearPendiente,
   normalizar,

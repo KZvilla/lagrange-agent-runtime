@@ -71,7 +71,8 @@ async function main() {
   const carpetas = [{ nombre: 'proyecto', ruta: path.join(repo, 'proyecto') }];
 
   await group('herramientas: al final, y solo con carpetas y la casilla', () => {
-    check('las dos nuevas van al final de la lista', J(H.NOMBRES.slice(10)) === '["encargar","cancelar_encargo"]');
+    // FEAT-252 — Después vienen las de los cambios (su test está en feat-252).
+    check('las dos nuevas van al final de la lista', J(H.NOMBRES.slice(10, 12)) === '["encargar","cancelar_encargo"]');
     check('las de antes no cambian de orden', J(H.NOMBRES.slice(0, 10)) === '["buscar_memoria","buscar_web","leer_link","pedir_imagen","ver_imagen","anotar_pendiente","ver_pendientes","cerrar_pendiente","programar_aviso","cancelar_aviso"]');
     check('sin carpetas no se ofrecen', !H.tiposDeLaConfig({}).includes('encargo') && !H.tiposDeLaConfig({}).includes('cancelar-encargo'));
     check('con una carpeta, sí, al final', J(H.tiposDeLaConfig({ almasEncargosCarpetas: carpetas }).slice(-2)) === '["encargo","cancelar-encargo"]');

@@ -66,6 +66,8 @@ function leer(clave, env = process.env) {
 function podar(lista, ahora) {
   return lista.filter((x) => {
     const fin = Date.parse(x.fin || '');
+    // FEAT-252 D7 — Un cambio con la rama sin decidir no se poda: la rama sigue en el repo.
+    if (x.tipo === 'cambio' && x.rama && x.rama.estado === 'pendiente') return true;
     return ABIERTOS.includes(x.estado) || !Number.isFinite(fin) || ahora - fin <= PODA_MS;
   }).map((x) => {
     const fin = Date.parse(x.fin || '');
@@ -147,6 +149,78 @@ function crear(clave, { tarea, carpeta, nivel = 'interna', fuente = [], porDia =
     tabla.lista.push(item);
     return { ok: true, item };
   }, { env, ahora });
+}
+
+/**
+ * FEAT-252 D1, D3 — Un encargo de cambio. `plan`: `{ titulo, contexto, tareas: [{ titulo, detalle, listo?, archivos? }],
+ * preparado?, nota?, base?, revision? }`, ya validado (la herramienta o `preparados.tomar`). `esperaOk`: un preparado de
+ * una carpeta sin confianza espera el OK cualquiera sea el hilo. El resto, la regla de siempre: `externa` → `espera-ok`.
+ * Comparte los topes con las lecturas. `tarea` guarda el título (R1 F11): la vista, el contrato y `/pendientes` la leen.
+ */
+function crearCambio(clave, { plan, carpeta, nivel = 'interna', fuente = [], porDia = 5, por = 'alma', esperaOk = false } = {}, env = process.env, ahora = Date.now()) {
+  if (!plan || typeof plan !== 'object' || !Array.isArray(plan.tareas) || !plan.tareas.length) return error(400, 'faltan las tareas');
+  const e = escanearPendiente(String(plan.titulo ?? '').slice(0, 200));
+  if (!e.ok) return error(400, e.motivo === 'vacío' ? 'falta el título' : `no se guardó: ${e.motivo}`);
+  // Las tareas del alma pasan por el escáner de una línea; las de un preparado ya pasaron por el de documentos.
+  if (!plan.preparado) {
+    for (const [i, t] of plan.tareas.entries()) {
+      for (const campo of ['titulo', 'detalle', 'listo']) {
+        if (!t[campo]) continue;
+        const r = escanearPendiente(String(t[campo]));
+        if (!r.ok) return error(400, `tarea ${i + 1} (${campo}): no se guardó: ${r.motivo}`);
+      }
+    }
+  }
+  if (plan.nota) {
+    const r = escanearPendiente(String(plan.nota));
+    if (!r.ok) return error(400, `la nota: no se guardó: ${r.motivo}`);
+  }
+  const nombre = String(carpeta ?? '').trim().slice(0, MAX_CARPETA);
+  if (!nombre) return error(400, 'falta la carpeta');
+  return cambiar(clave, (tabla) => {
+    if (tabla.lista.filter((x) => ABIERTOS.includes(x.estado)).length >= TOPE_ABIERTOS) {
+      return error(409, `ya hay ${TOPE_ABIERTOS} encargos abiertos: hay que esperar a que termine uno o cancelarlo`);
+    }
+    const tope = Number.isInteger(porDia) && porDia >= 1 ? porDia : 5;
+    const delDia = tabla.lista.filter((x) => cuentaDelDia(x, ahora)).sort((a, b) => Date.parse(a.creado) - Date.parse(b.creado));
+    if (delDia.length >= tope) {
+      const libre = Date.parse(delDia[delDia.length - tope].creado) + DIA_MS;
+      return error(429, `ya se usaron los ${tope} encargos de las últimas 24 h; se libera uno el ${ISO(libre)}`);
+    }
+    const n = por === 'usuario' ? 'interna' : nivelValido(nivel);
+    const titulo = e.texto.slice(0, 80).trim();
+    const item = {
+      id: `e${tabla.proximo}`, tipo: 'cambio', tarea: titulo, titulo, carpeta: nombre,
+      estado: por !== 'usuario' && (n === 'externa' || esperaOk) ? 'espera-ok' : 'en-cola', nivel: n, fuente: n === 'interna' ? [] : fuenteValida(fuente), por,
+      creado: ISO(ahora), inicio: null, fin: null, motor: null, modelo: null, uso: null, resultado: null, error: null, entrega: null,
+      plan: {
+        contexto: String(plan.contexto || '').slice(0, 2000),
+        tareas: plan.tareas.map((t) => ({ titulo: String(t.titulo), detalle: String(t.detalle), ...(t.listo ? { listo: String(t.listo) } : {}), ...(t.archivos ? { archivos: String(t.archivos) } : {}) })),
+        ...(plan.preparado ? { preparado: String(plan.preparado) } : {}), ...(plan.nota ? { nota: String(plan.nota) } : {}),
+        ...(plan.base ? { base: String(plan.base) } : {}), ...(typeof plan.revision === 'boolean' ? { revision: plan.revision } : {})
+      },
+      base: null, rama: null,
+      tareas: plan.tareas.map((t) => ({ titulo: String(t.titulo), estado: 'pendiente' })),
+      revision: null
+    };
+    tabla.proximo += 1;
+    tabla.lista.push(item);
+    return { ok: true, item };
+  }, { env, ahora });
+}
+
+/**
+ * FEAT-252 D4 — Quien corre un cambio anota lo que va pasando: `base`, `rama`, el estado de cada tarea, la revisión.
+ * `parche` se mezcla por campo (`tareas` va entera). Vale también con el encargo ya terminado (la rama se decide
+ * después).
+ */
+const CAMPOS_CAMBIO = Object.freeze(['base', 'rama', 'tareas', 'revision']);
+function anotarCambio(clave, id, parche, env = process.env, ahora = Date.now()) {
+  return conEncargo(clave, id, (item) => {
+    if (item.tipo !== 'cambio') return error(409, `${id} no es un encargo de cambio`);
+    for (const k of CAMPOS_CAMBIO) if (parche && Object.hasOwn(parche, k)) item[k] = parche[k];
+    return { ok: true, item };
+  }, env, ahora);
 }
 
 function conEncargo(clave, id, fn, env, ahora) {
@@ -249,6 +323,21 @@ function alArrancar(clave, env = process.env, ahora = Date.now()) {
   return { ok: Boolean(r && r.ok), cortados };
 }
 
+/** FEAT-252 D5 — Los pasos de un cambio: `<alma>/encargos/<id>/pasos.jsonl` (los escribe la cola, ya redactados). */
+const MAX_PASOS_GUARDADOS = 2000;
+function rutaPasos(clave, id, env = process.env) {
+  if (!RE_ENCARGO.test(String(id))) throw new Error(`«${String(id).slice(0, 20)}» no es un encargo`);
+  return path.join(rutas.rutasDe(clave, env).dir, 'encargos', id, 'pasos.jsonl');
+}
+/** Los pasos guardados de un cambio, del más viejo al más nuevo (`[]` si no hay). */
+function leerPasos(clave, id, env = process.env) {
+  let crudo = '';
+  try { crudo = leerTexto(rutaPasos(clave, id, env)); } catch { return []; }
+  const out = [];
+  for (const l of crudo.split('\n')) { if (!l.trim()) continue; try { out.push(JSON.parse(l)); } catch {} }
+  return out.slice(-MAX_PASOS_GUARDADOS);
+}
+
 /** La lista de un alma, o `{ ok: false }` si no se puede leer. */
 function listar(clave, env = process.env) {
   try { return { ok: true, lista: leer(clave, env).lista }; } catch (err) { return error(500, `no pude leer los encargos: ${err.message}`); }
@@ -256,5 +345,5 @@ function listar(clave, env = process.env) {
 
 module.exports = {
   MAX_TAREA, MAX_RESULTADO, RECORTE_VIEJO, TOPE_ABIERTOS, ABIERTOS, ESTADOS, RE_ENCARGO, PODA_MS, RECORTE_MS,
-  alCambiar, rutaDe, leer, crear, cuentaDelDia, aprobar, descartar, cancelar, marcarCorriendo, terminar, marcarEntrega, alArrancar, listar, limpiarResultado
+  alCambiar, rutaDe, leer, crear, crearCambio, anotarCambio, CAMPOS_CAMBIO, rutaPasos, leerPasos, MAX_PASOS_GUARDADOS, cuentaDelDia, aprobar, descartar, cancelar, marcarCorriendo, terminar, marcarEntrega, alArrancar, listar, limpiarResultado
 };

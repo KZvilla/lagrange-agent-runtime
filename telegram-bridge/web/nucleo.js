@@ -18,6 +18,10 @@ const { esRolRetirado, textoRolRetirado } = createRequire(import.meta.url)('../.
 const cuandoLib = createRequire(import.meta.url)('../../mcp-server/almas/cuando.js');
 // FEAT-249 — El almacén de los encargos (perezoso: los tests pueden inyectarlo en `almas.encargos`).
 const encargosReal = () => createRequire(import.meta.url)('../../mcp-server/almas/encargos.js');
+// FEAT-252 — git de los cambios y los encargos armados (perezosos: los tests los inyectan).
+const gitCambiosReal = () => createRequire(import.meta.url)('../../mcp-server/lib/git-seguro.js');
+const preparadosReal = () => createRequire(import.meta.url)('../../mcp-server/almas/preparados.js');
+const configEncReal = () => createRequire(import.meta.url)('../../mcp-server/lib/encargos-config.js');
 const ESTADOS_VEZ = Object.freeze(['hecho', 'fallido', 'cancelado', 'tarde']);
 
 /** FEAT-237 D7 — El tope del almacén de cuarentena de un alma (`almas/cuarentena.js`). */
@@ -118,7 +122,10 @@ export function crearNucleoWeb({
   // FEAT-166 — { hayKey() → boolean | { key, origen, lectura } (síncrona, sin el valor) } (bot.js).
   deepseek = null,
   // FEAT-173 — { hayKey() → boolean | { key, origen, lectura } (síncrona, sin el valor) } (bot.js).
-  opencodeGo = null
+  opencodeGo = null,
+  // FEAT-252 (R2 F11) — `{ nota(clave, id, texto) }`: llega a la cola que corre el cambio (bot.js). `gitCambios`,
+  // `preparados`: para los tests.
+  encargosVivos = null, gitCambios = null, preparados = null
 }) {
   // FEAT-169 F4 — La dep ya devuelve `{ ok: false, codigo, error }`; acá, solo la falta y lo que tire.
   const deClaude = async (fn) => {
@@ -381,9 +388,59 @@ export function crearNucleoWeb({
         motor: typeof x.motor === 'string' ? x.motor.slice(0, 40) : null, modelo: typeof x.modelo === 'string' ? x.modelo.slice(0, 80) : null,
         uso: x.uso && typeof x.uso === 'object' ? { pedidos: Number.isInteger(x.uso.pedidos) ? x.uso.pedidos : 0, tokens: Number.isFinite(x.uso.tokens) ? x.uso.tokens : 0 } : null,
         resultado: typeof x.resultado === 'string' ? redactarTexto(x.resultado).slice(0, E.MAX_RESULTADO) : null,
-        error: textoPendiente(x.error), entrega: typeof x.entrega === 'string' ? x.entrega.slice(0, 20) : null
+        error: textoPendiente(x.error), entrega: typeof x.entrega === 'string' ? x.entrega.slice(0, 20) : null,
+        ...(x.tipo === 'cambio' ? vistaCambio(x) : {})
       }))
     };
+  };
+  /** FEAT-252 D10 — Lo propio de un encargo de cambio. Todo texto sale redactado; la ruta de la carpeta, nunca. */
+  const txt = (t, n) => (typeof t === 'string' ? redactarTexto(t).slice(0, n) : null);
+  const ESTADOS_TAREA = ['pendiente', 'corriendo', 'ok', 'falla', 'omitida', 'cancelada'];
+  const ESTADOS_RAMA = ['pendiente', 'aplicada', 'descartada', 'aplicada-sin-rama', 'sin-cambios'];
+  const statDe = (st) => (Array.isArray(st) ? st.slice(0, 200).map((f) => ({ path: txt(f.path, 300) || '', mas: Number.isInteger(f.mas) ? f.mas : null, menos: Number.isInteger(f.menos) ? f.menos : null })) : []);
+  const vistaCambio = (x) => {
+    const plan = x.plan && typeof x.plan === 'object' ? x.plan : {};
+    const r = x.rama && typeof x.rama === 'object' ? x.rama : null;
+    const v = x.revision && typeof x.revision === 'object' ? x.revision : null;
+    return {
+      tipo: 'cambio', titulo: txt(x.titulo, 80) || '',
+      plan: {
+        contexto: txt(plan.contexto, 2000) || '',
+        tareas: (Array.isArray(plan.tareas) ? plan.tareas : []).slice(0, 12).map((t) => ({
+          titulo: txt(t.titulo, 80) || '', detalle: txt(t.detalle, 2000) || '', ...(t.listo ? { listo: txt(t.listo, 300) } : {}), ...(t.archivos ? { archivos: txt(t.archivos, 300) } : {})
+        })),
+        ...(plan.preparado ? { preparado: txt(plan.preparado, 40) } : {}), ...(plan.nota ? { nota: txt(plan.nota, 600) } : {}),
+        ...(plan.base ? { base: txt(plan.base, 100) } : {}), ...(typeof plan.revision === 'boolean' ? { revision: plan.revision } : {})
+      },
+      base: x.base && typeof x.base === 'object' ? { ref: txt(x.base.ref, 100), sha: txt(x.base.sha, 64), rama: txt(x.base.rama, 200) } : null,
+      rama: r ? {
+        nombre: txt(r.nombre, 200) || '', estado: ESTADOS_RAMA.includes(r.estado) ? r.estado : 'pendiente', commit: txt(r.commit, 64), stat: statDe(r.stat),
+        ...(r.aplicado && typeof r.aplicado === 'object' ? { aplicado: { cuando: txt(r.aplicado.cuando, 40), commit: txt(r.aplicado.commit, 64) } } : {})
+      } : null,
+      tareas: (Array.isArray(x.tareas) ? x.tareas : []).slice(0, 12).map((t) => ({
+        titulo: txt(t.titulo, 80) || '', estado: ESTADOS_TAREA.includes(t.estado) ? t.estado : 'pendiente',
+        inicio: txt(t.inicio, 40), fin: txt(t.fin, 40), pasos: Number.isInteger(t.pasos) ? t.pasos : null, commit: txt(t.commit, 64),
+        motivo: txt(t.motivo, 400), resumen: txt(t.resumen, 1500), tocados: statDe(t.tocados)
+      })),
+      revision: v ? { estado: v.estado === 'ok' ? 'ok' : v.estado === 'corriendo' ? 'corriendo' : 'falla', modelo: txt(v.modelo, 80), veredicto: ['ok', 'dudas', 'problemas'].includes(v.veredicto) ? v.veredicto : null, notas: txt(v.notas, 2000), motivo: txt(v.motivo, 300) } : null
+    };
+  };
+  /** FEAT-252 — La config vigente, para las carpetas de los cambios. */
+  const configCambios = () => { try { return motores ? motores.config() : null; } catch { return null; } };
+  const libGit = () => gitCambios || gitCambiosReal();
+  const libPreparados = () => preparados || preparadosReal();
+  /** Un cambio de un alma, con su carpeta habilitada (o null). `{ ok, a, item, carpeta }` o el error de la API. */
+  const cambioDe = (clave, id) => {
+    const a = alma(clave);
+    if (!a) return error(404, 'No existe esa alma.');
+    let lista;
+    try { lista = libEncargos().leer(a.clave).lista; } catch (err) { return error(503, `No se pudieron leer los encargos: ${String(err?.message || err).slice(0, 160)}`); }
+    const item = lista.find((x) => x.id === id);
+    if (!item) return error(404, `No hay un encargo ${id}.`);
+    if (item.tipo !== 'cambio') return error(409, `${id} no es un encargo de cambio.`);
+    const cfg = configCambios();
+    const carpeta = configEncReal().carpetaDe(cfg && cfg.almasEncargosCarpetas, item.carpeta);
+    return { ok: true, a, item, carpeta };
   };
   const conEncargos = (clave, fn) => {
     const a = alma(clave);
@@ -982,6 +1039,121 @@ export function crearNucleoWeb({
       const hacer = { aprobar: (e, c) => e.aprobar(c, id), descartar: (e, c) => e.descartar(c, id), cancelar: (e, c) => e.cancelar(c, id, { por: 'usuario' }) }[accion];
       if (!hacer) return error(400, 'Acción desconocida.');
       return conEncargos(clave, hacer);
+    },
+
+    /** FEAT-252 D5 — Una nota del usuario para el cambio que corre. */
+    notaEncargo(clave, id, texto) {
+      const a = alma(clave);
+      if (!a) return error(404, 'No existe esa alma.');
+      if (!encargosVivos || typeof encargosVivos.nota !== 'function') return error(503, 'La cola de encargos no está disponible.');
+      const r = encargosVivos.nota(a.clave, id, typeof texto === 'string' ? texto : '');
+      if (!r || !r.ok) return error([400, 409].includes(r?.codigo) ? r.codigo : 500, String(r?.motivo || 'sin detalle').slice(0, 200));
+      return { ok: true, enCola: r.enCola };
+    },
+
+    /** FEAT-252 D5 — Los pasos guardados de un cambio (ya redactados al escribirse; se redacta otra vez al salir). */
+    pasosEncargo(clave, id) {
+      const c = cambioDe(clave, id);
+      if (!c.ok) return c;
+      let pasos = [];
+      try { pasos = libEncargos().leerPasos(c.a.clave, id); } catch {}
+      return {
+        ok: true,
+        pasos: pasos.map((e) => ({
+          t: txt(e.t, 40), tarea: typeof e.tarea === 'string' && /^(\d{1,2}|revision)$/.test(e.tarea) ? e.tarea : null, paso: Number.isInteger(e.paso) ? e.paso : null,
+          tipo: txt(e.tipo, 30) || 'tool', ...(e.tool ? { tool: txt(e.tool, 40) } : {}), ...(e.objetivo ? { objetivo: txt(e.objetivo, 200) } : {}),
+          ...(typeof e.ok === 'boolean' ? { ok: e.ok } : {}), ...(e.motivo ? { motivo: txt(e.motivo, 40) } : {}),
+          ...(Number.isInteger(e.mas) ? { mas: e.mas } : {}), ...(Number.isInteger(e.menos) ? { menos: e.menos } : {}), ...(e.texto ? { texto: txt(e.texto, 300) } : {})
+        }))
+      };
+    },
+
+    /** FEAT-252 D7 — El diff de la rama (o de la tarea N), redactado (R2 F13): es para mirar; el que se aplica es el de git. */
+    async diffEncargo(clave, id, tarea = null) {
+      const c = cambioDe(clave, id);
+      if (!c.ok) return c;
+      if (!c.carpeta) return error(409, `La carpeta «${c.item.carpeta}» ya no está habilitada.`);
+      const r = c.item.rama;
+      if (!r || !r.commit || !c.item.base || !c.item.base.sha) return error(409, `${id} no dejó cambios.`);
+      let desde = c.item.base.sha;
+      let hasta = r.commit;
+      if (tarea !== null) {
+        const t = (c.item.tareas || [])[tarea - 1];
+        if (!t || !t.commit) return error(404, `La tarea ${tarea} de ${id} no dejó un commit.`);
+        hasta = t.commit;
+        desde = `${t.commit}^`;
+      }
+      const g = libGit();
+      const [d, st] = await Promise.all([g.diff(c.carpeta.ruta, desde, hasta), g.stat(c.carpeta.ruta, desde, hasta)]);
+      if (!d.ok) return error(409, `No se pudo armar el diff: ${String(d.motivo).slice(0, 160)} (¿borraron la rama?)`);
+      return { ok: true, diff: redactarTexto(d.diff), recortado: d.recortado, stat: statDe(st) };
+    },
+
+    /** FEAT-252 D7 — Aplicar: el merge en el checkout del usuario (git-seguro.aplicar mira todo antes). */
+    async aplicarEncargo(clave, id) {
+      const c = cambioDe(clave, id);
+      if (!c.ok) return c;
+      if (!c.carpeta) return error(409, `La carpeta «${c.item.carpeta}» ya no está habilitada.`);
+      const r = c.item.rama;
+      if (!r || r.estado !== 'pendiente' || !r.commit) return error(409, `${id} no tiene una rama para aplicar (${r ? r.estado : 'sin rama'}).`);
+      const res = await libGit().aplicar({
+        repo: c.carpeta.ruta, ramaBase: c.item.base && c.item.base.rama, rama: r.nombre, shaFinal: r.commit,
+        mensaje: `Encargo ${id} (${c.a.clave}): ${c.item.titulo || c.item.tarea}`
+      });
+      if (!res.ok) return error(409, String(res.motivo || 'no se pudo aplicar').slice(0, 300));
+      const g = libEncargos().anotarCambio(c.a.clave, id, { rama: { ...r, estado: 'aplicada', aplicado: { cuando: new Date(ahora()).toISOString(), commit: res.commit } } });
+      if (!g || !g.ok) return error(500, `Se aplicó (${String(res.commit).slice(0, 8)}), pero no se pudo anotar: ${String(g?.motivo || '').slice(0, 120)}`);
+      return vistaEncargos(c.a.clave);
+    },
+
+    /** FEAT-252 D7 (R1 F5) — Borrar la rama de un cambio terminado (aplicado o no). */
+    async borrarRamaEncargo(clave, id) {
+      const c = cambioDe(clave, id);
+      if (!c.ok) return c;
+      if (libEncargos().ABIERTOS.includes(c.item.estado)) return error(409, `${id} todavía no terminó: cancelalo primero.`);
+      const r = c.item.rama;
+      if (!r || !['pendiente', 'aplicada'].includes(r.estado)) return error(409, `${id} no tiene una rama para borrar (${r ? r.estado : 'sin rama'}).`);
+      if (c.carpeta) {
+        const res = await libGit().borrarRama(c.carpeta.ruta, r.nombre);
+        if (!res.ok) return error(409, String(res.motivo).slice(0, 300));
+      }
+      const g = libEncargos().anotarCambio(c.a.clave, id, { rama: { ...r, estado: r.estado === 'aplicada' ? 'aplicada-sin-rama' : 'descartada' } });
+      if (!g || !g.ok) return error(500, String(g?.motivo || 'no se pudo anotar').slice(0, 200));
+      return vistaEncargos(c.a.clave);
+    },
+
+    /** FEAT-252 D2, D9 — Los encargos armados de las carpetas que aceptan cambios (los títulos y tareas, redactados). */
+    preparadosEncargo() {
+      const cfg = configCambios();
+      if (!cfg || cfg.almasEncargosCambios !== true) return { ok: true, prendidos: false, preparados: [] };
+      let lista = [];
+      try { lista = libPreparados().listar(cfg.almasEncargosCarpetas || []); } catch (err) { return error(503, `No se pudieron leer: ${String(err?.message || err).slice(0, 160)}`); }
+      return {
+        ok: true, prendidos: true,
+        preparados: lista.map((x) => (x.ok
+          ? {
+            nombre: x.nombre, carpeta: txt(x.carpeta, 40), ok: true, confianza: x.confianza === true, titulo: txt(x.preparado.titulo, 80),
+            contexto: txt(x.preparado.contexto, 2000) || '',
+            tareas: x.preparado.tareas.map((t) => ({ titulo: txt(t.titulo, 80), detalle: txt(t.detalle, 2000), ...(t.listo ? { listo: txt(t.listo, 300) } : {}), ...(t.archivos ? { archivos: txt(t.archivos, 300) } : {}) })),
+            ...(x.preparado.base ? { base: txt(x.preparado.base, 100) } : {})
+          }
+          : { nombre: x.nombre, carpeta: txt(x.carpeta, 40), ok: false, motivo: txt(x.motivo, 300) }))
+      };
+    },
+
+    /** FEAT-252 D3, D9 — «Darle este encargo»: lo crea el usuario para esa alma (en cola, sin OK). */
+    darPreparado(clave, cuerpo = {}) {
+      const a = alma(clave);
+      if (!a) return error(404, 'No existe esa alma.');
+      const cfg = configCambios();
+      if (!cfg || cfg.almasEncargos === false || cfg.almasEncargosCambios !== true) return error(409, 'Los encargos de cambio están apagados en Ajustes.');
+      const carpetas = (cfg.almasEncargosCarpetas || []).filter((c) => c && c.cambios === true);
+      const t = libPreparados().tomar(carpetas, typeof cuerpo.preparado === 'string' ? cuerpo.preparado : '', typeof cuerpo.carpeta === 'string' ? cuerpo.carpeta : null);
+      if (!t.ok) return error(400, String(t.motivo).slice(0, 300));
+      return conEncargos(clave, (e, k) => e.crearCambio(k, {
+        plan: { ...t.preparado, preparado: t.preparado.nombre }, carpeta: t.carpeta.nombre, por: 'usuario',
+        porDia: Number.isInteger(cfg.almasEncargosPorDia) && cfg.almasEncargosPorDia >= 1 ? cfg.almasEncargosPorDia : 5
+      }));
     },
 
     /** `aprobar` o `descartar` uno que espera el OK, o `cancelar` uno agendado. */

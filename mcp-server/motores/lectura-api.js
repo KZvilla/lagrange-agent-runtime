@@ -375,7 +375,10 @@ async function revisarConLectura({
   raiz, prompt, esfuerzo = 'max', timeoutMinutes = 25, signal = null, maxPasos = MAX_PASOS, motor = 'deepseek', modelo = null, sinSonda = false,
   homeDir, ejecutar, leer, fetchImpl, grep, ahora = Date.now, uuid = crypto.randomUUID,
   // S5 — El perfil `edicion` trae lo suyo; sin estas opciones, la lectura de siempre.
-  perfil = 'lectura', tools = TOOLS, prefijo = PREFIJO, permitidos: permitidosDados = null, correrUna = null, userId = 'lagrange-lectura', toolCerrada = TOOL_CERRADA
+  perfil = 'lectura', tools = TOOLS, prefijo = PREFIJO, permitidos: permitidosDados = null, correrUna = null, userId = 'lagrange-lectura', toolCerrada = TOOL_CERRADA,
+  // FEAT-252 D5 — Opcionales: sin ellos, el bucle de siempre (audit, review, plan). `alPaso(ev)` se entera de cada tool y
+  // del texto entre tools; `notasPendientes()` devuelve las notas del usuario que entran antes del próximo pedido.
+  alPaso = null, notasPendientes = null
 }) {
   const m0 = motorDeLectura(motor);
   const ajustes = ajustesDeCorrida(motor, modelo, esfuerzo, { sinSonda, homeDir, perfil });
@@ -396,18 +399,30 @@ async function revisarConLectura({
   let herramientas = 0;
   let lecturas = 0;
   let avisado = false;
+  let motivoAviso = null;
   let ultimoPrompt = 0;
   let modeloReal = ajustes.modelo;
   const fin = (extra) => ({
     ok: false, texto: '', error: null, cancelado: false, uso: { ...total }, pasos, herramientas, lecturas, archivos: permitidos.size,
-    modeloReal, motor, duracion: (ahora() - inicio) / 1000, ...extra
+    modeloReal, motor, duracion: (ahora() - inicio) / 1000, avisado, motivoAviso, ...extra
   });
+  // FEAT-252 D5 — Quien escucha nunca corta el bucle.
+  const avisar = (ev) => { if (typeof alPaso === 'function') { try { alPaso(ev); } catch {} } };
 
   for (let paso = 1; paso <= maxPasos; paso++) {
     if (signal && signal.aborted) return fin({ cancelado: true, error: 'Cancelado.' });
+    // FEAT-252 D5 (R1 N6) — Las notas entran acá: arriba del pedido, después de todos los mensajes `tool` del paso
+    // anterior. Nunca entre un `assistant(tool_calls)` y sus respuestas.
+    if (typeof notasPendientes === 'function') {
+      let notas = [];
+      try { notas = notasPendientes() || []; } catch {}
+      for (const t of notas) if (typeof t === 'string' && t) { messages.push({ role: 'user', content: t }); avisar({ paso, tipo: 'nota', texto: t.slice(0, 300) }); }
+    }
     const restante = plazo - ahora();
     if (restante <= 0) return fin({ error: `${nombre} pasó los ${timeoutMinutes} minutos sin terminar el informe (paso ${paso}).` });
     if (!avisado && (paso >= maxPasos - MARGEN_FINAL || ultimoPrompt > TOPE_CONTEXTO)) {
+      // FEAT-252 (impl R1 F5) — Por qué se cerraron las tools: el tope de pasos o el de contexto.
+      motivoAviso = ultimoPrompt > TOPE_CONTEXTO ? 'contexto' : 'pasos';
       messages.push({ role: 'user', content: AVISO_FINAL });
       avisado = true;
     }
@@ -445,6 +460,8 @@ async function revisarConLectura({
       return fin({ ok: true, texto });
     }
     if (paso === maxPasos) break;
+    const entre = typeof m.content === 'string' ? m.content.trim() : '';
+    if (entre) avisar({ paso, tipo: 'texto', texto: entre.slice(0, 300) });
     for (const tc of llamadas) {
       const { args, error } = protocolo.leerArgumentos(tc);
       let salida = error;
@@ -457,6 +474,9 @@ async function revisarConLectura({
           ? await correrUna(nombreTool, args)
           : await correrTool(raiz, permitidos, nombreTool, args, grep ? { grep } : {});
         if (trajoCodigo(nombreTool, salida)) lecturas += 1;
+        avisar({ paso, tipo: 'tool', tool: nombreTool, args: args || {}, salida });
+      } else {
+        avisar({ paso, tipo: 'tool', tool: protocolo.nombreDe(tc), args: args || {}, salida, cerrada: avisado });
       }
       messages.push(protocolo.mensajeTool(tc, salida.slice(0, MAX_SALIDA)));
     }
