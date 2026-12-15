@@ -402,9 +402,13 @@ async function revisarConLectura({
   let motivoAviso = null;
   let ultimoPrompt = 0;
   let modeloReal = ajustes.modelo;
+  // BE-198 (R2 F1) — Las notas que entraron al hilo y todavía no tuvieron respuesta del modelo: si el bucle termina sin
+  // ella (falla, plazo, cancelación), no llegaron, y quien las mandó tiene que enterarse (`notasNoEntregadas`).
+  let sinRespuesta = [];
   const fin = (extra) => ({
     ok: false, texto: '', error: null, cancelado: false, uso: { ...total }, pasos, herramientas, lecturas, archivos: permitidos.size,
-    modeloReal, motor, duracion: (ahora() - inicio) / 1000, avisado, motivoAviso, ...extra
+    modeloReal, motor, duracion: (ahora() - inicio) / 1000, avisado, motivoAviso,
+    ...(sinRespuesta.length ? { notasNoEntregadas: [...sinRespuesta] } : {}), ...extra
   });
   // FEAT-252 D5 — Quien escucha nunca corta el bucle.
   // BE-197 (H2) — Cada evento lleva los tokens que van de esta llamada, para que el pie del Taller los muestre en vivo.
@@ -421,7 +425,7 @@ async function revisarConLectura({
     if (typeof notasPendientes === 'function') {
       let notas = [];
       try { notas = notasPendientes() || []; } catch {}
-      for (const t of notas) if (typeof t === 'string' && t) { messages.push({ role: 'user', content: t }); avisar({ paso, tipo: 'nota', texto: t.slice(0, 300) }); }
+      for (const t of notas) if (typeof t === 'string' && t) { messages.push({ role: 'user', content: t }); sinRespuesta.push(t); avisar({ paso, tipo: 'nota', texto: t.slice(0, 300) }); }
     }
     const restante = plazo - ahora();
     if (restante <= 0) return fallo({ error: `${nombre} pasó los ${timeoutMinutes} minutos sin terminar el informe (paso ${paso}).` });
@@ -459,18 +463,20 @@ async function revisarConLectura({
     if (m0.finFallido[eleccion.finish_reason]) return fallo({ error: `${m0.finFallido[eleccion.finish_reason]} (paso ${paso})` });
     const llamadas = protocolo.llamadasDe(m);
     messages.push(protocolo.mensajeAsistente(m, { rellenarRazon: m0.rellenarRazon }));
+    sinRespuesta = [];
     if (!llamadas.length) {
       const texto = typeof m.content === 'string' ? m.content.trim() : '';
       if (!texto) return fallo({ error: `${nombre} devolvió un informe vacío (paso ${paso}).` });
       // BE-198 (P2) — Una nota que llegó mientras escribía la respuesta final: un pedido más, si hay lugar (los pasos, el
       // aviso de cierre y el tope de contexto, el mismo predicado del aviso; R1 F4). Si no hay lugar, la nota queda en la
-      // cola y quien la mandó la ve como no entregada.
+      // cola y quien la mandó la ve como no entregada. R2 F7: una vuelta por cada respuesta final que encuentra notas, mientras
+      // haya lugar; las notas que llegan juntas van en la misma vuelta.
       if (typeof notasPendientes === 'function' && paso < maxPasos && !avisado && ultimoPrompt <= TOPE_CONTEXTO) {
         let tardias = [];
         try { tardias = (notasPendientes() || []).filter((t) => typeof t === 'string' && t); } catch {}
         if (tardias.length) {
           finalPrevio = texto;
-          for (const t of tardias) { messages.push({ role: 'user', content: t }); avisar({ paso: paso + 1, tipo: 'nota', texto: t.slice(0, 300) }); }
+          for (const t of tardias) { messages.push({ role: 'user', content: t }); sinRespuesta.push(t); avisar({ paso: paso + 1, tipo: 'nota', texto: t.slice(0, 300) }); }
           continue;
         }
       }

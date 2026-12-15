@@ -113,6 +113,9 @@ export function crearColaEncargos({
   let corriendo = null; // { clave, id, ac }
   // FEAT-252 D5 — Las notas del usuario para el cambio que corre: `[{ texto }]`, en orden.
   let notas = [];
+  // BE-198 (R2 F1) — Lo que se le dio al agente, con el texto que escribió el usuario: si vuelve en `notasNoEntregadas`,
+  // se avisa con ese texto.
+  let tomadas = new Map();
   const publicarDe = publicar;
   let timer = null;
   let dejarDeEscuchar = null;
@@ -286,7 +289,11 @@ export function crearColaEncargos({
 
   /** D5 — Las notas que esperan entran a la tarea que corre. */
   function tomarNotas(n) {
-    const out = notas.map((x) => `[Nota del usuario durante la tarea ${n}: «${x.texto}»]`);
+    const out = notas.map((x) => {
+      const t = `[Nota del usuario durante la tarea ${n}: «${x.texto}»]`;
+      tomadas.set(t, x.texto);
+      return t;
+    });
     notas = [];
     return out;
   }
@@ -335,6 +342,7 @@ export function crearColaEncargos({
     const ac = new AbortController();
     corriendo = { clave, id: item.id, ac, tipo: 'cambio' };
     notas = [];
+    tomadas = new Map();
     const deny = [...configEnc.denyDeEncargo(cfg.denyPathsGlobales), '.lagrange/encargos/**'];
     const rama = git.nombreDeRama(clave, item.id, item.titulo);
     const dir = path.join(dirRamas(), `${clave}-${item.id}`);
@@ -377,6 +385,11 @@ export function crearColaEncargos({
         pedidos += r.pasos || 0;
         tokens += r.uso ? r.uso.total_tokens || 0 : 0;
         if (r.modeloReal) modeloUsado = r.modeloReal;
+        // BE-198 (R2 F1) — Notas que el agente tomó pero que no llegaron a tener respuesta (falló o se cortó ese pedido).
+        if (Array.isArray(r.notasNoEntregadas)) {
+          for (const t of r.notasNoEntregadas) paso(i + 1, { tipo: 'nota-no-entregada', texto: tomadas.has(t) ? tomadas.get(t) : String(t).slice(0, 600) });
+        }
+        tomadas = new Map();
         const resumen = encargos.limpiarResultado(r.texto || '').slice(0, 1500);
         // S0 — Una tarea en la que se cerraron las tools (`avisado`) no terminó, aunque escriba un resumen.
         const motivo = r.cancelado || ac.signal.aborted ? 'cancelado'

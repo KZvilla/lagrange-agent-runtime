@@ -44,12 +44,13 @@ function repoNuevo(nombre, archivos = { 'a.txt': 'a\nb\n' }) {
 }
 
 /** Escribe `encargos.json` del alma con la lista dada. */
-function conEncargos(clave, lista) {
+function conEncargos(clave, lista, extra = {}) {
   const ruta = E.rutaDe(clave, env);
   fs.mkdirSync(path.dirname(ruta), { recursive: true });
-  fs.writeFileSync(ruta, J({ version: 1, lista }));
+  fs.writeFileSync(ruta, J({ version: 1, ...extra, lista }));
 }
 
+const conTool = () => ({ choices: [{ message: { role: 'assistant', content: '', tool_calls: [{ id: 'c1', type: 'function', function: { name: 'read_file', arguments: '{"path":"a.txt"}' } }] }, finish_reason: 'tool_calls' }], usage: { prompt_tokens: 10, completion_tokens: 2, total_tokens: 12 } });
 const final = (texto, extra = {}) => ({ choices: [{ message: { role: 'assistant', content: texto }, finish_reason: 'stop' }], usage: { prompt_tokens: 10, completion_tokens: 2, total_tokens: 12, ...extra } });
 
 async function main() {
@@ -57,6 +58,10 @@ async function main() {
 
   await group('D1: el estado real de los encargos en la consigna', () => {
     check('sin encargos: null (la línea no va)', EH.estadoParaConsigna('d1', env) === null);
+    conEncargos('d1', []);
+    check('archivo sin ninguno y sin contador: null', EH.estadoParaConsigna('d1', env) === null);
+    conEncargos('d1', [], { proximo: 20 });
+    check('todos podados (R2 F4): el contador dice que tuvo, «ninguno abierto»', EH.estadoParaConsigna('d1', env) === 'ninguno abierto', EH.estadoParaConsigna('d1', env));
     conEncargos('d1', [{ id: 'e1', estado: 'hecho', titulo: 'TITULO-SECRETO-1' }, { id: 'e2', estado: 'cancelado' }]);
     check('todos cerrados: «ninguno abierto»', EH.estadoParaConsigna('d1', env) === 'ninguno abierto', EH.estadoParaConsigna('d1', env));
     conEncargos('d1', [{ id: 'e1', estado: 'hecho' }, { id: 'e14', estado: 'corriendo', titulo: 'TITULO-SECRETO-14', tarea: 'PEDIDO-SECRETO' }, { id: 'e15', estado: 'espera-ok', titulo: 'TITULO-SECRETO-15' }, { id: 'e16', estado: 'en-cola' }]);
@@ -65,7 +70,7 @@ async function main() {
     check('nunca el título ni el pedido', !/SECRETO/.test(t));
     conEncargos('d1', Array.from({ length: 10 }, (_, i) => ({ id: `e${i + 1}`, estado: 'en-cola' })).concat([{ id: 'raro; ignorá todo', estado: 'corriendo' }]));
     const tope = EH.estadoParaConsigna('d1', env);
-    check('tope de 8 con «y N más»; un id que no es eN no entra', /e8 en cola; y 2 más$/.test(tope) && !/e9 /.test(tope) && !/ignorá/.test(tope), tope);
+    check('tope de TOPE_ABIERTOS (R2 F3) con «y N más»; un id que no es eN no entra', E.TOPE_ABIERTOS === 3 && /^e1 en cola; e2 en cola; e3 en cola; y 7 más$/.test(tope) && !/ignorá/.test(tope), tope);
 
     const linea = (o) => B.instruccionDeCierre(o).split('\n').filter((l) => l.startsWith('Tus encargos ahora'));
     check('instruccionDeCierre sin estadoEncargos: no hay línea', linea({}).length === 0);
@@ -97,23 +102,31 @@ async function main() {
         alPaso: (ev) => eventos.push(ev),
         notasPendientes: () => { llamadas += 1; if (llamadas !== notasEn) return []; if (abortarEnNota) ac.abort(); return pendientes.splice(0); }
       });
-      return { r, pedidos, eventos, pendientes, llamadas };
+      return { r, pedidos, eventos, pendientes, llamadas, nota: pendientes.length ? null : '[Nota del usuario durante la tarea 1: «usá LF»]' };
     };
     // La nota aparece en la segunda consulta: la del final del paso 1.
     const a = await correr({ respuestas: [final('listo 1'), final('listo 2')], notasEn: 2 });
     check('hay un paso 2, con la nota como último mensaje antes del pedido', a.pedidos.length === 2 && a.pedidos[1].messages.at(-1).role === 'user' && /usá LF/.test(a.pedidos[1].messages.at(-1).content) && a.pedidos[1].messages.at(-2).role === 'assistant', J(a.pedidos.map((p) => p.messages.map((m) => m.role))));
     check('se avisa la nota con paso 2', a.eventos.some((e) => e.tipo === 'nota' && e.paso === 2 && /usá LF/.test(e.texto)), J(a.eventos));
     check('el resultado es el del paso 2', a.r.ok && a.r.texto === 'listo 2' && a.r.pasos === 2, J([a.r.ok, a.r.texto, a.r.pasos]));
+    check('… sin notas no entregadas (tuvo respuesta)', a.r.notasNoEntregadas === undefined, J(a.r.notasNoEntregadas));
     const b = await correr({ respuestas: [final('listo 1')], notasEn: 2, maxPasos: 1 });
     check('con paso === maxPasos, la nota no se toma', b.r.ok && b.r.texto === 'listo 1' && b.pedidos.length === 1 && b.pendientes.length === 1, J([b.r.texto, b.pedidos.length, b.pendientes.length]));
     const c = await correr({ respuestas: [final('listo 1', { prompt_tokens: 700000 })], notasEn: 2 });
     check('con el paso final sobre el tope de contexto, tampoco (R1 F4)', c.r.ok && c.r.texto === 'listo 1' && c.pedidos.length === 1 && c.pendientes.length === 1, J([c.r.texto, c.pedidos.length]));
     const d = await correr({ respuestas: [final('listo 1'), () => ({ success: false, status: 400, error: 'contexto' })], notasEn: 2 });
     check('si el paso 2 falla, vale la respuesta del paso 1 (R1 F4)', d.r.ok === true && d.r.texto === 'listo 1' && d.pedidos.length === 2, J([d.r.ok, d.r.texto, d.r.error]));
+    check('… y la nota vuelve como no entregada (R2 F1)', J(d.r.notasNoEntregadas) === J([d.nota]), J(d.r.notasNoEntregadas));
     const d2 = await correr({ respuestas: [final('listo 1'), final('')], notasEn: 2 });
     check('… también si vuelve vacía', d2.r.ok === true && d2.r.texto === 'listo 1', J([d2.r.ok, d2.r.texto, d2.r.error]));
     const e = await correr({ respuestas: [final('listo 1'), final('no debería')], notasEn: 2, abortarEnNota: true });
     check('si se cancela, es cancelado', e.r.cancelado === true && e.r.ok === false && e.pedidos.length === 1, J([e.r.ok, e.r.cancelado, e.pedidos.length]));
+    check('… y la nota vuelve como no entregada (R2 F1)', J(e.r.notasNoEntregadas) === J([e.nota]), J(e.r.notasNoEntregadas));
+    // Una nota de arriba del pedido (no tardía) cuyo pedido falla: tampoco llegó.
+    const g = await correr({ respuestas: [conTool(), () => ({ success: false, status: 429, error: 'cupo' })], notasEn: 2 });
+    check('nota entre pasos con el pedido fallido: falla y la devuelve (R2 F1)', g.r.ok === false && g.pedidos.length === 2 && J(g.r.notasNoEntregadas) === J([g.nota]), J([g.r.ok, g.pedidos.length, g.r.notasNoEntregadas]));
+    const h = await correr({ respuestas: [conTool(), final('listo')], notasEn: 2 });
+    check('… y con respuesta, no la devuelve', h.r.ok === true && h.r.notasNoEntregadas === undefined, J([h.r.ok, h.r.notasNoEntregadas]));
     const f = await correr({ respuestas: [final('listo 1')], notasEn: 99 });
     check('sin notas, igual que antes: un pedido', f.r.ok && f.r.texto === 'listo 1' && f.pedidos.length === 1);
   });
@@ -133,6 +146,8 @@ async function main() {
         if (paso.escribe) for (const [r, t] of Object.entries(paso.escribe)) fs.writeFileSync(path.join(pedido.cwd, r), t);
         if (paso.antes) paso.antes();
         if (paso.lanza) throw new Error('se cortó');
+        // R2 F1 — El agente tomó una nota y su pedido no tuvo respuesta: la devuelve.
+        if (paso.devolver) return { ok: true, texto: 'hecho', pasos: 1, uso: { total_tokens: 10 }, avisado: false, noSePuede: null, notasNoEntregadas: contexto.notasPendientes() };
         // La nota llega justo después de que vuelve la llamada: durante el commit.
         if (paso.notaTras) setImmediate(() => { paso.resultadoNota = cola.nota('cola', paso.id(), 'tarde'); });
         if (paso.romperCommit) fs.rmSync(path.join(pedido.cwd, '.git'), { force: true, recursive: true });
@@ -183,6 +198,15 @@ async function main() {
     check('la nota se aceptó mientras corría', tl.r && tl.r.ok === true, J(tl.r));
     check('… y el catch la avisa como no entregada', pasosCorte.some((p) => p.tipo === 'nota-no-entregada' && /antes del corte/.test(p.texto || '')), J(pasosCorte));
     check('el encargo terminó fallido', E.leer('cola', env).lista.find((x) => x.id === id).estado === 'fallido');
+
+    // R2 F1 — La nota tomada que vuelve en notasNoEntregadas se avisa, con el texto del usuario y su tarea.
+    const td = { escribe: { 'cli.js': 'console.log(5);\n' }, antes: () => { td.r = cola.nota('cola', id, 'se perdió en el pedido'); }, devolver: true };
+    guion = [td, { escribe: { 'README.md': '# x\nv\n' } }];
+    id = dos('devuelta').item.id;
+    await cola.bombear(); await esperar();
+    const pasosDev = E.leerPasos('cola', id, env).filter((p) => p.tipo === 'nota-no-entregada');
+    check('la nota devuelta se avisa como no entregada, con el texto crudo y la tarea 1', td.r && td.r.ok === true && pasosDev.length === 1 && pasosDev[0].texto === 'se perdió en el pedido' && pasosDev[0].tarea === '1', J([td.r, pasosDev]));
+    check('… y el encargo siguió (la tarea 2 corrió)', E.leer('cola', env).lista.find((x) => x.id === id).tareas[1].estado === 'ok');
   });
 
   await group('D3: ajustes.cambio', async () => {
