@@ -35,7 +35,7 @@ const path = require('node:path');
 const crypto = require('node:crypto');
 const { execFileSync } = require('node:child_process');
 const lectura = require('./lectura-api.js');
-const { rutaProhibida, prefijoGit } = require('../lib/copia.js');
+const { rutaProhibida, prefijoGit, normalizarNombreWin32 } = require('../lib/copia.js');
 const { crearMatcher } = require('../lib/glob-rutas.js');
 
 const MAX_ARCHIVO = 1024 * 1024;
@@ -72,6 +72,16 @@ const TOOLS_EDICION = Object.freeze([
   }
 ]);
 
+/** FEAT-252 D4.3 — Para un encargo de cambio: la tarea no se puede hacer. Cierra las tools; queda escribir el resumen. */
+const TOOL_NO_SE_PUEDE = Object.freeze({
+  type: 'function',
+  function: {
+    name: 'no_se_puede',
+    description: 'Usala si la tarea no se puede hacer (falta algo, contradice el código, es imposible sin romper otra cosa). Después de llamarla no hay más tools: escribí el resumen con el motivo.',
+    parameters: { type: 'object', properties: { motivo: { type: 'string', description: 'Por qué no se puede, en una o dos oraciones.' } }, required: ['motivo'] }
+  }
+});
+
 const bien = (contenido) => ({ ok: true, contenido });
 const mal = (motivoCodigo, motivo) => ({ ok: false, motivoCodigo, motivo });
 
@@ -94,15 +104,21 @@ function resuelveAdentro(raizReal, abs) {
 function confinarEscritura(raiz, ruta, { denyPaths = [], excluido = crearMatcher(denyPaths) } = {}) {
   if (typeof ruta !== 'string' || !ruta.trim()) return mal('ruta-invalida', 'falta `path`.');
   if (ruta.includes('\0')) return mal('ruta-invalida', 'ruta inválida.');
-  const n = lectura.normalizar(ruta.trim());
-  if (!n || n.startsWith('/') || /^[a-zA-Z]:/.test(n) || path.isAbsolute(n)) return mal('absoluta', `"${n}" es una ruta absoluta: usá rutas relativas al repo.`);
-  const partes = n.split('/');
+  const n0 = lectura.normalizar(ruta.trim());
+  if (!n0 || n0.startsWith('/') || /^[a-zA-Z]:/.test(n0) || path.isAbsolute(n0)) return mal('absoluta', `"${n0}" es una ruta absoluta: usá rutas relativas al repo.`);
+  // FEAT-252 (R2 F3) — Los componentes vacíos y los `.` se colapsan antes de comparar: `a/./b` y `a//b` son `a/b` para
+  // `path.join`, y tienen que serlo también para `deny_paths`.
+  const partes = n0.split('/').filter((p) => p !== '' && p !== '.');
+  const n = partes.join('/');
+  if (!n) return mal('ruta-invalida', 'ruta inválida.');
   if (partes.includes('..')) return mal('fuera-de-raiz', `"${n}" sale del repo.`);
   if (partes.some((p) => p.toLowerCase() === '.git')) return mal('git', `"${n}" está en .git, que no se toca.`);
   const prohibida = rutaProhibida(n);
   if (prohibida) return mal('ruta-invalida', `"${n}": ${prohibida}.`);
   if (RE_ENV.test(partes[partes.length - 1])) return mal('env', `"${n}" es un archivo .env: no se lee ni se escribe.`);
-  if (excluido(n)) return mal('deny', `"${n}" está en deny_paths.`);
+  // En Windows, `Encargos.` y `ENCARGOS` son `encargos`: se compara también la forma que resuelve el sistema.
+  const nWin = process.platform === 'win32' ? partes.map((p) => normalizarNombreWin32(p)).join('/') : n;
+  if (excluido(n) || excluido(nWin)) return mal('deny', `"${n}" está en deny_paths.`);
   let raizReal;
   try { raizReal = fs.realpathSync(raiz); } catch { return mal('ruta-invalida', 'la raíz del repo no existe.'); }
   // Ni un enlace en el camino: cada directorio que ya existe tiene que ser un directorio de verdad.
@@ -213,8 +229,10 @@ function diffSimple(antes, despues, rel) {
  * El estado de una corrida: la raíz, lo legible, los permisos, lo escrito (con el contenido de antes, para el diff) y
  * los topes.
  */
-function crearEstado({ raiz, denyPaths = [], permisos = {} }) {
+function crearEstado({ raiz, denyPaths = [], permisos = {}, maxTocados = MAX_TOCADOS }) {
   return {
+    // FEAT-252 (R2 F9) — Un encargo de cambio reparte su tope entre las tareas.
+    maxTocados: Number.isInteger(maxTocados) && maxTocados >= 0 ? Math.min(maxTocados, MAX_TOCADOS) : MAX_TOCADOS,
     raiz,
     denyPaths,
     excluido: crearMatcher(denyPaths),
@@ -230,7 +248,8 @@ function puedeEscribir(estado, c, bytes) {
   if (!estado.permisos.edit) return mal('sin-permiso', 'este pedido no tiene el permiso edit: solo se puede leer.');
   if (bytes > MAX_ARCHIVO) return mal('tope', `el archivo quedaría en ${bytes} bytes (máx. ${MAX_ARCHIVO}).`);
   if (estado.escritos + bytes > MAX_CORRIDA) return mal('tope', `la corrida ya escribió ${estado.escritos} bytes (máx. ${MAX_CORRIDA}).`);
-  if (!estado.tocados.has(c.rel) && estado.tocados.size >= MAX_TOCADOS) return mal('tope', `la corrida ya tocó ${MAX_TOCADOS} archivos.`);
+  const tope = estado.maxTocados === undefined ? MAX_TOCADOS : estado.maxTocados;
+  if (!estado.tocados.has(c.rel) && estado.tocados.size >= tope) return mal('tope', `la corrida ya tocó ${tope} archivos.`);
   return { ok: true };
 }
 
@@ -313,7 +332,7 @@ function resumenDeTocados(estado) {
  * Corre el bucle con las tools de edición sobre `repo` (el árbol vivo). Devuelve lo de `revisarConLectura` más
  * `tocados` (`[{ path, accion, diff }]`) y `escritos` (bytes). Solo opencode-go tiene `edicion` (D7).
  */
-async function editarRepo({ repo, denyPaths = [], permisos = { edit: true }, ...opciones }) {
+async function editarRepo({ repo, denyPaths = [], permisos = { edit: true }, maxTocados = MAX_TOCADOS, conNoSePuede = false, ...opciones }) {
   const motor = opciones.motor || 'opencode-go';
   const base = { ok: false, texto: '', cancelado: false, uso: null, pasos: 0, herramientas: 0, motor, tocados: [], escritos: 0 };
   if (motor !== 'opencode-go') return { ...base, error: `el motor ${motor} no tiene el perfil edicion.` };
@@ -334,25 +353,33 @@ async function editarRepo({ repo, denyPaths = [], permisos = { edit: true }, ...
   }
   let estado;
   try {
-    estado = crearEstado({ raiz, denyPaths, permisos });
+    estado = crearEstado({ raiz, denyPaths, permisos, maxTocados });
   } catch (err) {
     return { ...base, error: `no se pudo listar el repo: ${err.message}` };
   }
   let r;
   try {
     r = await lectura.revisarConLectura({
-      ...opciones, motor, raiz, perfil: 'edicion', tools: TOOLS_EDICION, prefijo: PREFIJO_EDICION, permitidos: estado.permitidos,
+      ...opciones, motor, raiz, perfil: 'edicion', tools: conNoSePuede ? [...TOOLS_EDICION, TOOL_NO_SE_PUEDE] : TOOLS_EDICION, prefijo: PREFIJO_EDICION, permitidos: estado.permitidos,
       userId: 'lagrange-edicion', toolCerrada: TOOL_CERRADA_EDICION,
-      correrUna: (nombre, args) => correrToolEdicion(estado, nombre, args, opciones.grep ? { grep: opciones.grep } : {})
+      correrUna: async (nombre, args) => {
+        // FEAT-252 D4.3 — Después de `no_se_puede`, nada más corre.
+        if (estado.noSePuede) return TOOL_CERRADA_EDICION;
+        if (conNoSePuede && nombre === 'no_se_puede') {
+          estado.noSePuede = String((args && args.motivo) || 'sin motivo').replace(/\s+/g, ' ').trim().slice(0, 400) || 'sin motivo';
+          return JSON.stringify(bien('anotado: ya no hay más tools; escribí el resumen con el motivo.'));
+        }
+        return correrToolEdicion(estado, nombre, args, opciones.grep ? { grep: opciones.grep } : {});
+      }
     });
   } catch (err) {
     r = { ...base, error: `la corrida se cortó: ${err.message}` };
   }
   // Si se cortó, lo escrito queda escrito y se informa igual.
-  return { ...r, tocados: resumenDeTocados(estado), escritos: estado.escritos };
+  return { ...r, tocados: resumenDeTocados(estado), escritos: estado.escritos, noSePuede: estado.noSePuede || null };
 }
 
 module.exports = {
-  MAX_ARCHIVO, MAX_CORRIDA, MAX_TOCADOS, PREFIJO_EDICION, TOOLS_EDICION, TOOL_CERRADA_EDICION,
+  MAX_ARCHIVO, MAX_CORRIDA, MAX_TOCADOS, PREFIJO_EDICION, TOOLS_EDICION, TOOL_CERRADA_EDICION, TOOL_NO_SE_PUEDE,
   confinarEscritura, listarVivo, escribirAtomico, diffSimple, crearEstado, correrToolEdicion, resumenDeTocados, editarRepo
 };

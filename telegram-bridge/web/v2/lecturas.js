@@ -170,6 +170,20 @@ export function rutasLecturaV2({ nucleo, estadoDeCarriles, recorte, extras = nul
       if (!s) return error(404, 'No existe ese sujeto.');
       return nucleo.encargosAlma(s.id);
     } },
+    // FEAT-252 D5, D7, D9 — Los pasos y el diff de un cambio, y los encargos armados.
+    { metodo: 'GET', patron: /^\/api\/v2\/sujetos\/([^/]+)\/encargos\/(e\d{1,6})\/pasos\/?$/, fn: async ({ p }) => {
+      const s = await resolverSujeto(p[0]);
+      if (!s) return error(404, 'No existe ese sujeto.');
+      return nucleo.pasosEncargo(s.id, p[1]);
+    } },
+    { metodo: 'GET', patron: /^\/api\/v2\/sujetos\/([^/]+)\/encargos\/(e\d{1,6})\/diff\/?$/, fn: async ({ p, url }) => {
+      const s = await resolverSujeto(p[0]);
+      if (!s) return error(404, 'No existe ese sujeto.');
+      const t = url.searchParams.get('tarea');
+      if (t !== null && !/^\d{1,2}$/.test(t)) return error(400, 'tarea es un número de 1 a 12.');
+      return nucleo.diffEncargo(s.id, p[1], t === null ? null : Number(t));
+    } },
+    { metodo: 'GET', patron: /^\/api\/v2\/encargos\/preparados\/?$/, fn: () => nucleo.preparadosEncargo() },
     // FEAT-211 — Los fragmentos de la voz de un turno (`tid` o `tareaId`, como `:escuchar`).
     { metodo: 'GET', patron: /^\/api\/v2\/turnos\/([^/:]+)\/voz\/?$/, fn: ({ p }) => {
       const e = idem ? idem.porId(p[0]) : null;

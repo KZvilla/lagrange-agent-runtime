@@ -39,7 +39,7 @@ function normalizarCarpetas(v) {
   const carpetas = [];
   const vistos = new Set();
   for (const c of v) {
-    if (!c || typeof c !== 'object' || Array.isArray(c)) return { ok: false, motivo: 'cada carpeta es { nombre, ruta, confianza? }' };
+    if (!c || typeof c !== 'object' || Array.isArray(c)) return { ok: false, motivo: 'cada carpeta es { nombre, ruta, confianza?, cambios? }' };
     const nombre = typeof c.nombre === 'string' ? c.nombre.trim() : '';
     const ruta = typeof c.ruta === 'string' ? c.ruta.trim() : '';
     if (!RE_NOMBRE.test(nombre)) return { ok: false, motivo: `el nombre «${nombre.slice(0, MAX_NOMBRE)}» no vale (letras, números, espacio, . _ -; hasta ${MAX_NOMBRE})` };
@@ -47,9 +47,10 @@ function normalizarCarpetas(v) {
     const k = nombre.toLocaleLowerCase();
     if (vistos.has(k)) return { ok: false, motivo: `el nombre «${nombre}» está repetido` };
     if (c.confianza !== undefined && c.confianza !== null && typeof c.confianza !== 'boolean') return { ok: false, motivo: `«confianza» de «${nombre}» es true o false` };
+    if (c.cambios !== undefined && c.cambios !== null && typeof c.cambios !== 'boolean') return { ok: false, motivo: `«cambios» de «${nombre}» es true o false` };
     vistos.add(k);
-    // Solo se guarda prendida: una carpeta sin el campo no es de confianza.
-    carpetas.push({ nombre, ruta, ...(c.confianza === true ? { confianza: true } : {}) });
+    // Solo se guardan prendidas: una carpeta sin el campo no es de confianza ni acepta cambios (FEAT-252 D10).
+    carpetas.push({ nombre, ruta, ...(c.confianza === true ? { confianza: true } : {}), ...(c.cambios === true ? { cambios: true } : {}) });
   }
   return { ok: true, carpetas };
 }

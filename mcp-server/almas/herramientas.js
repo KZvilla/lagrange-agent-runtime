@@ -56,6 +56,12 @@ const numeroDeEncargo = numeroCon('e');
 const MAX_TAREA = 600;
 const MAX_NOMBRE_CARPETA = 40;
 const DESC_ENCARGO = 'Encarga un trabajo largo de lectura a un agente que corre aparte: lee una carpeta habilitada por el usuario (código o documentos) y te devuelve un informe, que llega DESPUÉS, en otro mensaje (no en esta respuesta). Solo cuando el usuario lo pide o lo acuerdan, y para algo que necesita leer muchos archivos; nunca por costumbre. Solo lee: no cambia nada. Devuelve el número (e3) y si quedó en cola o esperando el OK del usuario: decíselo.';
+/** FEAT-252 D1 — Los topes de un encargo de cambio escrito por el alma. */
+const MAX_TITULO_CAMBIO = 80;
+const MAX_TAREAS_CAMBIO = 6;
+const MAX_LISTO = 300;
+const MAX_NOMBRE_PREPARADO = 40;
+const DESC_CAMBIO = 'Encarga un CAMBIO de código a un agente que corre aparte, sobre una carpeta que acepta cambios: trabaja en una rama nueva, tarea por tarea, y el usuario lo revisa y decide si lo aplica (nunca se aplica solo). El resultado llega DESPUÉS, en otro mensaje. Solo cuando el usuario lo pide o lo acuerdan. Dos formas, una u otra: (1) `titulo` y `tareas` (de 1 a 6, en orden; cada una un cambio chico que se puede revisar solo, con `detalle` claro y completo, porque el agente no lee esta charla, y `listo_cuando` si se puede verificar); (2) `preparado`: el nombre de un encargo ya armado por el usuario (mirá encargos_preparados), que va tal cual, con una `nota` opcional. Devuelve el número (e3) y si quedó en cola o esperando el OK del usuario: decíselo.';
 /** FEAT-245 — El argumento `repite`. */
 const ARG_REPITE = { type: 'string', description: 'Solo si pide que se repita: "diario", "lun-vie", "lun,mie,vie", "semanal" o "mensual".' };
 /** FEAT-244 D1 — Topes de los textos. `cuando` lo interpreta `cuando.js`: acá solo se recorta. */
@@ -213,14 +219,85 @@ const HERRAMIENTAS = Object.freeze({
     linea: (a) => `cancelar-encargo: e${a.numero}`,
     definicion: fn('cancelar_encargo', 'Cancela un encargo que todavía no terminó, por su número.',
       { numero: { type: 'integer', description: 'El número del encargo (2 para e2).' } }, ['numero'])
+  }),
+  // FEAT-252 D1 — Al final: las de antes no cambian de orden (FEAT-242 D5). Solo con los cambios prendidos (D10).
+  encargar_cambio: Object.freeze({
+    tipo: 'encargo-cambio', porTurno: 1, porVuelta: 1, falta: 'faltan las tareas (o el nombre del preparado)',
+    limpiar: (a) => limpiarCambio(a),
+    linea: (a) => `encargo-cambio: ${a.carpeta ? `${a.carpeta} · ` : ''}${a.preparado ? `preparado ${a.preparado}` : `${a.titulo} (${(a.tareas || []).length} tareas)`}`,
+    definicion: fn('encargar_cambio', DESC_CAMBIO, {
+      carpeta: { type: 'string', description: 'El nombre de la carpeta que acepta cambios. Si hay una sola, se puede omitir.' },
+      titulo: { type: 'string', description: `Forma 1: el título del cambio (hasta ${MAX_TITULO_CAMBIO}).` },
+      tareas: {
+        type: 'array', description: `Forma 1: de 1 a ${MAX_TAREAS_CAMBIO} tareas, en el orden en que se hacen.`,
+        items: {
+          type: 'object', additionalProperties: false, required: ['titulo', 'detalle'],
+          properties: {
+            titulo: { type: 'string', description: `Qué cambia, corto (hasta ${MAX_TITULO_CAMBIO}).` },
+            detalle: { type: 'string', description: `Qué hacer, claro y completo (hasta ${MAX_TAREA}).` },
+            listo_cuando: { type: 'string', description: `Opcional: cómo se sabe que quedó bien (hasta ${MAX_LISTO}).` }
+          }
+        }
+      },
+      preparado: { type: 'string', description: 'Forma 2: el nombre de un encargo armado (encargos_preparados).' },
+      nota: { type: 'string', description: `Forma 2, opcional: contexto para el agente (hasta ${MAX_TAREA}). No cambia las tareas.` }
+    }, [])
+  }),
+  encargos_preparados: Object.freeze({
+    tipo: 'preparados', porTurno: 1, porVuelta: 1, falta: '',
+    limpiar: () => ({}),
+    linea: () => 'preparados',
+    definicion: fn('encargos_preparados', 'Lista los encargos de cambio ya armados por el usuario (nombre, título, carpeta y cuántas tareas). Usala si el usuario te pide tomar uno, para encargarlo con encargar_cambio.', {}, [])
   })
 });
+
+/**
+ * FEAT-252 D1 — Los argumentos de `encargar_cambio`. Lo que pasa de un tope se rechaza con el motivo, no se corta (H6).
+ * `null` si no trae ninguna de las dos formas.
+ */
+function limpiarCambio(a) {
+  const largo = (v) => (typeof v === 'string' ? v.trim().replace(/\s+/g, ' ') : '');
+  const carpeta = texto(a.carpeta, MAX_NOMBRE_CARPETA);
+  const preparado = largo(a.preparado);
+  const conTareas = a.tareas !== undefined && a.tareas !== null;
+  if (preparado) {
+    if (conTareas || largo(a.titulo)) return { error: 'o tareas o un preparado, no las dos cosas' };
+    if (preparado.length > MAX_NOMBRE_PREPARADO) return { error: `«${preparado.slice(0, 40)}…» no es el nombre de un preparado` };
+    const nota = largo(a.nota);
+    if (nota.length > MAX_TAREA) return { error: `la nota tiene ${nota.length} caracteres y el tope es ${MAX_TAREA}: escribila más corta y volvé a encargar` };
+    return { preparado, ...(carpeta ? { carpeta } : {}), ...(nota ? { nota } : {}) };
+  }
+  if (!conTareas) return null;
+  if (largo(a.nota)) return { error: 'la nota es solo para un preparado' };
+  const titulo = largo(a.titulo);
+  if (!titulo) return { error: 'falta el título del encargo' };
+  if (titulo.length > MAX_TITULO_CAMBIO) return { error: `el título tiene ${titulo.length} caracteres y el tope es ${MAX_TITULO_CAMBIO}` };
+  if (!Array.isArray(a.tareas) || !a.tareas.length) return { error: 'tareas tiene que ser una lista de 1 a 6' };
+  if (a.tareas.length > MAX_TAREAS_CAMBIO) return { error: `son ${a.tareas.length} tareas y el tope es ${MAX_TAREAS_CAMBIO}: juntá las más chicas o encargá en dos veces` };
+  const tareas = [];
+  for (let i = 0; i < a.tareas.length; i++) {
+    const t = a.tareas[i];
+    if (!t || typeof t !== 'object' || Array.isArray(t)) return { error: `la tarea ${i + 1} tiene que ser { titulo, detalle, listo_cuando? }` };
+    const tt = largo(t.titulo);
+    const detalle = largo(t.detalle);
+    const listo = largo(t.listo_cuando);
+    if (!tt || !detalle) return { error: `a la tarea ${i + 1} le falta ${tt ? 'el detalle' : 'el título'}` };
+    if (tt.length > MAX_TITULO_CAMBIO) return { error: `el título de la tarea ${i + 1} tiene ${tt.length} caracteres y el tope es ${MAX_TITULO_CAMBIO}` };
+    if (detalle.length > MAX_TAREA) return { error: `el detalle de la tarea ${i + 1} tiene ${detalle.length} caracteres y el tope es ${MAX_TAREA}` };
+    if (listo.length > MAX_LISTO) return { error: `el «listo cuando» de la tarea ${i + 1} tiene ${listo.length} caracteres y el tope es ${MAX_LISTO}` };
+    tareas.push({ titulo: tt, detalle, ...(listo ? { listo } : {}) });
+  }
+  return { titulo, tareas, ...(carpeta ? { carpeta } : {}) };
+}
 
 /** FEAT-244 — Los tipos de pendientes y avisos. */
 const DE_PENDIENTES = Object.freeze(['pendiente', 'ver-pendientes', 'cerrar-pendiente', 'aviso', 'cancelar-aviso']);
 /** FEAT-249 — Los tipos de los encargos: solo con la casilla prendida y al menos una carpeta habilitada (D3, D9). */
 const DE_ENCARGOS = Object.freeze(['encargo', 'cancelar-encargo']);
 const encargosDeLaConfig = (config) => Boolean(config && config.almasEncargos !== false && Array.isArray(config.almasEncargosCarpetas) && config.almasEncargosCarpetas.length);
+/** FEAT-252 D1, D10 — Los de cambio: con la casilla global prendida (`true`) y alguna carpeta con `cambios: true`. */
+const DE_CAMBIOS = Object.freeze(['encargo-cambio', 'preparados']);
+const cambiosDeLaConfig = (config) => Boolean(encargosDeLaConfig(config) && config.almasEncargosCambios === true && config.almasEncargosCarpetas.some((c) => c && c.cambios === true));
 
 /** FEAT-242 S2 (H2) — Con `leer_link` apagada y la web prendida, buscar no reemplaza a leer: el alma lo tiene que saber. */
 const SIN_LEER = 'No podés abrir páginas: leer links está apagado en Ajustes. Si el usuario te pasa un link, decíselo; una búsqueda trae fragmentos, no la página.';
@@ -261,7 +338,8 @@ function tiposDeLaConfig(config, { imagenes = false } = {}) {
   const fuera = (config && config.almasHerramientasFuera) || [];
   const sinWeb = Boolean(config && config.almasWeb === 'apagada');
   const conEncargos = encargosDeLaConfig(config);
-  return NOMBRES.filter((n) => !fuera.includes(n)).map((n) => HERRAMIENTAS[n].tipo).filter((t) => !(sinWeb && (t === 'web' || t === 'link')) && (imagenes || !DE_IMAGEN.includes(t)) && (conEncargos || !DE_ENCARGOS.includes(t)));
+  const conCambios = cambiosDeLaConfig(config);
+  return NOMBRES.filter((n) => !fuera.includes(n)).map((n) => HERRAMIENTAS[n].tipo).filter((t) => !(sinWeb && (t === 'web' || t === 'link')) && (imagenes || !DE_IMAGEN.includes(t)) && (conEncargos || !DE_ENCARGOS.includes(t)) && (conCambios || !DE_CAMBIOS.includes(t)));
 }
 
 /** FEAT-245 D3 — `programar_aviso` con `almas_avisos_repetidos: false`: la de FEAT-244, sin `repite` (ni `tarea`). */
@@ -302,4 +380,4 @@ const tareaDeLaConfig = (config) => !(config && config.almasAvisosTarea === fals
 /** FEAT-251 D3 — `almas_avisos_encargan`: apagada salvo `true` (gasta cupo sin el usuario delante). */
 const avisosEncarganDeLaConfig = (config) => Boolean(config && config.almasAvisosEncargan === true);
 
-module.exports = { DE_ENCARGOS, encargosDeLaConfig, MAX_TAREA, repetidosDeLaConfig, tareaDeLaConfig, avisosEncarganDeLaConfig, DEFINICION_SIN_REPITE, DEFINICIONES_AVISO, definicionAviso, HERRAMIENTAS, NOMBRES, APAGABLES, DE_IMAGEN, DE_PENDIENTES, MAX_CONSULTA, MAX_IMAGEN, ANOTADA, SIN_LEER, imagenDeArgs, argsDeImagen, definida, nombreDeTipo, limpiarArgs, lineaDe, normalizarFuera, tiposDeLaConfig, definicionesDe };
+module.exports = { DE_ENCARGOS, encargosDeLaConfig, DE_CAMBIOS, cambiosDeLaConfig, limpiarCambio, MAX_TITULO_CAMBIO, MAX_TAREAS_CAMBIO, MAX_LISTO, MAX_TAREA, repetidosDeLaConfig, tareaDeLaConfig, avisosEncarganDeLaConfig, DEFINICION_SIN_REPITE, DEFINICIONES_AVISO, definicionAviso, HERRAMIENTAS, NOMBRES, APAGABLES, DE_IMAGEN, DE_PENDIENTES, MAX_CONSULTA, MAX_IMAGEN, ANOTADA, SIN_LEER, imagenDeArgs, argsDeImagen, definida, nombreDeTipo, limpiarArgs, lineaDe, normalizarFuera, tiposDeLaConfig, definicionesDe };

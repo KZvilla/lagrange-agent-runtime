@@ -180,6 +180,10 @@
             "avisosConTarea": {
               "type": "boolean",
               "description": "FEAT-251 — true si los avisos pueden tener tarea: avisos[].tarea y tareaVigente en GET …/pendientes, y tarea en POST …/avisos y PATCH …/avisos/aN; las claves almas_avisos_tarea y almas_avisos_encargan de Ajustes."
+            },
+            "encargosDeCambio": {
+              "type": "boolean",
+              "description": "FEAT-252 — true si hay encargos de cambio: encargos[].tipo 'cambio' con plan, base, rama, tareas y revision; POST …/encargos/eN:nota|aplicar|borrar-rama; GET …/encargos/eN/pasos y /diff; POST …/encargos con un preparado; GET /api/v2/encargos/preparados; los eventos encargo.paso y encargo.tarea; las claves almas_encargos_cambios y almas_encargos_revision y cambios en cada carpeta."
             }
           }
         },
@@ -478,7 +482,9 @@
                       "aviso",
                       "cancelar-aviso",
                       "encargo",
-                      "cancelar-encargo"
+                      "cancelar-encargo",
+                      "encargo-cambio",
+                      "preparados"
                     ]
                   },
                   "consulta": {
@@ -1416,6 +1422,310 @@
                 "nullable": true,
                 "maxLength": 20,
                 "description": "Cómo le llegó al alma: ok, fallida, texto, sin-turno o cancelada; null si todavía no."
+              },
+              "tipo": {
+                "type": "string",
+                "enum": [
+                  "cambio"
+                ],
+                "description": "FEAT-252 — Solo en los encargos de cambio; sin el campo, una lectura."
+              },
+              "titulo": {
+                "type": "string",
+                "maxLength": 80
+              },
+              "plan": {
+                "type": "object",
+                "required": [
+                  "contexto",
+                  "tareas"
+                ],
+                "additionalProperties": false,
+                "description": "FEAT-252 — El plan congelado al encargar: las tareas del alma o de un encargo armado.",
+                "properties": {
+                  "contexto": {
+                    "type": "string",
+                    "maxLength": 2000
+                  },
+                  "tareas": {
+                    "type": "array",
+                    "items": {
+                      "type": "object",
+                      "required": [
+                        "titulo",
+                        "detalle"
+                      ],
+                      "additionalProperties": false,
+                      "properties": {
+                        "titulo": {
+                          "type": "string",
+                          "maxLength": 80
+                        },
+                        "detalle": {
+                          "type": "string",
+                          "maxLength": 2000
+                        },
+                        "listo": {
+                          "type": "string",
+                          "maxLength": 300
+                        },
+                        "archivos": {
+                          "type": "string",
+                          "maxLength": 300
+                        }
+                      }
+                    }
+                  },
+                  "preparado": {
+                    "type": "string",
+                    "maxLength": 40
+                  },
+                  "nota": {
+                    "type": "string",
+                    "maxLength": 600
+                  },
+                  "base": {
+                    "type": "string",
+                    "maxLength": 100
+                  },
+                  "revision": {
+                    "type": "boolean"
+                  }
+                }
+              },
+              "base": {
+                "type": "object",
+                "nullable": true,
+                "required": [
+                  "ref",
+                  "sha",
+                  "rama"
+                ],
+                "additionalProperties": false,
+                "properties": {
+                  "ref": {
+                    "type": "string",
+                    "nullable": true,
+                    "maxLength": 100
+                  },
+                  "sha": {
+                    "type": "string",
+                    "nullable": true,
+                    "maxLength": 64
+                  },
+                  "rama": {
+                    "type": "string",
+                    "nullable": true,
+                    "maxLength": 200
+                  }
+                }
+              },
+              "rama": {
+                "type": "object",
+                "nullable": true,
+                "required": [
+                  "nombre",
+                  "estado",
+                  "commit",
+                  "stat"
+                ],
+                "additionalProperties": false,
+                "properties": {
+                  "nombre": {
+                    "type": "string",
+                    "maxLength": 200
+                  },
+                  "estado": {
+                    "type": "string",
+                    "enum": [
+                      "pendiente",
+                      "aplicada",
+                      "descartada",
+                      "aplicada-sin-rama",
+                      "sin-cambios"
+                    ]
+                  },
+                  "commit": {
+                    "type": "string",
+                    "nullable": true,
+                    "maxLength": 64
+                  },
+                  "stat": {
+                    "type": "array",
+                    "items": {
+                      "type": "object",
+                      "required": [
+                        "path",
+                        "mas",
+                        "menos"
+                      ],
+                      "additionalProperties": false,
+                      "properties": {
+                        "path": {
+                          "type": "string",
+                          "maxLength": 300
+                        },
+                        "mas": {
+                          "type": "integer",
+                          "nullable": true
+                        },
+                        "menos": {
+                          "type": "integer",
+                          "nullable": true
+                        }
+                      }
+                    }
+                  },
+                  "aplicado": {
+                    "type": "object",
+                    "required": [
+                      "cuando",
+                      "commit"
+                    ],
+                    "additionalProperties": false,
+                    "properties": {
+                      "cuando": {
+                        "type": "string",
+                        "nullable": true,
+                        "maxLength": 40
+                      },
+                      "commit": {
+                        "type": "string",
+                        "nullable": true,
+                        "maxLength": 64
+                      }
+                    }
+                  }
+                }
+              },
+              "tareas": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "required": [
+                    "titulo",
+                    "estado"
+                  ],
+                  "additionalProperties": false,
+                  "properties": {
+                    "titulo": {
+                      "type": "string",
+                      "maxLength": 80
+                    },
+                    "estado": {
+                      "type": "string",
+                      "enum": [
+                        "pendiente",
+                        "corriendo",
+                        "ok",
+                        "falla",
+                        "omitida",
+                        "cancelada"
+                      ]
+                    },
+                    "inicio": {
+                      "type": "string",
+                      "nullable": true,
+                      "maxLength": 40
+                    },
+                    "fin": {
+                      "type": "string",
+                      "nullable": true,
+                      "maxLength": 40
+                    },
+                    "pasos": {
+                      "type": "integer",
+                      "nullable": true
+                    },
+                    "commit": {
+                      "type": "string",
+                      "nullable": true,
+                      "maxLength": 64
+                    },
+                    "motivo": {
+                      "type": "string",
+                      "nullable": true,
+                      "maxLength": 400
+                    },
+                    "resumen": {
+                      "type": "string",
+                      "nullable": true,
+                      "maxLength": 1500
+                    },
+                    "tocados": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "required": [
+                          "path",
+                          "mas",
+                          "menos"
+                        ],
+                        "additionalProperties": false,
+                        "properties": {
+                          "path": {
+                            "type": "string",
+                            "maxLength": 300
+                          },
+                          "mas": {
+                            "type": "integer",
+                            "nullable": true
+                          },
+                          "menos": {
+                            "type": "integer",
+                            "nullable": true
+                          }
+                        }
+                      }
+                    }
+                  }
+                }
+              },
+              "revision": {
+                "type": "object",
+                "nullable": true,
+                "required": [
+                  "estado",
+                  "modelo",
+                  "veredicto",
+                  "notas",
+                  "motivo"
+                ],
+                "additionalProperties": false,
+                "properties": {
+                  "estado": {
+                    "type": "string",
+                    "enum": [
+                      "ok",
+                      "falla",
+                      "corriendo"
+                    ]
+                  },
+                  "modelo": {
+                    "type": "string",
+                    "nullable": true,
+                    "maxLength": 80
+                  },
+                  "veredicto": {
+                    "type": "string",
+                    "nullable": true,
+                    "enum": [
+                      "ok",
+                      "dudas",
+                      "problemas"
+                    ]
+                  },
+                  "notas": {
+                    "type": "string",
+                    "nullable": true,
+                    "maxLength": 2000
+                  },
+                  "motivo": {
+                    "type": "string",
+                    "nullable": true,
+                    "maxLength": 300
+                  }
+                }
               }
             }
           }
@@ -1775,6 +2085,8 @@
             "memoria.cambio",
             "pendientes.cambio",
             "encargos.cambio",
+            "encargo.paso",
+            "encargo.tarea",
             "consolidacion.fin",
             "carriles",
             "salud",
@@ -2422,6 +2734,228 @@
           ]
         }
       }
+    },
+    "pasosEncargo": {
+      "type": "object",
+      "description": "FEAT-252 D5 — GET …/encargos/eN/pasos: lo que hizo el agente de un cambio, redactado.",
+      "required": [
+        "ok",
+        "pasos"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "ok": {
+          "type": "boolean",
+          "enum": [
+            true
+          ]
+        },
+        "pasos": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": [
+              "t",
+              "tarea",
+              "paso",
+              "tipo"
+            ],
+            "additionalProperties": false,
+            "properties": {
+              "t": {
+                "type": "string",
+                "nullable": true,
+                "maxLength": 40
+              },
+              "tarea": {
+                "type": "string",
+                "nullable": true,
+                "maxLength": 10,
+                "description": "El número de la tarea («1», «2»…), «revision» o null."
+              },
+              "paso": {
+                "type": "integer",
+                "nullable": true
+              },
+              "tipo": {
+                "type": "string",
+                "maxLength": 30
+              },
+              "tool": {
+                "type": "string",
+                "maxLength": 40
+              },
+              "objetivo": {
+                "type": "string",
+                "maxLength": 200
+              },
+              "ok": {
+                "type": "boolean"
+              },
+              "motivo": {
+                "type": "string",
+                "maxLength": 40
+              },
+              "mas": {
+                "type": "integer"
+              },
+              "menos": {
+                "type": "integer"
+              },
+              "texto": {
+                "type": "string",
+                "maxLength": 300
+              }
+            }
+          }
+        }
+      }
+    },
+    "diffEncargo": {
+      "type": "object",
+      "description": "FEAT-252 D7 — GET …/encargos/eN/diff[?tarea=N]: el diff de la rama o de una tarea, redactado (es para mirar; el que se aplica es el de git).",
+      "required": [
+        "ok",
+        "diff",
+        "recortado",
+        "stat"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "ok": {
+          "type": "boolean",
+          "enum": [
+            true
+          ]
+        },
+        "diff": {
+          "type": "string",
+          "maxLength": 600000
+        },
+        "recortado": {
+          "type": "boolean"
+        },
+        "stat": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": [
+              "path",
+              "mas",
+              "menos"
+            ],
+            "additionalProperties": false,
+            "properties": {
+              "path": {
+                "type": "string",
+                "maxLength": 300
+              },
+              "mas": {
+                "type": "integer",
+                "nullable": true
+              },
+              "menos": {
+                "type": "integer",
+                "nullable": true
+              }
+            }
+          }
+        }
+      }
+    },
+    "preparados": {
+      "type": "object",
+      "description": "FEAT-252 D2, D9 — GET /api/v2/encargos/preparados: los encargos armados de las carpetas que aceptan cambios.",
+      "required": [
+        "ok",
+        "prendidos",
+        "preparados"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "ok": {
+          "type": "boolean",
+          "enum": [
+            true
+          ]
+        },
+        "prendidos": {
+          "type": "boolean"
+        },
+        "preparados": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": [
+              "nombre",
+              "carpeta",
+              "ok"
+            ],
+            "additionalProperties": false,
+            "properties": {
+              "nombre": {
+                "type": "string",
+                "maxLength": 40
+              },
+              "carpeta": {
+                "type": "string",
+                "maxLength": 40
+              },
+              "ok": {
+                "type": "boolean"
+              },
+              "motivo": {
+                "type": "string",
+                "maxLength": 300
+              },
+              "confianza": {
+                "type": "boolean"
+              },
+              "titulo": {
+                "type": "string",
+                "maxLength": 80
+              },
+              "contexto": {
+                "type": "string",
+                "maxLength": 2000
+              },
+              "tareas": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "required": [
+                    "titulo",
+                    "detalle"
+                  ],
+                  "additionalProperties": false,
+                  "properties": {
+                    "titulo": {
+                      "type": "string",
+                      "maxLength": 80
+                    },
+                    "detalle": {
+                      "type": "string",
+                      "maxLength": 2000
+                    },
+                    "listo": {
+                      "type": "string",
+                      "maxLength": 300
+                    },
+                    "archivos": {
+                      "type": "string",
+                      "maxLength": 300
+                    }
+                  }
+                }
+              },
+              "base": {
+                "type": "string",
+                "maxLength": 100
+              }
+            }
+          }
+        }
+      }
     }
   },
   "eventos": {
@@ -2533,6 +3067,191 @@
         "sujeto": {
           "type": "string",
           "maxLength": 64
+        }
+      }
+    },
+    "encargo.paso": {
+      "type": "object",
+      "description": "FEAT-252 D5 — Un paso del agente de un cambio que corre (redactado).",
+      "required": [
+        "sujeto",
+        "id",
+        "t",
+        "tarea",
+        "paso",
+        "tipo"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "sujeto": {
+          "type": "string",
+          "maxLength": 64
+        },
+        "id": {
+          "type": "string",
+          "maxLength": 8
+        },
+        "t": {
+          "type": "string",
+          "nullable": true,
+          "maxLength": 40
+        },
+        "tarea": {
+          "type": "string",
+          "nullable": true,
+          "maxLength": 10,
+          "description": "El número de la tarea («1», «2»…), «revision» o null."
+        },
+        "paso": {
+          "type": "integer",
+          "nullable": true
+        },
+        "tipo": {
+          "type": "string",
+          "maxLength": 30
+        },
+        "tool": {
+          "type": "string",
+          "maxLength": 40
+        },
+        "objetivo": {
+          "type": "string",
+          "maxLength": 200
+        },
+        "ok": {
+          "type": "boolean"
+        },
+        "motivo": {
+          "type": "string",
+          "maxLength": 40
+        },
+        "mas": {
+          "type": "integer"
+        },
+        "menos": {
+          "type": "integer"
+        },
+        "texto": {
+          "type": "string",
+          "maxLength": 300
+        }
+      }
+    },
+    "encargo.tarea": {
+      "type": "object",
+      "description": "FEAT-252 D4 — Las tareas de un cambio que corre (y la revisión, cuando arranca).",
+      "required": [
+        "sujeto",
+        "id",
+        "tareas"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "sujeto": {
+          "type": "string",
+          "maxLength": 64
+        },
+        "id": {
+          "type": "string",
+          "maxLength": 8
+        },
+        "tareas": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": [
+              "titulo",
+              "estado"
+            ],
+            "additionalProperties": false,
+            "properties": {
+              "titulo": {
+                "type": "string",
+                "maxLength": 80
+              },
+              "estado": {
+                "type": "string",
+                "enum": [
+                  "pendiente",
+                  "corriendo",
+                  "ok",
+                  "falla",
+                  "omitida",
+                  "cancelada"
+                ]
+              },
+              "inicio": {
+                "type": "string",
+                "nullable": true,
+                "maxLength": 40
+              },
+              "fin": {
+                "type": "string",
+                "nullable": true,
+                "maxLength": 40
+              },
+              "pasos": {
+                "type": "integer",
+                "nullable": true
+              },
+              "commit": {
+                "type": "string",
+                "nullable": true,
+                "maxLength": 64
+              },
+              "motivo": {
+                "type": "string",
+                "nullable": true,
+                "maxLength": 400
+              },
+              "resumen": {
+                "type": "string",
+                "nullable": true,
+                "maxLength": 1500
+              },
+              "tocados": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "required": [
+                    "path",
+                    "mas",
+                    "menos"
+                  ],
+                  "additionalProperties": false,
+                  "properties": {
+                    "path": {
+                      "type": "string",
+                      "maxLength": 300
+                    },
+                    "mas": {
+                      "type": "integer",
+                      "nullable": true
+                    },
+                    "menos": {
+                      "type": "integer",
+                      "nullable": true
+                    }
+                  }
+                }
+              }
+            }
+          }
+        },
+        "revision": {
+          "type": "object",
+          "required": [
+            "estado"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "estado": {
+              "type": "string",
+              "enum": [
+                "corriendo"
+              ]
+            }
+          }
         }
       }
     },

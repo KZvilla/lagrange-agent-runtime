@@ -196,6 +196,8 @@ export function usarProcesoComfyParaTests(proceso = null) { procesoComfyInst = p
 
 // FEAT-213 — Quién publica `imagenes.cambio`: lo pone la API v2 al servir; sin ella, nadie.
 let publicarImagenes = null;
+// FEAT-252 (R2 F11) — Los eventos en vivo de un cambio (`encargo.paso`, `encargo.tarea`): los conecta la API v2 al nacer.
+let publicarEncargoVivo = null;
 export function avisarImagenes(clave) { try { if (publicarImagenes) publicarImagenes(clave); } catch {} }
 
 /** FEAT-213 — Las fotos de los turnos abiertos (en cola o en curso): borrarlas los rompería. */
@@ -2326,6 +2328,9 @@ export function pieDeMemoria(turno) {
     // FEAT-249 (G4) — Los encargos.
     if (h?.tipo === 'encargo') lineas.push(h.rechazo ? `🧾 no encargó: ${h.rechazo}` : `🧾 encargó ${h.consulta}`);
     if (h?.tipo === 'cancelar-encargo') lineas.push(h.rechazo ? `🧾 no canceló ${h.consulta || 'el encargo'}: ${h.rechazo}` : `🧾 canceló ${h.consulta}`);
+    // FEAT-252 — Los de cambio.
+    if (h?.tipo === 'encargo-cambio') lineas.push(h.rechazo ? `🌿 no encargó el cambio: ${h.rechazo}` : `🌿 encargó el cambio ${h.consulta}`);
+    if (h?.tipo === 'preparados') lineas.push(h.rechazo ? `🌿 no miró los encargos armados: ${h.rechazo}` : '🌿 miró los encargos armados');
   }
   if (turno.externo?.includes('foto')) lineas.push('🖼️ vio la foto (descrita por DeepSeek)');
   // FEAT-210 §2.2 — La foto segura no es de afuera: la vio la visión, entera.
@@ -2737,7 +2742,9 @@ export function textoPendientesTelegram(alma, { datos = almasPendientes.listar(a
   let enc = encargos;
   if (!enc) { try { const e = almasEncargos.listar(alma.clave); enc = e.ok ? e.lista : []; } catch { enc = []; } }
   const encAbiertos = enc.filter((x) => almasEncargos.ABIERTOS.includes(x.estado));
-  if (!abiertos.length && !avisos.length && !encAbiertos.length) return { texto: `📋 ${alma.voz} no tiene pendientes abiertos ni avisos agendados.`, teclado: null };
+  // FEAT-252 D10 (R1 F5) — Y los cambios terminados con la rama sin decidir: «Borrar la rama» (aplicar, en Desktop).
+  const encRamas = enc.filter((x) => x.tipo === 'cambio' && !almasEncargos.ABIERTOS.includes(x.estado) && x.rama && x.rama.estado === 'pendiente');
+  if (!abiertos.length && !avisos.length && !encAbiertos.length && !encRamas.length) return { texto: `📋 ${alma.voz} no tiene pendientes abiertos ni avisos agendados.`, teclado: null };
   // FEAT-250 D1 (R3 F1) — `local`, de una carpeta de confianza; lo demás que no sea `interna`, de afuera (falla cerrado).
   const afuera = (x) => (x.nivel === 'interna' ? '' : x.nivel === 'local' ? ' · 📁 carpeta de confianza' : ' ⚠️ contenido de afuera');
   const lineas = [`📋 *Pendientes de ${alma.voz}*`];
@@ -2790,19 +2797,51 @@ export function textoPendientesTelegram(alma, { datos = almasPendientes.listar(a
     if (a.estado === 'espera-ok') { if (!boton(`👍 ${a.id}`, 'o', a.id)) break; boton(`🗑 ${a.id}`, 'd', a.id); } else if (!boton(`🛑 ${a.id}`, 'c', a.id)) break;
     teclado.row(); filas += 1;
   }
-  if (encAbiertos.length) {
+  // FEAT-252 D10 (R2 F6) — Un cambio que espera el OK va aparte, con el plan entero y sus botones, como un aviso con tarea.
+  const cambioAparte = new Set(encAbiertos.filter((x) => x.tipo === 'cambio' && x.estado === 'espera-ok').slice(0, 5).map((x) => x.id));
+  if (encAbiertos.length || encRamas.length) {
     const ESTADO = { 'espera-ok': 'espera tu OK', 'en-cola': 'en cola', corriendo: 'corriendo' };
-    lineas.push('', '🧾 *Encargos*', ...encAbiertos.map((x) => `• \`${x.id}\` ${ESTADO[x.estado]} · «${x.carpeta}» · ${x.tarea}${afuera(x)}`));
+    const deCambio = (x) => {
+      if (x.tipo !== 'cambio') return '';
+      const ts = Array.isArray(x.tareas) ? x.tareas : [];
+      const bien = ts.filter((t) => t.estado === 'ok').length;
+      const st = x.rama && Array.isArray(x.rama.stat) ? x.rama.stat : [];
+      const mas = st.reduce((a, f) => a + (f.mas || 0), 0);
+      const menos = st.reduce((a, f) => a + (f.menos || 0), 0);
+      const rev = x.revision && x.revision.veredicto ? ` · revisión: ${x.revision.veredicto}` : '';
+      return ` · 🌿 ${almasEncargos.ABIERTOS.includes(x.estado) ? `${ts.length} tareas` : `${bien}/${ts.length} · +${mas} −${menos}${rev} · rama ${x.rama.nombre}`}`;
+    };
+    const lineaE = (x) => `• \`${x.id}\` ${ESTADO[x.estado] || 'terminado'} · «${x.carpeta}» · ${x.tarea}${deCambio(x)}${cambioAparte.has(x.id) ? ' (espera tu OK: más abajo, con el plan)' : ''}${afuera(x)}`;
+    lineas.push('', '🧾 *Encargos*', ...encAbiertos.map(lineaE), ...encRamas.map((x) => `${lineaE(x)} — aplicalo en Desktop`));
     const botonE = (etiqueta, accion, id) => {
       const data = `pe:${accion}:${id}:${alma.clave}`;
       return Buffer.byteLength(data) <= 64 ? teclado.text(etiqueta, data) : null;
     };
     for (const x of encAbiertos) {
+      if (cambioAparte.has(x.id)) continue;
       if (x.estado === 'espera-ok') { if (!botonE(`👍 ${x.id}`, 'o', x.id)) break; botonE(`🗑 ${x.id}`, 'd', x.id); } else if (!botonE(`🛑 ${x.id}`, 'c', x.id)) break;
       teclado.row(); filas += 1;
     }
+    for (const x of encRamas.slice(0, 5)) {
+      if (!botonE(`🌿🗑 rama de ${x.id}`, 'b', x.id)) break;
+      teclado.row(); filas += 1;
+    }
+    for (const x of encAbiertos.filter((y) => cambioAparte.has(y.id))) {
+      const t = new InlineKeyboard();
+      const bb = (etiqueta, accion) => { const data = `pe:${accion}:${x.id}:${alma.clave}`; return Buffer.byteLength(data) <= 64 ? t.text(etiqueta, data) : null; };
+      const conBotones = Boolean(bb(`👍 aprobar ${x.id}`, 'o') && bb(`🗑 descartar ${x.id}`, 'd'));
+      const plan = x.plan && Array.isArray(x.plan.tareas) ? x.plan : { tareas: [] };
+      const partes = [`🌿 \`${x.id}\` · «${x.carpeta}» · *${x.titulo || x.tarea}*${afuera(x)}`];
+      if (plan.preparado) partes.push(`Encargo armado: ${plan.preparado}`);
+      if (plan.nota) partes.push(`📝 Nota de ${alma.voz}: ${plan.nota}`);
+      plan.tareas.forEach((tt, i) => partes.push(`${i + 1}. *${tt.titulo}* — ${tt.detalle}${tt.listo ? `\n   Listo cuando: ${tt.listo}` : ''}`));
+      partes.push('', '_Trabaja en una rama aparte y no se aplica solo. Aprobalo solo si esto es lo que querés que haga._');
+      let texto = partes.join('\n');
+      if (texto.length > 3500) texto = `${texto.slice(0, 3400).trimEnd()}… (el plan entero, en Desktop)\n\n_Aprobalo solo si esto es lo que querés que haga._`;
+      aparte.push({ texto, teclado: conBotones ? t : null });
+    }
   }
-  lineas.push('', '_✅ hecho · 👁 revisado · 👍 aprobar · 🗑 descartar · 🛑 cancelar_');
+  lineas.push('', `_✅ hecho · 👁 revisado · 👍 aprobar · 🗑 descartar · 🛑 cancelar${encRamas.length ? ' · 🌿🗑 borrar la rama' : ''}_`);
   return { texto: lineas.join('\n'), teclado: filas ? teclado : null, aparte };
 }
 
@@ -2838,6 +2877,23 @@ export function accionEncargoTelegram(clave, accion, id) {
   const r = hacer();
   const hecho = { o: 'aprobado', d: 'descartado', c: 'cancelado' }[accion];
   return r.ok ? { ok: true, texto: `${id}: ${hecho}.` } : { ok: false, texto: `No se pudo: ${String(r.motivo || 'sin detalle').slice(0, 150)}` };
+}
+
+/** FEAT-252 D7, D10 (R1 F5) — «Borrar la rama» de un cambio terminado, desde `/pendientes`. `{ ok, texto }`. */
+export async function borrarRamaTelegram(clave, id, { git = requireCjs('../mcp-server/lib/git-seguro.js'), config = configDelFreno() } = {}) {
+  let item;
+  try { item = almasEncargos.leer(clave).lista.find((x) => x.id === id); } catch { return { ok: false, texto: 'No pude leer los encargos.' }; }
+  if (!item || item.tipo !== 'cambio') return { ok: false, texto: `${id} no es un encargo de cambio.` };
+  if (almasEncargos.ABIERTOS.includes(item.estado)) return { ok: false, texto: `${id} todavía no terminó.` };
+  const r = item.rama;
+  if (!r || !['pendiente', 'aplicada'].includes(r.estado)) return { ok: false, texto: `${id} no tiene una rama para borrar.` };
+  const carpeta = requireCjs('../mcp-server/lib/encargos-config.js').carpetaDe(config && config.almasEncargosCarpetas, item.carpeta);
+  if (carpeta) {
+    const b = await git.borrarRama(carpeta.ruta, r.nombre);
+    if (!b.ok) return { ok: false, texto: `No se pudo: ${String(b.motivo).slice(0, 150)}` };
+  }
+  const g = almasEncargos.anotarCambio(clave, id, { rama: { ...r, estado: r.estado === 'aplicada' ? 'aplicada-sin-rama' : 'descartada' } });
+  return g.ok ? { ok: true, texto: `${id}: rama borrada.` } : { ok: false, texto: `No se pudo anotar: ${String(g.motivo || '').slice(0, 150)}` };
 }
 
 async function comandoPendientes(ctx, match, { almaFija = null } = {}) {
@@ -3579,13 +3635,13 @@ ${status.extraDirs.length > 0 ? `• *Directorios extra:* \`${status.extraDirs.j
     const data = ctx.callbackQuery.data;
 
     // FEAT-244 — Un botón de `/pendientes`: `pd:<acción>:<id>:<clave>`. FEAT-249 (E8) — Uno de encargo: `pe:…`.
-    const mPend = /^pd:([hrodc]):([pa]\d{1,6}):([a-z0-9-]{1,64})$/.exec(data) || /^pe:([odc]):(e\d{1,6}):([a-z0-9-]{1,64})$/.exec(data);
+    const mPend = /^pd:([hrodc]):([pa]\d{1,6}):([a-z0-9-]{1,64})$/.exec(data) || /^pe:([odcb]):(e\d{1,6}):([a-z0-9-]{1,64})$/.exec(data);
     if (mPend) {
       const [, accion, id, clave] = mPend;
       const deEncargo = data.startsWith('pe:');
       if (!almasDisponibles().some((a) => a.clave === clave)) return ctx.answerCallbackQuery({ text: 'Esa alma ya no existe.' });
       let r;
-      try { r = deEncargo ? accionEncargoTelegram(clave, accion, id) : accionPendienteTelegram(clave, accion, id); } catch (err) { r = { ok: false, texto: `No se pudo: ${redactSecrets(err.message).slice(0, 150)}` }; }
+      try { r = deEncargo ? (accion === 'b' ? await borrarRamaTelegram(clave, id) : accionEncargoTelegram(clave, accion, id)) : accionPendienteTelegram(clave, accion, id); } catch (err) { r = { ok: false, texto: `No se pudo: ${redactSecrets(err.message).slice(0, 150)}` }; }
       await ctx.answerCallbackQuery({ text: r.texto });
       if (r.ok) {
         try { await ctx.editMessageReplyMarkup({ reply_markup: undefined }); } catch {}
@@ -4341,6 +4397,8 @@ export function armarNucleo({ logFile = path.join(__dirname, 'daemon.log') } = {
       diario: almasDiario,
       pendientes: almasPendientes
     },
+    // FEAT-252 (R2 F11) — La nota al agente llega a la cola que corre el cambio.
+    encargosVivos: { nota: (clave, id, texto) => (colaEncargos ? colaEncargos.nota(clave, id, texto) : { ok: false, codigo: 409, motivo: 'la cola de encargos no está corriendo' }) },
     logs: (n) => {
       const { lineas, aviso } = parsearLineasLogs(n);
       const r = logsDelDaemon({ lineas, logFile });
@@ -4478,7 +4536,11 @@ export function capacidadesV2({ eventLoop = false, secretos = false, leerConfig 
       // FEAT-249 — Encargos de las almas (sección `encargos` de Pendientes, sus rutas y `encargos.cambio`).
       encargosAlma: true,
       // FEAT-251 — Avisos con tarea (`avisos[].tarea`, `tareaVigente`, y la tarea en POST y PATCH).
-      avisosConTarea: true },
+      avisosConTarea: true,
+      // FEAT-252 — Encargos de cambio: `encargos[].tipo: 'cambio'` y lo suyo, sus rutas (:nota, :aplicar, :borrar-rama,
+      // /diff, /pasos, POST …/encargos con un preparado, GET /encargos/preparados) y los eventos encargo.paso y
+      // encargo.tarea.
+      encargosDeCambio: true },
     limites: { borrador: 8192, texto: registroTareas.TOPE_TEXTO, fotoBytes: TOPE_ARCHIVO_BYTES }
   };
 }
@@ -4535,6 +4597,9 @@ function servirApiV2({ armado, puerto, respaldo = 0, archivoV2 }) {
   const bajaPendientes = almasPendientes.alCambiar((clave) => almacenV2.publicar(`sujeto:${clave}`, 'pendientes.cambio', { sujeto: clave }));
   // FEAT-249 (C6) — Todo cambio de encargos (herramienta, cola, panel o Telegram), al panel del alma.
   const bajaEncargos = almasEncargos.alCambiar((clave) => almacenV2.publicar(`sujeto:${clave}`, 'encargos.cambio', { sujeto: clave }));
+  // FEAT-252 D5 — Los pasos y las tareas de un cambio que corre, al Taller del encargo.
+  const publicarVivo = (tipo, clave, datos) => almacenV2.publicar(`sujeto:${clave}`, tipo, { sujeto: clave, ...datos });
+  publicarEncargoVivo = publicarVivo;
   let avisarComfy = () => {};
   const comfyV2 = comfyuiV2({ alCambiar: () => avisarComfy() });
   // FEAT-201 F0 S5 — La tabla de idempotencia, junto a api-v2.json. Sus extras (tid, idCliente, reintentoDe) viajan
@@ -4594,6 +4659,7 @@ function servirApiV2({ armado, puerto, respaldo = 0, archivoV2 }) {
   const v2 = { token: tokenV2, capacidades: capacidadesConSalud, almacen: almacenV2, rutas: rutasV2, secretos: secretosV2 };
   const cerrarV2 = () => {
     if (publicarImagenes === publicarCambio) { publicarImagenes = null; redactarImagenes = redactSecrets; }
+    if (publicarEncargoVivo === publicarVivo) publicarEncargoVivo = null;
     productoresV2.cerrar(); productoresLecturaV2.cerrar(); recolectorV2.cerrar(); bajaResueltos(); bajaPendientes(); bajaEncargos(); clearInterval(relojBarridoV2);
     if (secretosV2) { intermediarioV2.olvidarTodo(); borrarCredencialV2(archivoSecretosV2); }
   };
@@ -4854,6 +4920,7 @@ async function main() {
   // FEAT-249 (E7) — Quien corre los encargos: también después de los bots (su texto sin modelo usa `notifyChat`).
   colaEncargos = crearColaEncargos({
     config: configDelFreno, despachar: despacharEncargo, notificar: notificarAviso, registrarUso: registrarUsoBot,
+    publicar: (tipo, clave, datos) => { if (publicarEncargoVivo) publicarEncargoVivo(tipo, clave, datos); },
     vozDe: (clave) => almasDisponibles().find((a) => a.clave === clave)?.voz || null
   });
   colaEncargos.arrancar();

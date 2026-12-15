@@ -61,7 +61,11 @@ const POLITICA_HERRAMIENTAS = Object.freeze({
   cancelar_aviso: Object.freeze({ politica: 'nunca', motivos: [] }),
   // La entrega es asíncrona y marca con `encargo` o `encargo-local` (`bot.js`, `despacharEncargo`).
   encargar: Object.freeze({ politica: 'nunca', motivos: [] }),
-  cancelar_encargo: Object.freeze({ politica: 'nunca', motivos: [] })
+  cancelar_encargo: Object.freeze({ politica: 'nunca', motivos: [] }),
+  // FEAT-252 — Encargar un cambio no trae texto (la entrega es asíncrona, como la de `encargar`). La lista de los
+  // armados trae títulos de archivos del repo: `encargo-local` si todas las carpetas son de confianza, `encargo` si no.
+  encargar_cambio: Object.freeze({ politica: 'nunca', motivos: [] }),
+  encargos_preparados: Object.freeze({ politica: 'condicional', motivos: ['encargo', 'encargo-local'] })
 });
 
 /**

@@ -26,7 +26,7 @@ const ESFUERZOS = ['low', 'medium', 'high'];
 const MOTORES_CON_FRENO = Object.freeze(Object.keys(CAPACIDADES).filter((m) => CAPACIDADES[m].cupo === 'ventanas'));
 // FEAT-191 — `agy_modo`: auto (Lagrange lanza agy) o manual (nunca lo lanza; lo maneja el usuario).
 const MODOS_AGY = ['auto', 'manual'];
-const CLAVES = ['model', 'effort', 'timeout_minutes', 'background_toasts', 'frenos', 'agy_modo', 'agy_auto_recoger', 'almas_traspaso', 'almas_web', 'almas_web_tope', 'almas_web_apagada_por', 'almas_herramientas', 'almas_herramientas_fuera', 'almas_avisos_repetidos', 'almas_avisos_tarea', 'almas_avisos_encargan', 'almas_encargos', 'almas_encargos_carpetas', 'almas_encargos_por_dia', 'almas_encargos_entrega', 'almas_encargos_respaldo', 'go_catalogo_completo', 'go_modelos_que_entrenan', 'go_modelos_traducidos'];
+const CLAVES = ['model', 'effort', 'timeout_minutes', 'background_toasts', 'frenos', 'agy_modo', 'agy_auto_recoger', 'almas_traspaso', 'almas_web', 'almas_web_tope', 'almas_web_apagada_por', 'almas_herramientas', 'almas_herramientas_fuera', 'almas_avisos_repetidos', 'almas_avisos_tarea', 'almas_avisos_encargan', 'almas_encargos_cambios', 'almas_encargos_revision', 'almas_encargos', 'almas_encargos_carpetas', 'almas_encargos_por_dia', 'almas_encargos_entrega', 'almas_encargos_respaldo', 'go_catalogo_completo', 'go_modelos_que_entrenan', 'go_modelos_traducidos'];
 /**
  * FEAT-247 (D6) — Las dos casillas del catálogo de Go, en Ajustes → General → Motores; viven en `motores.opencode-go` y se
  * escriben con `fusionarMotores`. `null` es el valor de fábrica: «Todos los modelos» prendida, «Modelos que entrenan» apagada.
@@ -79,6 +79,9 @@ function crudoGeneral(datos) {
     // FEAT-251 — Los avisos con tarea.
     almas_avisos_tarea: datos.almas_avisos_tarea ?? null,
     almas_avisos_encargan: datos.almas_avisos_encargan ?? null,
+    // FEAT-252 — Los encargos de cambio y su revisión.
+    almas_encargos_cambios: datos.almas_encargos_cambios ?? null,
+    almas_encargos_revision: datos.almas_encargos_revision ?? null,
     // FEAT-249 — Los encargos de las almas.
     almas_encargos: datos.almas_encargos ?? null,
     almas_encargos_carpetas: datos.almas_encargos_carpetas ?? null,
@@ -99,7 +102,7 @@ function crudoGeneral(datos) {
 function leerGeneral(datos) {
   const avisos = [];
   const c = crudoGeneral(datos);
-  const general = { model: null, effort: null, timeout_minutes: null, background_toasts: null, agy_modo: null, agy_auto_recoger: null, almas_traspaso: null, almas_web: null, almas_web_tope: null, almas_web_apagada_por: null, almas_herramientas: null, almas_herramientas_fuera: [], almas_avisos_repetidos: null, almas_avisos_tarea: null, almas_avisos_encargan: null, almas_encargos: null, almas_encargos_carpetas: [], almas_encargos_por_dia: null, almas_encargos_entrega: null, almas_encargos_respaldo: null, go_catalogo_completo: null, go_modelos_que_entrenan: null, go_modelos_traducidos: null, frenos: {} };
+  const general = { model: null, effort: null, timeout_minutes: null, background_toasts: null, agy_modo: null, agy_auto_recoger: null, almas_traspaso: null, almas_web: null, almas_web_tope: null, almas_web_apagada_por: null, almas_herramientas: null, almas_herramientas_fuera: [], almas_avisos_repetidos: null, almas_avisos_tarea: null, almas_avisos_encargan: null, almas_encargos_cambios: null, almas_encargos_revision: null, almas_encargos: null, almas_encargos_carpetas: [], almas_encargos_por_dia: null, almas_encargos_entrega: null, almas_encargos_respaldo: null, go_catalogo_completo: null, go_modelos_que_entrenan: null, go_modelos_traducidos: null, frenos: {} };
   // FEAT-191 — Con la misma regla que el runtime (motores/antigravity/modo.js): "Manual " es manual.
   if (c.agy_modo === null) general.agy_modo = null;
   else if (normalizarModo(c.agy_modo)) general.agy_modo = normalizarModo(c.agy_modo);
@@ -118,6 +121,12 @@ function leerGeneral(datos) {
   else avisos.push(`almas_avisos_tarea = ${JSON.stringify(c.almas_avisos_tarea).slice(0, 40)} se ignora (rige true)`);
   if (c.almas_avisos_encargan === null || typeof c.almas_avisos_encargan === 'boolean') general.almas_avisos_encargan = c.almas_avisos_encargan;
   else avisos.push(`almas_avisos_encargan = ${JSON.stringify(c.almas_avisos_encargan).slice(0, 40)} se ignora (rige false)`);
+  // FEAT-252 D10 — `almas_encargos_cambios`: `null` es apagada (solo queda `true`); `almas_encargos_revision`: `null` es
+  // prendida (solo queda `false`).
+  if (c.almas_encargos_cambios === null || typeof c.almas_encargos_cambios === 'boolean') general.almas_encargos_cambios = c.almas_encargos_cambios;
+  else avisos.push(`almas_encargos_cambios = ${JSON.stringify(c.almas_encargos_cambios).slice(0, 40)} se ignora (rige false)`);
+  if (c.almas_encargos_revision === null || typeof c.almas_encargos_revision === 'boolean') general.almas_encargos_revision = c.almas_encargos_revision;
+  else avisos.push(`almas_encargos_revision = ${JSON.stringify(c.almas_encargos_revision).slice(0, 40)} se ignora (rige true)`);
   // FEAT-249 — Los encargos: `null` es el valor de fábrica (prendidos, 5 por día, sin respaldo).
   for (const k of ['almas_encargos', 'almas_encargos_entrega']) {
     if (c[k] === null || typeof c[k] === 'boolean') general[k] = c[k];
@@ -239,6 +248,15 @@ function aplicarGeneral(datos, pedido) {
   if (pedido.almas_avisos_encargan !== undefined) {
     if (pedido.almas_avisos_encargan !== null && typeof pedido.almas_avisos_encargan !== 'boolean') throw new ErrorAjuste('almas_avisos_encargan tiene que ser booleano o null', 'general.almas_avisos_encargan');
     poner('almas_avisos_encargan', pedido.almas_avisos_encargan === true ? true : null);
+  }
+  // FEAT-252 D10 — Apagados de fábrica los cambios (solo `true` queda escrito); prendida la revisión (solo `false`).
+  if (pedido.almas_encargos_cambios !== undefined) {
+    if (pedido.almas_encargos_cambios !== null && typeof pedido.almas_encargos_cambios !== 'boolean') throw new ErrorAjuste('almas_encargos_cambios tiene que ser booleano o null', 'general.almas_encargos_cambios');
+    poner('almas_encargos_cambios', pedido.almas_encargos_cambios === true ? true : null);
+  }
+  if (pedido.almas_encargos_revision !== undefined) {
+    if (pedido.almas_encargos_revision !== null && typeof pedido.almas_encargos_revision !== 'boolean') throw new ErrorAjuste('almas_encargos_revision tiene que ser booleano o null', 'general.almas_encargos_revision');
+    poner('almas_encargos_revision', pedido.almas_encargos_revision === false ? false : null);
   }
   // FEAT-249 — Los encargos. La forma de las carpetas se valida acá; que cada ruta sea una carpeta de un repo lo mira
   // la API antes de guardar (`verificarCarpetas`, asíncrono).
