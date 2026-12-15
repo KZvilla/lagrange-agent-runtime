@@ -40,6 +40,7 @@ const MAX_ARCHIVOS_LINEA = 300;
 // Provisorio (R1 N7): lo calibra el uso; S0 no lo pudo medir.
 const MAX_TAREAS = 12;
 const MAX_EN_LISTA = 20;
+const MAX_POR_CARPETA = 200;
 const CLAVES = Object.freeze(['encargo', 'titulo', 'carpeta', 'base', 'revision']);
 
 const mal = (motivo) => ({ ok: false, motivo });
@@ -150,13 +151,14 @@ function leerUno(carpeta, archivo) {
 
 /**
  * Todos los preparados de las carpetas que aceptan cambios: `[{ nombre, carpeta, ok, titulo?, tareas?, motivo?,
- * preparado? }]`. Los que no se pueden tomar salen con su motivo. Hasta `MAX_EN_LISTA` por carpeta.
+ * preparado? }]`. Los que no se pueden tomar salen con su motivo. Hasta `MAX_POR_CARPETA` por carpeta.
  */
 function listar(carpetas) {
   const out = [];
   for (const c of Array.isArray(carpetas) ? carpetas : []) {
     if (!c || c.cambios !== true) continue;
-    for (const archivo of archivosDe(c.ruta).slice(0, MAX_EN_LISTA)) {
+    // impl R2 F4 — Sin el tope de 20 acá: `tomar` y Desktop ven todos (hasta MAX_POR_CARPETA); la herramienta muestra 20.
+    for (const archivo of archivosDe(c.ruta).slice(0, MAX_POR_CARPETA)) {
       const nombre = archivo.slice(0, -3);
       const r = leerUno(c, archivo);
       out.push(r.ok

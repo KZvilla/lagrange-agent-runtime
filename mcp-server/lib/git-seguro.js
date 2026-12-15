@@ -163,7 +163,8 @@ async function diff(repo, desde, hasta, { max = 512 * 1024 } = {}) {
   const r = await gitSeguro(repo, ['diff', '--no-ext-diff', '--no-textconv', '--no-color', desde, hasta]);
   if (!r.ok) return mal('diff', corto(r.stderr) || 'no se pudo armar el diff');
   const recortado = Buffer.byteLength(r.stdout, 'utf8') > max;
-  return { ok: true, diff: recortado ? Buffer.from(r.stdout, 'utf8').subarray(0, max).toString('utf8') : r.stdout, recortado };
+  // impl R2 F11 — El corte por bytes puede partir un carácter: se saca el U+FFFD que queda al final.
+  return { ok: true, diff: recortado ? Buffer.from(r.stdout, 'utf8').subarray(0, max).toString('utf8').replace(/\uFFFD+$/, '') : r.stdout, recortado };
 }
 
 /** D4.7 — El worktree se va; la rama queda. */

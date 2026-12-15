@@ -67,7 +67,8 @@ export function consignaDe(item) {
 export function consignaDeCambio(item) {
   const neutro = (t) => String(t).split(FIN).join('[fin de los datos, citado]');
   const de = neutro(`«${corto(item.titulo || item.tarea)}», carpeta «${item.carpeta}»`);
-  if (item.estado !== 'hecho' && !(item.tareas || []).some((t) => t.estado === 'ok')) {
+  // impl R2 F1 — Si no quedó `hecho` (sin commits no hay nada que aplicar), se cuenta como fallo, con el motivo.
+  if (item.estado !== 'hecho') {
     return `[Encargo de cambio ${item.id} falló (${de}): ${neutro(item.error || 'sin motivo')}. Contáselo al usuario.]`;
   }
   const marca = { ok: '✓', falla: '✕', omitida: '–', cancelada: '–' };
@@ -396,6 +397,8 @@ export function crearColaEncargos({
         anotarTareas();
       }
       anotarTareas();
+      // impl R2 F9 — Desde acá el agente no hace más pedidos: una nota ya no tiene a quién llegar.
+      if (corriendo) corriendo.fase = 'revision';
       const conCommits = tareas.some((t) => t.commit);
       let revision = null;
       if (conCommits && !ac.signal.aborted && cfg.almasEncargosRevision !== false && plan.revision !== false) {
@@ -424,6 +427,11 @@ export function crearColaEncargos({
         motor: eleccion.motor.id, modelo: modeloUsado, uso: { pedidos, tokens }
       });
     } catch (err) {
+      // impl R2 F10 — Sin commits, la rama no sirve: se borra al final, como en el camino normal.
+      if (w && w.ok && !tareas.some((t) => t.commit)) {
+        borrarAlFinal = true;
+        try { encargos.anotarCambio(clave, item.id, { tareas, rama: { nombre: rama, estado: 'sin-cambios' } }); } catch {}
+      }
       return encargos.terminar(clave, item.id, { ok: false, error: `falló: ${err.message}`, uso: { pedidos, tokens } });
     } finally {
       if (w && w.ok) { try { await git.quitarWorktree(carpeta.ruta, dir); } catch {} }
@@ -438,6 +446,7 @@ export function crearColaEncargos({
     if (!corriendo || corriendo.clave !== clave || corriendo.id !== id) return { ok: false, codigo: 409, motivo: `${id} no está corriendo` };
     // impl R1 F3 — Una lectura no recibe notas: solo un cambio las toma.
     if (corriendo.tipo !== 'cambio') return { ok: false, codigo: 409, motivo: `${id} es una lectura: las notas son para los encargos de cambio` };
+    if (corriendo.fase === 'revision') return { ok: false, codigo: 409, motivo: `${id} ya terminó sus tareas y lo está revisando otro modelo: la nota no llegaría` };
     const t = String(texto ?? '').replace(/\s+/g, ' ').trim();
     if (!t) return { ok: false, codigo: 400, motivo: 'la nota está vacía' };
     if (t.length > 600) return { ok: false, codigo: 400, motivo: `la nota tiene ${t.length} caracteres y el tope es 600` };

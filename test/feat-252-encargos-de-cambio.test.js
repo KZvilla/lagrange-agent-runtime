@@ -293,6 +293,7 @@ async function main() {
     const eventos = [];
     const despachos = [];
     let guion = [];
+    let soltarLectura = null;
     const pedidosEdicion = [];
     const entregas = [];
     const motoresFalsos = {
@@ -305,9 +306,11 @@ async function main() {
         if (paso.escribe) for (const [r, t] of Object.entries(paso.escribe)) fs.writeFileSync(path.join(pedido.cwd, r), t);
         if (paso.escribe) contexto.alPaso({ paso: 2, tipo: 'tool', tool: 'write_file', args: { path: Object.keys(paso.escribe)[0], content: 'a\nb' }, salida: '{"ok":true}' });
         contexto.alPaso({ paso: 3, tipo: 'texto', texto: `pienso con sk-proj-${'A1b2C3d4E5f6G7h8I9j0K1l2'}` });
-        return { ok: true, texto: paso.texto || 'hecho', pasos: 3, uso: { total_tokens: 100 }, avisado: Boolean(paso.avisado), noSePuede: paso.noSePuede || null, modeloReal: 'deepseek-v4.1-flash', _pedido: pedido, _notas: notas };
+        return { ok: true, texto: paso.texto || 'hecho', pasos: 3, uso: { total_tokens: 100 }, avisado: Boolean(paso.avisado), motivoAviso: paso.motivoAviso || (paso.avisado ? 'pasos' : null), noSePuede: paso.noSePuede || null, modeloReal: 'deepseek-v4.1-flash', _pedido: pedido, _notas: notas };
       },
       despacharLectura: async ({ pedido }) => {
+        // impl R2 F3 — Una lectura que se queda corriendo hasta que el test la suelta.
+        if (pedido.rol === 'encargo') return new Promise((res) => { soltarLectura = () => res({ ok: true, texto: 'informe', pasos: 1, uso: { total_tokens: 1 } }); });
         despachos.push(pedido);
         return { ok: true, texto: 'VEREDICTO: dudas\nla tarea 2 no tiene test', pasos: 1, uso: { total_tokens: 50 } };
       }
@@ -331,6 +334,7 @@ async function main() {
     check('la rama queda pendiente, con el commit final y el stat', h.rama.estado === 'pendiente' && h.rama.commit === h.tareas[1].commit && h.rama.stat.length === 2, J(h.rama));
     check('la base: sha y rama main', h.base.rama === 'main' && /^[0-9a-f]{40}$/.test(h.base.sha));
     check('D6: la revisión de otro modelo, en el lugar (R2 F12)', h.revision.veredicto === 'dudas' && /no tiene test/.test(h.revision.notas) && despachos[0].enLugar === true && despachos[0].rol === 'encargo-revision' && despachos[0].maxPasos === 8, J(h.revision));
+    check('impl R2 F8: la revisión recibe los permitidos de listarVivo (un Set con los archivos del worktree)', despachos[0].permitidos instanceof Set && despachos[0].permitidos.has('cli.js'));
     check('la revisión recibe las tareas y el diff', /agregá --json/.test(despachos[0].prompt) && /```diff/.test(despachos[0].prompt) && /JSON\.stringify/.test(despachos[0].prompt));
     check('el uso suma las tareas y la revisión', h.uso.pedidos === 7 && h.uso.tokens === 250, J(h.uso));
     check('el worktree se borró', !fs.existsSync(path.join(dirRamas, `cola-${n1.item.id}`)));
@@ -377,9 +381,26 @@ async function main() {
     const podada = E.leer('cola', env).lista;
     check('impl R1 F2: la poda borra la lectura vieja y no el cambio con la rama pendiente', podada.some((x) => x.id === n1.item.id) && !podada.some((x) => x.id === 'e990'));
     check('la nota: sin cambio corriendo, 409', cola.nota('cola', 'e1', 'hola').codigo === 409);
+    // impl R2 F3 — Con una lectura corriendo, la nota se rechaza por ser lectura.
+    const lec = E.crear('cola', { tarea: 'leé el readme', carpeta: 'cola', porDia: 20 }, env);
+    const corre = cola.bombear();
+    for (let i = 0; i < 100 && !soltarLectura; i += 1) await new Promise((r) => setTimeout(r, 10));
+    const nl = cola.nota('cola', lec.item.id, 'hola');
+    check('impl R2 F3: una lectura que corre no acepta notas', nl.codigo === 409 && /es una lectura/.test(nl.motivo), J(nl));
+    if (soltarLectura) soltarLectura();
+    await corre;
+    await esperar();
+    // impl R2 F7 — El motivo de contexto.
+    guion = [{ escribe: { 'cli.js': 'ctx\n' }, avisado: true, motivoAviso: 'contexto' }];
+    const n5 = E.crearCambio('cola', { plan: { titulo: 'Ctx', tareas: [{ titulo: 'a', detalle: 'a' }] }, carpeta: 'cola', porDia: 20 }, env);
+    await cola.bombear();
+    await esperar();
+    const h5 = E.leer('cola', env).lista.find((x) => x.id === n5.item.id);
+    check('impl R2 F7: con el contexto lleno, el motivo lo dice', h5.tareas[0].motivo === 'se le llenó el contexto', J(h5.tareas));
+    check('impl R2 F1: un cambio fallido con tarea ok no se cuenta como terminado', /falló/.test(consignaDeCambio({ ...h5, estado: 'fallido', error: 'no dejó cambios', tareas: [{ titulo: 'a', estado: 'ok' }] })));
     check('el tope de pasos por tarea es 30 (S0)', PASOS_POR_TAREA === 30);
     // Apagados: falla sin pedidos.
-    const n4 = E.crearCambio('cola', { plan: { titulo: 'x', tareas: [{ titulo: 'a', detalle: 'a' }] }, carpeta: 'cola' }, env);
+    const n4 = E.crearCambio('cola', { plan: { titulo: 'x', tareas: [{ titulo: 'a', detalle: 'a' }] }, carpeta: 'cola', porDia: 20 }, env);
     cfg.almasEncargosCambios = false;
     await cola.bombear();
     await esperar();
@@ -420,6 +441,8 @@ async function main() {
     E.anotarCambio('api', sc.item.id, { base: { ref: null, sha: w.sha, rama: 'main' }, rama: { nombre: 'alma/api/e9', estado: 'sin-cambios' }, tareas: [{ titulo: 't', estado: 'falla', motivo: 'no se puede: x' }] }, env);
     E.terminar('api', sc.item.id, { ok: false, error: 'tarea 1: no se puede: x' }, env);
     const vista = nucleo.encargosAlma('api');
+    const scVista = vista.encargos.find((x) => x.id === sc.item.id);
+    check('impl R2 F6: el cambio sin-cambios sale como tal, sin commit', scVista && scVista.rama.estado === 'sin-cambios' && scVista.rama.commit === null, J(scVista && scVista.rama));
     const it = vista.encargos.find((x) => x.id === n.item.id);
     check('la vista trae lo del cambio, sin la ruta', it.tipo === 'cambio' && it.rama.estado === 'pendiente' && it.revision.veredicto === 'ok' && !J(vista).includes(repo.replace(/\\/g, '\\\\')), J(it).slice(0, 300));
     const v = validar(contrato, 'encargos', vista);
@@ -449,7 +472,8 @@ async function main() {
     const br = await nucleo.borrarRamaEncargo('api', n.item.id);
     check(':borrar-rama después de aplicar: aplicada-sin-rama', br.ok && br.encargos.find((x) => x.id === n.item.id).rama.estado === 'aplicada-sin-rama' && (await G.shaDe(repo, 'alma/api/e1-x')) === null);
     const lectura = E.crear('api', { tarea: 'leé', carpeta: 'api' }, env);
-    check('impl R1 F2: una lectura no es un cambio: 409', (await nucleo.diffEncargo('api', lectura.item.id)).codigo === 409);
+    const dl = await nucleo.diffEncargo('api', lectura.item.id);
+    check('impl R1 F2: una lectura no es un cambio: 409, con ese motivo', dl.codigo === 409 && /no es un encargo de cambio/.test(J(dl)), J(dl));
     check('… un encargo que no existe: 404', (await nucleo.diffEncargo('api', 'e999')).codigo === 404);
     const rutas = leerFuente('telegram-bridge/web/v2/mutaciones.js') + leerFuente('telegram-bridge/web/v2/lecturas.js');
     check('las rutas nuevas existen', [':nota', ':aplicar', ':borrar-rama', '\\/diff', '\\/pasos', 'preparados'].every((r) => rutas.includes(r.replace(/\\\\/g, '\\'))));
