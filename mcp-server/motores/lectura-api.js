@@ -399,11 +399,12 @@ async function revisarConLectura({
   let herramientas = 0;
   let lecturas = 0;
   let avisado = false;
+  let motivoAviso = null;
   let ultimoPrompt = 0;
   let modeloReal = ajustes.modelo;
   const fin = (extra) => ({
     ok: false, texto: '', error: null, cancelado: false, uso: { ...total }, pasos, herramientas, lecturas, archivos: permitidos.size,
-    modeloReal, motor, duracion: (ahora() - inicio) / 1000, avisado, ...extra
+    modeloReal, motor, duracion: (ahora() - inicio) / 1000, avisado, motivoAviso, ...extra
   });
   // FEAT-252 D5 — Quien escucha nunca corta el bucle.
   const avisar = (ev) => { if (typeof alPaso === 'function') { try { alPaso(ev); } catch {} } };
@@ -420,6 +421,8 @@ async function revisarConLectura({
     const restante = plazo - ahora();
     if (restante <= 0) return fin({ error: `${nombre} pasó los ${timeoutMinutes} minutos sin terminar el informe (paso ${paso}).` });
     if (!avisado && (paso >= maxPasos - MARGEN_FINAL || ultimoPrompt > TOPE_CONTEXTO)) {
+      // FEAT-252 (impl R1 F5) — Por qué se cerraron las tools: el tope de pasos o el de contexto.
+      motivoAviso = ultimoPrompt > TOPE_CONTEXTO ? 'contexto' : 'pasos';
       messages.push({ role: 'user', content: AVISO_FINAL });
       avisado = true;
     }

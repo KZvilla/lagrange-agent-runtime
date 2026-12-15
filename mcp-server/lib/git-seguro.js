@@ -166,12 +166,6 @@ async function diff(repo, desde, hasta, { max = 512 * 1024 } = {}) {
   return { ok: true, diff: recortado ? Buffer.from(r.stdout, 'utf8').subarray(0, max).toString('utf8') : r.stdout, recortado };
 }
 
-/** Los commits de la rama desde la base, del más viejo al más nuevo. */
-async function commitsDe(repo, desde, hasta) {
-  const r = await gitSeguro(repo, ['rev-list', '--reverse', `${desde}..${hasta}`]);
-  return r.ok ? r.stdout.split('\n').filter(Boolean) : [];
-}
-
 /** D4.7 — El worktree se va; la rama queda. */
 async function quitarWorktree(repo, dir) {
   const r = await gitSeguro(repo, ['worktree', 'remove', '--force', dir]);
@@ -237,5 +231,5 @@ async function aplicar({ repo, ramaBase, rama, shaFinal, mensaje }) {
 
 module.exports = {
   ARBOL_VACIO, VERSION_MINIMA, versionGit, olvidarVersion, gitSeguro, nombreDeRama, verificarRepo, prepararWorktree, commitear,
-  descartarAMedias, stat, diff, commitsDe, quitarWorktree, podarWorktrees, borrarRama, shaDe, aplicar
+  descartarAMedias, stat, diff, quitarWorktree, podarWorktrees, borrarRama, shaDe, aplicar
 };

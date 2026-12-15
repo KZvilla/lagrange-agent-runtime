@@ -33,6 +33,7 @@ const lecturaReal = () => requireCjs('../mcp-server/motores/lectura-api.js');
 const causasReal = () => requireCjs('../mcp-server/motores/causas.js');
 const gitReal = () => requireCjs('../mcp-server/lib/git-seguro.js');
 const escaneoReal = () => requireCjs('../mcp-server/almas/escaneo.js');
+const edicionReal = () => requireCjs('../mcp-server/motores/edicion-api.js');
 
 /** FEAT-252 D4 — Los topes de un encargo de cambio (S0: 30 pasos por tarea, 25 útiles con el margen final de 5). */
 export const PASOS_POR_TAREA = 30;
@@ -105,13 +106,13 @@ export function crearColaEncargos({
   registrarUso = null, log = console, intervaloMs = INTERVALO_MS,
   // FEAT-252 — Los encargos de cambio: git, la carpeta de los worktrees y quién publica los eventos en vivo
   // (`publicar(tipo, clave, datos)`; lo conecta bot.js cuando nace el almacén v2, R2 F11).
-  git = gitReal(), escaneo = escaneoReal(), dirRamas = () => path.join(bridgeDataDirPath(), 'encargos-ramas'), publicar = null,
+  git = gitReal(), escaneo = escaneoReal(), edicion = edicionReal(), dirRamas = () => path.join(bridgeDataDirPath(), 'encargos-ramas'), publicar = null,
   ahoraMs = Date.now
 } = {}) {
   let corriendo = null; // { clave, id, ac }
   // FEAT-252 D5 — Las notas del usuario para el cambio que corre: `[{ texto }]`, en orden.
   let notas = [];
-  let publicarDe = publicar;
+  const publicarDe = publicar;
   let timer = null;
   let dejarDeEscuchar = null;
   let bombeando = false;
@@ -149,7 +150,8 @@ export function crearColaEncargos({
     const cfg = config() || {};
     if (item.tipo === 'cambio') {
       const t = await correrCambio(clave, item, cfg);
-      if (t && t.ok && !t.cancelado && t.item && t.item.estado === 'hecho') await entregar(clave, t.item, cfg);
+      // impl R1 F1 — Como las lecturas: el alma cuenta también un cambio que falló (la consigna de fallo).
+      if (t && t.ok && !t.cancelado) await entregar(clave, t.item, cfg);
       return;
     }
     // F5 — Lo que falla antes de mandar nada lo dice (`pedidos: 0`): no gasta el tope del día.
@@ -290,7 +292,11 @@ export function crearColaEncargos({
     const el = motores.elegir(cfg, 'encargo-revision');
     const d = await git.diff(dir, w.sha, 'HEAD', { max: MAX_DIFF_REVISION });
     if (!d.ok) return { estado: 'falla', modelo: el.modelo, veredicto: null, notas: null, motivo: d.motivo };
-    const lista = await configEnc.listarCarpeta(dir, { denyPaths: deny });
+    // impl R1 N1 — La lista del worktree con el git del agente de edición (prefijoGit: sin hooks ni fsmonitor), no con
+    // `listarCarpeta`, que corre git sin prefijo.
+    let lista;
+    try { lista = { ok: true, raiz: fs.realpathSync(dir), permitidos: edicion.listarVivo(dir, { denyPaths: deny }) }; }
+    catch (err) { lista = { ok: false, motivo: `no se pudo listar el worktree: ${err.message}` }; }
     if (!lista.ok) return { estado: 'falla', modelo: el.modelo, veredicto: null, notas: null, motivo: lista.motivo };
     const tareas = (item.plan.tareas || []).map((t, i) => `${i + 1}. ${t.titulo}\n   ${t.detalle}${t.listo ? `\n   Listo cuando: ${t.listo}` : ''}`).join('\n');
     const prompt = `Revisás el trabajo de otro agente sobre este repo (una rama aparte). Estas eran las tareas:\n\n${tareas}\n\nEste es el diff que dejó (base..rama)${d.recortado ? `, recortado a ${MAX_DIFF_REVISION / 1024} KB` : ''}:\n\n\`\`\`diff\n${d.diff}\n\`\`\`\n\nPodés leer los archivos del repo. Revisá si el diff cumple cada tarea y su «listo cuando», y si rompe algo. La primera línea de tu respuesta es exactamente «VEREDICTO: ok», «VEREDICTO: dudas» o «VEREDICTO: problemas»; después, notas cortas por tarea (máximo 1500 caracteres en total).`;
@@ -323,7 +329,7 @@ export function crearColaEncargos({
     const m = encargos.marcarCorriendo(clave, item.id, { motor: eleccion.motor.id, modelo: eleccion.modelo });
     if (!m.ok) return null;
     const ac = new AbortController();
-    corriendo = { clave, id: item.id, ac };
+    corriendo = { clave, id: item.id, ac, tipo: 'cambio' };
     notas = [];
     const deny = [...configEnc.denyDeEncargo(cfg.denyPathsGlobales), '.lagrange/encargos/**'];
     const rama = git.nombreDeRama(clave, item.id, item.titulo);
@@ -367,7 +373,7 @@ export function crearColaEncargos({
         // S0 — Una tarea en la que se cerraron las tools (`avisado`) no terminó, aunque escriba un resumen.
         const motivo = r.cancelado || ac.signal.aborted ? 'cancelado'
           : r.noSePuede ? `no se puede: ${r.noSePuede}`.slice(0, 400)
-          : r.avisado ? 'se le acabaron los pasos'
+          : r.avisado ? (r.motivoAviso === 'contexto' ? 'se le llenó el contexto' : 'se le acabaron los pasos')
           : !r.ok ? String(r.motivo || r.error || 'falló').slice(0, 300) : null;
         if (motivo) {
           await git.descartarAMedias(dir);
@@ -430,6 +436,8 @@ export function crearColaEncargos({
   /** D5 — Una nota del usuario para el cambio que corre. */
   function nota(clave, id, texto) {
     if (!corriendo || corriendo.clave !== clave || corriendo.id !== id) return { ok: false, codigo: 409, motivo: `${id} no está corriendo` };
+    // impl R1 F3 — Una lectura no recibe notas: solo un cambio las toma.
+    if (corriendo.tipo !== 'cambio') return { ok: false, codigo: 409, motivo: `${id} es una lectura: las notas son para los encargos de cambio` };
     const t = String(texto ?? '').replace(/\s+/g, ' ').trim();
     if (!t) return { ok: false, codigo: 400, motivo: 'la nota está vacía' };
     if (t.length > 600) return { ok: false, codigo: 400, motivo: `la nota tiene ${t.length} caracteres y el tope es 600` };
@@ -520,10 +528,5 @@ export function crearColaEncargos({
     if (corriendo) corriendo.ac.abort();
   }
 
-  return {
-    arrancar, detener, bombear, alCambiar, nota,
-    // FEAT-252 (R2 F11) — bot.js conecta la publicación cuando nace el almacén v2.
-    alPublicar: (fn) => { publicarDe = typeof fn === 'function' ? fn : null; },
-    estado: () => (corriendo ? { clave: corriendo.clave, id: corriendo.id } : null)
-  };
+  return { arrancar, detener, bombear, alCambiar, nota, estado: () => (corriendo ? { clave: corriendo.clave, id: corriendo.id } : null) };
 }

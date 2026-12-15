@@ -248,8 +248,7 @@ function puedeEscribir(estado, c, bytes) {
   if (!estado.permisos.edit) return mal('sin-permiso', 'este pedido no tiene el permiso edit: solo se puede leer.');
   if (bytes > MAX_ARCHIVO) return mal('tope', `el archivo quedaría en ${bytes} bytes (máx. ${MAX_ARCHIVO}).`);
   if (estado.escritos + bytes > MAX_CORRIDA) return mal('tope', `la corrida ya escribió ${estado.escritos} bytes (máx. ${MAX_CORRIDA}).`);
-  const tope = estado.maxTocados === undefined ? MAX_TOCADOS : estado.maxTocados;
-  if (!estado.tocados.has(c.rel) && estado.tocados.size >= tope) return mal('tope', `la corrida ya tocó ${tope} archivos.`);
+  if (!estado.tocados.has(c.rel) && estado.tocados.size >= estado.maxTocados) return mal('tope', `la corrida ya tocó ${estado.maxTocados} archivos.`);
   return { ok: true };
 }
 
