@@ -464,6 +464,12 @@ async function main() {
     check('GET pasos (vacío) valida', pasos.ok && Array.isArray(pasos.pasos) && (() => { const r = validar(contrato, 'pasosEncargo', pasos); return r === true || (r && r.ok === true) || (Array.isArray(r) && !r.length); })());
     // BE-197 (H2) — `tokens` y `pedidos` en un paso: el contrato los admite en el evento y en el agregado.
     const pasoConUso = { t: '2026-12-15T00:00:00.000Z', tarea: '1', paso: 2, tipo: 'tool', tool: 'read_file', ok: true, tokens: 1234, pedidos: 2 };
+    // BE-197 (plan R1 F1) — GET pasos devuelve `tokens` y `pedidos` de lo guardado (la proyección los pasa) y valida.
+    fs.mkdirSync(path.dirname(E.rutaPasos('api', n.item.id, env)), { recursive: true });
+    fs.writeFileSync(E.rutaPasos('api', n.item.id, env), `${J({ t: '2026-12-15T00:00:00.000Z', tarea: '1', paso: 1, tipo: 'tool', tool: 'read_file', ok: true, tokens: 900, pedidos: 1 })}\n${J({ t: '2026-12-15T00:00:01.000Z', tarea: '1', paso: 2, tipo: 'texto', texto: 'x', tokens: 'mucho', pedidos: -1 })}\n`);
+    const conUso = nucleo.pasosEncargo('api', n.item.id);
+    check('BE-197: GET pasos trae tokens y pedidos guardados; descarta los que no son enteros válidos', conUso.pasos.length === 2 && conUso.pasos[0].tokens === 900 && conUso.pasos[0].pedidos === 1 && !('tokens' in conUso.pasos[1]) && !('pedidos' in conUso.pasos[1]), J(conUso.pasos));
+    check('BE-197: … y valida contra el contrato', validar(contrato, 'pasosEncargo', conUso).length === 0, J(validar(contrato, 'pasosEncargo', conUso)));
     check('BE-197: un paso con tokens y pedidos valida (agregado y evento)', validar(contrato, 'pasosEncargo', { ok: true, pasos: [pasoConUso] }).length === 0 && validar(contrato, 'evento:encargo.paso', { sujeto: 'alya', id: 'e1', ...pasoConUso }).length === 0, J([validar(contrato, 'pasosEncargo', { ok: true, pasos: [pasoConUso] }), validar(contrato, 'evento:encargo.paso', { sujeto: 'alya', id: 'e1', ...pasoConUso })]));
     check(':nota llega a la cola', nucleo.notaEncargo('api', n.item.id, 'usá LF').ok && J(notas[0]) === J(['api', n.item.id, 'usá LF']));
     const prep = nucleo.preparadosEncargo();

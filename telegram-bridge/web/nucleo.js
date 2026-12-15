@@ -1063,7 +1063,9 @@ export function crearNucleoWeb({
           t: txt(e.t, 40), tarea: typeof e.tarea === 'string' && /^(\d{1,2}|revision)$/.test(e.tarea) ? e.tarea : null, paso: Number.isInteger(e.paso) ? e.paso : null,
           tipo: txt(e.tipo, 30) || 'tool', ...(e.tool ? { tool: txt(e.tool, 40) } : {}), ...(e.objetivo ? { objetivo: txt(e.objetivo, 200) } : {}),
           ...(typeof e.ok === 'boolean' ? { ok: e.ok } : {}), ...(e.motivo ? { motivo: txt(e.motivo, 40) } : {}),
-          ...(Number.isInteger(e.mas) ? { mas: e.mas } : {}), ...(Number.isInteger(e.menos) ? { menos: e.menos } : {}), ...(e.texto ? { texto: txt(e.texto, 300) } : {})
+          ...(Number.isInteger(e.mas) ? { mas: e.mas } : {}), ...(Number.isInteger(e.menos) ? { menos: e.menos } : {}), ...(e.texto ? { texto: txt(e.texto, 300) } : {}),
+          // BE-197 (H2, plan R1 F1) — Lo que iba gastando el encargo: sin esto, al reabrir el Taller el pie no lo mostraba.
+          ...(Number.isInteger(e.tokens) && e.tokens >= 0 ? { tokens: e.tokens } : {}), ...(Number.isInteger(e.pedidos) && e.pedidos >= 0 ? { pedidos: e.pedidos } : {})
         }))
       };
     },
