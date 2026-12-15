@@ -324,6 +324,15 @@ async function main() {
     const fuente = leerFuente('mcp-server/almas/charla.js');
     check('las dos pasadas pasan sinCambios como sinEncargos', /sinCambios: nativas\.length \? encargosHerr\.motivoSinCambios\(clave, contextoMotor\.config, env, \{ nativas: conNativas \}\) : null \}\);/.test(fuente) && /sinCambios: encargosHerr\.motivoSinCambios\(clave, contextoMotor\.config, env, \{ nativas: false \}\) \}\);/.test(fuente));
     check('armarPromptYCierre se lo pasa a la consigna', /imagenNativa, sinEncargos, sinCambios \}\);/.test(fuente));
+    // Plan R2 F2 — De comportamiento: el prompt real del turno, con los motivos reales de la config.
+    const charla = require(path.join(MCP, 'almas', 'charla.js'));
+    const todoOff = { ...on, almasEncargos: false };
+    const prompt = charla.armarPrompt({ clave, mensaje: 'cambiá el README', hilo: 'hilo-h4', env, sinEncargos: EH.motivoSinEncargos(clave, todoOff, env), sinCambios: EH.motivoSinCambios(clave, todoOff, env) });
+    check('el prompt del turno con todo apagado lleva las dos líneas (lecturas y cambios)', /no podés encargar lecturas de carpetas: los encargos están apagados en Ajustes/.test(prompt) && /no podés encargar cambios de código: los encargos de cambio están apagados en Ajustes/.test(prompt));
+    const soloCambiosOff = charla.armarPrompt({ clave, mensaje: 'cambiá el README', hilo: 'hilo-h4', env, sinEncargos: EH.motivoSinEncargos(clave, off, env), sinCambios: EH.motivoSinCambios(clave, off, env) });
+    check('con las lecturas prendidas y los cambios apagados, solo la de cambios', !/no podés encargar lecturas/.test(soloCambiosOff) && /no podés encargar cambios de código/.test(soloCambiosOff));
+    const prendido = charla.armarPrompt({ clave, mensaje: 'x', hilo: 'hilo-h4', env, sinEncargos: EH.motivoSinEncargos(clave, on, env), sinCambios: EH.motivoSinCambios(clave, on, env) });
+    check('con todo prendido, ninguna', !/no podés encargar/.test(prendido));
   });
 
   await group('quien corre los encargos', async () => {

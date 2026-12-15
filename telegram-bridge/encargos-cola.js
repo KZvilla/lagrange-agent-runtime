@@ -345,7 +345,9 @@ export function crearColaEncargos({
     let pedidos = 0;
     let tokens = 0;
     // BE-197 (H2) — Un paso con lo que va del encargo: lo sumado de las tareas anteriores más lo de la llamada en curso.
-    const conAcumulado = (ev) => ({ ...ev, tokensEncargo: tokens + (Number.isFinite(ev.tokens) ? ev.tokens : 0), pedidosEncargo: pedidos + (Number.isInteger(ev.paso) ? ev.paso : 0) });
+    // Una nota se avisa arriba del pedido de su paso (lectura-api), antes de hacerlo: ese pedido todavía no cuenta (plan R2 F4).
+    const pedidosDe = (ev) => (Number.isInteger(ev.paso) ? Math.max(0, ev.tipo === 'nota' ? ev.paso - 1 : ev.paso) : 0);
+    const conAcumulado = (ev) => ({ ...ev, tokensEncargo: tokens + (Number.isFinite(ev.tokens) ? ev.tokens : 0), pedidosEncargo: pedidos + pedidosDe(ev) });
     let modeloUsado = eleccion.modelo;
     let w = null;
     let borrarAlFinal = false;

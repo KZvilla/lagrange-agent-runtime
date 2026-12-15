@@ -349,6 +349,7 @@ async function main() {
     check('BE-197: los pasos de la tarea 1 traen tokens y pedidos (la llamada en curso)', deT(1).length && deT(1).every((p) => Number.isInteger(p.tokens) && Number.isInteger(p.pedidos)) && deT(1).some((p) => p.pedidos === 3), J(deT(1).map((p) => [p.tokens, p.pedidos])));
     check('BE-197: los de la tarea 2 suman lo de la 1', deT(2).length && deT(2).every((p) => p.tokens >= 100 && p.pedidos >= 3) && deT(2).some((p) => p.pedidos === 6), J(deT(2).map((p) => [p.tokens, p.pedidos])));
     check('BE-197: los de la revisión suman las dos tareas', pasos.filter((p) => p.tarea === 'revision').every((p) => p.tokens >= 200), J(pasos.filter((p) => p.tarea === 'revision').map((p) => [p.tokens, p.pedidos])));
+    check('BE-197 (plan R2 F4): una nota no cuenta el pedido de su paso, que todavía no se hizo', /ev\.tipo === 'nota' \? ev\.paso - 1 : ev\.paso/.test(leerFuente('telegram-bridge/encargos-cola.js')));
     check('BE-197: el SSE también los lleva', eventos.some((e) => e.tipo === 'encargo.paso' && e.datos.tarea === '2' && e.datos.tokens >= 100));
     check('el SSE: encargo.paso y encargo.tarea', eventos.some((e) => e.tipo === 'encargo.paso' && e.datos.id === n1.item.id) && eventos.some((e) => e.tipo === 'encargo.tarea'));
     check('el SSE va redactado', !J(eventos).includes('sk-proj-A1b2'));
