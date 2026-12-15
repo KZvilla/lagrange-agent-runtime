@@ -113,6 +113,9 @@ export function crearColaEncargos({
   let corriendo = null; // { clave, id, ac }
   // FEAT-252 D5 — Las notas del usuario para el cambio que corre: `[{ texto }]`, en orden.
   let notas = [];
+  // BE-198 (R2 F1) — Lo que se le dio al agente, con el texto que escribió el usuario: si vuelve en `notasNoEntregadas`,
+  // se avisa con ese texto.
+  let tomadas = new Map();
   const publicarDe = publicar;
   let timer = null;
   let dejarDeEscuchar = null;
@@ -284,9 +287,25 @@ export function crearColaEncargos({
     return l.join('\n');
   }
 
+  /**
+   * BE-198 (R3 F2) — Ya no viene otro pedido al agente: `nota()` rechaza desde acá, y las notas que esperaban se avisan
+   * como no entregadas (con el texto del usuario). Lo llaman todas las salidas de `correrCambio` que pasan por una nota
+   * aceptada; el `finally` lo repite por si alguna se escapó. Impl R1 F2: el aviso va en la última tarea que arrancó
+   * (la 1 si ninguna), porque el Taller muestra los pasos por tarea: uno sin tarea no se ve.
+   */
+  function cerrarNotas(paso, tarea) {
+    if (corriendo) corriendo.fase = 'cerrando';
+    for (const x of notas) { try { paso(tarea, { tipo: 'nota-no-entregada', texto: x.texto }); } catch {} }
+    notas = [];
+  }
+
   /** D5 — Las notas que esperan entran a la tarea que corre. */
   function tomarNotas(n) {
-    const out = notas.map((x) => `[Nota del usuario durante la tarea ${n}: «${x.texto}»]`);
+    const out = notas.map((x) => {
+      const t = `[Nota del usuario durante la tarea ${n}: «${x.texto}»]`;
+      tomadas.set(t, x.texto);
+      return t;
+    });
     notas = [];
     return out;
   }
@@ -335,6 +354,7 @@ export function crearColaEncargos({
     const ac = new AbortController();
     corriendo = { clave, id: item.id, ac, tipo: 'cambio' };
     notas = [];
+    tomadas = new Map();
     const deny = [...configEnc.denyDeEncargo(cfg.denyPathsGlobales), '.lagrange/encargos/**'];
     const rama = git.nombreDeRama(clave, item.id, item.titulo);
     const dir = path.join(dirRamas(), `${clave}-${item.id}`);
@@ -349,11 +369,16 @@ export function crearColaEncargos({
     const pedidosDe = (ev) => (Number.isInteger(ev.paso) ? Math.max(0, ev.tipo === 'nota' ? ev.paso - 1 : ev.paso) : 0);
     const conAcumulado = (ev) => ({ ...ev, tokensEncargo: tokens + (Number.isFinite(ev.tokens) ? ev.tokens : 0), pedidosEncargo: pedidos + pedidosDe(ev) });
     let modeloUsado = eleccion.modelo;
+    let ultimaTarea = 1;
     let w = null;
     let borrarAlFinal = false;
     try {
       w = await git.prepararWorktree({ repo: carpeta.ruta, base: plan.base || null, rama, dir });
-      if (!w.ok) return encargos.terminar(clave, item.id, { ok: false, error: w.motivo, uso: SIN_PEDIDOS });
+      if (!w.ok) {
+        // R3 F2 — Una nota aceptada mientras se armaba el worktree no se pierde en silencio.
+        cerrarNotas(paso, ultimaTarea);
+        return encargos.terminar(clave, item.id, { ok: false, error: w.motivo, uso: SIN_PEDIDOS });
+      }
       encargos.anotarCambio(clave, item.id, { base: { ref: plan.base || null, sha: w.sha, rama: w.ramaBase }, rama: { nombre: rama, estado: 'pendiente' } });
       const inicio = ahoraMs();
       const hechas = [];
@@ -364,6 +389,7 @@ export function crearColaEncargos({
         if (ac.signal.aborted) { omitirResto(i); break; }
         const restante = MINUTOS_CAMBIO - (ahoraMs() - inicio) / 60000;
         if (restante < 1) { tareas[i] = { ...tareas[i], estado: 'falla', motivo: `se pasó de los ${MINUTOS_CAMBIO} minutos del encargo` }; omitirResto(i + 1); break; }
+        ultimaTarea = i + 1;
         tareas[i] = { ...tareas[i], estado: 'corriendo', inicio: new Date(ahoraMs()).toISOString() };
         anotarTareas();
         const pedido = {
@@ -377,12 +403,20 @@ export function crearColaEncargos({
         pedidos += r.pasos || 0;
         tokens += r.uso ? r.uso.total_tokens || 0 : 0;
         if (r.modeloReal) modeloUsado = r.modeloReal;
+        // BE-198 (R2 F1) — Notas que el agente tomó pero que no llegaron a tener respuesta (falló o se cortó ese pedido).
+        if (Array.isArray(r.notasNoEntregadas)) {
+          for (const t of r.notasNoEntregadas) paso(i + 1, { tipo: 'nota-no-entregada', texto: tomadas.has(t) ? tomadas.get(t) : String(t).slice(0, 600) });
+        }
+        tomadas = new Map();
         const resumen = encargos.limpiarResultado(r.texto || '').slice(0, 1500);
         // S0 — Una tarea en la que se cerraron las tools (`avisado`) no terminó, aunque escriba un resumen.
         const motivo = r.cancelado || ac.signal.aborted ? 'cancelado'
           : r.noSePuede ? `no se puede: ${r.noSePuede}`.slice(0, 400)
           : r.avisado ? (r.motivoAviso === 'contexto' ? 'se le llenó el contexto' : 'se le acabaron los pasos')
           : !r.ok ? String(r.motivo || r.error || 'falló').slice(0, 300) : null;
+        // BE-198 (P2) — Si después de esta llamada no viene otra (la última tarea, o una que corta el resto), una nota ya no
+        // llegaría: desde acá `nota()` la rechaza en vez de aceptarla y perderla.
+        if (corriendo && (motivo || i === tareas.length - 1)) corriendo.fase = 'cerrando';
         if (motivo) {
           await git.descartarAMedias(dir);
           tareas[i] = { ...tareas[i], estado: motivo === 'cancelado' ? 'cancelada' : 'falla', fin: new Date(ahoraMs()).toISOString(), pasos: r.pasos || 0, motivo, ...(resumen ? { resumen } : {}) };
@@ -391,6 +425,8 @@ export function crearColaEncargos({
         }
         const c = await git.commitear(dir, { mensaje: `${item.id} · tarea ${i + 1}: ${tareas[i].titulo}`, autor: `Lagrange (${clave})` });
         if (!c.ok) {
+          // BE-198 (R1 F3) — Sin commit se omite el resto: tampoco hay a quién darle una nota.
+          if (corriendo) corriendo.fase = 'cerrando';
           await git.descartarAMedias(dir);
           tareas[i] = { ...tareas[i], estado: 'falla', fin: new Date(ahoraMs()).toISOString(), pasos: r.pasos || 0, motivo: String(c.motivo).slice(0, 400) };
           omitirResto(i + 1);
@@ -404,11 +440,13 @@ export function crearColaEncargos({
         anotarTareas();
       }
       anotarTareas();
-      // impl R2 F9 — Desde acá el agente no hace más pedidos: una nota ya no tiene a quién llegar.
-      if (corriendo) corriendo.fase = 'revision';
+      // impl R2 F9 — Desde acá el agente no hace más pedidos: una nota ya no tiene a quién llegar. BE-198: `cerrando`
+      // también cubre las salidas del bucle sin llamada (el plazo, la cancelación); `revision`, solo si revisa.
+      if (corriendo) corriendo.fase = 'cerrando';
       const conCommits = tareas.some((t) => t.commit);
       let revision = null;
       if (conCommits && !ac.signal.aborted && cfg.almasEncargosRevision !== false && plan.revision !== false) {
+        if (corriendo) corriendo.fase = 'revision';
         emitir('encargo.tarea', clave, { id: item.id, tareas, revision: { estado: 'corriendo' } });
         revision = await revisarCambio(item, w, dir, deny, cfg, ac, (t, ev) => paso(t, conAcumulado(ev)));
         pedidos += revision.pedidos || 0;
@@ -416,8 +454,7 @@ export function crearColaEncargos({
         delete revision.pedidos;
         delete revision.tokens;
       }
-      for (const x of notas) paso(null, { tipo: 'nota-no-entregada', texto: x.texto });
-      notas = [];
+      cerrarNotas(paso, ultimaTarea);
       // Sin commits, la rama no tiene nada que revisar: se borra (después de quitar el worktree: git no borra una rama
       // que un worktree tiene sacada).
       const stat = conCommits ? await git.stat(carpeta.ruta, w.sha, ultimo) : [];
@@ -434,6 +471,8 @@ export function crearColaEncargos({
         motor: eleccion.motor.id, modelo: modeloUsado, uso: { pedidos, tokens }
       });
     } catch (err) {
+      // BE-198 (R1 F3) — Una nota que quedó sin tomar se avisa, en vez de borrarse en silencio en el `finally`.
+      cerrarNotas(paso, ultimaTarea);
       // impl R2 F10 — Sin commits, la rama no sirve: se borra al final, como en el camino normal.
       if (w && w.ok && !tareas.some((t) => t.commit)) {
         borrarAlFinal = true;
@@ -443,8 +482,8 @@ export function crearColaEncargos({
     } finally {
       if (w && w.ok) { try { await git.quitarWorktree(carpeta.ruta, dir); } catch {} }
       if (borrarAlFinal) { try { await git.borrarRama(carpeta.ruta, rama); } catch {} }
+      cerrarNotas(paso, ultimaTarea);
       corriendo = null;
-      notas = [];
     }
   }
 
@@ -454,6 +493,8 @@ export function crearColaEncargos({
     // impl R1 F3 — Una lectura no recibe notas: solo un cambio las toma.
     if (corriendo.tipo !== 'cambio') return { ok: false, codigo: 409, motivo: `${id} es una lectura: las notas son para los encargos de cambio` };
     if (corriendo.fase === 'revision') return { ok: false, codigo: 409, motivo: `${id} ya terminó sus tareas y lo está revisando otro modelo: la nota no llegaría` };
+    // BE-198 (P2) — Ya no viene otro pedido al agente (la última tarea volvió, o se cortó el resto).
+    if (corriendo.fase === 'cerrando') return { ok: false, codigo: 409, motivo: `${id} ya terminó sus tareas: la nota no llegaría` };
     const t = String(texto ?? '').replace(/\s+/g, ' ').trim();
     if (!t) return { ok: false, codigo: 400, motivo: 'la nota está vacía' };
     if (t.length > 600) return { ok: false, codigo: 400, motivo: `la nota tiene ${t.length} caracteres y el tope es 600` };

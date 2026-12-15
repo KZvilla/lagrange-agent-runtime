@@ -372,7 +372,8 @@ async function editarRepo({ repo, denyPaths = [], permisos = { edit: true }, max
       }
     });
   } catch (err) {
-    r = { ...base, error: `la corrida se cortó: ${err.message}` };
+    // BE-198 (R3 F5) — Las notas que el bucle había puesto sin respuesta viajan en la excepción.
+    r = { ...base, error: `la corrida se cortó: ${err.message}`, ...(err && Array.isArray(err.notasNoEntregadas) ? { notasNoEntregadas: err.notasNoEntregadas } : {}) };
   }
   // Si se cortó, lo escrito queda escrito y se informa igual.
   return { ...r, tocados: resumenDeTocados(estado), escritos: estado.escritos, noSePuede: estado.noSePuede || null };

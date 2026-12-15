@@ -402,87 +402,118 @@ async function revisarConLectura({
   let motivoAviso = null;
   let ultimoPrompt = 0;
   let modeloReal = ajustes.modelo;
+  // BE-198 (R2 F1) — Las notas que entraron al hilo y todavía no tuvieron respuesta del modelo: si el bucle termina sin
+  // ella (falla, plazo, cancelación), no llegaron, y quien las mandó tiene que enterarse (`notasNoEntregadas`).
+  let sinRespuesta = [];
   const fin = (extra) => ({
     ok: false, texto: '', error: null, cancelado: false, uso: { ...total }, pasos, herramientas, lecturas, archivos: permitidos.size,
-    modeloReal, motor, duracion: (ahora() - inicio) / 1000, avisado, motivoAviso, ...extra
+    modeloReal, motor, duracion: (ahora() - inicio) / 1000, avisado, motivoAviso,
+    ...(sinRespuesta.length ? { notasNoEntregadas: [...sinRespuesta] } : {}), ...extra
   });
   // FEAT-252 D5 — Quien escucha nunca corta el bucle.
   // BE-197 (H2) — Cada evento lleva los tokens que van de esta llamada, para que el pie del Taller los muestre en vivo.
   const avisar = (ev) => { if (typeof alPaso === 'function') { try { alPaso({ ...ev, tokens: total.total_tokens }); } catch {} } };
+  // BE-198 (P2, R1 F4) — Una respuesta final que siguió por una nota tardía: si la vuelta de la nota falla (no por
+  // cancelación), vale esa respuesta en vez del error.
+  let finalPrevio = null;
+  const fallo = (extra) => (finalPrevio ? fin({ ok: true, texto: finalPrevio }) : fin(extra));
 
-  for (let paso = 1; paso <= maxPasos; paso++) {
-    if (signal && signal.aborted) return fin({ cancelado: true, error: 'Cancelado.' });
-    // FEAT-252 D5 (R1 N6) — Las notas entran acá: arriba del pedido, después de todos los mensajes `tool` del paso
-    // anterior. Nunca entre un `assistant(tool_calls)` y sus respuestas.
-    if (typeof notasPendientes === 'function') {
-      let notas = [];
-      try { notas = notasPendientes() || []; } catch {}
-      for (const t of notas) if (typeof t === 'string' && t) { messages.push({ role: 'user', content: t }); avisar({ paso, tipo: 'nota', texto: t.slice(0, 300) }); }
-    }
-    const restante = plazo - ahora();
-    if (restante <= 0) return fin({ error: `${nombre} pasó los ${timeoutMinutes} minutos sin terminar el informe (paso ${paso}).` });
-    if (!avisado && (paso >= maxPasos - MARGEN_FINAL || ultimoPrompt > TOPE_CONTEXTO)) {
-      // FEAT-252 (impl R1 F5) — Por qué se cerraron las tools: el tope de pasos o el de contexto.
-      motivoAviso = ultimoPrompt > TOPE_CONTEXTO ? 'contexto' : 'pasos';
-      messages.push({ role: 'user', content: AVISO_FINAL });
-      avisado = true;
-    }
-    pasos = paso;
-    const crudo = await correr(
-      { url: m0.url, cuerpo: armarCuerpo({ messages, esfuerzo: ajustes.esfuerzo, modelo: ajustes.modelo, thinking: ajustes.thinking, tools, userId: idUsuario }), hiloPrevisto: null, user: null, ...(headers ? { headers } : {}) },
-      { timeoutMinutes: restante / 60000, signal, ...(leer ? { leer } : {}), ...(fetchImpl ? { fetchImpl } : {}) }
-    );
-    if (crudo.cancelled) return fin({ cancelado: true, error: 'Cancelado.' });
-    if (!crudo.success) {
-      const error = crudo.status === 400
-        ? `${nombre} rechazó el pedido en el paso ${paso} (contexto excedido o pedido inválido).`
-        : `${crudo.error || `${nombre} no respondió.`} (paso ${paso})`;
-      // FEAT-248 (R3 F4) — Un 400 de Go en una corrida real de un derivado deja su sonda de este perfil en `falla`: la
-      // siguiente no repite el pedido. La sonda misma (`sinSonda`) guarda su propio resultado.
-      if (crudo.status === 400 && motor === 'opencode-go' && !sinSonda) {
-        sondasGo.tumbarPorRechazo(ajustes.modelo, perfil, crudo.error, homeDir ? { homeDir } : {});
+  // R3 F5 — Si algo lanza (el ejecutor, una tool), la excepción sigue su camino, pero lleva las notas que no tuvieron
+  // respuesta: `editarRepo` las devuelve en `notasNoEntregadas` y la cola las avisa.
+  try {
+    for (let paso = 1; paso <= maxPasos; paso++) {
+      if (signal && signal.aborted) return fin({ cancelado: true, error: 'Cancelado.' });
+      // FEAT-252 D5 (R1 N6) — Las notas entran acá: arriba del pedido, después de todos los mensajes `tool` del paso
+      // anterior. Nunca entre un `assistant(tool_calls)` y sus respuestas.
+      if (typeof notasPendientes === 'function') {
+        let notas = [];
+        try { notas = notasPendientes() || []; } catch {}
+        for (const t of notas) if (typeof t === 'string' && t) { messages.push({ role: 'user', content: t }); sinRespuesta.push(t); avisar({ paso, tipo: 'nota', texto: t.slice(0, 300) }); }
       }
-      // FEAT-206 — La causa del ejecutor primero (solo él distingue el 429 upstream de Go); si no la trae, por status.
-      return fin({ error, causa: crudo.causa !== undefined ? crudo.causa : causaPorEstado(crudo.status) });
-    }
-    const j = crudo.respuesta || {};
-    sumarUso(total, m0.usoDe(j.usage));
-    ultimoPrompt = (j.usage && j.usage.prompt_tokens) || 0;
-    if (j.model) modeloReal = j.model;
-    const eleccion = Array.isArray(j.choices) ? j.choices[0] : null;
-    const m = eleccion && eleccion.message;
-    if (!m) return fin({ error: `${nombre} devolvió una respuesta sin mensaje (paso ${paso}).` });
-    if (m0.finFallido[eleccion.finish_reason]) return fin({ error: `${m0.finFallido[eleccion.finish_reason]} (paso ${paso})` });
-    const llamadas = protocolo.llamadasDe(m);
-    messages.push(protocolo.mensajeAsistente(m, { rellenarRazon: m0.rellenarRazon }));
-    if (!llamadas.length) {
-      const texto = typeof m.content === 'string' ? m.content.trim() : '';
-      if (!texto) return fin({ error: `${nombre} devolvió un informe vacío (paso ${paso}).` });
-      return fin({ ok: true, texto });
-    }
-    if (paso === maxPasos) break;
-    const entre = typeof m.content === 'string' ? m.content.trim() : '';
-    if (entre) avisar({ paso, tipo: 'texto', texto: entre.slice(0, 300) });
-    for (const tc of llamadas) {
-      const { args, error } = protocolo.leerArgumentos(tc);
-      let salida = error;
-      // Pasado el aviso, nada corre: solo cuentan las tools que se ejecutaron.
-      if (avisado) salida = toolCerrada;
-      else herramientas += 1;
-      if (salida === undefined) {
-        const nombreTool = protocolo.nombreDe(tc);
-        salida = correrUna
-          ? await correrUna(nombreTool, args)
-          : await correrTool(raiz, permitidos, nombreTool, args, grep ? { grep } : {});
-        if (trajoCodigo(nombreTool, salida)) lecturas += 1;
-        avisar({ paso, tipo: 'tool', tool: nombreTool, args: args || {}, salida });
-      } else {
-        avisar({ paso, tipo: 'tool', tool: protocolo.nombreDe(tc), args: args || {}, salida, cerrada: avisado });
+      const restante = plazo - ahora();
+      if (restante <= 0) return fallo({ error: `${nombre} pasó los ${timeoutMinutes} minutos sin terminar el informe (paso ${paso}).` });
+      if (!avisado && (paso >= maxPasos - MARGEN_FINAL || ultimoPrompt > TOPE_CONTEXTO)) {
+        // FEAT-252 (impl R1 F5) — Por qué se cerraron las tools: el tope de pasos o el de contexto.
+        motivoAviso = ultimoPrompt > TOPE_CONTEXTO ? 'contexto' : 'pasos';
+        messages.push({ role: 'user', content: AVISO_FINAL });
+        avisado = true;
       }
-      messages.push(protocolo.mensajeTool(tc, salida.slice(0, MAX_SALIDA)));
+      pasos = paso;
+      const crudo = await correr(
+        { url: m0.url, cuerpo: armarCuerpo({ messages, esfuerzo: ajustes.esfuerzo, modelo: ajustes.modelo, thinking: ajustes.thinking, tools, userId: idUsuario }), hiloPrevisto: null, user: null, ...(headers ? { headers } : {}) },
+        { timeoutMinutes: restante / 60000, signal, ...(leer ? { leer } : {}), ...(fetchImpl ? { fetchImpl } : {}) }
+      );
+      if (crudo.cancelled) return fin({ cancelado: true, error: 'Cancelado.' });
+      if (!crudo.success) {
+        const error = crudo.status === 400
+          ? `${nombre} rechazó el pedido en el paso ${paso} (contexto excedido o pedido inválido).`
+          : `${crudo.error || `${nombre} no respondió.`} (paso ${paso})`;
+        // FEAT-248 (R3 F4) — Un 400 de Go en una corrida real de un derivado deja su sonda de este perfil en `falla`: la
+        // siguiente no repite el pedido. La sonda misma (`sinSonda`) guarda su propio resultado.
+        if (crudo.status === 400 && motor === 'opencode-go' && !sinSonda) {
+          sondasGo.tumbarPorRechazo(ajustes.modelo, perfil, crudo.error, homeDir ? { homeDir } : {});
+        }
+        // FEAT-206 — La causa del ejecutor primero (solo él distingue el 429 upstream de Go); si no la trae, por status.
+        return fallo({ error, causa: crudo.causa !== undefined ? crudo.causa : causaPorEstado(crudo.status) });
+      }
+      const j = crudo.respuesta || {};
+      sumarUso(total, m0.usoDe(j.usage));
+      ultimoPrompt = (j.usage && j.usage.prompt_tokens) || 0;
+      if (j.model) modeloReal = j.model;
+      const eleccion = Array.isArray(j.choices) ? j.choices[0] : null;
+      const m = eleccion && eleccion.message;
+      if (!m) return fallo({ error: `${nombre} devolvió una respuesta sin mensaje (paso ${paso}).` });
+      if (m0.finFallido[eleccion.finish_reason]) return fallo({ error: `${m0.finFallido[eleccion.finish_reason]} (paso ${paso})` });
+      const llamadas = protocolo.llamadasDe(m);
+      messages.push(protocolo.mensajeAsistente(m, { rellenarRazon: m0.rellenarRazon }));
+      if (!llamadas.length) {
+        const texto = typeof m.content === 'string' ? m.content.trim() : '';
+        if (!texto) return fallo({ error: `${nombre} devolvió un informe vacío (paso ${paso}).` });
+        // R3 F1 — Las notas tuvieron respuesta recién con un texto: una respuesta vacía no cuenta.
+        sinRespuesta = [];
+        // BE-198 (P2) — Una nota que llegó mientras escribía la respuesta final: un pedido más, si hay lugar (los pasos, el
+        // aviso de cierre y el tope de contexto, el mismo predicado del aviso; R1 F4). Si no hay lugar, la nota queda en la
+        // cola y quien la mandó la ve como no entregada. R2 F7: una vuelta por cada respuesta final que encuentra notas, mientras
+        // haya lugar; las notas que llegan juntas van en la misma vuelta.
+        if (typeof notasPendientes === 'function' && paso < maxPasos && !avisado && ultimoPrompt <= TOPE_CONTEXTO) {
+          let tardias = [];
+          try { tardias = (notasPendientes() || []).filter((t) => typeof t === 'string' && t); } catch {}
+          if (tardias.length) {
+            finalPrevio = texto;
+            for (const t of tardias) { messages.push({ role: 'user', content: t }); sinRespuesta.push(t); avisar({ paso: paso + 1, tipo: 'nota', texto: t.slice(0, 300) }); }
+            continue;
+          }
+        }
+        return fin({ ok: true, texto });
+      }
+      sinRespuesta = [];
+      if (paso === maxPasos) break;
+      const entre = typeof m.content === 'string' ? m.content.trim() : '';
+      if (entre) avisar({ paso, tipo: 'texto', texto: entre.slice(0, 300) });
+      for (const tc of llamadas) {
+        const { args, error } = protocolo.leerArgumentos(tc);
+        let salida = error;
+        // Pasado el aviso, nada corre: solo cuentan las tools que se ejecutaron.
+        if (avisado) salida = toolCerrada;
+        else herramientas += 1;
+        if (salida === undefined) {
+          const nombreTool = protocolo.nombreDe(tc);
+          salida = correrUna
+            ? await correrUna(nombreTool, args)
+            : await correrTool(raiz, permitidos, nombreTool, args, grep ? { grep } : {});
+          if (trajoCodigo(nombreTool, salida)) lecturas += 1;
+          avisar({ paso, tipo: 'tool', tool: nombreTool, args: args || {}, salida });
+        } else {
+          avisar({ paso, tipo: 'tool', tool: protocolo.nombreDe(tc), args: args || {}, salida, cerrada: avisado });
+        }
+        messages.push(protocolo.mensajeTool(tc, salida.slice(0, MAX_SALIDA)));
+      }
     }
+  } catch (err) {
+    if (sinRespuesta.length && err && typeof err === 'object') err.notasNoEntregadas = [...sinRespuesta];
+    throw err;
   }
-  return fin({ error: `${nombre} no escribió el informe tras ${maxPasos} pasos.` });
+  return fallo({ error: `${nombre} no escribió el informe tras ${maxPasos} pasos.` });
 }
 
 // ---------------------------------------------------------------- la instantánea

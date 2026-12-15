@@ -840,6 +840,12 @@ export function crearNucleoWeb({
       if (cuerpo && cuerpo.imagenes !== undefined && typeof bot.alGuardarImagenes === 'function') {
         try { bot.alGuardarImagenes(); } catch { /* el trabajo de la cola relee la config igual */ }
       }
+      // BE-198 (P3) — Se guardó de verdad: el daemon lo avisa (`ajustes.cambio`, tema `salud`) para que los otros clientes
+      // relean. Solo las secciones (las que `guardar` aceptó), sin valores; quien escucha nunca corta el guardado.
+      if (!r.sinCambios && typeof bot.alGuardarAjustes === 'function') {
+        const secciones = Object.keys(cuerpo || {}).filter((k) => /^[a-z_]{1,32}$/.test(k)).slice(0, 16);
+        try { bot.alGuardarAjustes(secciones); } catch { /* el próximo GET /ajustes lo trae igual */ }
+      }
       // Un rol que quedó en claude exige sondas vigentes: una vez por cuenta.
       if (motores) {
         const claves = new Set((r.cambiadosClaude || []).map((x) => claveDeSondas(x)));

@@ -322,8 +322,8 @@ async function main() {
     const desc = H.HERRAMIENTAS.encargar.definicion.function ? H.HERRAMIENTAS.encargar.definicion.function.description : J(H.HERRAMIENTAS.encargar.definicion);
     check('la descripción de encargar dice que no sirve para un cambio', /no sirve para un pedido de cambio/.test(desc) && /ni le digas al usuario que algo va a cambiar/.test(desc), desc.slice(0, 200));
     const fuente = leerFuente('mcp-server/almas/charla.js');
-    check('las dos pasadas pasan sinCambios como sinEncargos', /sinCambios: nativas\.length \? encargosHerr\.motivoSinCambios\(clave, contextoMotor\.config, env, \{ nativas: conNativas \}\) : null \}\);/.test(fuente) && /sinCambios: encargosHerr\.motivoSinCambios\(clave, contextoMotor\.config, env, \{ nativas: false \}\) \}\);/.test(fuente));
-    check('armarPromptYCierre se lo pasa a la consigna', /imagenNativa, sinEncargos, sinCambios \}\);/.test(fuente));
+    check('las dos pasadas pasan sinCambios como sinEncargos', /sinCambios: nativas\.length \? encargosHerr\.motivoSinCambios\(clave, contextoMotor\.config, env, \{ nativas: conNativas \}\) : null[,}]/.test(fuente) && /sinCambios: encargosHerr\.motivoSinCambios\(clave, contextoMotor\.config, env, \{ nativas: false \}\)[,}]/.test(fuente));
+    check('armarPromptYCierre se lo pasa a la consigna', /imagenNativa, sinEncargos, sinCambios[, }]/.test(fuente));
     // Plan R2 F2 — De comportamiento: el prompt real del turno, con los motivos reales de la config.
     const charla = require(path.join(MCP, 'almas', 'charla.js'));
     const todoOff = { ...on, almasEncargos: false };

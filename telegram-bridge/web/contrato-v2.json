@@ -2087,6 +2087,7 @@
             "encargos.cambio",
             "encargo.paso",
             "encargo.tarea",
+            "ajustes.cambio",
             "consolidacion.fin",
             "carriles",
             "salud",
@@ -3271,6 +3272,24 @@
                 "corriendo"
               ]
             }
+          }
+        }
+      }
+    },
+    "ajustes.cambio": {
+      "type": "object",
+      "description": "BE-198 (P3): se guardaron Ajustes (por la API v2, desde cualquier cliente). Sin valores: quien lo oye vuelve a leer GET /ajustes. Tema salud.",
+      "required": [
+        "secciones"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "secciones": {
+          "type": "array",
+          "description": "Las secciones guardadas (identidades, voz, motores, general, sesiones, imagenes).",
+          "items": {
+            "type": "string",
+            "maxLength": 32
           }
         }
       }
