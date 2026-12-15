@@ -180,6 +180,9 @@ async function main() {
     const r = await ED.editarRepo({ repo, prompt: 'agregá c', motor: 'opencode-go', modelo: 'deepseek-v4.1-flash', sinSonda: true, ejecutar, alPaso: (ev) => eventos.push(ev), notasPendientes: () => { const n = notas; notas = []; return n; } });
     check('la edición corre', r.ok && fs.readFileSync(path.join(repo, 'a.txt'), 'utf8') === 'a\nb\nc\n', J([r.ok, r.error]));
     check('alPaso ve el texto entre tools, las tools y la nota', eventos.some((e) => e.tipo === 'texto' && e.texto === 'leo primero') && eventos.some((e) => e.tipo === 'tool' && e.tool === 'edit_file') && eventos.some((e) => e.tipo === 'nota'), J(eventos.map((e) => e.tipo)));
+    // BE-197 (H2) — Cada evento lleva los tokens que van de la llamada (12 por respuesta en el guion).
+    const tools = eventos.filter((e) => e.tipo === 'tool');
+    check('BE-197: los eventos tool traen los tokens acumulados, crecientes', tools.length === 2 && tools[0].tokens === 12 && tools[1].tokens === 24, J(tools.map((e) => e.tokens)));
     const m0 = pedidos[0].messages;
     check('R1 N6: la nota entra arriba del primer pedido, como mensaje de usuario', m0.at(-1).role === 'user' && /usá LF/.test(m0.at(-1).content));
     check('el resultado dice que no se cerraron las tools', r.avisado === false);
@@ -304,14 +307,18 @@ async function main() {
         const notas = contexto.notasPendientes();
         contexto.alPaso({ paso: 1, tipo: 'tool', tool: 'read_file', args: { path: 'cli.js' }, salida: '{"ok":true,"contenido":"x"}' });
         if (paso.escribe) for (const [r, t] of Object.entries(paso.escribe)) fs.writeFileSync(path.join(pedido.cwd, r), t);
+        // BE-197 (impl R1 F2) — Una nota avisada arriba del pedido del paso 2: no cuenta ese pedido.
+        if (paso.nota) contexto.alPaso({ paso: 2, tipo: 'nota', texto: 'usá LF', tokens: 40 });
         if (paso.escribe) contexto.alPaso({ paso: 2, tipo: 'tool', tool: 'write_file', args: { path: Object.keys(paso.escribe)[0], content: 'a\nb' }, salida: '{"ok":true}' });
         contexto.alPaso({ paso: 3, tipo: 'texto', texto: `pienso con sk-proj-${'A1b2C3d4E5f6G7h8I9j0K1l2'}` });
         return { ok: true, texto: paso.texto || 'hecho', pasos: 3, uso: { total_tokens: 100 }, avisado: Boolean(paso.avisado), motivoAviso: paso.motivoAviso || (paso.avisado ? 'pasos' : null), noSePuede: paso.noSePuede || null, modeloReal: 'deepseek-v4.1-flash', _pedido: pedido, _notas: notas };
       },
-      despacharLectura: async ({ pedido }) => {
+      despacharLectura: async ({ pedido, contexto }) => {
         // impl R2 F3 — Una lectura que se queda corriendo hasta que el test la suelta.
         if (pedido.rol === 'encargo') return new Promise((res) => { soltarLectura = () => res({ ok: true, texto: 'informe', pasos: 1, uso: { total_tokens: 1 } }); });
         despachos.push(pedido);
+        // BE-197 (impl R1 F1) — La revisión también avisa sus pasos: su acumulado arranca con lo de las tareas.
+        if (contexto && typeof contexto.alPaso === 'function') contexto.alPaso({ paso: 1, tipo: 'tool', tool: 'read_file', args: { path: 'cli.js' }, salida: '{"ok":true,"contenido":"x"}', tokens: 10 });
         return { ok: true, texto: 'VEREDICTO: dudas\nla tarea 2 no tiene test', pasos: 1, uso: { total_tokens: 50 } };
       }
     };
@@ -322,7 +329,7 @@ async function main() {
     });
     const esperar = async () => { for (let i = 0; i < 200 && cola.estado(); i += 1) await new Promise((r) => setTimeout(r, 20)); };
 
-    guion = [{ escribe: { 'cli.js': 'console.log(JSON.stringify([1]));\n' }, texto: 'agregué --json' }, { escribe: { 'README.md': '# x\n--json\n' }, texto: 'documenté' }];
+    guion = [{ escribe: { 'cli.js': 'console.log(JSON.stringify([1]));\n' }, texto: 'agregué --json', nota: true }, { escribe: { 'README.md': '# x\n--json\n' }, texto: 'documenté' }];
     const n1 = E.crearCambio('cola', { plan: { titulo: 'Dos tareas', contexto: 'CLI', tareas: [{ titulo: 'json', detalle: 'agregá --json' }, { titulo: 'readme', detalle: 'documentá' }] }, carpeta: 'cola' }, env);
     const corrida = cola.bombear();
     // La nota: llega mientras corre (se encola antes de la tarea 2 en este guion).
@@ -341,6 +348,16 @@ async function main() {
     const pasos = E.leerPasos('cola', n1.item.id, env);
     check('D5: los pasos quedaron en pasos.jsonl', pasos.length >= 6 && pasos.some((p) => p.tool === 'write_file' && p.mas === 2), J(pasos.slice(0, 3)));
     check('R1 F10: redactados', !J(pasos).includes('sk-proj-A1b2'));
+    // BE-197 (H2) — Los pasos llevan lo que va del encargo: la tarea 2 arranca con los 100 tokens y 3 pedidos de la 1.
+    const deT = (n) => pasos.filter((p) => p.tarea === String(n));
+    check('BE-197: los pasos de la tarea 1 traen tokens y pedidos (la llamada en curso)', deT(1).length && deT(1).every((p) => Number.isInteger(p.tokens) && Number.isInteger(p.pedidos)) && deT(1).some((p) => p.pedidos === 3), J(deT(1).map((p) => [p.tokens, p.pedidos])));
+    check('BE-197: los de la tarea 2 suman lo de la 1', deT(2).length && deT(2).every((p) => p.tokens >= 100 && p.pedidos >= 3) && deT(2).some((p) => p.pedidos === 6), J(deT(2).map((p) => [p.tokens, p.pedidos])));
+    const deRev = pasos.filter((p) => p.tarea === 'revision');
+    check('BE-197 (impl R1 F1): los de la revisión suman las dos tareas y lo suyo', deRev.length >= 1 && deRev.every((p) => p.tokens === 210 && p.pedidos === 7), J(deRev.map((p) => [p.tokens, p.pedidos])));
+    const laNota = deT(1).find((p) => p.tipo === 'nota');
+    check('BE-197 (impl R1 F2): la nota del paso 2 cuenta 1 pedido (el del paso 1), no 2', laNota && laNota.pedidos === 1 && laNota.tokens === 40, J(laNota));
+    check('BE-197 (plan R2 F4): una nota no cuenta el pedido de su paso, que todavía no se hizo', /ev\.tipo === 'nota' \? ev\.paso - 1 : ev\.paso/.test(leerFuente('telegram-bridge/encargos-cola.js')));
+    check('BE-197: el SSE también los lleva', eventos.some((e) => e.tipo === 'encargo.paso' && e.datos.tarea === '2' && e.datos.tokens >= 100));
     check('el SSE: encargo.paso y encargo.tarea', eventos.some((e) => e.tipo === 'encargo.paso' && e.datos.id === n1.item.id) && eventos.some((e) => e.tipo === 'encargo.tarea'));
     check('el SSE va redactado', !J(eventos).includes('sk-proj-A1b2'));
     const p0 = pedidosEdicion[0];
@@ -453,6 +470,15 @@ async function main() {
     check('GET diff de una tarea', (await nucleo.diffEncargo('api', n.item.id, 1)).ok);
     const pasos = nucleo.pasosEncargo('api', n.item.id);
     check('GET pasos (vacío) valida', pasos.ok && Array.isArray(pasos.pasos) && (() => { const r = validar(contrato, 'pasosEncargo', pasos); return r === true || (r && r.ok === true) || (Array.isArray(r) && !r.length); })());
+    // BE-197 (H2) — `tokens` y `pedidos` en un paso: el contrato los admite en el evento y en el agregado.
+    const pasoConUso = { t: '2026-12-15T00:00:00.000Z', tarea: '1', paso: 2, tipo: 'tool', tool: 'read_file', ok: true, tokens: 1234, pedidos: 2 };
+    // BE-197 (plan R1 F1) — GET pasos devuelve `tokens` y `pedidos` de lo guardado (la proyección los pasa) y valida.
+    fs.mkdirSync(path.dirname(E.rutaPasos('api', n.item.id, env)), { recursive: true });
+    fs.writeFileSync(E.rutaPasos('api', n.item.id, env), `${J({ t: '2026-12-15T00:00:00.000Z', tarea: '1', paso: 1, tipo: 'tool', tool: 'read_file', ok: true, tokens: 900, pedidos: 1 })}\n${J({ t: '2026-12-15T00:00:01.000Z', tarea: '1', paso: 2, tipo: 'texto', texto: 'x', tokens: 'mucho', pedidos: -1 })}\n`);
+    const conUso = nucleo.pasosEncargo('api', n.item.id);
+    check('BE-197: GET pasos trae tokens y pedidos guardados; descarta los que no son enteros válidos', conUso.pasos.length === 2 && conUso.pasos[0].tokens === 900 && conUso.pasos[0].pedidos === 1 && !('tokens' in conUso.pasos[1]) && !('pedidos' in conUso.pasos[1]), J(conUso.pasos));
+    check('BE-197: … y valida contra el contrato', validar(contrato, 'pasosEncargo', conUso).length === 0, J(validar(contrato, 'pasosEncargo', conUso)));
+    check('BE-197: un paso con tokens y pedidos valida (agregado y evento)', validar(contrato, 'pasosEncargo', { ok: true, pasos: [pasoConUso] }).length === 0 && validar(contrato, 'evento:encargo.paso', { sujeto: 'alya', id: 'e1', ...pasoConUso }).length === 0, J([validar(contrato, 'pasosEncargo', { ok: true, pasos: [pasoConUso] }), validar(contrato, 'evento:encargo.paso', { sujeto: 'alya', id: 'e1', ...pasoConUso })]));
     check(':nota llega a la cola', nucleo.notaEncargo('api', n.item.id, 'usá LF').ok && J(notas[0]) === J(['api', n.item.id, 'usá LF']));
     const prep = nucleo.preparadosEncargo();
     check('GET preparados, con las tareas', prep.ok && prep.prendidos && prep.preparados[0].nombre === 'json-en-estado' && prep.preparados[0].tareas.length === 2);

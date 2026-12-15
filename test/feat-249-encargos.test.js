@@ -294,7 +294,45 @@ async function main() {
     check('la consigna lleva el motivo y pide no inventar', /no podés encargar lecturas de carpetas: los encargos están apagados en Ajustes/.test(con) && /no inventes otro motivo ni números de encargo/.test(con));
     check('sin motivo, la consigna no nombra los encargos', !/encarg/.test(bloque.instruccionDeCierre({ conTema: true })));
     const fuente = leerFuente('mcp-server/almas/charla.js');
-    check('las dos pasadas del turno pasan el motivo: la primera según sus nativas (nada en un turno sin herramientas), la segunda sin', /promptCon = [^\n]*sinEncargos: nativas\.length \? encargosHerr\.motivoSinEncargos\(clave, contextoMotor\.config, env, \{ nativas: conNativas \}\) : null \}\);/.test(fuente) && /const prompt = promptYCierre\([^\n]*sinEncargos: encargosHerr\.motivoSinEncargos\(clave, contextoMotor\.config, env, \{ nativas: false \}\) \}\);/.test(fuente));
+    check('las dos pasadas del turno pasan el motivo: la primera según sus nativas (nada en un turno sin herramientas), la segunda sin', /promptCon = [^\n]*sinEncargos: nativas\.length \? encargosHerr\.motivoSinEncargos\(clave, contextoMotor\.config, env, \{ nativas: conNativas \}\) : null(, sinCambios: [^\n]*)? \}\);/.test(fuente) && /const prompt = promptYCierre\([^\n]*sinEncargos: encargosHerr\.motivoSinEncargos\(clave, contextoMotor\.config, env, \{ nativas: false \}\)(, sinCambios: [^\n]*)? \}\);/.test(fuente));
+  });
+
+  await group('BE-197 H4: el alma sabe que no hay encargos de cambio y que encargar no cambia nada', () => {
+    const bloque = require(path.join(MCP, 'almas', 'bloque.js'));
+    const H = require(path.join(MCP, 'almas', 'herramientas.js'));
+    const clave = 'h4';
+    semilla.sembrar(clave, { name: 'H4', description: 'x', personality: 'y', language: 'es' }, { env });
+    const conCambios = carpetas.map((c) => ({ ...c, cambios: true }));
+    const on = { almasEncargos: true, almasEncargosCambios: true, almasEncargosCarpetas: conCambios, almasHerramientas: 'nativas' };
+    const off = { ...on, almasEncargosCambios: false };
+    E.crear(clave, { tarea: 'una lectura vieja', carpeta: 'proyecto', porDia: 20 }, env);
+    check('con lecturas previas pero sin cambios previos, nada (no se nombra lo que no usó)', EH.motivoSinCambios(clave, off, env) === null);
+    E.crearCambio(clave, { plan: { titulo: 'Uno viejo', tareas: [{ titulo: 'a', detalle: 'a' }] }, carpeta: 'proyecto' }, env);
+    check('con los cambios prendidos, nada', EH.motivoSinCambios(clave, on, env) === null);
+    check('casilla de cambios apagada: lo dice', EH.motivoSinCambios(clave, off, env) === 'los encargos de cambio están apagados en Ajustes');
+    check('los encargos apagados del todo: también', EH.motivoSinCambios(clave, { ...on, almasEncargos: false }, env) === 'los encargos de cambio están apagados en Ajustes');
+    check('ninguna carpeta acepta cambios: lo dice', EH.motivoSinCambios(clave, { ...on, almasEncargosCarpetas: carpetas }, env) === 'ninguna carpeta acepta cambios');
+    check('encargar_cambio apagada en las herramientas: lo dice', EH.motivoSinCambios(clave, { ...on, almasHerramientasFuera: ['encargar_cambio'] }, env) === 'la herramienta de encargar cambios está apagada en Ajustes');
+    check('herramientas en modo texto: lo dice', /modo texto/.test(EH.motivoSinCambios(clave, { ...on, almasHerramientas: null }, env) || ''));
+    check('un turno sin nativas: lo dice', /modelo sin herramientas/.test(EH.motivoSinCambios(clave, on, env, { nativas: false }) || ''));
+    check('sin config, nada', EH.motivoSinCambios(clave, null, env) === null);
+    const con = bloque.instruccionDeCierre({ conTema: true, sinCambios: 'los encargos de cambio están apagados en Ajustes' });
+    check('la consigna dice que no hay cambios, que encargar solo lee y que no prometa', /no podés encargar cambios de código: los encargos de cambio están apagados en Ajustes/.test(con) && /`encargar` solo lee y no cambia nada/.test(con) && /no lo encargues como lectura ni le digas que algo va a cambiar/.test(con));
+    check('sin motivo, la consigna no nombra los cambios', !/encargar cambios/.test(bloque.instruccionDeCierre({ conTema: true })));
+    const desc = H.HERRAMIENTAS.encargar.definicion.function ? H.HERRAMIENTAS.encargar.definicion.function.description : J(H.HERRAMIENTAS.encargar.definicion);
+    check('la descripción de encargar dice que no sirve para un cambio', /no sirve para un pedido de cambio/.test(desc) && /ni le digas al usuario que algo va a cambiar/.test(desc), desc.slice(0, 200));
+    const fuente = leerFuente('mcp-server/almas/charla.js');
+    check('las dos pasadas pasan sinCambios como sinEncargos', /sinCambios: nativas\.length \? encargosHerr\.motivoSinCambios\(clave, contextoMotor\.config, env, \{ nativas: conNativas \}\) : null \}\);/.test(fuente) && /sinCambios: encargosHerr\.motivoSinCambios\(clave, contextoMotor\.config, env, \{ nativas: false \}\) \}\);/.test(fuente));
+    check('armarPromptYCierre se lo pasa a la consigna', /imagenNativa, sinEncargos, sinCambios \}\);/.test(fuente));
+    // Plan R2 F2 — De comportamiento: el prompt real del turno, con los motivos reales de la config.
+    const charla = require(path.join(MCP, 'almas', 'charla.js'));
+    const todoOff = { ...on, almasEncargos: false };
+    const prompt = charla.armarPrompt({ clave, mensaje: 'cambiá el README', hilo: 'hilo-h4', env, sinEncargos: EH.motivoSinEncargos(clave, todoOff, env), sinCambios: EH.motivoSinCambios(clave, todoOff, env) });
+    check('el prompt del turno con todo apagado lleva las dos líneas (lecturas y cambios)', /no podés encargar lecturas de carpetas: los encargos están apagados en Ajustes/.test(prompt) && /no podés encargar cambios de código: los encargos de cambio están apagados en Ajustes/.test(prompt));
+    const soloCambiosOff = charla.armarPrompt({ clave, mensaje: 'cambiá el README', hilo: 'hilo-h4', env, sinEncargos: EH.motivoSinEncargos(clave, off, env), sinCambios: EH.motivoSinCambios(clave, off, env) });
+    check('con las lecturas prendidas y los cambios apagados, solo la de cambios', !/no podés encargar lecturas/.test(soloCambiosOff) && /no podés encargar cambios de código/.test(soloCambiosOff));
+    const prendido = charla.armarPrompt({ clave, mensaje: 'x', hilo: 'hilo-h4', env, sinEncargos: EH.motivoSinEncargos(clave, on, env), sinCambios: EH.motivoSinCambios(clave, on, env) });
+    check('con todo prendido, ninguna', !/no podés encargar/.test(prendido));
   });
 
   await group('quien corre los encargos', async () => {
