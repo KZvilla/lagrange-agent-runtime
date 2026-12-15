@@ -1082,14 +1082,19 @@ export function crearNucleoWeb({
       if (!c.ok) return c;
       if (!c.carpeta) return error(409, `La carpeta «${c.item.carpeta}» ya no está habilitada.`);
       const r = c.item.rama;
-      if (!r || !r.commit || !c.item.base || !c.item.base.sha) return error(409, `${id} no dejó cambios.`);
-      let desde = c.item.base.sha;
-      let hasta = r.commit;
+      let desde;
+      let hasta;
       if (tarea !== null) {
+        // BE-199 (H3): el diff de una tarea solo pide su commit; el de la rama se pone al terminar, y mientras corre el
+        // de una tarea hecha ya está en el repo (el worktree comparte los objetos).
         const t = (c.item.tareas || [])[tarea - 1];
         if (!t || !t.commit) return error(404, `La tarea ${tarea} de ${id} no dejó un commit.`);
         hasta = t.commit;
         desde = `${t.commit}^`;
+      } else {
+        if (!r || !r.commit || !c.item.base || !c.item.base.sha) return error(409, `${id} no dejó cambios.`);
+        desde = c.item.base.sha;
+        hasta = r.commit;
       }
       const g = libGit();
       const [d, st] = await Promise.all([g.diff(c.carpeta.ruta, desde, hasta), g.stat(c.carpeta.ruta, desde, hasta)]);
