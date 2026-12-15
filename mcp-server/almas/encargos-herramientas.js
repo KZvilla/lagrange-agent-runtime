@@ -166,4 +166,24 @@ function motivoSinCambios(clave, config, env = process.env, { nativas = true } =
   return 'este turno corre con un modelo sin herramientas';
 }
 
-module.exports = { ejecutar, motivoSinEncargos, motivoSinCambios, NOMBRES, DESDE_UN_AVISO, AVISOS_NO_ENCARGAN, ESPERA_OK, CAMBIO_DESDE_UN_AVISO, CAMBIOS_APAGADOS, ESPERA_OK_PREPARADO };
+/** BE-198 (P1) — Cómo se dice cada estado abierto en la consigna. */
+const ESTADO_CONSIGNA = Object.freeze({ 'espera-ok': 'espera tu OK', 'en-cola': 'en cola', corriendo: 'corriendo' });
+const TOPE_CONSIGNA = 8;
+
+/**
+ * BE-198 (P1) — El estado real de los encargos para la consigna del turno: «e14 corriendo; e15 espera tu OK», o
+ * «ninguno abierto». `null` si el alma nunca tuvo un encargo (o no se puede leer): la línea no va. Solo el id y el
+ * estado, nunca el título ni el pedido, que pueden venir de un `.md` del repo (contenido de afuera). Sin esto, el alma
+ * repetía estados viejos que había dicho en el hilo.
+ */
+function estadoParaConsigna(clave, env = process.env) {
+  const r = encargos.listar(clave, env);
+  if (!r.ok || !Array.isArray(r.lista) || !r.lista.length) return null;
+  const abiertos = r.lista.filter((x) => x && typeof x.id === 'string' && /^e\d{1,6}$/.test(x.id) && ESTADO_CONSIGNA[x.estado]);
+  if (!abiertos.length) return 'ninguno abierto';
+  const partes = abiertos.slice(0, TOPE_CONSIGNA).map((x) => `${x.id} ${ESTADO_CONSIGNA[x.estado]}`);
+  if (abiertos.length > TOPE_CONSIGNA) partes.push(`y ${abiertos.length - TOPE_CONSIGNA} más`);
+  return partes.join('; ');
+}
+
+module.exports = { ejecutar, motivoSinEncargos, motivoSinCambios, estadoParaConsigna, NOMBRES, DESDE_UN_AVISO, AVISOS_NO_ENCARGAN, ESPERA_OK, CAMBIO_DESDE_UN_AVISO, CAMBIOS_APAGADOS, ESPERA_OK_PREPARADO };

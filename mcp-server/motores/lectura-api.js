@@ -409,6 +409,10 @@ async function revisarConLectura({
   // FEAT-252 D5 — Quien escucha nunca corta el bucle.
   // BE-197 (H2) — Cada evento lleva los tokens que van de esta llamada, para que el pie del Taller los muestre en vivo.
   const avisar = (ev) => { if (typeof alPaso === 'function') { try { alPaso({ ...ev, tokens: total.total_tokens }); } catch {} } };
+  // BE-198 (P2, R1 F4) — Una respuesta final que siguió por una nota tardía: si la vuelta de la nota falla (no por
+  // cancelación), vale esa respuesta en vez del error.
+  let finalPrevio = null;
+  const fallo = (extra) => (finalPrevio ? fin({ ok: true, texto: finalPrevio }) : fin(extra));
 
   for (let paso = 1; paso <= maxPasos; paso++) {
     if (signal && signal.aborted) return fin({ cancelado: true, error: 'Cancelado.' });
@@ -420,7 +424,7 @@ async function revisarConLectura({
       for (const t of notas) if (typeof t === 'string' && t) { messages.push({ role: 'user', content: t }); avisar({ paso, tipo: 'nota', texto: t.slice(0, 300) }); }
     }
     const restante = plazo - ahora();
-    if (restante <= 0) return fin({ error: `${nombre} pasó los ${timeoutMinutes} minutos sin terminar el informe (paso ${paso}).` });
+    if (restante <= 0) return fallo({ error: `${nombre} pasó los ${timeoutMinutes} minutos sin terminar el informe (paso ${paso}).` });
     if (!avisado && (paso >= maxPasos - MARGEN_FINAL || ultimoPrompt > TOPE_CONTEXTO)) {
       // FEAT-252 (impl R1 F5) — Por qué se cerraron las tools: el tope de pasos o el de contexto.
       motivoAviso = ultimoPrompt > TOPE_CONTEXTO ? 'contexto' : 'pasos';
@@ -443,7 +447,7 @@ async function revisarConLectura({
         sondasGo.tumbarPorRechazo(ajustes.modelo, perfil, crudo.error, homeDir ? { homeDir } : {});
       }
       // FEAT-206 — La causa del ejecutor primero (solo él distingue el 429 upstream de Go); si no la trae, por status.
-      return fin({ error, causa: crudo.causa !== undefined ? crudo.causa : causaPorEstado(crudo.status) });
+      return fallo({ error, causa: crudo.causa !== undefined ? crudo.causa : causaPorEstado(crudo.status) });
     }
     const j = crudo.respuesta || {};
     sumarUso(total, m0.usoDe(j.usage));
@@ -451,13 +455,25 @@ async function revisarConLectura({
     if (j.model) modeloReal = j.model;
     const eleccion = Array.isArray(j.choices) ? j.choices[0] : null;
     const m = eleccion && eleccion.message;
-    if (!m) return fin({ error: `${nombre} devolvió una respuesta sin mensaje (paso ${paso}).` });
-    if (m0.finFallido[eleccion.finish_reason]) return fin({ error: `${m0.finFallido[eleccion.finish_reason]} (paso ${paso})` });
+    if (!m) return fallo({ error: `${nombre} devolvió una respuesta sin mensaje (paso ${paso}).` });
+    if (m0.finFallido[eleccion.finish_reason]) return fallo({ error: `${m0.finFallido[eleccion.finish_reason]} (paso ${paso})` });
     const llamadas = protocolo.llamadasDe(m);
     messages.push(protocolo.mensajeAsistente(m, { rellenarRazon: m0.rellenarRazon }));
     if (!llamadas.length) {
       const texto = typeof m.content === 'string' ? m.content.trim() : '';
-      if (!texto) return fin({ error: `${nombre} devolvió un informe vacío (paso ${paso}).` });
+      if (!texto) return fallo({ error: `${nombre} devolvió un informe vacío (paso ${paso}).` });
+      // BE-198 (P2) — Una nota que llegó mientras escribía la respuesta final: un pedido más, si hay lugar (los pasos, el
+      // aviso de cierre y el tope de contexto, el mismo predicado del aviso; R1 F4). Si no hay lugar, la nota queda en la
+      // cola y quien la mandó la ve como no entregada.
+      if (typeof notasPendientes === 'function' && paso < maxPasos && !avisado && ultimoPrompt <= TOPE_CONTEXTO) {
+        let tardias = [];
+        try { tardias = (notasPendientes() || []).filter((t) => typeof t === 'string' && t); } catch {}
+        if (tardias.length) {
+          finalPrevio = texto;
+          for (const t of tardias) { messages.push({ role: 'user', content: t }); avisar({ paso: paso + 1, tipo: 'nota', texto: t.slice(0, 300) }); }
+          continue;
+        }
+      }
       return fin({ ok: true, texto });
     }
     if (paso === maxPasos) break;
@@ -482,7 +498,7 @@ async function revisarConLectura({
       messages.push(protocolo.mensajeTool(tc, salida.slice(0, MAX_SALIDA)));
     }
   }
-  return fin({ error: `${nombre} no escribió el informe tras ${maxPasos} pasos.` });
+  return fallo({ error: `${nombre} no escribió el informe tras ${maxPasos} pasos.` });
 }
 
 // ---------------------------------------------------------------- la instantánea

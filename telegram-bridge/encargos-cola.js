@@ -383,6 +383,9 @@ export function crearColaEncargos({
           : r.noSePuede ? `no se puede: ${r.noSePuede}`.slice(0, 400)
           : r.avisado ? (r.motivoAviso === 'contexto' ? 'se le llenó el contexto' : 'se le acabaron los pasos')
           : !r.ok ? String(r.motivo || r.error || 'falló').slice(0, 300) : null;
+        // BE-198 (P2) — Si después de esta llamada no viene otra (la última tarea, o una que corta el resto), una nota ya no
+        // llegaría: desde acá `nota()` la rechaza en vez de aceptarla y perderla.
+        if (corriendo && (motivo || i === tareas.length - 1)) corriendo.fase = 'cerrando';
         if (motivo) {
           await git.descartarAMedias(dir);
           tareas[i] = { ...tareas[i], estado: motivo === 'cancelado' ? 'cancelada' : 'falla', fin: new Date(ahoraMs()).toISOString(), pasos: r.pasos || 0, motivo, ...(resumen ? { resumen } : {}) };
@@ -391,6 +394,8 @@ export function crearColaEncargos({
         }
         const c = await git.commitear(dir, { mensaje: `${item.id} · tarea ${i + 1}: ${tareas[i].titulo}`, autor: `Lagrange (${clave})` });
         if (!c.ok) {
+          // BE-198 (R1 F3) — Sin commit se omite el resto: tampoco hay a quién darle una nota.
+          if (corriendo) corriendo.fase = 'cerrando';
           await git.descartarAMedias(dir);
           tareas[i] = { ...tareas[i], estado: 'falla', fin: new Date(ahoraMs()).toISOString(), pasos: r.pasos || 0, motivo: String(c.motivo).slice(0, 400) };
           omitirResto(i + 1);
@@ -404,11 +409,13 @@ export function crearColaEncargos({
         anotarTareas();
       }
       anotarTareas();
-      // impl R2 F9 — Desde acá el agente no hace más pedidos: una nota ya no tiene a quién llegar.
-      if (corriendo) corriendo.fase = 'revision';
+      // impl R2 F9 — Desde acá el agente no hace más pedidos: una nota ya no tiene a quién llegar. BE-198: `cerrando`
+      // también cubre las salidas del bucle sin llamada (el plazo, la cancelación); `revision`, solo si revisa.
+      if (corriendo) corriendo.fase = 'cerrando';
       const conCommits = tareas.some((t) => t.commit);
       let revision = null;
       if (conCommits && !ac.signal.aborted && cfg.almasEncargosRevision !== false && plan.revision !== false) {
+        if (corriendo) corriendo.fase = 'revision';
         emitir('encargo.tarea', clave, { id: item.id, tareas, revision: { estado: 'corriendo' } });
         revision = await revisarCambio(item, w, dir, deny, cfg, ac, (t, ev) => paso(t, conAcumulado(ev)));
         pedidos += revision.pedidos || 0;
@@ -434,6 +441,10 @@ export function crearColaEncargos({
         motor: eleccion.motor.id, modelo: modeloUsado, uso: { pedidos, tokens }
       });
     } catch (err) {
+      // BE-198 (R1 F3) — Una nota que quedó sin tomar se avisa, en vez de borrarse en silencio en el `finally`.
+      if (corriendo) corriendo.fase = 'cerrando';
+      for (const x of notas) { try { paso(null, { tipo: 'nota-no-entregada', texto: x.texto }); } catch {} }
+      notas = [];
       // impl R2 F10 — Sin commits, la rama no sirve: se borra al final, como en el camino normal.
       if (w && w.ok && !tareas.some((t) => t.commit)) {
         borrarAlFinal = true;
@@ -454,6 +465,8 @@ export function crearColaEncargos({
     // impl R1 F3 — Una lectura no recibe notas: solo un cambio las toma.
     if (corriendo.tipo !== 'cambio') return { ok: false, codigo: 409, motivo: `${id} es una lectura: las notas son para los encargos de cambio` };
     if (corriendo.fase === 'revision') return { ok: false, codigo: 409, motivo: `${id} ya terminó sus tareas y lo está revisando otro modelo: la nota no llegaría` };
+    // BE-198 (P2) — Ya no viene otro pedido al agente (la última tarea volvió, o se cortó el resto).
+    if (corriendo.fase === 'cerrando') return { ok: false, codigo: 409, motivo: `${id} ya terminó sus tareas: la nota no llegaría` };
     const t = String(texto ?? '').replace(/\s+/g, ' ').trim();
     if (!t) return { ok: false, codigo: 400, motivo: 'la nota está vacía' };
     if (t.length > 600) return { ok: false, codigo: 400, motivo: `la nota tiene ${t.length} caracteres y el tope es 600` };

@@ -86,7 +86,7 @@ function parsearImagen(linea) {
  * FEAT-237 D6 — En el cierre del hilo: `maxOperaciones` es el tope propio del cierre y `enCierre` dice que `olvidar` se
  * aplica como `archivar` (borrar de verdad queda para cuando el usuario lo pide en la charla).
  */
-function instruccionDeCierre({ encabezado = ENCABEZADO_CHARLA, conTema = false, pedidos = [], puedePedirImagen = false, puedePedirAnterior = false, pideImagen = false, versiones = null, hiloExterno = false, maxOperaciones = MAX_OPERACIONES, enCierre = false, imagenNativa = false, sinEncargos = null, sinCambios = null } = {}) {
+function instruccionDeCierre({ encabezado = ENCABEZADO_CHARLA, conTema = false, pedidos = [], puedePedirImagen = false, puedePedirAnterior = false, pideImagen = false, versiones = null, hiloExterno = false, maxOperaciones = MAX_OPERACIONES, enCierre = false, imagenNativa = false, sinEncargos = null, sinCambios = null, estadoEncargos = null, verPendientes = false } = {}) {
   // FEAT-171 — El tema lo piden la charla y los cierres (el del hilo y, desde FEAT-237 D6b, el de la voz).
   const archivar = conTema ? 'archivar m5 #tema' : 'archivar m5';
   const sobreTema = conTema
@@ -203,6 +203,11 @@ function instruccionDeCierre({ encabezado = ENCABEZADO_CHARLA, conTema = false, 
     // BE-197 (H4) — Sin encargos de cambio este turno: que no los reemplace con una lectura ni prometa un cambio.
     ...(sinCambios
       ? ['', `Ahora no podés encargar cambios de código: ${sinCambios}. \`encargar\` solo lee y no cambia nada: si el usuario pide un cambio, decile que ahora no se puede y por qué; no lo encargues como lectura ni le digas que algo va a cambiar.`]
+      : []),
+    // BE-198 (P1) — El estado real de los encargos: lo que dijo el hilo puede estar viejo. La remisión a `ver_pendientes`,
+    // solo si esta pasada la ofrece (R1 F5).
+    ...(estadoEncargos
+      ? ['', `Tus encargos ahora: ${estadoEncargos}. Esto es lo vigente: lo que diga el hilo sobre tus encargos puede estar viejo.${verPendientes ? ' Para el detalle, `ver_pendientes`.' : ''}`]
       : [])
   ].join('\n');
 }

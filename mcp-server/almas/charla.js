@@ -131,8 +131,8 @@ function rutasEnElHilo(motor, clave, hilo, env) {
  * memoria en cada vuelta duplica tokens y deja conviviendo la versión vieja y
  * la nueva de un recuerdo que se reemplazó a mitad de la charla.
  */
-function armarPromptYCierre({ clave, mensaje, hilo, env, ahora = new Date(), profundos = [], pedidos = [], conFecha = false, puedePedirImagen = false, puedePedirAnterior = false, pideImagen: pide = false, versiones = null, hiloExterno = false, traspaso = null, imagenNativa = false, sinEncargos = null, sinCambios = null }) {
-  const cierre = bloque.instruccionDeCierre({ conTema: true, pedidos, puedePedirImagen, puedePedirAnterior, pideImagen: pide, versiones, hiloExterno, imagenNativa, sinEncargos, sinCambios });
+function armarPromptYCierre({ clave, mensaje, hilo, env, ahora = new Date(), profundos = [], pedidos = [], conFecha = false, puedePedirImagen = false, puedePedirAnterior = false, pideImagen: pide = false, versiones = null, hiloExterno = false, traspaso = null, imagenNativa = false, sinEncargos = null, sinCambios = null, estadoEncargos = null, verPendientes = false }) {
+  const cierre = bloque.instruccionDeCierre({ conTema: true, pedidos, puedePedirImagen, puedePedirAnterior, pideImagen: pide, versiones, hiloExterno, imagenNativa, sinEncargos, sinCambios, estadoEncargos, verPendientes });
   // FEAT-172 — Qué día es, en cada turno: un hilo puede cruzar la medianoche y
   // el alma tiene que poder leer «mañana tengo la entrevista». El motor que ya
   // la pone él (deepseek, `fechaEnTurno`) no la recibe dos veces.
@@ -1167,7 +1167,7 @@ async function charlar({
     // FEAT-249 H9 — Si este turno no puede encargar y el alma ya tuvo encargos, la consigna dice por qué (la segunda
     // pasada, en texto, tampoco lleva herramientas nativas). Un turno sin ninguna herramienta (una reacción) no la lleva:
     // la causa no es el modelo (R2 F1).
-    const promptCon = (mensajeArmado) => promptYCierre({ clave, mensaje: mensajeArmado, hilo, env, profundos, pedidos: conNativas ? [] : herramientas, conFecha: !motor.fechaEnTurno, puedePedirImagen, puedePedirAnterior: ofreceAnterior, pideImagen: recordarLinea(), versiones: ofrecidas, hiloExterno: conLineas(sinImagenPorAfuera(externo && !fotoSegura ? externo : null, hilo)), traspaso: !hilo && alNacer ? alNacer.inyectar : null, imagenNativa: conNativas && nativas.includes('imagen'), sinEncargos: nativas.length ? encargosHerr.motivoSinEncargos(clave, contextoMotor.config, env, { nativas: conNativas }) : null, sinCambios: nativas.length ? encargosHerr.motivoSinCambios(clave, contextoMotor.config, env, { nativas: conNativas }) : null });
+    const promptCon = (mensajeArmado) => promptYCierre({ clave, mensaje: mensajeArmado, hilo, env, profundos, pedidos: conNativas ? [] : herramientas, conFecha: !motor.fechaEnTurno, puedePedirImagen, puedePedirAnterior: ofreceAnterior, pideImagen: recordarLinea(), versiones: ofrecidas, hiloExterno: conLineas(sinImagenPorAfuera(externo && !fotoSegura ? externo : null, hilo)), traspaso: !hilo && alNacer ? alNacer.inyectar : null, imagenNativa: conNativas && nativas.includes('imagen'), sinEncargos: nativas.length ? encargosHerr.motivoSinEncargos(clave, contextoMotor.config, env, { nativas: conNativas }) : null, sinCambios: nativas.length ? encargosHerr.motivoSinCambios(clave, contextoMotor.config, env, { nativas: conNativas }) : null, estadoEncargos: nativas.length ? encargosHerr.estadoParaConsigna(clave, env) : null, verPendientes: conNativas && nativas.includes('ver-pendientes') });
     const pedido = {
       perfil: conNativas ? motor.PERFIL_CHARLA : 'sin-tools',
       prompt: turno ? turno.prompt : promptCon(await mensajeCon(miradas)),
@@ -1382,7 +1382,7 @@ async function charlar({
     if (Array.isArray(ejecucion.ids)) idsDelPedido = ejecucion.ids;
     externo = sumarExterno(externo, ejecucion.externo);
     if (cancelado()) return cancelada();
-    const prompt = promptYCierre({ clave, mensaje: ejecucion.mensaje, hilo: hiloNuevo, env, conFecha: !motor.fechaEnTurno, puedePedirImagen, puedePedirAnterior: ofreceAnterior, pideImagen: recordarLinea(), versiones: ofrecidas, hiloExterno: conLineas(sinImagenPorAfuera(externo, hiloNuevo)), sinEncargos: encargosHerr.motivoSinEncargos(clave, contextoMotor.config, env, { nativas: false }), sinCambios: encargosHerr.motivoSinCambios(clave, contextoMotor.config, env, { nativas: false }) });
+    const prompt = promptYCierre({ clave, mensaje: ejecucion.mensaje, hilo: hiloNuevo, env, conFecha: !motor.fechaEnTurno, puedePedirImagen, puedePedirAnterior: ofreceAnterior, pideImagen: recordarLinea(), versiones: ofrecidas, hiloExterno: conLineas(sinImagenPorAfuera(externo, hiloNuevo)), sinEncargos: encargosHerr.motivoSinEncargos(clave, contextoMotor.config, env, { nativas: false }), sinCambios: encargosHerr.motivoSinCambios(clave, contextoMotor.config, env, { nativas: false }), estadoEncargos: encargosHerr.estadoParaConsigna(clave, env), verPendientes: false });
     const segundo = await intentarCon(eleccion, { prompt, hilo: hiloNuevo });
     if (segundo.resultado.preflight) return { ...base(), ok: false, motivo: segundo.resultado.error, herramienta };
     resultado = segundo.resultado;

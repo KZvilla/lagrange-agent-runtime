@@ -212,6 +212,16 @@ function fotosDeTurnosAbiertos() {
 let publicarTaller = null;
 // FEAT-237 D6a — `memoria.cambio` cuando el cierre de un hilo cambió la memoria (lo fija `arrancarApiV2`).
 let publicarMemoria = null;
+/** BE-198 (P3) — `ajustes.cambio` en el tema `salud`; lo fija `arrancarApiV2`, cuando hay almacén de eventos. */
+let publicarAjustes = null;
+
+/** BE-198 (P3) — Al guardar Ajustes de verdad (lo llama el núcleo): los otros clientes se enteran y releen. */
+export function alGuardarAjustes(secciones, publicar = publicarAjustes) {
+  if (typeof publicar !== 'function') return false;
+  publicar({ secciones: (Array.isArray(secciones) ? secciones : []).filter((s) => typeof s === 'string').slice(0, 16) });
+  return true;
+}
+
 /**
  * `memoria.cambio` para el panel del alma en Desktop. Aprobar, descartar u olvidar desde Telegram cambian la memoria o
  * la cuarentena igual que por la API v2, que ya lo publica (`web/v2/mutaciones.js`). Sin la API v2 no hace nada; nunca lanza.
@@ -4388,7 +4398,7 @@ export function armarNucleo({ logFile = path.join(__dirname, 'daemon.log') } = {
     bot: {
       almasDisponibles, estadoDeCarriles, cancelarCarriles, olvidarRecuerdo, agregarRecuerdo,
       escucharTarea, prepararVoz, probarVoz,
-      perfilDeVozDeAlma, vozFragmentos, escucharFragmento, cancelarImagenes, alGuardarImagenes
+      perfilDeVozDeAlma, vozFragmentos, escucharFragmento, cancelarImagenes, alGuardarImagenes, alGuardarAjustes
     },
     // FEAT-081 — `profunda`: el buscador del panel. FEAT-171 — `archivo`: busca ahí.
     almas: {
@@ -4593,6 +4603,8 @@ function servirApiV2({ armado, puerto, respaldo = 0, archivoV2 }) {
   // FEAT-214 — Los eventos del taller (`taller.imagen` en `salud`, `taller.preparado` en el del alma).
   publicarTaller = (tema, tipo, datos) => almacenV2.publicar(tema, tipo, datos);
   publicarMemoria = (clave) => almacenV2.publicar(`sujeto:${clave}`, 'memoria.cambio', { sujeto: clave });
+  // BE-198 (P3) — Ajustes guardados (por cualquier cliente de la API), a todos los que escuchan `salud`.
+  publicarAjustes = (datos) => almacenV2.publicar('salud', 'ajustes.cambio', datos);
   // FEAT-244 — Todo cambio de pendientes o avisos (por herramienta, el panel, Telegram o el reloj), al panel del alma.
   const bajaPendientes = almasPendientes.alCambiar((clave) => almacenV2.publicar(`sujeto:${clave}`, 'pendientes.cambio', { sujeto: clave }));
   // FEAT-249 (C6) — Todo cambio de encargos (herramienta, cola, panel o Telegram), al panel del alma.
