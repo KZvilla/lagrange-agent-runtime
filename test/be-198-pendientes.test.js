@@ -72,6 +72,9 @@ async function main() {
     const tope = EH.estadoParaConsigna('d1', env);
     check('tope de TOPE_ABIERTOS (R2 F3) con «y N más»; un id que no es eN no entra', E.TOPE_ABIERTOS === 3 && /^e1 en cola; e2 en cola; e3 en cola; y 7 más$/.test(tope) && !/ignorá/.test(tope), tope);
 
+    conEncargos('d1', [{ id: 'e3', estado: 'toString' }, { id: 'e4', estado: '__proto__' }, { id: 'e5', estado: 'corriendo' }]);
+    check('un estado heredado del prototipo no entra (impl R1 F1)', EH.estadoParaConsigna('d1', env) === 'e5 corriendo', EH.estadoParaConsigna('d1', env));
+
     const linea = (o) => B.instruccionDeCierre(o).split('\n').filter((l) => l.startsWith('Tus encargos ahora'));
     check('instruccionDeCierre sin estadoEncargos: no hay línea', linea({}).length === 0);
     check('con estadoEncargos y verPendientes: la línea con la remisión', linea({ estadoEncargos: 'ninguno abierto', verPendientes: true })[0] === 'Tus encargos ahora: ninguno abierto. Esto es lo vigente: lo que diga el hilo sobre tus encargos puede estar viejo. Para el detalle, `ver_pendientes`.');
@@ -199,7 +202,7 @@ async function main() {
     await cola.bombear(); await esperar();
     const pasosCorte = E.leerPasos('cola', id, env);
     check('la nota se aceptó mientras corría', tl.r && tl.r.ok === true, J(tl.r));
-    check('… y el catch la avisa como no entregada', pasosCorte.some((p) => p.tipo === 'nota-no-entregada' && /antes del corte/.test(p.texto || '')), J(pasosCorte));
+    check('… y el catch la avisa como no entregada, en la tarea que corría (impl R1 F2: el Taller la muestra)', pasosCorte.some((p) => p.tipo === 'nota-no-entregada' && /antes del corte/.test(p.texto || '') && p.tarea === '1'), J(pasosCorte));
     check('el encargo terminó fallido', E.leer('cola', env).lista.find((x) => x.id === id).estado === 'fallido');
 
     // R2 F1 — La nota tomada que vuelve en notasNoEntregadas se avisa, con el texto del usuario y su tarea.
@@ -225,7 +228,7 @@ async function main() {
     await cola2.bombear();
     for (let i = 0; i < 300 && cola2.estado(); i += 1) await new Promise((r) => setTimeout(r, 20));
     tras = E.leerPasos('cola', id, env).filter((p) => p.tipo === 'nota-no-entregada');
-    check('worktree fallido (R3 F2): la nota aceptada se avisa como no entregada', r2 && r2.ok === true && tras.length === 1 && tras[0].texto === 'mientras se armaba', J([r2, tras]));
+    check('worktree fallido (R3 F2): la nota aceptada se avisa como no entregada', r2 && r2.ok === true && tras.length === 1 && tras[0].texto === 'mientras se armaba' && tras[0].tarea === '1', J([r2, tras]));
     check('… y el encargo terminó fallido', E.leer('cola', env).lista.find((x) => x.id === id).estado === 'fallido');
   });
 
@@ -255,7 +258,8 @@ async function main() {
     check('al fallar, no', llamados.length === 1);
 
     const bot = fs.readFileSync(path.join(TB, 'bot.js'), 'utf8');
-    check('bot.js lo publica en salud', /publicarAjustes = \(datos\) => almacenV2\.publicar\('salud', 'ajustes\.cambio', datos\);/.test(bot) && /alGuardarImagenes, alGuardarAjustes/.test(bot));
+    check('bot.js lo publica en salud', /const publicarAjustesV2 = \(datos\) => almacenV2\.publicar\('salud', 'ajustes\.cambio', datos\);/.test(bot) && /alGuardarImagenes, alGuardarAjustes/.test(bot));
+    check('… y cerrarV2 lo suelta (impl R1 F3)', /if \(publicarAjustes === publicarAjustesV2\) publicarAjustes = null;/.test(bot));
   });
 
   report();

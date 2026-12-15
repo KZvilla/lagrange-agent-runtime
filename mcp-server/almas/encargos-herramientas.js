@@ -182,7 +182,7 @@ function estadoParaConsigna(clave, env = process.env) {
   try { tabla = encargos.leer(clave, env); } catch { return null; }
   // R2 F4 — «Nunca tuvo» por el contador: la lista se poda a los 30 días, `proximo` no baja.
   if (!tabla || !(tabla.proximo > 1) || !Array.isArray(tabla.lista)) return null;
-  const abiertos = tabla.lista.filter((x) => x && typeof x.id === 'string' && /^e\d{1,6}$/.test(x.id) && ESTADO_CONSIGNA[x.estado]);
+  const abiertos = tabla.lista.filter((x) => x && typeof x.id === 'string' && /^e\d{1,6}$/.test(x.id) && Object.hasOwn(ESTADO_CONSIGNA, x.estado));
   if (!abiertos.length) return 'ninguno abierto';
   const partes = abiertos.slice(0, TOPE_CONSIGNA).map((x) => `${x.id} ${ESTADO_CONSIGNA[x.estado]}`);
   if (abiertos.length > TOPE_CONSIGNA) partes.push(`y ${abiertos.length - TOPE_CONSIGNA} más`);

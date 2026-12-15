@@ -4604,7 +4604,8 @@ function servirApiV2({ armado, puerto, respaldo = 0, archivoV2 }) {
   publicarTaller = (tema, tipo, datos) => almacenV2.publicar(tema, tipo, datos);
   publicarMemoria = (clave) => almacenV2.publicar(`sujeto:${clave}`, 'memoria.cambio', { sujeto: clave });
   // BE-198 (P3) — Ajustes guardados (por cualquier cliente de la API), a todos los que escuchan `salud`.
-  publicarAjustes = (datos) => almacenV2.publicar('salud', 'ajustes.cambio', datos);
+  const publicarAjustesV2 = (datos) => almacenV2.publicar('salud', 'ajustes.cambio', datos);
+  publicarAjustes = publicarAjustesV2;
   // FEAT-244 — Todo cambio de pendientes o avisos (por herramienta, el panel, Telegram o el reloj), al panel del alma.
   const bajaPendientes = almasPendientes.alCambiar((clave) => almacenV2.publicar(`sujeto:${clave}`, 'pendientes.cambio', { sujeto: clave }));
   // FEAT-249 (C6) — Todo cambio de encargos (herramienta, cola, panel o Telegram), al panel del alma.
@@ -4672,6 +4673,7 @@ function servirApiV2({ armado, puerto, respaldo = 0, archivoV2 }) {
   const cerrarV2 = () => {
     if (publicarImagenes === publicarCambio) { publicarImagenes = null; redactarImagenes = redactSecrets; }
     if (publicarEncargoVivo === publicarVivo) publicarEncargoVivo = null;
+    if (publicarAjustes === publicarAjustesV2) publicarAjustes = null;
     productoresV2.cerrar(); productoresLecturaV2.cerrar(); recolectorV2.cerrar(); bajaResueltos(); bajaPendientes(); bajaEncargos(); clearInterval(relojBarridoV2);
     if (secretosV2) { intermediarioV2.olvidarTodo(); borrarCredencialV2(archivoSecretosV2); }
   };
