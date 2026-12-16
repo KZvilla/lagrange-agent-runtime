@@ -14,6 +14,12 @@
 //   node lterm.js buzon-prompt   UserPromptSubmit: si hay sin leer, el aviso como `additionalContext`
 //   node lterm.js buzon-espera   Stop con `asyncRewake`: espera un mensaje (conexión bloqueante, sin sondeo) y sale
 //                                en 2 con el aviso en stderr, lo que despierta a una sesión ociosa
+//
+// FEAT-254, la conversación del pane (`SessionStart`, `async`): para que Lagrange Terminal la retome tras un reinicio.
+//   node lterm.js sesion         lee el JSON del hook por stdin y llama `lterm reportar sesion --uuid <session_id>`.
+//                                Ninguna ruta va por la línea de comandos (corre con `shell: true`): el `cwd` del
+//                                payload viaja en LAGRANGE_HOOK_CWD y la cuenta en el CLAUDE_CONFIG_DIR heredado, que
+//                                `lterm` lee de su entorno.
 'use strict';
 const { spawn, spawnSync } = require('node:child_process');
 const { esHookDeCodex } = require('../mcp-server/lib/host-del-hook.js');
@@ -21,6 +27,10 @@ const { esHookDeCodex } = require('../mcp-server/lib/host-del-hook.js');
 const EVENTOS = new Set(['notification', 'pre_tool_use', 'stop']);
 const TIPOS = new Set(['permission_prompt', 'elicitation_dialog']);
 const BUZON = new Set(['buzon-stop', 'buzon-prompt', 'buzon-espera']);
+/// El `session_id` de Claude Code: un UUID en minúsculas (va a una línea de comandos).
+const UUID = /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/;
+/// Tope del JSON del hook por stdin.
+const TOPE_STDIN = 65536;
 /// `esperar` del host: hasta 3500 s (el hook tiene 3600).
 const TOPE_ESPERA_S = 3500;
 
@@ -28,12 +38,12 @@ const win = process.platform === 'win32';
 
 /// Corre `lterm` (en Windows `lterm.cmd`, lo resuelve el shell) y junta su salida. Al vencer `topeMs` corta el árbol
 /// entero: en Windows el hijo directo es el `cmd.exe` del shell, y matarlo solo dejaría vivo al `lagrange-term.exe`.
-function lterm(args, topeMs) {
+function lterm(args, topeMs, entorno) {
   return new Promise((ok) => {
     let salida = '';
     let p;
     try {
-      p = spawn('lterm', args, { shell: win, stdio: ['ignore', 'pipe', 'ignore'], windowsHide: true });
+      p = spawn('lterm', args, { shell: win, stdio: ['ignore', 'pipe', 'ignore'], windowsHide: true, env: entorno || process.env });
     } catch {
       return ok(null);
     }
@@ -86,6 +96,34 @@ async function buzon(modo) {
   return 0;
 }
 
+/// El JSON del hook por stdin, hasta `TOPE_STDIN` y `topeMs` (Claude Code cierra stdin al escribirlo).
+function leerStdin(topeMs) {
+  return new Promise((ok) => {
+    let d = '';
+    let listo = false;
+    const fin = () => { if (!listo) { listo = true; clearTimeout(tope); ok(d); } };
+    const tope = setTimeout(fin, topeMs);
+    process.stdin.setEncoding('utf8');
+    process.stdin.on('data', (c) => { d += c; if (d.length > TOPE_STDIN) { d = ''; process.stdin.destroy(); fin(); } });
+    process.stdin.on('end', fin);
+    process.stdin.on('error', fin);
+  });
+}
+
+async function sesion() {
+  // Solo bajo Claude Code (Codex comparte hooks.json).
+  if (process.env.CLAUDECODE !== '1' || esHookDeCodex(process.env)) return 0;
+  let p;
+  try { p = JSON.parse(await leerStdin(2000)); } catch { return 0; }
+  // Un subagente trae `agent_id`: su sesión no es la del pane.
+  if (!p || p.hook_event_name !== 'SessionStart' || p.agent_id || typeof p.session_id !== 'string' || !UUID.test(p.session_id)) return 0;
+  const entorno = { ...process.env };
+  delete entorno.LAGRANGE_HOOK_CWD;
+  if (typeof p.cwd === 'string' && p.cwd.length > 0 && p.cwd.length <= 1024 && !/[\u0000-\u001f\u007f]/.test(p.cwd)) entorno.LAGRANGE_HOOK_CWD = p.cwd;
+  await lterm(['reportar', 'sesion', '--uuid', p.session_id], 2000, entorno);
+  return 0;
+}
+
 function estado(evento, tipo) {
   // Solo valores de esta lista: van a una línea de comandos.
   if (!EVENTOS.has(evento) || (tipo && !TIPOS.has(tipo))) return Promise.resolve(0);
@@ -96,6 +134,7 @@ async function main() {
   if (!process.env.LAGRANGE_PANE_TOKEN) return 0;
   const [modo, tipo] = process.argv.slice(2);
   if (BUZON.has(modo)) return buzon(modo);
+  if (modo === 'sesion') return sesion();
   return estado(modo, tipo);
 }
 

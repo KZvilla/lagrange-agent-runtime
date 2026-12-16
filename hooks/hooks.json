@@ -16,6 +16,18 @@
             "statusMessage": "Registering Lagrange session source"
           }
         ]
+      },
+      {
+        "matcher": "^(startup|resume|clear|compact)$",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "node \"${CLAUDE_PLUGIN_ROOT}/hooks/lterm.js\" sesion",
+            "commandWindows": "node \"$env:PLUGIN_ROOT\\hooks\\lterm.js\" sesion",
+            "async": true,
+            "timeout": 5
+          }
+        ]
       }
     ],
     "SessionEnd": [
