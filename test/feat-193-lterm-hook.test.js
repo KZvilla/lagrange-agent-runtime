@@ -12,24 +12,26 @@ const { check, group, report } = require('./lib/assert');
 const RAIZ = path.join(__dirname, '..');
 const HOOK = path.join(RAIZ, 'hooks', 'lterm.js');
 
-function correr(args, entorno) {
+function correr(args, entorno, entrada) {
   const t = Date.now();
-  const r = spawnSync(process.execPath, [HOOK, ...args], { env: entorno, encoding: 'utf8', timeout: 10000, windowsHide: true });
+  const r = spawnSync(process.execPath, [HOOK, ...args], { env: entorno, encoding: 'utf8', timeout: 10000, windowsHide: true, input: entrada ?? '' });
   return { codigo: r.status, ms: Date.now() - t, out: r.stdout || '', err: r.stderr || '', salida: (r.stdout || '') + (r.stderr || '') };
 }
 
 (async () => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'feat193-lterm-'));
   const anotado = path.join(dir, 'args.txt');
+  // FEAT-254: el entorno que recibe `lterm` (las rutas viajan por ahí, nunca por argumento).
+  const anotadoEnv = path.join(dir, 'env.txt');
   // Lo que contesta el `lterm` falso (la respuesta del host en una línea, como `--json`).
   const resp = path.join(dir, 'resp.json');
   const responder = (v) => fs.writeFileSync(resp, JSON.stringify(v) + '\n');
   responder({ ok: true });
   // `lterm` falso en el PATH: en Windows un .cmd (como el real), en el resto un script sh.
   if (process.platform === 'win32') {
-    fs.writeFileSync(path.join(dir, 'lterm.cmd'), `@echo off\r\necho %*>> "${anotado}"\r\ntype "${resp}"\r\n`);
+    fs.writeFileSync(path.join(dir, 'lterm.cmd'), `@echo off\r\necho %*>> "${anotado}"\r\necho [%LAGRANGE_HOOK_CWD%][%CLAUDE_CONFIG_DIR%]>> "${anotadoEnv}"\r\ntype "${resp}"\r\n`);
   } else {
-    fs.writeFileSync(path.join(dir, 'lterm'), `#!/bin/sh\necho "$@" >> "${anotado}"\ncat "${resp}"\n`, { mode: 0o755 });
+    fs.writeFileSync(path.join(dir, 'lterm'), `#!/bin/sh\necho "$@" >> "${anotado}"\necho "[${'$'}{LAGRANGE_HOOK_CWD}][${'$'}{CLAUDE_CONFIG_DIR}]" >> "${anotadoEnv}"\ncat "${resp}"\n`, { mode: 0o755 });
   }
   const base = { ...process.env, PATH: `${dir}${path.delimiter}${process.env.PATH}` };
   delete base.LAGRANGE_PANE_TOKEN;
@@ -139,6 +141,53 @@ function correr(args, entorno) {
       JSON.stringify([sinClaude, codex, fuera, leer()]));
   });
 
+  // FEAT-254: la conversación del pane, para retomarla tras un reinicio.
+  await group('sesion: reporta el UUID y pasa el cwd y la cuenta por el entorno', () => {
+    fs.rmSync(anotado, { force: true }); fs.rmSync(anotadoEnv, { force: true });
+    responder({ ok: true, aplicado: true });
+    const uuid = '11645d7c-30d6-48a9-a16e-f6d7ad2725f4';
+    const carpeta = path.join(dir, 'proyecto');
+    const cuenta = path.join(dir, 'cuenta-work');
+    const payload = { session_id: uuid, transcript_path: 'x.jsonl', cwd: carpeta, hook_event_name: 'SessionStart', source: 'startup' };
+    const env = { ...enClaude, CLAUDE_CONFIG_DIR: cuenta, LAGRANGE_HOOK_CWD: 'heredado-que-no-va' };
+    const r = correr(['sesion'], env, JSON.stringify(payload));
+    check('sale con 0 y sin salida', r.codigo === 0 && r.salida.trim() === '', JSON.stringify(r));
+    check('lterm reportar sesion --uuid <uuid>', JSON.stringify(leer()) === JSON.stringify([`reportar sesion --uuid ${uuid}`]), JSON.stringify(leer()));
+    const e = fs.existsSync(anotadoEnv) ? fs.readFileSync(anotadoEnv, 'utf8').trim() : '';
+    check('el cwd del payload y la cuenta heredada van por el entorno', e === `[${carpeta}][${cuenta}]`, e);
+    check('ninguna ruta en los argumentos', !leer().join(' ').includes(dir));
+  });
+
+  await group('sesion: descarta lo que no es la conversación del pane', () => {
+    fs.rmSync(anotado, { force: true }); fs.rmSync(anotadoEnv, { force: true });
+    const ok = { session_id: '11645d7c-30d6-48a9-a16e-f6d7ad2725f4', cwd: dir, hook_event_name: 'SessionStart', source: 'resume' };
+    const casos = [
+      ['subagente (agent_id)', { ...ok, agent_id: 'a1' }],
+      ['otro evento', { ...ok, hook_event_name: 'Stop' }],
+      ['id que no es UUID', { ...ok, session_id: '1164 & calc' }],
+      ['UUID en mayúsculas', { ...ok, session_id: ok.session_id.toUpperCase() }],
+      ['session_id ausente', { ...ok, session_id: undefined }],
+    ];
+    for (const [nombre, p] of casos) check(nombre, correr(['sesion'], enClaude, JSON.stringify(p)).codigo === 0 && leer().length === 0, JSON.stringify(leer()));
+    check('stdin que no es JSON', correr(['sesion'], enClaude, '{roto').codigo === 0 && leer().length === 0);
+    check('stdin vacío', correr(['sesion'], enClaude, '').codigo === 0 && leer().length === 0);
+    check('stdin de más de 64 KB', correr(['sesion'], enClaude, JSON.stringify({ ...ok, relleno: 'x'.repeat(70000) })).codigo === 0 && leer().length === 0);
+    const noClaude = { ...enPane }; delete noClaude.CLAUDECODE;
+    const raizCodex = path.join(dir, 'raiz');
+    check('sin CLAUDECODE', correr(['sesion'], noClaude, JSON.stringify(ok)).codigo === 0 && leer().length === 0);
+    check('bajo Codex', correr(['sesion'], { ...enClaude, PLUGIN_ROOT: raizCodex, CLAUDE_PLUGIN_ROOT: raizCodex }, JSON.stringify(ok)).codigo === 0 && leer().length === 0);
+    check('fuera de un pane', correr(['sesion'], { ...base, CLAUDECODE: '1' }, JSON.stringify(ok)).codigo === 0 && leer().length === 0);
+  });
+
+  await group('sesion: un cwd con caracteres de control no va al entorno, pero la sesión sí', () => {
+    fs.rmSync(anotado, { force: true }); fs.rmSync(anotadoEnv, { force: true });
+    const env = { ...enClaude }; delete env.CLAUDE_CONFIG_DIR;
+    const p = { session_id: '11645d7c-30d6-48a9-a16e-f6d7ad2725f4', cwd: 'C:\\x\nsalto', hook_event_name: 'SessionStart' };
+    check('reporta', correr(['sesion'], env, JSON.stringify(p)).codigo === 0 && leer().length === 1, JSON.stringify(leer()));
+    const e = fs.existsSync(anotadoEnv) ? fs.readFileSync(anotadoEnv, 'utf8').trim() : '';
+    check('sin LAGRANGE_HOOK_CWD ni CLAUDE_CONFIG_DIR', e === '[][]', e);
+  });
+
   await group('hooks.json: async, con commandWindows, sin tocar los demás', () => {
     const h = JSON.parse(fs.readFileSync(path.join(RAIZ, 'hooks', 'hooks.json'), 'utf8')).hooks;
     const eventos = ['Stop', 'Notification', 'PreToolUse', 'PermissionRequest', 'Elicitation'];
@@ -168,6 +217,13 @@ function correr(args, entorno) {
     check('buzon-prompt sincrónico con timeout 5', bp && !bp.async && bp.timeout === 5);
     check('los tres con commandWindows', [bs, be, bp].every((x) => x && /\$env:PLUGIN_ROOT\\hooks\\lterm\.js/.test(x.commandWindows)));
     check('el UserPromptSubmit de buzon.js sigue primero', /buzon\.js/.test(h.UserPromptSubmit[0].hooks[0].command));
+    // FEAT-254: SessionStart con la sesión, async, en su propio grupo; el puntero de Codex queda primero y sin tocar.
+    const ss = h.SessionStart.flatMap((g) => g.hooks.map((x) => ({ ...x, matcher: g.matcher })));
+    const se = ss.find((x) => /lterm\.js" sesion$/.test(x.command));
+    check('SessionStart sesion: async, timeout 5, commandWindows, startup|resume|clear|compact',
+      se && se.async === true && se.timeout === 5 && /\$env:PLUGIN_ROOT\\hooks\\lterm\.js" sesion$/.test(se.commandWindows)
+        && se.matcher === '^(startup|resume|clear|compact)$', JSON.stringify(se));
+    check('el puntero de Codex sigue primero', /codex-session-pointer\.js/.test(h.SessionStart[0].hooks[0].command));
   });
 
   fs.rmSync(dir, { recursive: true, force: true });
