@@ -76,7 +76,7 @@ function headersDe(spec, key) {
  * `esperar` se inyecta en los tests.
  */
 async function ejecutarOpencodeGo(spec, {
-  timeoutMinutes = 5, signal, onSpawn, leer = leerKeyConMotivo, fetchImpl = fetchLargo,
+  timeoutMinutes = 5, minutosTotales = null, signal, onSpawn, leer = leerKeyConMotivo, fetchImpl = fetchLargo,
   esperar = (ms, s) => new Promise((ok) => { const t = setTimeout(ok, ms); s.addEventListener('abort', () => { clearTimeout(t); ok(); }, { once: true }); })
 } = {}) {
   const base = { success: false, cancelled: false, lanzado: false, status: null, respuesta: null, hilo: null, error: null };
@@ -87,7 +87,8 @@ async function ejecutarOpencodeGo(spec, {
   const control = new AbortController();
   let motivo = null;
   const cortar = (m) => { if (!motivo) { motivo = m; control.abort(); } };
-  const reloj = setTimeout(() => cortar(`OpenCode Go pasó los ${timeoutMinutes} minutos`), timeoutMinutes * 60 * 1000);
+  // FEAT-259 — En el bucle de lectura cada paso recibe el tiempo que queda: el aviso dice el plazo entero, no ese resto.
+  const reloj = setTimeout(() => cortar(`OpenCode Go pasó los ${minutosTotales ?? timeoutMinutes} minutos`), timeoutMinutes * 60 * 1000);
   const alAbortar = () => cortar('Cancelado.');
   if (signal) signal.addEventListener('abort', alAbortar, { once: true });
   if (typeof onSpawn === 'function') {

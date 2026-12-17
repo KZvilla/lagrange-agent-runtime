@@ -125,9 +125,13 @@ function barrer(raiz, { ahora = Date.now(), dias = DIAS_BARRIDO, carpeta = CARPE
   return borrados;
 }
 
-/** FEAT-195 — Un id está libre si no hay pedido con ese id en ninguna de las colas (así `recoger` por id no es ambiguo). */
+/**
+ * FEAT-195 — Un id está libre si no hay pedido con ese id en ninguna de las colas (así `recoger` por id no es ambiguo).
+ * FEAT-259 — Ni una corrida del historial (`.lagrange/historial/<id>.md`, otra forma que las colas: auditoría del plan F1).
+ */
 function idLibre(raiz, id) {
-  return CARPETAS_COLA.every((c) => !fs.existsSync(rutas(raiz, id, c).pedido));
+  return CARPETAS_COLA.every((c) => !fs.existsSync(rutas(raiz, id, c).pedido))
+    && !fs.existsSync(path.join(raiz, '.lagrange', 'historial', `${id}.md`));
 }
 
 function nuevoId(raiz, { azar = () => crypto.randomBytes(3).toString('hex') } = {}) {

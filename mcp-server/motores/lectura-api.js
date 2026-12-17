@@ -441,7 +441,7 @@ async function revisarConLectura({
       pasos = paso;
       const crudo = await correr(
         { url: m0.url, cuerpo: armarCuerpo({ messages, esfuerzo: ajustes.esfuerzo, modelo: ajustes.modelo, thinking: ajustes.thinking, tools, userId: idUsuario }), hiloPrevisto: null, user: null, ...(headers ? { headers } : {}) },
-        { timeoutMinutes: restante / 60000, signal, ...(leer ? { leer } : {}), ...(fetchImpl ? { fetchImpl } : {}) }
+        { timeoutMinutes: restante / 60000, minutosTotales: timeoutMinutes, signal, ...(leer ? { leer } : {}), ...(fetchImpl ? { fetchImpl } : {}) }
       );
       if (crudo.cancelled) return fin({ cancelado: true, error: 'Cancelado.' });
       if (!crudo.success) {
