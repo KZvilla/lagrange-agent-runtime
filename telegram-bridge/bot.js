@@ -4132,13 +4132,13 @@ export function arrancarBotExtra(conf, { iniciar = iniciarPolling, reintentoMs =
     if (!entrada) return;
     iniciar(entrada.bot, (info) => {
       entrada.caido = null;
-      vigia.arranqueBueno(conf.nombre);
+      try { vigia.arranqueBueno(conf.nombre); } catch { /* auditoría F2: el vigía nunca corta el arranque */ }
       console.log(`✅ Bot ${conf.nombre} conectado como @${info.username}`);
     }).catch((err) => {
       const inner = err?.error ?? err;
       const motivo = redactSecrets(inner?.description || err?.message || String(err));
       entrada.caido = motivo;
-      vigia.arranqueFallido(conf.nombre, motivo);
+      try { vigia.arranqueFallido(conf.nombre, motivo); } catch { /* auditoría F2: ni el reintento */ }
       console.error(`[bots] ${conf.nombre} no arrancó: ${motivo}. Se reintenta en ${Math.round(reintentoMs / 60000)} min.`);
       setTimeout(intentar, reintentoMs).unref?.();
     });

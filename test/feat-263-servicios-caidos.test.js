@@ -58,6 +58,15 @@ async function main() {
     try { await obs(async () => { throw aborto; }, 'getUpdates', {}, undefined); } catch {}
     t += 3 * MIN;
     check('un AbortError no cuenta', vigia.caidos(t).length === 0);
+    // El que grammy envuelve en HttpError.error tampoco; un socket cortado con «aborted» en el mensaje sí (auditoría F1).
+    try { await obs(async () => { throw Object.assign(new Error('Network request for \'getUpdates\' failed!'), { error: aborto }); }, 'getUpdates', {}, undefined); } catch {}
+    t += 3 * MIN;
+    check('un aborto envuelto por grammy no cuenta', vigia.caidos(t).length === 0);
+    const cortado = t;
+    try { await obs(async () => { throw new Error('request to https://api.telegram.org failed, reason: aborted'); }, 'getUpdates', {}, undefined); } catch {}
+    t += 2 * MIN;
+    check('un socket cortado («aborted» en el mensaje) sí cuenta', vigia.caidos(t).some((x) => x.desde === cortado));
+    await obs(prevOk, 'getUpdates', {}, undefined);
 
     // En vuelo hace 2 min o más: colgado.
     let soltar;
@@ -91,6 +100,17 @@ async function main() {
     check('un arranque fallido cae a los 2 min', vigia.caidos(t).some((x) => x.nombre === 'alya' && x.desde === t0 && x.motivo === 'Unauthorized'));
     vigia.arranqueBueno('alya');
     check('el arranque bueno lo levanta', !vigia.caidos(t).some((x) => x.nombre === 'alya'));
+  });
+
+  await group('FEAT-263 · el vigía nunca corta el polling (auditoría F4)', async () => {
+    const roto = v.crearVigia({ ahora: () => { throw new Error('reloj roto'); } });
+    const obs = roto.observarPolling('general');
+    const r = await obs(async () => ({ ok: true, result: [1] }), 'getUpdates', {});
+    check('con su contabilidad rota devuelve lo de prev', r.result[0] === 1);
+    const e = new Error('red');
+    let relanzado = null;
+    try { await obs(async () => { throw e; }, 'getUpdates', {}); } catch (x) { relanzado = x; }
+    check('y relanza el mismo error', relanzado === e);
   });
 
   await group('FEAT-263 · sin llamadas propias', async () => {
@@ -169,6 +189,14 @@ async function main() {
 
     const rota = v.crearServicios({ vigia: { caidos: () => { throw new Error('x'); } }, cuarentena: () => { throw new Error('y'); }, versiones: () => [{ nombre: 'daemon', version: '1.0.0', esperada: '1.0.1' }] });
     check('una parte que lanza no tumba a las demás', JSON.stringify(rota()) === JSON.stringify([{ tipo: 'version', nombre: 'daemon', version: '1.0.0', esperada: '1.0.1' }]));
+    // Auditoría F4: los topes de la salida real, contra el contrato.
+    const largo = 'x'.repeat(300);
+    const vg = v.crearVigia({ ahora: () => 0 });
+    vg.arranqueFallido(largo, largo);
+    const topes = v.crearServicios({ vigia: { caidos: () => vg.caidos(5 * MIN) }, cuarentena: () => [{ nombre: largo, cantidad: 2.7 }], versiones: () => [{ nombre: largo, version: largo, esperada: largo }] })();
+    const esq = await importar('telegram-bridge/web/v2/esquema.js');
+    const s = lect.saludV2({ arranque: 'arr', version: '4.15.0', servicios: () => topes });
+    check('nombres, motivos y versiones largos se cortan y validan', topes.length === 3 && esq.validar(esq.cargarContrato(), 'salud', s).length === 0, esq.validar(esq.cargarContrato(), 'salud', s).join('; '));
     const muchos = v.crearServicios({ cuarentena: () => Array.from({ length: 30 }, (_, i) => ({ nombre: `a${i}`, cantidad: 1 })), versiones: () => [] });
     check('tope de 20 avisos', muchos().length === v.TOPE_AVISOS);
   });
@@ -198,6 +226,17 @@ async function main() {
     const get = rutas.find((r) => r.patron.test('/api/v2/salud'));
     const r = await get.fn({ p: [], url: new URL('http://x/api/v2/salud') });
     check('GET /salud trae servicios', r.ok === true && r.servicios.length === 3);
+
+    // Auditoría F5: el evento que publica el productor también valida.
+    const { crearAlmacenEventos } = await importar('telegram-bridge/web/v2/almacen-eventos.js');
+    const almacen = crearAlmacenEventos({ arranque: 'arr' });
+    const vistos = [];
+    const p = lect.crearProductoresLectura({ almacen, nucleo: {}, arranque: 'arr', version: '4.15.0', servicios: lista, intervaloSaludMs: 10, pausaMs: 50, intervaloClaudeMs: 60_000 });
+    const baja = almacen.suscribir(['salud'], (e) => vistos.push(e));
+    await new Promise((res) => setTimeout(res, 40));
+    const ev = vistos.find((e) => e.tipo === 'salud');
+    check('el evento salud trae servicios y valida', !!ev && ev.datos.servicios.length === 3 && esq.validar(contrato, 'evento:salud', ev.datos).length === 0, ev ? esq.validar(contrato, 'evento:salud', ev.datos).join('; ') : 'sin evento');
+    baja(); p.cerrar();
   });
 
   process.exit(report() ? 0 : 1);

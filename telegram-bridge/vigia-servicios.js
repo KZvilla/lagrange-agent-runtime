@@ -33,8 +33,11 @@ export function motivoDe(error) {
   return corto(redactSecrets(String(crudo).replace(/\s+/g, ' ').trim()), TOPE_MOTIVO) || 'error';
 }
 
+/// El `stop` del bot: solo un AbortError de verdad (o el que grammy envuelve en `HttpError.error`). Auditoría F1: un
+/// mensaje que dice «aborted» (un socket cortado) es una caída, no un stop.
 function esAborto(error) {
-  return !!error && (error.name === 'AbortError' || error?.error?.name === 'AbortError' || /aborted/i.test(String(error?.message || '')));
+  const es = (e) => !!e && (e.name === 'AbortError' || e.code === 'ABORT_ERR');
+  return es(error) || es(error?.error);
 }
 
 /**
