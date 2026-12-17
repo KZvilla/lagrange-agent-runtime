@@ -69,8 +69,9 @@ their diagnosis is heavier, so run it only for a track the user wants:
 - Track I: `GET http://127.0.0.1:8188/system_stats` answers if ComfyUI runs (step 4 of
   Track I); the `imagenes` section of the global `antigravity.json` says whether Soul
   images are on and in which provider order.
-- Track J: the inventory above says what is there; Lagrange Desktop itself is
-  the user's to open.
+- Track J: the inventory lists Lagrange Desktop under services and files
+  (`[pista J]`): installed or not, and the exe it runs from. Opening it is the
+  user's.
 
 Report a short status of all ten tracks (A–J), marking as "not checked" the ones
 you did not diagnose, then work only on what is missing.
@@ -627,8 +628,9 @@ Souls' chats, Ajustes and the daemon dialog. It talks to the daemon through the
 v2 API, so it needs Track D running.
 
 1. **The inventory, in the terminal:** the «Instalación» dialog shows the same
-   inventory as `scripts/inventario.mjs`, plus Desktop itself, and opens the
-   folder of anything that is there.
+   inventory as `scripts/inventario.mjs`, plus a group of its own (the
+   terminal's exe, data and settings), and opens the folder of anything that is
+   there.
 2. **Downloads:** from that dialog the user downloads a missing image model that
    has a known source (one at a time, verified by SHA-256 before it lands in
    ComfyUI's `models\` folder). Only the user starts one; you never do. Hugging
