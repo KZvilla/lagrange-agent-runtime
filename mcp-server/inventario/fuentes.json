@@ -1,0 +1,228 @@
+{
+  "version": 1,
+  "nota": "Fuentes revisadas a mano (FEAT-266 §3.4 y §8 F6). sha256 obligatorio. Hugging Face: el hash y el tamaño son los de su API (lfs.oid, size) al 2026-12-17. Civitai: los de investigacion-modelos (illu.json, anima.json), con los que ya se bajaron y verificaron.",
+  "fuentes": [
+    {
+      "id": "checkpoints/sd_xl_base_1.0.safetensors",
+      "destino": "checkpoints/sd_xl_base_1.0.safetensors",
+      "url": "https://huggingface.co/stabilityai/stable-diffusion-xl-base-1.0/resolve/main/sd_xl_base_1.0.safetensors",
+      "bytes": 6938078334,
+      "sha256": "31e35c80fc4829d14f90153f4c74cd59c90b779f6afe05a74cd6120b893f7e5b",
+      "licencia": "CreativeML Open RAIL++-M",
+      "token": null
+    },
+    {
+      "id": "text_encoders/qwen3vl_8b_int8_convrot.safetensors",
+      "destino": "text_encoders/qwen3vl_8b_int8_convrot.safetensors",
+      "url": "https://huggingface.co/Comfy-Org/Qwen-Image-2.1/resolve/main/text_encoders/qwen3vl_8b_int8_convrot.safetensors",
+      "bytes": 9350798360,
+      "sha256": "8bfd0f6e12abf2d2d697ecc888e5e90b0d6741d6708f05799f53afa560452e8f",
+      "licencia": "Apache 2.0",
+      "token": null
+    },
+    {
+      "id": "vae/qwen_image_2.1_vae_bf16.safetensors",
+      "destino": "vae/qwen_image_2.1_vae_bf16.safetensors",
+      "url": "https://huggingface.co/Comfy-Org/Qwen-Image-2.1/resolve/main/vae/qwen_image_2.1_vae_bf16.safetensors",
+      "bytes": 675509688,
+      "sha256": "bb21f7473051e1ac368515dd3f2e15cd44d7a11748ee8823e1ddca3e4876b7c9",
+      "licencia": "Apache 2.0",
+      "token": null
+    },
+    {
+      "id": "diffusion_models/seedvr2_3b_int8_convrot.safetensors",
+      "destino": "diffusion_models/seedvr2_3b_int8_convrot.safetensors",
+      "url": "https://huggingface.co/Comfy-Org/SeedVR2/resolve/main/diffusion_models/seedvr2_3b_int8_convrot.safetensors",
+      "bytes": 3458259704,
+      "sha256": "c3dec8bcc5916843a8a858572970597462e1f2dc598d6dfd818f6cd40f53a157",
+      "licencia": "Apache 2.0",
+      "token": null
+    },
+    {
+      "id": "vae/seedvr2_ema_vae_fp16.safetensors",
+      "destino": "vae/seedvr2_ema_vae_fp16.safetensors",
+      "url": "https://huggingface.co/Comfy-Org/SeedVR2/resolve/main/vae/seedvr2_ema_vae_fp16.safetensors",
+      "bytes": 501324814,
+      "sha256": "20678548f420d98d26f11442d3528f8b8c94e57ee046ef93dbb7633da8612ca1",
+      "licencia": "Apache 2.0",
+      "token": null
+    },
+    {
+      "id": "upscale_models/4x-UltraSharp.safetensors",
+      "destino": "upscale_models/4x-UltraSharp.safetensors",
+      "url": "https://huggingface.co/Kim2091/UltraSharp/resolve/main/4x-UltraSharp.safetensors",
+      "bytes": 66864028,
+      "sha256": "36a340b5509b699d2c06cb445ddc1d3d39199ac734d889ed6d7915f60e05bcbc",
+      "licencia": "CC BY-NC-SA 4.0",
+      "token": null
+    },
+    {
+      "id": "sam2/sam2.1_hiera_base_plus.pt",
+      "destino": "sam2/sam2.1_hiera_base_plus.pt",
+      "url": "https://huggingface.co/facebook/sam2.1-hiera-base-plus/resolve/main/sam2.1_hiera_base_plus.pt",
+      "bytes": 323606802,
+      "sha256": "a2345aede8715ab1d5d31b4a509fb160c5a4af1970f199d9054ccfb746c004c5",
+      "licencia": "Apache 2.0",
+      "token": null
+    },
+    {
+      "id": "grounding-dino/groundingdino_swint_ogc.pth",
+      "destino": "grounding-dino/groundingdino_swint_ogc.pth",
+      "url": "https://huggingface.co/ShilongLiu/GroundingDINO/resolve/main/groundingdino_swint_ogc.pth",
+      "bytes": 693997677,
+      "sha256": "3b3ca2563c77c69f651d7bd133e97139c186df06231157a64c507099c52bc799",
+      "licencia": "Apache 2.0",
+      "token": null
+    },
+    {
+      "id": "diffusion_models/anima-turbo-v1.2b.safetensors",
+      "destino": "diffusion_models/anima-turbo-v1.2b.safetensors",
+      "url": "https://civitai.com/api/download/models/3499121?fileId=3411081",
+      "bytes": null,
+      "mb": 3988,
+      "sha256": "15e47432107d9786008f9f0e0825b84db65f5b1a83f9cb6bdae08bd612abc25e",
+      "licencia": "la de su página en Civitai",
+      "token": "civitai"
+    },
+    {
+      "id": "diffusion_models/anima-turbo-v1.2.safetensors",
+      "destino": "diffusion_models/anima-turbo-v1.2.safetensors",
+      "url": "https://civitai.com/api/download/models/3497765?fileId=3409358",
+      "bytes": null,
+      "mb": 3988,
+      "sha256": "61399914175858db09b03f329a93193277a8e682077695b5ee006c12fb22be21",
+      "licencia": "la de su página en Civitai",
+      "token": "civitai"
+    },
+    {
+      "id": "text_encoders/qwen_3_06b_base.safetensors",
+      "destino": "text_encoders/qwen_3_06b_base.safetensors",
+      "url": "https://civitai.com/api/download/models/2945208?fileId=2824387",
+      "bytes": null,
+      "mb": 1137,
+      "sha256": "cd2a512003e2f9f3cd3c32a9c3573f820bb28c940f73c57b1ddaa983d9223eba",
+      "licencia": "la de su página en Civitai",
+      "token": "civitai"
+    },
+    {
+      "id": "vae/qwen_image_vae.safetensors",
+      "destino": "vae/qwen_image_vae.safetensors",
+      "url": "https://civitai.com/api/download/models/2945208?type=VAE&format=SafeTensor&size=pruned&fp=fp8",
+      "bytes": null,
+      "mb": 242,
+      "sha256": "a70580f0213e67967ee9c95f05bb400e8fb08307e017a924bf3441223e023d1f",
+      "licencia": "la de su página en Civitai",
+      "token": "civitai"
+    },
+    {
+      "id": "loras/illustrious_masterpieces_v3.safetensors",
+      "destino": "loras/illustrious_masterpieces_v3.safetensors",
+      "url": "https://civitai.com/api/download/models/2247497?fileId=2139998",
+      "bytes": null,
+      "mb": 218,
+      "sha256": "8d9ee4bd2a16c2c72c1e176d247d379c59312585ea3d154e55492ca34d0313fe",
+      "licencia": "la de su página en Civitai",
+      "token": "civitai"
+    },
+    {
+      "id": "loras/illustriousXLv01_stabilizer_v1.198.safetensors",
+      "destino": "loras/illustriousXLv01_stabilizer_v1.198.safetensors",
+      "url": "https://civitai.com/api/download/models/2055853?fileId=1952701",
+      "bytes": null,
+      "mb": 43,
+      "sha256": "c502b406ef9bf74c924637d50d606a13d9bfe2362c00e8b4ba00440ef64acf22",
+      "licencia": "la de su página en Civitai",
+      "token": "civitai"
+    },
+    {
+      "id": "loras/AddMicroDetails_Illustrious_v7.safetensors",
+      "destino": "loras/AddMicroDetails_Illustrious_v7.safetensors",
+      "url": "https://civitai.com/api/download/models/3206748?fileId=3088329",
+      "bytes": null,
+      "mb": 218,
+      "sha256": "ea7c78d35d465961cda9b9b99b25c1403192204712e391bcb8d6dd014bda9e67",
+      "licencia": "la de su página en Civitai",
+      "token": "civitai"
+    },
+    {
+      "id": "loras/anime_screencap-IL-NOOB_v3.safetensors",
+      "destino": "loras/anime_screencap-IL-NOOB_v3.safetensors",
+      "url": "https://civitai.com/api/download/models/2553688?fileId=2442115",
+      "bytes": null,
+      "mb": 67,
+      "sha256": "98f877ac296f6fbea8ee9d8098d7d2b5f5b4066a47ebec768917d8277490ef86",
+      "licencia": "la de su página en Civitai",
+      "token": "civitai"
+    },
+    {
+      "id": "loras/DynamicPoseIL2att_alpha1.0_rank4_noxattn_900steps.safetensors",
+      "destino": "loras/DynamicPoseIL2att_alpha1.0_rank4_noxattn_900steps.safetensors",
+      "url": "https://civitai.com/api/download/models/1607510?fileId=1507569",
+      "bytes": null,
+      "mb": 8,
+      "sha256": "0d47fc066a9ac29e5e6bbb6262a1e77a3a4776ef7b5527665e0a194c5afefef0",
+      "licencia": "la de su página en Civitai",
+      "token": "civitai"
+    },
+    {
+      "id": "loras/iLLC0lorL1nes.safetensors",
+      "destino": "loras/iLLC0lorL1nes.safetensors",
+      "url": "https://civitai.com/api/download/models/2620790?fileId=2508276",
+      "bytes": null,
+      "mb": 218,
+      "sha256": "147a4f0c5d5511a97e999800d0fd3bf92f88025778f8cf219a320c22b9ac6102",
+      "licencia": "la de su página en Civitai",
+      "token": "civitai"
+    },
+    {
+      "id": "loras/MoriiMee_Gothic_Realistic.safetensors",
+      "destino": "loras/MoriiMee_Gothic_Realistic.safetensors",
+      "url": "https://civitai.com/api/download/models/2498503?fileId=2386571",
+      "bytes": null,
+      "mb": 218,
+      "sha256": "cd08b65d418757166dda7d840efd55cfe124929ca7f63b9760e9c8c82eefbe3d",
+      "licencia": "la de su página en Civitai",
+      "token": "civitai"
+    },
+    {
+      "id": "loras/Breast Size Slider - Illustrious - V2_alpha1.0_rank4_noxattn_last.safetensors",
+      "destino": "loras/Breast Size Slider - Illustrious - V2_alpha1.0_rank4_noxattn_last.safetensors",
+      "url": "https://civitai.com/api/download/models/1835318?fileId=1735442",
+      "bytes": null,
+      "mb": 8,
+      "sha256": "f780407226b004776af95ce8b220220762e79435468aaf6b22ab7936e5edfbda",
+      "licencia": "la de su página en Civitai",
+      "token": "civitai"
+    },
+    {
+      "id": "loras/Body Type Slider - Illustrious_alpha1.0_rank4_noxattn_last.safetensors",
+      "destino": "loras/Body Type Slider - Illustrious_alpha1.0_rank4_noxattn_last.safetensors",
+      "url": "https://civitai.com/api/download/models/1845953?fileId=1745900",
+      "bytes": null,
+      "mb": 8,
+      "sha256": "aa8b39ab2ae6268baa4f68d774a29b324acc1eb958e85443298a62ed47f183ad",
+      "licencia": "la de su página en Civitai",
+      "token": "civitai"
+    },
+    {
+      "id": "loras/Pov_sex_looking_down_update-000006.safetensors",
+      "destino": "loras/Pov_sex_looking_down_update-000006.safetensors",
+      "url": "https://civitai.com/api/download/models/2679329?fileId=2566142",
+      "bytes": null,
+      "mb": 14,
+      "sha256": "a3f023e1aeb144d4e0d4f3937e52c59860de40bc914a8a3898bc75883886f90e",
+      "licencia": "la de su página en Civitai",
+      "token": "civitai"
+    },
+    {
+      "id": "loras/detailed hand focus style illustriousXL v1.1.safetensors",
+      "destino": "loras/detailed hand focus style illustriousXL v1.1.safetensors",
+      "url": "https://civitai.com/api/download/models/2212079?fileId=2105147",
+      "bytes": null,
+      "mb": 435,
+      "sha256": "66e5a79120e47a9625dca3fb9db0607e1a267a0de9bb5aa0b0633637c5098730",
+      "licencia": "la de su página en Civitai",
+      "token": "civitai"
+    }
+  ]
+}
