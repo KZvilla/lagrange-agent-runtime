@@ -184,6 +184,10 @@
             "encargosDeCambio": {
               "type": "boolean",
               "description": "FEAT-252 — true si hay encargos de cambio: encargos[].tipo 'cambio' con plan, base, rama, tareas y revision; POST …/encargos/eN:nota|aplicar|borrar-rama; GET …/encargos/eN/pasos y /diff; POST …/encargos con un preparado; GET /api/v2/encargos/preparados; los eventos encargo.paso y encargo.tarea; las claves almas_encargos_cambios y almas_encargos_revision y cambios en cada carpeta."
+            },
+            "instalacion": {
+              "type": "boolean",
+              "description": "FEAT-266 — true si GET /api/v2/instalacion arma el inventario de lo que Lagrange tiene instalado (imágenes, voz, motores y cuentas, servicios): dónde está, si existe, qué falta y qué ocupa sin uso. Lo arma al pedirlo; no lee secretos."
             }
           }
         },
@@ -3010,6 +3014,257 @@
                 "maxLength": 100
               }
             }
+          }
+        }
+      }
+    },
+    "elementoInstalacion": {
+      "type": "object",
+      "description": "FEAT-266 §3.2 — Un elemento del inventario. Los secretos solo dicen su estado, nunca el valor.",
+      "required": [
+        "id",
+        "nombre",
+        "tipo",
+        "estado",
+        "ruta",
+        "tamano",
+        "usos",
+        "pista",
+        "descarga",
+        "detalle"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "id": {
+          "type": "string",
+          "maxLength": 600
+        },
+        "nombre": {
+          "type": "string",
+          "maxLength": 600
+        },
+        "tipo": {
+          "type": "string",
+          "maxLength": 32
+        },
+        "estado": {
+          "type": "string",
+          "enum": [
+            "presente",
+            "falta",
+            "no-configurado",
+            "desconocido"
+          ]
+        },
+        "ruta": {
+          "type": "string",
+          "maxLength": 1024,
+          "nullable": true
+        },
+        "tamano": {
+          "type": "integer",
+          "nullable": true,
+          "minimum": 0
+        },
+        "usos": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "maxLength": 200
+          }
+        },
+        "pista": {
+          "type": "string",
+          "maxLength": 16,
+          "nullable": true
+        },
+        "descarga": {
+          "type": "object",
+          "nullable": true,
+          "description": "Lo que hay para bajarlo (POST /api/v2/instalacion/descargas). Sin la URL ni el hash, que quedan en el daemon.",
+          "required": [
+            "fuente",
+            "gb",
+            "licencia",
+            "token"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "fuente": {
+              "type": "string",
+              "maxLength": 64
+            },
+            "gb": {
+              "type": "number",
+              "nullable": true,
+              "minimum": 0
+            },
+            "licencia": {
+              "type": "string",
+              "maxLength": 200,
+              "nullable": true
+            },
+            "token": {
+              "type": "string",
+              "nullable": true,
+              "enum": [
+                "huggingface",
+                "civitai"
+              ]
+            }
+          }
+        },
+        "detalle": {
+          "type": "string",
+          "maxLength": 600,
+          "nullable": true
+        }
+      }
+    },
+    "grupoInstalacion": {
+      "type": "object",
+      "required": [
+        "id",
+        "nombre",
+        "carpetas",
+        "elementos",
+        "sin_uso",
+        "sin_uso_total",
+        "avisos"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "id": {
+          "type": "string",
+          "enum": [
+            "imagenes",
+            "voz",
+            "motores",
+            "servicios"
+          ]
+        },
+        "nombre": {
+          "type": "string",
+          "maxLength": 64
+        },
+        "carpetas": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": [
+              "ruta",
+              "existe"
+            ],
+            "additionalProperties": false,
+            "properties": {
+              "ruta": {
+                "type": "string",
+                "maxLength": 1024
+              },
+              "existe": {
+                "type": "boolean"
+              }
+            }
+          }
+        },
+        "elementos": {
+          "type": "array",
+          "items": {
+            "$ref": "#/agregados/elementoInstalacion"
+          }
+        },
+        "sin_uso": {
+          "type": "array",
+          "description": "«Lagrange no lo usa»: hasta 500, de mayor a menor.",
+          "items": {
+            "type": "object",
+            "required": [
+              "ruta",
+              "tipo",
+              "tamano"
+            ],
+            "additionalProperties": false,
+            "properties": {
+              "ruta": {
+                "type": "string",
+                "maxLength": 1024
+              },
+              "tipo": {
+                "type": "string",
+                "maxLength": 200
+              },
+              "tamano": {
+                "type": "integer",
+                "nullable": true,
+                "minimum": 0
+              }
+            }
+          }
+        },
+        "sin_uso_total": {
+          "type": "object",
+          "required": [
+            "cantidad",
+            "bytes"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "cantidad": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "bytes": {
+              "type": "integer",
+              "minimum": 0
+            }
+          }
+        },
+        "avisos": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "maxLength": 600
+          }
+        }
+      }
+    },
+    "instalacion": {
+      "type": "object",
+      "description": "FEAT-266 — GET /api/v2/instalacion: el inventario, armado al pedirlo.",
+      "required": [
+        "ok",
+        "version",
+        "generado",
+        "grupos",
+        "avisos"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "ok": {
+          "type": "boolean",
+          "enum": [
+            true
+          ]
+        },
+        "version": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "generado": {
+          "type": "string",
+          "maxLength": 40
+        },
+        "grupos": {
+          "type": "array",
+          "items": {
+            "$ref": "#/agregados/grupoInstalacion"
+          }
+        },
+        "avisos": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "maxLength": 600
           }
         }
       }

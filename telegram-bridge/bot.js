@@ -4558,6 +4558,8 @@ export function capacidadesV2({ eventLoop = false, secretos = false, leerConfig 
       // FEAT-252 — Encargos de cambio: `encargos[].tipo: 'cambio'` y lo suyo, sus rutas (:nota, :aplicar, :borrar-rama,
       // /diff, /pasos, POST …/encargos con un preparado, GET /encargos/preparados) y los eventos encargo.paso y
       // encargo.tarea.
+      // FEAT-266 — GET /api/v2/instalacion: el inventario de lo instalado.
+      instalacion: true,
       encargosDeCambio: true },
     limites: { borrador: 8192, texto: registroTareas.TOPE_TEXTO, fotoBytes: TOPE_ARCHIVO_BYTES }
   };
@@ -4662,7 +4664,9 @@ function servirApiV2({ armado, puerto, respaldo = 0, archivoV2 }) {
     ...rutasLecturaV2({
       nucleo: armado.nucleo, estadoDeCarriles, recorte: registroTareas.RECORTE, recolector: recolectorV2,
       arranque: INSTANCIA_PROCESO, version: VERSION_LAGRANGE, extras: idemV2.extras, secretos: intermediarioV2,
-      servicios: serviciosV2, redactar: redactarV2, idem: idemV2
+      servicios: serviciosV2, redactar: redactarV2, idem: idemV2,
+      // FEAT-266 — El inventario (lee archivos; de los secretos, solo su estado en este proceso).
+      inventario: () => requireCjs('../mcp-server/inventario/index.js').armar()
     }),
     ...rutasMutacionV2({
       nucleo: armado.nucleo, cola: { dispatchCharla, reintentarTarea, cancelarTarea },

@@ -87,7 +87,7 @@ const enSinUso = (g, archivo) => g.sin_uso.some((x) => path.basename(x.ruta) ===
     check('los ids son estables y únicos', new Set(g.elementos.map((e) => e.id)).size === g.elementos.length && wai.id === 'imagenes:checkpoint/WAI-Nsfw-Illustrious-17.safetensors');
   });
 
-  await group('enlaces, extra_model_paths y armar', () => {
+  await group('enlaces, extra_model_paths y armar', async () => {
     const p = portable('b');
     const afuera = path.join(raiz, 'afuera');
     escribir(path.join(afuera, 'v6.safetensors'));
@@ -105,7 +105,7 @@ const enSinUso = (g, archivo) => g.sin_uso.some((x) => path.basename(x.ruta) ===
     escribir(path.join(p.carpeta, 'ComfyUI', 'extra_model_paths.yaml'), 'a: b');
     const g2 = grupoImagenes({ imagenes });
     check('con extra_model_paths.yaml lo que no está es desconocido, con aviso', por(g2, 'v6.safetensors').estado === 'desconocido' && g2.avisos.length === 1);
-    const inv = armar({ config: { imagenes: { comfyui: { arranque: { carpeta: p.carpeta }, modelo: 'v6.safetensors' } } }, ahora: () => new Date('2026-12-17T00:00:00Z') });
+    const inv = await armar({ config: { imagenes: { comfyui: { arranque: { carpeta: p.carpeta }, modelo: 'v6.safetensors' } } }, rutaConfig: 'x', bridge: { datos: null, envArchivo: null, envBridge: {}, daemon: null }, motores: { resolverAgy: () => null, resolverClaude: () => ({ ok: false }), buscar: () => null }, ahora: () => new Date('2026-12-17T00:00:00Z') });
     check('armar: versión, fecha y el grupo de imágenes', inv.version === 1 && inv.generado === '2026-12-17T00:00:00.000Z' && inv.grupos[0].id === 'imagenes');
     if (junction) fs.rmdirSync(path.join(p.modelos, 'checkpoints'));
   });
