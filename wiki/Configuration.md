@@ -137,7 +137,7 @@ with a warning:
 | `almas_avisos_encargan` | off | Global only (since 4.9.0). Whether a reminder with a task can hand an errand (`encargar`, once per firing, with the errand limits). Off by default: it spends OpenCode Go quota while you are away |
 | `almas_encargos_cambios` | off | Global only (since 4.10.0). Change errands (`encargar_cambio`, `encargos_preparados`): an agent edits code in a branch of its own and you decide whether to apply it. Also needs a folder with `cambios: true` in `almas_encargos_carpetas` |
 | `almas_encargos_revision` | on | Global only (since 4.10.0). After a change errand, another model (role `encargo-revision`) reviews the diff against the tasks and gives a verdict. Only `false` turns it off |
-| `historial_motores` | on | Global only (since 4.13.0, FEAT-259). Every automatic run of `audit`, `review` and `plan` is saved under `.lagrange/historial/<id>.md` in the project, for Lagrange Terminal and for `request_id`. `false` turns it off |
+| `historial_motores` | on | Global only (since 4.13.1, FEAT-259). Every automatic run of `audit`, `review` and `plan` is saved under `.lagrange/historial/<id>.md` in the project, for Lagrange Terminal and for `request_id`. `false` turns it off |
 | `almas_traspaso` | on | Global only (since 3.1.0). When a Soul's chat thread closes, the Soul leaves itself a note for the next one — see [[Souls]]. `false` turns it off |
 
 The Reference has the full list in the

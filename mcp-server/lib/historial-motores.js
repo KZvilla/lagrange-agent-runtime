@@ -20,7 +20,7 @@
 
 const fs = require('node:fs');
 const path = require('node:path');
-const { execFileSync } = require('node:child_process');
+const { execFile } = require('node:child_process');
 const pedidos = require('../motores/antigravity/pedidos.js');
 const { escribirAtomico } = require('./fs-atomico.js');
 const { parsearVeredicto } = require('./veredicto.js');
@@ -65,12 +65,11 @@ function estadoDe(corrida, resultado, contexto) {
   return resultado && resultado.isError ? 'error' : 'listo';
 }
 
+/** Asíncrono: el registro no bloquea al servidor mientras corre git (un cierre de transporte tiene que poder seguir). */
 function git(arbol, args) {
-  try {
-    return execFileSync('git', ['-C', arbol, ...args], { encoding: 'utf8', windowsHide: true, stdio: ['ignore', 'pipe', 'ignore'], timeout: 5000 }).trim() || null;
-  } catch {
-    return null;
-  }
+  return new Promise((ok) => {
+    execFile('git', ['-C', arbol, ...args], { encoding: 'utf8', windowsHide: true, timeout: 5000 }, (err, stdout) => ok(err ? null : String(stdout || '').trim() || null));
+  });
 }
 
 /**
@@ -131,11 +130,12 @@ function armarArchivo(campos, cuerpo) {
  * Escribe la corrida. Devuelve `{ id, rel }`. Lanza si no se pudo (quien llama lo manda a stderr).
  * `corrida`: `{ motor, via, modelo, esfuerzo, anulado, cancelado }` (lo llena `ejecutarSoloLectura`).
  */
-function escribir({ cwd, name, args, corrida, resultado, contexto = null, creado, terminado = new Date(), sesion = null }) {
+async function escribir({ cwd, name, args, corrida, resultado, contexto = null, creado, terminado = new Date(), sesion = null }) {
   const t = TOOLS[name];
   if (!t) throw new Error(`FEAT-259: ${name} no se registra`);
   const raiz = pedidos.raizDe(cwd);
   const arbol = pedidos.arbolDe(cwd);
+  const [rama, head] = await Promise.all([git(arbol, ['rev-parse', '--abbrev-ref', 'HEAD']), git(arbol, ['rev-parse', '--short', 'HEAD'])]);
   const base = carpetaReal(raiz, { crear: true });
   // `wx`: no sigue un enlace ni pisa nada que esté (tampoco un enlace roto, que `existsSync` no ve).
   try { fs.writeFileSync(path.join(base, '.gitignore'), GITIGNORE, { flag: 'wx' }); } catch (err) { if (err.code !== 'EEXIST') throw err; }
@@ -157,8 +157,8 @@ function escribir({ cwd, name, args, corrida, resultado, contexto = null, creado
     veredicto: veredicto || '',
     creado: (creado || terminado).toISOString(),
     terminado: terminado.toISOString(),
-    rama: campo(git(arbol, ['rev-parse', '--abbrev-ref', 'HEAD'])),
-    head: campo(git(arbol, ['rev-parse', '--short', 'HEAD'])),
+    rama: campo(rama),
+    head: campo(head),
     cwd: campo(pedidos.normal(arbol), 400),
     cola: campo(pedidos.normal(raiz), 400),
     sesion: campo(sesion),
@@ -183,7 +183,7 @@ async function conHistorial({ name, args, config, contexto, llamar, sesion = () 
   try {
     let quien = null;
     try { quien = sesion(); } catch {}
-    const { id, rel } = escribir({ cwd: (args && args.cwd) || process.cwd(), name, args, corrida, resultado, contexto, creado, sesion: quien });
+    const { id, rel } = await escribir({ cwd: (args && args.cwd) || process.cwd(), name, args, corrida, resultado, contexto, creado, sesion: quien });
     if (resultado && Array.isArray(resultado.content) && resultado.content[0] && typeof resultado.content[0].text === 'string') {
       const content = [{ ...resultado.content[0], text: `${resultado.content[0].text}\nHistory: \`${id}\` (${rel})` }, ...resultado.content.slice(1)];
       return { ...resultado, content };

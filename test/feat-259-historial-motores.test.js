@@ -34,10 +34,10 @@ async function main() {
     check('cancelado por el motor o por el cliente', h.estadoDe({ cancelado: true }, { isError: true }, {}) === 'cancelado' && h.estadoDe({}, { isError: true }, { cancelled: true }) === 'cancelado');
   });
 
-  group('escribir', () => {
+  await group('escribir', async () => {
     const d = carpeta();
     const creado = new Date('2026-12-16T10:00:00Z');
-    const r = h.escribir({ cwd: d, name: 'agy_audit', args: { target: 'git diff', audit_mode: 'plan' }, corrida: corridaGo(), resultado: texto('### Audit\n\n## Verdict: PASS WITH RESERVATIONS\n\nfin'), creado, terminado: new Date('2026-12-16T10:04:00Z'), sesion: 'claude:abc' });
+    const r = await h.escribir({ cwd: d, name: 'agy_audit', args: { target: 'git diff', audit_mode: 'plan' }, corrida: corridaGo(), resultado: texto('### Audit\n\n## Verdict: PASS WITH RESERVATIONS\n\nfin'), creado, terminado: new Date('2026-12-16T10:04:00Z'), sesion: 'claude:abc' });
     check('id de 6 hex y ruta relativa', /^[0-9a-f]{6}$/.test(r.id) && r.rel === `.lagrange/historial/${r.id}.md`);
     const { campos, cuerpo } = leerArchivo(d, r.id);
     check('campos', campos.id === r.id && campos.tipo === 'audit' && campos.modo === 'plan' && campos.motor === 'opencode-go' && campos.via === 'directo'
@@ -47,19 +47,19 @@ async function main() {
     check('sin git: rama y head vacíos; cwd y cola', campos.rama === '' && campos.head === '' && campos.cola === pedidos.normal(d));
     check('el cuerpo es el texto tal cual', cuerpo.startsWith('### Audit') && cuerpo.includes('fin'));
     check('.gitignore "*"', /\n\*\n$/.test(fs.readFileSync(path.join(d, '.lagrange', 'historial', '.gitignore'), 'utf8')));
-    const e = h.escribir({ cwd: d, name: 'agy_audit', args: { target: 'x' }, corrida: corridaGo(), resultado: { isError: true, content: [{ type: 'text', text: '## Verdict: PASS' }] } });
+    const e = await h.escribir({ cwd: d, name: 'agy_audit', args: { target: 'x' }, corrida: corridaGo(), resultado: { isError: true, content: [{ type: 'text', text: '## Verdict: PASS' }] } });
     check('un error no lleva veredicto aunque el texto lo diga', leerArchivo(d, e.id).campos.veredicto === '' && leerArchivo(d, e.id).campos.estado === 'error');
-    const p = h.escribir({ cwd: d, name: 'agy_plan', args: { task: 't', mode: 'consultation' }, corrida: corridaGo({ via: 'respaldo', motor: 'antigravity' }), resultado: texto('## Verdict: PASS') });
+    const p = await h.escribir({ cwd: d, name: 'agy_plan', args: { task: 't', mode: 'consultation' }, corrida: corridaGo({ via: 'respaldo', motor: 'antigravity' }), resultado: texto('## Verdict: PASS') });
     const cp = leerArchivo(d, p.id).campos;
     check('plan: modo, respaldo, sin veredicto', cp.tipo === 'plan' && cp.modo === 'consultation' && cp.via === 'respaldo' && cp.motor === 'antigravity' && cp.veredicto === '');
-    const rv = h.escribir({ cwd: d, name: 'agy_review', args: { review_target: 'r' }, corrida: corridaGo(), resultado: texto('ok') });
+    const rv = await h.escribir({ cwd: d, name: 'agy_review', args: { review_target: 'r' }, corrida: corridaGo(), resultado: texto('ok') });
     check('review: sin modo', leerArchivo(d, rv.id).campos.modo === '');
     check('ids distintos', new Set([r.id, e.id, p.id, rv.id]).size === 4);
   });
 
-  group('tope de 1 MB', () => {
+  await group('tope de 1 MB', async () => {
     const d = carpeta();
-    const r = h.escribir({ cwd: d, name: 'agy_review', args: { review_target: 'r' }, corrida: corridaGo(), resultado: texto('ñ'.repeat(700000)) });
+    const r = await h.escribir({ cwd: d, name: 'agy_review', args: { review_target: 'r' }, corrida: corridaGo(), resultado: texto('ñ'.repeat(700000)) });
     const ruta = path.join(d, '.lagrange', 'historial', `${r.id}.md`);
     const t = fs.readFileSync(ruta, 'utf8');
     check('no pasa de 1 MB', fs.statSync(ruta).size <= h.MAX_ARCHIVO, String(fs.statSync(ruta).size));
@@ -84,7 +84,7 @@ async function main() {
     check('y sigue viendo las colas', pedidos.idLibre(d, 'eeeeee') === false);
   });
 
-  group('carpetas enlazadas: ni escribe ni barre afuera (R1 F2)', () => {
+  await group('carpetas enlazadas: ni escribe ni barre afuera (R1 F2)', async () => {
     const d = carpeta();
     const afuera = carpeta();
     const viejo = new Date(Date.now() - 40 * 86400000);
@@ -95,7 +95,7 @@ async function main() {
     try { fs.symlinkSync(afuera, path.join(d, '.lagrange', 'historial'), 'junction'); } catch { enlazado = false; }
     if (enlazado) {
       let msg = '';
-      try { h.escribir({ cwd: d, name: 'agy_review', args: { review_target: 'r' }, corrida: corridaGo(), resultado: texto('x') }); } catch (err) { msg = err.message; }
+      try { await h.escribir({ cwd: d, name: 'agy_review', args: { review_target: 'r' }, corrida: corridaGo(), resultado: texto('x') }); } catch (err) { msg = err.message; }
       check('escribir rechaza la carpeta enlazada', /no es una carpeta del proyecto/.test(msg), msg);
       check('barrer no la recorre', JSON.stringify(h.barrer(d)) === '[]');
       check('afuera quedó igual', fs.readdirSync(afuera).join() === 'abcdef.md');
@@ -103,7 +103,7 @@ async function main() {
     const otro = carpeta();
     fs.writeFileSync(path.join(otro, '.lagrange'), 'un archivo, no una carpeta');
     let msg2 = '';
-    try { h.escribir({ cwd: otro, name: 'agy_plan', args: { task: 't' }, corrida: corridaGo(), resultado: texto('x') }); } catch (err) { msg2 = err.message; }
+    try { await h.escribir({ cwd: otro, name: 'agy_plan', args: { task: 't' }, corrida: corridaGo(), resultado: texto('x') }); } catch (err) { msg2 = err.message; }
     check('un .lagrange que no es carpeta tampoco', /no es una carpeta del proyecto/.test(msg2), msg2);
   });
 
@@ -137,9 +137,9 @@ async function main() {
     check('cancelada por el cliente: estado cancelado', mc && leerArchivo(d, mc[1]).campos.estado === 'cancelado');
   });
 
-  group('leer por id (D4)', () => {
+  await group('leer por id (D4)', async () => {
     const d = carpeta();
-    const r = h.escribir({ cwd: d, name: 'agy_audit', args: { target: 'x' }, corrida: corridaGo(), resultado: texto('### A\n\n## Verdict: PASS') });
+    const r = await h.escribir({ cwd: d, name: 'agy_audit', args: { target: 'x' }, corrida: corridaGo(), resultado: texto('### A\n\n## Verdict: PASS') });
     const c = h.leer(d, r.id);
     check('la lee con sus campos', c && c.campos.tipo === 'audit' && c.cuerpo.includes('## Verdict: PASS'));
     const t = h.respuestaDeLectura(c).content[0].text;
