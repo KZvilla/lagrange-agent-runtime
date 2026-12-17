@@ -27,10 +27,32 @@ function statusline(home) {
 }
 
 /**
- * `datos`: la carpeta de datos del bridge. `envArchivo`: el `.env` que carga (o `null`). `daemon`: `estadoDaemon()`.
- * `rutaConfig`: el `antigravity.json` global. `memoria` se inyecta en los tests.
+ * Lagrange Desktop (pista J, solo Windows): su carpeta en %LOCALAPPDATA% y el exe que anota `term\origen.json` (lo
+ * escribe Desktop al instalar la terminal; vale solo si es un `lagrange-term.exe` con ruta absoluta, como en Rust). Solo lee el disco: si Desktop corre o no lo sabe Desktop.
+ * `{ estado, ruta, carpeta, detalle }`.
  */
-function grupoServicios({ home, env = process.env, datos, envArchivo = null, daemon = null, rutaConfig, memoria = () => descubrirConfig(home) } = {}) {
+function desktop(env) {
+  const base = env && env.LOCALAPPDATA ? path.join(env.LOCALAPPDATA, 'Lagrange Desktop') : null;
+  if (!base) return { estado: 'desconocido', ruta: null, carpeta: null, detalle: 'Sin LOCALAPPDATA: no se sabe dónde buscar.' };
+  if (!esCarpeta(base)) {
+    return { estado: 'no-configurado', ruta: null, carpeta: null, detalle: 'Opcional (pista J): la app de Windows con las sesiones, los chats de las almas y este inventario con sus descargas.' };
+  }
+  let exe = null;
+  try {
+    const o = JSON.parse(fs.readFileSync(path.join(base, 'term', 'origen.json'), 'utf8'));
+    if (o && typeof o.ruta === 'string' && path.win32.isAbsolute(o.ruta) && /^lagrange-term\.exe$/i.test(path.win32.basename(o.ruta)) && esArchivo(o.ruta)) exe = o.ruta;
+  } catch {}
+  return {
+    estado: 'presente', ruta: exe || base, carpeta: { ruta: base, existe: true },
+    detalle: exe ? null : 'Están sus datos, pero no el exe que anota term\\origen.json (lo anota Desktop al instalar la terminal).'
+  };
+}
+
+/**
+ * `datos`: la carpeta de datos del bridge. `envArchivo`: el `.env` que carga (o `null`). `daemon`: `estadoDaemon()`.
+ * `rutaConfig`: el `antigravity.json` global. `memoria` y `plataforma` se inyectan en los tests.
+ */
+function grupoServicios({ home, env = process.env, datos, envArchivo = null, daemon = null, rutaConfig, memoria = () => descubrirConfig(home), plataforma = process.platform } = {}) {
   const elementos = [];
   const carpetas = [];
 
@@ -57,6 +79,15 @@ function grupoServicios({ home, env = process.env, datos, envArchivo = null, dae
     grupo: G, clave: 'statusline', nombre: 'Statusline de Lagrange', tipo: 'config', estado: sl.deLagrange ? 'presente' : 'no-configurado',
     ruta: sl.ruta, usos: ['Claude Code (cuenta principal)'], pista: 'E', detalle: sl.deLagrange ? null : sl.configurada ? 'Hay otra statusline: la de Lagrange se suma con la pista E.' : 'Opcional (pista E).'
   }));
+  // Lagrange Desktop es solo de Windows: en otro sistema no se lista.
+  if (plataforma === 'win32') {
+    const d = desktop(env);
+    if (d.carpeta) carpetas.push(d.carpeta);
+    elementos.push(elemento({
+      grupo: G, clave: 'desktop', nombre: 'Lagrange Desktop', tipo: 'app', estado: d.estado, ruta: d.ruta,
+      usos: ['sesiones persistentes', 'chats de las almas', 'el inventario y sus descargas'], pista: 'J', detalle: d.detalle
+    }));
+  }
 
   // Las carpetas de Lagrange, con lo que ocupan.
   const lista = [
@@ -79,4 +110,4 @@ function grupoServicios({ home, env = process.env, datos, envArchivo = null, dae
   return grupo({ id: G, nombre: 'Servicios y archivos', carpetas, elementos });
 }
 
-module.exports = { statusline, grupoServicios };
+module.exports = { statusline, desktop, grupoServicios };

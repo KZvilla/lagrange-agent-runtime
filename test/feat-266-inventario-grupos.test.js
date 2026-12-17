@@ -86,6 +86,29 @@ const SECRETO = 'sk-SECRETO-literal-1234567890';
     const g2 = grupoServicios({ home: path.join(raiz, 'vacio'), datos: null, daemon: { vivo: false, motivo: 'sin-lock' }, rutaConfig: path.join(raiz, 'no.json'), memoria: () => { throw new Error('x'); } });
     check('sin lock: el daemon no-configurado; sin config: falta; una memoria que tira no rompe el grupo',
       por(g2, 'Daemon de Telegram (bridge)').estado === 'no-configurado' && por(g2, 'Configuración (antigravity.json)').estado === 'falta' && por(g2, 'Servicio de memoria (mcp-memory)').estado === 'no-configurado');
+    // Lagrange Desktop (pista J): solo en Windows, por su carpeta en LOCALAPPDATA y el exe de term\origen.json.
+    const lad = path.join(raiz, 'lad');
+    const conDesktop = (env, plataforma = 'win32') => grupoServicios({ home, env, datos: null, rutaConfig, memoria: () => null, plataforma });
+    const dsk = (g) => g.elementos.find((e) => e.id === 'servicios:desktop');
+    check('en otro sistema no se lista', !dsk(conDesktop({ LOCALAPPDATA: lad }, 'linux')));
+    const sin = dsk(conDesktop({ LOCALAPPDATA: lad }));
+    check('sin la carpeta: no-configurado, con la pista J', sin.estado === 'no-configurado' && sin.pista === 'J' && sin.ruta === null && /pista J/.test(sin.detalle));
+    check('sin LOCALAPPDATA: desconocido', dsk(conDesktop({})).estado === 'desconocido');
+    const base = path.join(lad, 'Lagrange Desktop');
+    escribir(path.join(base, 'term', 'ajustes.json'), '{}');
+    const soloDatos = conDesktop({ LOCALAPPDATA: lad });
+    check('con la carpeta y sin origen.json: presente, la carpeta como ruta y en carpetas', dsk(soloDatos).estado === 'presente' && dsk(soloDatos).ruta === base && /origen\.json/.test(dsk(soloDatos).detalle) && soloDatos.carpetas.some((c) => c.ruta === base && c.existe));
+    const exe = path.join(raiz, 'build', 'lagrange-term.exe');
+    escribir(exe, 'MZ');
+    escribir(path.join(base, 'term', 'origen.json'), JSON.stringify({ ruta: exe, escrito: 1 }));
+    const conExe = dsk(conDesktop({ LOCALAPPDATA: lad }));
+    check('con origen.json: el exe como ruta', conExe.estado === 'presente' && conExe.ruta === exe && conExe.detalle === null);
+    const otro = path.join(raiz, 'build', 'cmd.exe');
+    escribir(otro, 'MZ');
+    escribir(path.join(base, 'term', 'origen.json'), JSON.stringify({ ruta: otro }));
+    check('un origen que no es lagrange-term.exe no cuenta', dsk(conDesktop({ LOCALAPPDATA: lad })).ruta === base);
+    escribir(path.join(base, 'term', 'origen.json'), '{roto');
+    check('un origen.json roto no rompe el grupo', dsk(conDesktop({ LOCALAPPDATA: lad })).estado === 'presente');
   });
 
   await group('armar: los cuatro grupos, contra el contrato v2', async () => {
