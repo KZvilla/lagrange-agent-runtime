@@ -342,5 +342,14 @@ function contarTodas(env = process.env) {
   }, 0);
 }
 
+/** FEAT-263 — Las entradas de cada alma: `[{ nombre, cantidad }]`. Un alma ilegible cuenta cero. */
+function contarPorAlma(env = process.env) {
+  let claves = [];
+  try { claves = rutas.listarClaves(env); } catch { return []; }
+  return claves.map((clave) => {
+    try { return { nombre: clave, cantidad: leerTabla(ruta(clave, env)).entradas.length }; } catch { return { nombre: clave, cantidad: 0 }; }
+  });
+}
+
 module.exports = {
-  contarTodas, TOPE, ID_VALIDO, PROMOCION_VENCE_MS, MOTIVO_CAMBIO, ruta, retener, listar, promover, descartar, textoActual };
+  contarTodas, contarPorAlma, TOPE, ID_VALIDO, PROMOCION_VENCE_MS, MOTIVO_CAMBIO, ruta, retener, listar, promover, descartar, textoActual };

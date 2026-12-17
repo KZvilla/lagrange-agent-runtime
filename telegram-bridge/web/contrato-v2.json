@@ -2045,6 +2045,52 @@
               }
             }
           }
+        },
+        "servicios": {
+          "description": "FEAT-263 — Los servicios caídos: solo lo que falla (vacío si nada; hasta 20, cortado en el daemon). telegram: un bot sin getUpdates bueno hace 2 min o más (motivo, desde en ms). cuarentena: entradas que esperan en un alma (cantidad). version: una copia de Lagrange (una cuenta o daemon) detrás de la mayor (version, esperada).",
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": [
+              "tipo",
+              "nombre"
+            ],
+            "additionalProperties": false,
+            "properties": {
+              "tipo": {
+                "type": "string",
+                "enum": [
+                  "telegram",
+                  "cuarentena",
+                  "version"
+                ]
+              },
+              "nombre": {
+                "type": "string",
+                "maxLength": 64
+              },
+              "motivo": {
+                "type": "string",
+                "maxLength": 200
+              },
+              "desde": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "cantidad": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "version": {
+                "type": "string",
+                "maxLength": 64
+              },
+              "esperada": {
+                "type": "string",
+                "maxLength": 64
+              }
+            }
+          }
         }
       }
     },

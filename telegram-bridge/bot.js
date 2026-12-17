@@ -19,6 +19,7 @@ import { crearRemoto } from './imagenes/remotos.js';
 import { sinRutas } from './imagenes/sanear-texto.js';
 import { replyWithSmartChunks, formatExecutionMeta, sendSafeChunk, formatElapsed, finalProgressLabel, escapeHtml } from './formatter.js';
 import { redactSecrets } from './policy.js';
+import { crearVigia, crearServicios } from './vigia-servicios.js';
 import { startLogRotation } from './logrotate.js';
 import {
   resolverRutaEnWorkspace,
@@ -662,6 +663,9 @@ export function carrilOcupado(carril) {
 // cualquier `Context` vivo. `caido` lleva el motivo si el polling de un bot
 // extra no arrancó.
 const bots = new Map();
+
+// FEAT-263 — Lo que contestan los getUpdates de cada bot (sin llamadas propias), para los servicios caídos de la API v2.
+export const vigiaServicios = crearVigia();
 
 /** Los bots del `.env` con su estado en este proceso, para `botParaSalida`. */
 function listaDeBots() {
@@ -3244,6 +3248,8 @@ export function createBot({
   // API. Sin esto, un 429 se propaga como error de la tarea y el usuario pierde
   // la respuesta por una limitación temporal de tasa.
   bot.api.config.use(autoRetry({ maxRetryAttempts: 3, maxDelaySeconds: 60 }));
+  // FEAT-263 — Después de autoRetry, así envuelve todo: ve el resultado final de cada getUpdates, no cada reintento.
+  bot.api.config.use(vigiaServicios.observarPolling(nombre));
 
   // --------------------------------------------------------------------------
   // Middleware de acceso: whitelist de usuario Y chat estrictamente privado.
@@ -4120,17 +4126,19 @@ const REINTENTO_BOT_EXTRA_MS = 5 * 60 * 1000;
  * `bot.start()` llama a `getMe` antes del primer update, así que ningún bot
  * atiende sin `ctx.me`.
  */
-export function arrancarBotExtra(conf, { iniciar = iniciarPolling, reintentoMs = REINTENTO_BOT_EXTRA_MS } = {}) {
+export function arrancarBotExtra(conf, { iniciar = iniciarPolling, reintentoMs = REINTENTO_BOT_EXTRA_MS, vigia = vigiaServicios } = {}) {
   const intentar = () => {
     const entrada = bots.get(conf.botId);
     if (!entrada) return;
     iniciar(entrada.bot, (info) => {
       entrada.caido = null;
+      vigia.arranqueBueno(conf.nombre);
       console.log(`✅ Bot ${conf.nombre} conectado como @${info.username}`);
     }).catch((err) => {
       const inner = err?.error ?? err;
       const motivo = redactSecrets(inner?.description || err?.message || String(err));
       entrada.caido = motivo;
+      vigia.arranqueFallido(conf.nombre, motivo);
       console.error(`[bots] ${conf.nombre} no arrancó: ${motivo}. Se reintenta en ${Math.round(reintentoMs / 60000)} min.`);
       setTimeout(intentar, reintentoMs).unref?.();
     });
@@ -4645,13 +4653,16 @@ function servirApiV2({ armado, puerto, respaldo = 0, archivoV2 }) {
     ttlMs: ttlDesde(process.env.LAGRANGE_SECRETOS_CACHE || envDelArchivo().LAGRANGE_SECRETOS_CACHE), avisarBloqueada: avisarSecretoBloqueado
   }) : null;
   const secretosV2 = intermediarioV2 ? { token: nuevoTokenV2(), leer: intermediarioV2.leer, olvidarTodo: intermediarioV2.olvidarTodo } : null;
-  const productoresLecturaV2 = crearProductoresLectura({ comfy: comfyV2, almacen: almacenV2, recolector: recolectorV2, nucleo: armado.nucleo, arranque: INSTANCIA_PROCESO, version: VERSION_LAGRANGE, secretos: intermediarioV2 });
+  // FEAT-263 — Los servicios caídos viajan en `salud` (cada 5 s con suscriptores, y GET /salud): ningún reloj nuevo.
+  // Auditoría F1: las cuentas salen de `motores.cuentas` de la config del workspace, como `configDelFreno`.
+  const serviciosV2 = crearServicios({ vigia: vigiaServicios, version: VERSION_LAGRANGE, cwd: resolveWorkspace() });
+  const productoresLecturaV2 = crearProductoresLectura({ servicios: serviciosV2, comfy: comfyV2, almacen: almacenV2, recolector: recolectorV2, nucleo: armado.nucleo, arranque: INSTANCIA_PROCESO, version: VERSION_LAGRANGE, secretos: intermediarioV2 });
   avisarComfy = productoresLecturaV2.publicarComfy;
   const rutasV2 = [
     ...rutasLecturaV2({
       nucleo: armado.nucleo, estadoDeCarriles, recorte: registroTareas.RECORTE, recolector: recolectorV2,
       arranque: INSTANCIA_PROCESO, version: VERSION_LAGRANGE, extras: idemV2.extras, secretos: intermediarioV2,
-      redactar: redactarV2, idem: idemV2
+      servicios: serviciosV2, redactar: redactarV2, idem: idemV2
     }),
     ...rutasMutacionV2({
       nucleo: armado.nucleo, cola: { dispatchCharla, reintentarTarea, cancelarTarea },

@@ -199,4 +199,4 @@ function sinDeriva({ propia = null, daemon = null, instalaciones = [] } = {}) {
     && compararVersiones(daemon, propia) === 0;
 }
 
-module.exports = { PLUGIN_EXACTO, REGISTRO, versionesInstaladas, versionMaxima, avisosDeDeriva, todoComparable, sinDeriva };
+module.exports = { PLUGIN_EXACTO, REGISTRO, versionesInstaladas, versionMaxima, comparable, avisosDeDeriva, todoComparable, sinDeriva };
