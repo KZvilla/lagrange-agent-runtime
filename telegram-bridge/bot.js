@@ -79,6 +79,7 @@ import { crearServidorV2, puertoWebPorDefecto } from './web/servidor.js';
 import { crearAlmacenEventos } from './web/v2/almacen-eventos.js';
 import { crearProductoresV2 } from './web/v2/productores.js';
 import { rutasLecturaV2, crearProductoresLectura } from './web/v2/lecturas.js';
+import { rutasInstalacionV2 } from './web/v2/instalacion.js';
 import { rutasMutacionV2 } from './web/v2/mutaciones.js';
 import { crearIdempotencia, ARCHIVO_IDEMPOTENCIA } from './web/v2/idempotencia.js';
 import { crearIntermediario, intermediarioEncendido, ttlDesde, ARCHIVO_SECRETOS } from './web/v2/secretos.js';
@@ -4559,7 +4560,7 @@ export function capacidadesV2({ eventLoop = false, secretos = false, leerConfig 
       // /diff, /pasos, POST …/encargos con un preparado, GET /encargos/preparados) y los eventos encargo.paso y
       // encargo.tarea.
       // FEAT-266 — GET /api/v2/instalacion: el inventario de lo instalado.
-      instalacion: true,
+      instalacion: true, instalacionDescargas: true,
       encargosDeCambio: true },
     limites: { borrador: 8192, texto: registroTareas.TOPE_TEXTO, fotoBytes: TOPE_ARCHIVO_BYTES }
   };
@@ -4660,14 +4661,25 @@ function servirApiV2({ armado, puerto, respaldo = 0, archivoV2 }) {
   const serviciosV2 = crearServicios({ vigia: vigiaServicios, version: VERSION_LAGRANGE, cwd: resolveWorkspace() });
   const productoresLecturaV2 = crearProductoresLectura({ servicios: serviciosV2, comfy: comfyV2, almacen: almacenV2, recolector: recolectorV2, nucleo: armado.nucleo, arranque: INSTANCIA_PROCESO, version: VERSION_LAGRANGE, secretos: intermediarioV2 });
   avisarComfy = productoresLecturaV2.publicarComfy;
+  // FEAT-266 S3 — Las descargas del inventario: de a una, el token por secretos (avisa a la redacción), el progreso en el
+  // tema instalacion. El inventario se vuelve a armar en cada pedido para validarlo.
+  const inventarioLib = requireCjs('../mcp-server/inventario/index.js');
+  const descargasV2 = requireCjs('../mcp-server/inventario/descargas.js').crearDescargas({
+    inventario: () => inventarioLib.armar(),
+    fuentes: () => requireCjs('../mcp-server/inventario/fuentes.js').cargar().fuentes,
+    publicar: (datos) => almacenV2.publicar('instalacion', 'instalacion.descarga', datos),
+    resolverToken: (ref, variable) => secretosKeepass.resolver(ref, { variable, timeoutMs: 120000 }),
+    log: (l) => console.log(l)
+  });
   const rutasV2 = [
     ...rutasLecturaV2({
       nucleo: armado.nucleo, estadoDeCarriles, recorte: registroTareas.RECORTE, recolector: recolectorV2,
       arranque: INSTANCIA_PROCESO, version: VERSION_LAGRANGE, extras: idemV2.extras, secretos: intermediarioV2,
       servicios: serviciosV2, redactar: redactarV2, idem: idemV2,
       // FEAT-266 — El inventario (lee archivos; de los secretos, solo su estado en este proceso).
-      inventario: () => requireCjs('../mcp-server/inventario/index.js').armar()
+      inventario: () => inventarioLib.armar()
     }),
+    ...rutasInstalacionV2({ descargas: descargasV2 }),
     ...rutasMutacionV2({
       nucleo: armado.nucleo, cola: { dispatchCharla, reintentarTarea, cancelarTarea },
       ctx: crearCtxWeb(armado.canal, CHAT_WEB_TERMINAL),
@@ -4689,7 +4701,7 @@ function servirApiV2({ armado, puerto, respaldo = 0, archivoV2 }) {
     if (publicarImagenes === publicarCambio) { publicarImagenes = null; redactarImagenes = redactSecrets; }
     if (publicarEncargoVivo === publicarVivo) publicarEncargoVivo = null;
     if (publicarAjustes === publicarAjustesV2) publicarAjustes = null;
-    productoresV2.cerrar(); productoresLecturaV2.cerrar(); recolectorV2.cerrar(); bajaResueltos(); bajaPendientes(); bajaEncargos(); clearInterval(relojBarridoV2);
+    descargasV2.cerrar(); productoresV2.cerrar(); productoresLecturaV2.cerrar(); recolectorV2.cerrar(); bajaResueltos(); bajaPendientes(); bajaEncargos(); clearInterval(relojBarridoV2);
     if (secretosV2) { intermediarioV2.olvidarTodo(); borrarCredencialV2(archivoSecretosV2); }
   };
   const servidor = crearServidorV2({ v2 });

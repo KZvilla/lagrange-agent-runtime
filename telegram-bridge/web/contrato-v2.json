@@ -188,6 +188,10 @@
             "instalacion": {
               "type": "boolean",
               "description": "FEAT-266 — true si GET /api/v2/instalacion arma el inventario de lo que Lagrange tiene instalado (imágenes, voz, motores y cuentas, servicios): dónde está, si existe, qué falta y qué ocupa sin uso. Lo arma al pedirlo; no lee secretos."
+            },
+            "instalacionDescargas": {
+              "type": "boolean",
+              "description": "FEAT-266 S3 — true si POST /api/v2/instalacion/descargas {id} baja un elemento que falta (de a uno, cola de 10, 409 si ya está), DELETE …/descargas/<id> lo cancela y el progreso llega por el tema instalacion (evento instalacion.descarga)."
             }
           }
         },
@@ -2145,7 +2149,8 @@
             "claude.sesion.alta",
             "claude.sesion.enlace",
             "claude.sesion.baja",
-            "resync"
+            "resync",
+            "instalacion.descarga"
           ]
         },
         "ts": {
@@ -3268,6 +3273,55 @@
           }
         }
       }
+    },
+    "descargaInstalacion": {
+      "type": "object",
+      "description": "FEAT-266 S3 — Una descarga del inventario. Sin URL ni token.",
+      "required": [
+        "id",
+        "nombre",
+        "estado",
+        "bytes",
+        "total",
+        "error"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "id": {
+          "type": "string",
+          "maxLength": 600
+        },
+        "nombre": {
+          "type": "string",
+          "maxLength": 600
+        },
+        "estado": {
+          "type": "string",
+          "enum": [
+            "en-cola",
+            "bajando",
+            "verificando",
+            "lista",
+            "error",
+            "cancelada",
+            "cancelando"
+          ]
+        },
+        "bytes": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "total": {
+          "type": "integer",
+          "nullable": true,
+          "minimum": 0
+        },
+        "error": {
+          "type": "string",
+          "maxLength": 600,
+          "nullable": true
+        }
+      }
     }
   },
   "eventos": {
@@ -3764,6 +3818,9 @@
           "maxLength": 40
         }
       }
+    },
+    "instalacion.descarga": {
+      "$ref": "#/agregados/descargaInstalacion"
     }
   }
 }

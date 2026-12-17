@@ -80,7 +80,7 @@ function dentroSinEnlaces(base, partes) {
     try {
       if (fs.lstatSync(p).isSymbolicLink()) return null;
     } catch {
-      return p; // lo que sigue no existe: no hay enlace que seguir
+      return path.join(base, ...partes); // desde acá no existe: no hay enlace que seguir
     }
   }
   return p;

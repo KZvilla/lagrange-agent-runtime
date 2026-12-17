@@ -14,9 +14,9 @@
  * o el buffer de algún tema pedido ya descartó lo posterior, ese tema recibe
  * `resync` y el cliente vuelve a pedir su estado por REST.
  */
-const TOPES = Object.freeze({ sujeto: 200, carriles: 50, salud: 60, log: 500, claude: 100 });
+const TOPES = Object.freeze({ sujeto: 200, carriles: 50, salud: 60, log: 500, claude: 100, instalacion: 50 });
 const TOPE_POR_DEFECTO = 100;
-export const RE_TEMA = /^(sujeto:([a-z0-9][a-z0-9._-]{0,63}|\*)|carriles|salud|log|claude)$/;
+export const RE_TEMA = /^(sujeto:([a-z0-9][a-z0-9._-]{0,63}|\*)|carriles|salud|log|claude|instalacion)$/;
 
 /** El tema de buffer de un tema concreto: `sujeto:alya` → `sujeto`. */
 const familiaDe = (tema) => tema.split(':')[0];
