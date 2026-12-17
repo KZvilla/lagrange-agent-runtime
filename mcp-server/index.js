@@ -59,6 +59,7 @@ const { MODELO_GEMINI } = require('./motores/niveles.js');
 const agyModo = require('./motores/antigravity/modo.js');
 const pedidosAgy = require('./motores/antigravity/pedidos.js');
 const historialMotores = require('./lib/historial-motores.js');
+const corriendoTerminal = require('./lib/corriendo-terminal.js');
 const pedidosSesion = require('./lib/pedidos-sesion.js');
 const colaAuditorias = require('./lib/cola-auditorias.js');
 const { avisarOpencode, lineaAviso } = require('./lib/aviso-opencode.js');
@@ -5397,11 +5398,17 @@ rl.on('line', async (line) => {
           // FEAT-259 — audit, review y plan que lanzan un motor quedan en el historial del proyecto.
           const ctx = contextoRequest || { requestId: id, meta };
           const argsTool = toolArgs || {};
-          const result = await historialMotores.conHistorial({
-            name, args: argsTool, contexto: ctx,
-            config: historialMotores.TOOLS[name] ? loadConfig(argsTool.cwd) : null,
-            llamar: () => handleToolCall(name, argsTool, ctx),
-            sesion: () => identidadDeQuienLlama(argsTool, process.env, meta).yo || null
+          // FEAT-261 — Dentro de un pane de Lagrange Terminal, lo que pasa de 3 s se ve en ese pane (por fuera del historial).
+          const result = await corriendoTerminal.conAvisoTerminal({
+            herramienta: publico, args: argsTool,
+            plazoMin: argsTool.timeout_minutes || (name === 'agy_audit' ? 25 : null),
+            activo: () => loadConfig(argsTool.cwd).avisoTerminal !== false,
+            llamar: () => historialMotores.conHistorial({
+              name, args: argsTool, contexto: ctx,
+              config: historialMotores.TOOLS[name] ? loadConfig(argsTool.cwd) : null,
+              llamar: () => handleToolCall(name, argsTool, ctx),
+              sesion: () => identidadDeQuienLlama(argsTool, process.env, meta).yo || null
+            })
           });
           if (!contextoRequest?.cancelled && !transporteCerrado) {
             sendResponse({

@@ -26,7 +26,7 @@ const ESFUERZOS = ['low', 'medium', 'high'];
 const MOTORES_CON_FRENO = Object.freeze(Object.keys(CAPACIDADES).filter((m) => CAPACIDADES[m].cupo === 'ventanas'));
 // FEAT-191 — `agy_modo`: auto (Lagrange lanza agy) o manual (nunca lo lanza; lo maneja el usuario).
 const MODOS_AGY = ['auto', 'manual'];
-const CLAVES = ['model', 'effort', 'timeout_minutes', 'background_toasts', 'frenos', 'agy_modo', 'agy_auto_recoger', 'almas_traspaso', 'almas_web', 'almas_web_tope', 'almas_web_apagada_por', 'almas_herramientas', 'almas_herramientas_fuera', 'almas_avisos_repetidos', 'almas_avisos_tarea', 'almas_avisos_encargan', 'almas_encargos_cambios', 'almas_encargos_revision', 'almas_encargos', 'almas_encargos_carpetas', 'almas_encargos_por_dia', 'almas_encargos_entrega', 'almas_encargos_respaldo', 'go_catalogo_completo', 'go_modelos_que_entrenan', 'go_modelos_traducidos', 'historial_motores'];
+const CLAVES = ['model', 'effort', 'timeout_minutes', 'background_toasts', 'frenos', 'agy_modo', 'agy_auto_recoger', 'almas_traspaso', 'almas_web', 'almas_web_tope', 'almas_web_apagada_por', 'almas_herramientas', 'almas_herramientas_fuera', 'almas_avisos_repetidos', 'almas_avisos_tarea', 'almas_avisos_encargan', 'almas_encargos_cambios', 'almas_encargos_revision', 'almas_encargos', 'almas_encargos_carpetas', 'almas_encargos_por_dia', 'almas_encargos_entrega', 'almas_encargos_respaldo', 'go_catalogo_completo', 'go_modelos_que_entrenan', 'go_modelos_traducidos', 'historial_motores', 'aviso_terminal'];
 /**
  * FEAT-247 (D6) — Las dos casillas del catálogo de Go, en Ajustes → General → Motores; viven en `motores.opencode-go` y se
  * escriben con `fusionarMotores`. `null` es el valor de fábrica: «Todos los modelos» prendida, «Modelos que entrenan» apagada.
@@ -84,6 +84,8 @@ function crudoGeneral(datos) {
     almas_encargos_revision: datos.almas_encargos_revision ?? null,
     // FEAT-259 — El historial de las corridas automáticas.
     historial_motores: datos.historial_motores ?? null,
+    // FEAT-261 — El aviso a Lagrange Terminal de lo que corre.
+    aviso_terminal: datos.aviso_terminal ?? null,
     // FEAT-249 — Los encargos de las almas.
     almas_encargos: datos.almas_encargos ?? null,
     almas_encargos_carpetas: datos.almas_encargos_carpetas ?? null,
@@ -104,7 +106,7 @@ function crudoGeneral(datos) {
 function leerGeneral(datos) {
   const avisos = [];
   const c = crudoGeneral(datos);
-  const general = { model: null, effort: null, timeout_minutes: null, background_toasts: null, agy_modo: null, agy_auto_recoger: null, almas_traspaso: null, almas_web: null, almas_web_tope: null, almas_web_apagada_por: null, almas_herramientas: null, almas_herramientas_fuera: [], almas_avisos_repetidos: null, almas_avisos_tarea: null, almas_avisos_encargan: null, almas_encargos_cambios: null, almas_encargos_revision: null, almas_encargos: null, almas_encargos_carpetas: [], almas_encargos_por_dia: null, almas_encargos_entrega: null, almas_encargos_respaldo: null, go_catalogo_completo: null, go_modelos_que_entrenan: null, go_modelos_traducidos: null, historial_motores: null, frenos: {} };
+  const general = { model: null, effort: null, timeout_minutes: null, background_toasts: null, agy_modo: null, agy_auto_recoger: null, almas_traspaso: null, almas_web: null, almas_web_tope: null, almas_web_apagada_por: null, almas_herramientas: null, almas_herramientas_fuera: [], almas_avisos_repetidos: null, almas_avisos_tarea: null, almas_avisos_encargan: null, almas_encargos_cambios: null, almas_encargos_revision: null, almas_encargos: null, almas_encargos_carpetas: [], almas_encargos_por_dia: null, almas_encargos_entrega: null, almas_encargos_respaldo: null, go_catalogo_completo: null, go_modelos_que_entrenan: null, go_modelos_traducidos: null, historial_motores: null, aviso_terminal: null, frenos: {} };
   // FEAT-191 — Con la misma regla que el runtime (motores/antigravity/modo.js): "Manual " es manual.
   if (c.agy_modo === null) general.agy_modo = null;
   else if (normalizarModo(c.agy_modo)) general.agy_modo = normalizarModo(c.agy_modo);
@@ -118,6 +120,9 @@ function leerGeneral(datos) {
   // FEAT-259 — `historial_motores`: `null` es prendido (en el archivo solo queda `false`).
   if (c.historial_motores === null || c.historial_motores === undefined || typeof c.historial_motores === 'boolean') general.historial_motores = c.historial_motores ?? null;
   else avisos.push(`historial_motores = ${JSON.stringify(c.historial_motores).slice(0, 40)} se ignora (rige true)`);
+  // FEAT-261 — `aviso_terminal`: igual, `null` es prendido.
+  if (c.aviso_terminal === null || c.aviso_terminal === undefined || typeof c.aviso_terminal === 'boolean') general.aviso_terminal = c.aviso_terminal ?? null;
+  else avisos.push(`aviso_terminal = ${JSON.stringify(c.aviso_terminal).slice(0, 40)} se ignora (rige true)`);
   if (c.almas_avisos_repetidos === null || typeof c.almas_avisos_repetidos === 'boolean') general.almas_avisos_repetidos = c.almas_avisos_repetidos;
   else avisos.push(`almas_avisos_repetidos = ${JSON.stringify(c.almas_avisos_repetidos)} se ignora (rige true)`);
   // FEAT-251 — `almas_avisos_tarea`: `null` es prendida (en el archivo solo queda `false`); `almas_avisos_encargan`: `null`
@@ -249,6 +254,11 @@ function aplicarGeneral(datos, pedido) {
   if (pedido.historial_motores !== undefined) {
     if (pedido.historial_motores !== null && typeof pedido.historial_motores !== 'boolean') throw new ErrorAjuste('historial_motores tiene que ser booleano o null', 'general.historial_motores');
     poner('historial_motores', pedido.historial_motores === false ? false : null);
+  }
+  // FEAT-261 — Prendido de fábrica: solo `false` queda escrito.
+  if (pedido.aviso_terminal !== undefined) {
+    if (pedido.aviso_terminal !== null && typeof pedido.aviso_terminal !== 'boolean') throw new ErrorAjuste('aviso_terminal tiene que ser booleano o null', 'general.aviso_terminal');
+    poner('aviso_terminal', pedido.aviso_terminal === false ? false : null);
   }
   // FEAT-251 — Prendida de fábrica la tarea (solo `false` queda escrito) y apagada la de encargar (solo `true`).
   if (pedido.almas_avisos_tarea !== undefined) {

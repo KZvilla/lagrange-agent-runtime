@@ -37,7 +37,11 @@ async function main() {
     const a = entornoDeTests(base);
     check('sin CLAUDE_CODE_SESSION_ID', !('CLAUDE_CODE_SESSION_ID' in a.env));
     check('sin CLAUDE_PID, aunque venga en minúsculas', !Object.keys(a.env).some((k) => k.toUpperCase() === 'CLAUDE_PID'));
-    check('las variables de sesión son esas dos', VARIABLES_DE_SESION.join() === 'CLAUDE_CODE_SESSION_ID,CLAUDE_PID');
+    // FEAT-261 — Más las tres del pane de Lagrange Terminal.
+    check('las variables de sesión son esas cinco', VARIABLES_DE_SESION.join() === 'CLAUDE_CODE_SESSION_ID,CLAUDE_PID,LAGRANGE_TERM_PIPE,LAGRANGE_PANE_ID,LAGRANGE_PANE_TOKEN');
+    const conPane = entornoDeTests({ ...base, LAGRANGE_PANE_TOKEN: 't', LAGRANGE_TERM_PIPE: 'p', LAGRANGE_PANE_ID: '1' });
+    check('sin las variables del pane', !['LAGRANGE_PANE_TOKEN', 'LAGRANGE_TERM_PIPE', 'LAGRANGE_PANE_ID'].some((k) => k in conPane.env));
+    conPane.limpiar();
     check('el directorio de datos es temporal, no el real', a.env.TELEGRAM_BRIDGE_DATA_DIR !== '/datos/reales' && fs.existsSync(a.env.TELEGRAM_BRIDGE_DATA_DIR));
     check('el resto pasa igual', a.env.PATH === 'x');
     check('con el mismo nombre final que el real', path.basename(a.env.TELEGRAM_BRIDGE_DATA_DIR) === 'antigravity-telegram-bridge');
