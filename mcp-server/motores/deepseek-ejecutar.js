@@ -95,7 +95,7 @@ function errorPorEstado(status) {
  * respuesta). `onSpawn(cancelar)` permite cortar con `/cancel`.
  */
 async function ejecutarDeepseek(spec, {
-  timeoutMinutes = 5, signal, onSpawn, leer = leerKeyConMotivo, fetchImpl = fetchLargo
+  timeoutMinutes = 5, minutosTotales = null, signal, onSpawn, leer = leerKeyConMotivo, fetchImpl = fetchLargo
 } = {}) {
   const base = { success: false, cancelled: false, lanzado: false, status: null, respuesta: null, hilo: null, error: null };
   if (signal && signal.aborted) return { ...base, cancelled: true, error: 'Cancelado antes de llamar a DeepSeek.' };
@@ -105,7 +105,8 @@ async function ejecutarDeepseek(spec, {
   const control = new AbortController();
   let motivo = null;
   const cortar = (m) => { if (!motivo) { motivo = m; control.abort(); } };
-  const reloj = setTimeout(() => cortar(`DeepSeek pasó los ${timeoutMinutes} minutos`), timeoutMinutes * 60 * 1000);
+  // FEAT-259 — El plazo entero en el aviso (el bucle de lectura pasa el resto como `timeoutMinutes`).
+  const reloj = setTimeout(() => cortar(`DeepSeek pasó los ${minutosTotales ?? timeoutMinutes} minutos`), timeoutMinutes * 60 * 1000);
   const alAbortar = () => cortar('Cancelado.');
   if (signal) signal.addEventListener('abort', alAbortar, { once: true });
   if (typeof onSpawn === 'function') {

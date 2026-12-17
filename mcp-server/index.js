@@ -58,6 +58,7 @@ const { esfuerzoParaCli, validarModeloEsfuerzo } = require('./lib/cli-compat.js'
 const { MODELO_GEMINI } = require('./motores/niveles.js');
 const agyModo = require('./motores/antigravity/modo.js');
 const pedidosAgy = require('./motores/antigravity/pedidos.js');
+const historialMotores = require('./lib/historial-motores.js');
 const pedidosSesion = require('./lib/pedidos-sesion.js');
 const colaAuditorias = require('./lib/cola-auditorias.js');
 const { avisarOpencode, lineaAviso } = require('./lib/aviso-opencode.js');
@@ -2498,7 +2499,14 @@ async function correrDeepseekLectura({ herramienta, args, config = null, perms, 
       }
     }
   });
-  return { ...r, esfuerzo: r.esfuerzo || el.esfuerzo, motor: r.motor || el.motor.id, modelo: r.modelo || el.modelo };
+  const salida = { ...r, esfuerzo: r.esfuerzo || el.esfuerzo, motor: r.motor || el.motor.id, modelo: r.modelo || el.modelo };
+  // FEAT-259 — Se registra solo si el modelo corrió: un rechazo antes de lanzar (políticas, cupo, sin key, la
+  // instantánea) vuelve con `pasos: 0` y no pisa lo que haya corrido antes (implementación R1 F1).
+  const corrida = contexto && contexto.corrida;
+  if (corrida && (r.ok || (r.pasos || 0) > 0)) {
+    Object.assign(corrida, { lanzo: true, motor: salida.motor, via: fallback ? 'respaldo' : 'directo', modelo: salida.modelo || null, esfuerzo: salida.esfuerzo || null, anulado: false, cancelado: Boolean(r.cancelado) });
+  }
+  return salida;
 }
 
 /** FEAT-167 — Lo que `ejecutarSoloLectura` devuelve cuando corrió DeepSeek. `deepseek` lleva el resultado y de dónde vino. */
@@ -2519,7 +2527,7 @@ function salidaDeDeepseek(ds, { herramienta, cwdVigilado, fotoAntes, origen, ant
 }
 
 /** FEAT-167 — La respuesta MCP de una tool de lectura que corrió en DeepSeek: misma forma que la de agy. */
-function respuestaDeDeepseek({ deepseek: ds, pie }, titulo, timeoutMin, { herramienta = null } = {}) {
+function respuestaDeDeepseek({ deepseek: ds, pie }, titulo, timeoutMin, { herramienta = null, contexto = null } = {}) {
   // FEAT-176 — El título trae "DeepSeek"; con Go se nombra Go.
   const m = deepseekLectura.motorDeLectura(ds.motor || 'deepseek');
   const tituloMotor = titulo.replace('DeepSeek', m.nombre);
@@ -2533,6 +2541,7 @@ function respuestaDeDeepseek({ deepseek: ds, pie }, titulo, timeoutMin, { herram
   if (sinLecturas) {
     // R1 F4 — Rastro: el uso ya quedó registrado como una corrida que anduvo.
     process.stderr.write(`[antigravity-mcp] BE-195 — informe de ${m.nombre} anulado: ${ds.herramientas || 0} tool calls, ${ds.lecturas || 0} lecturas\n`);
+    if (contexto && contexto.corrida) contexto.corrida.anulado = true; // FEAT-259
     return { isError: true, content: [{ type: 'text', text: `Annulled ${m.nombre} report:\n${sinLecturas}\n\n${datos}\n\n${pie}` }] };
   }
   return { content: [{ type: 'text', text: `${tituloMotor}\n\n${ds.texto.trim()}\n\n---\n${datos}\nNo conversation ID: ${m.nombre} runs are one-shot.\n\n${pie}` }] };
@@ -2655,7 +2664,14 @@ async function ejecutarSoloLectura({ herramienta, args, config, perms, prompt, c
   let lineaAislamiento = null;
   const intentar = async () => {
     lineaAislamiento = `Isolation: host — ${decision.aviso}`;
-    return lanzarAgy({ herramienta, perfil: 'lectura' }, cliArgs, { cwd: args.cwd, timeoutMinutes: timeoutMin, ...opcionesDeEjecucion(contexto, herramienta) });
+    const res = await lanzarAgy({ herramienta, perfil: 'lectura' }, cliArgs, { cwd: args.cwd, timeoutMinutes: timeoutMin, ...opcionesDeEjecucion(contexto, herramienta) });
+    // FEAT-259 — Corrió agy: la corrida se registra (respaldo si vino de un motor de API que no pudo). La puerta puede
+    // rechazar sin lanzar (`lanzado: false`): entonces no se anota nada (implementación R1 F3).
+    const corrida = contexto && contexto.corrida;
+    if (corrida && !(res && res.lanzado === false)) {
+      Object.assign(corrida, { lanzo: true, motor: 'antigravity', via: respaldoDesdeApi ? 'respaldo' : 'directo', modelo: lz.modeloMostrado || null, esfuerzo: lz.esfuerzoMostrado || null, anulado: false, cancelado: Boolean(res && res.cancelled) });
+    }
+    return res;
   };
   // BE-123 — Son de solo lectura: una caída transitoria (503/UNAVAILABLE) se
   // reintenta con retirada exponencial. No al retomar un hilo: agy ya guardó el
@@ -3319,6 +3335,27 @@ function crearPedidoManual({ name, tipo, modo = null, prompt, args, config }) {
 }
 
 /** FEAT-192 / FEAT-194 — Recoge el informe de un pedido (`args.pedido`), esperándolo hasta `esperar_segundos`. */
+/**
+ * FEAT-259 (D4) — `pedido: "<id>"` también devuelve una corrida del historial, si no hay un pedido con ese id en ninguna
+ * cola (la cola gana, como siempre). `null` para seguir con la recogida de siempre. El tipo tiene que ser el de la tool.
+ */
+function corridaDelHistorial(name, args) {
+  const id = String(args.pedido || '');
+  if (!/^[0-9a-f]{6}$/.test(id)) return null; // R1 F5: el id, antes de armar ninguna ruta (la recogida dice el error)
+  let raiz;
+  try { raiz = pedidosAgy.raizDe(args.cwd); } catch { return null; }
+  if (pedidosAgy.CARPETAS_COLA.some((c) => fs.existsSync(pedidosAgy.rutas(raiz, id, c).pedido))) return null;
+  let c;
+  try { c = historialMotores.leer(raiz, id); } catch (err) { return errorDe(`${nombresTools.nombreNuevo(name)}: ${err.message}`); }
+  if (!c) return null;
+  const tipo = historialMotores.TOOLS[name].tipo;
+  if (c.campos.tipo !== tipo) {
+    const otra = Object.keys(historialMotores.TOOLS).find((k) => historialMotores.TOOLS[k].tipo === c.campos.tipo);
+    return errorDe(`${nombresTools.nombreNuevo(name)}: la corrida ${id} del historial es de ${nombresTools.nombreNuevo(otra)}: pedila con esa tool.`);
+  }
+  return historialMotores.respuestaDeLectura(c);
+}
+
 async function recogerPedidoManual(name, args, contexto = {}) {
   const etiqueta = ETIQUETAS_AGY[name];
   const tipoDeTool = Object.keys(pedidosAgy.TIPOS).find((k) => pedidosAgy.TIPOS[k].tool === name);
@@ -4407,7 +4444,7 @@ async function handleToolCall(name, args, contexto = {}) {
       return manejarVoiceStream(args, { config, AGY_BIN, almasCliente, spawn, terminateTree });
 
     case 'agy_plan': {
-      if (args.pedido) return recogerPedidoManual(name, args, contexto);
+      if (args.pedido) return corridaDelHistorial(name, args) || recogerPedidoManual(name, args, contexto);
       if (!args.task) return errorAntesDeLanzar('task es obligatorio (o pedido, para recoger un informe del flujo manual).');
       // FEAT-181 — `mode: "consultation"` es una segunda opinión, no un plan. Se
       // valida antes de resolver el lanzamiento para no gastar cuota ni arrancar.
@@ -4497,7 +4534,7 @@ async function handleToolCall(name, args, contexto = {}) {
     case 'agy_audit': {
       // FEAT-195 F3 — La recogida pasa por la cola neutral, que también lee el legado de `.lagrange/agy/`.
       if (args.pedido) {
-        return herramientaAuditoria({ accion: 'recoger', id: args.pedido, cwd: args.cwd, esperar_segundos: args.esperar_segundos, session_id: args.session_id }, config, contexto);
+        return corridaDelHistorial(name, args) || herramientaAuditoria({ accion: 'recoger', id: args.pedido, cwd: args.cwd, esperar_segundos: args.esperar_segundos, session_id: args.session_id }, config, contexto);
       }
       if (!args.target) return errorAntesDeLanzar('target es obligatorio (o pedido, para recoger un informe del flujo manual).');
       const auditMode = args.audit_mode || 'implementation';
@@ -4553,7 +4590,7 @@ async function handleToolCall(name, args, contexto = {}) {
         lz, timeoutMin, contexto
       });
       // FEAT-167 — Corrió DeepSeek: su uso ya quedó registrado con su motor.
-      if (lectura.deepseek) return respuestaDeDeepseek(lectura, `### 🔍 DeepSeek Adversarial Audit (${modeLabel})`, timeoutMin, { herramienta: 'agy_audit' });
+      if (lectura.deepseek) return respuestaDeDeepseek(lectura, `### 🔍 DeepSeek Adversarial Audit (${modeLabel})`, timeoutMin, { herramienta: 'agy_audit', contexto });
       const { result, pie, modoTexto, aviso } = lectura;
 
       const resData = result.data || {};
@@ -4594,7 +4631,7 @@ async function handleToolCall(name, args, contexto = {}) {
     }
 
     case 'agy_review': {
-      if (args.pedido) return recogerPedidoManual(name, args, contexto);
+      if (args.pedido) return corridaDelHistorial(name, args) || recogerPedidoManual(name, args, contexto);
       if (!args.review_target) return errorAntesDeLanzar('review_target es obligatorio (o pedido, para recoger un informe del flujo manual).');
       const reviewPrompt = `You are acting as an Adversarial Code Review Subagent.
 Target to review:
@@ -5357,7 +5394,15 @@ rl.on('line', async (line) => {
           requestsActivos.set(id, contextoRequest);
         }
         try {
-          const result = await handleToolCall(name, toolArgs || {}, contextoRequest || { requestId: id, meta });
+          // FEAT-259 — audit, review y plan que lanzan un motor quedan en el historial del proyecto.
+          const ctx = contextoRequest || { requestId: id, meta };
+          const argsTool = toolArgs || {};
+          const result = await historialMotores.conHistorial({
+            name, args: argsTool, contexto: ctx,
+            config: historialMotores.TOOLS[name] ? loadConfig(argsTool.cwd) : null,
+            llamar: () => handleToolCall(name, argsTool, ctx),
+            sesion: () => identidadDeQuienLlama(argsTool, process.env, meta).yo || null
+          });
           if (!contextoRequest?.cancelled && !transporteCerrado) {
             sendResponse({
               jsonrpc: '2.0',

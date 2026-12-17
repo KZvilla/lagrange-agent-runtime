@@ -29,7 +29,8 @@ group('index.js la usa en la auditoría, no en la review ni en el plan', () => {
     && /if \(sinLecturas\) \{[\s\S]*?return \{ isError: true, content: \[\{ type: 'text', text: `Annulled \$\{m\.nombre\} report:\\n\$\{sinLecturas\}\\n\\n\$\{datos\}\\n\\n\$\{pie\}` \}\] \};/.test(cuerpo)
     && !/ds\.texto/.test(cuerpo.slice(cuerpo.indexOf('if (sinLecturas)'), cuerpo.indexOf('Annulled'))));
   check('la anulación va después del error del motor', cuerpo.indexOf('if (!ds.ok)') < cuerpo.indexOf('motivoSinLecturas('));
-  check('audit pasa agy_audit', /Adversarial Audit \(\$\{modeLabel\}\)`, timeoutMin, \{ herramienta: 'agy_audit' \}\)/.test(fuente));
+  // FEAT-259 — Y el contexto, para que el historial marque la corrida como anulada.
+  check('audit pasa agy_audit', /Adversarial Audit \(\$\{modeLabel\}\)`, timeoutMin, \{ herramienta: 'agy_audit', contexto \}\)/.test(fuente));
   check('la review no pasa herramienta', /'### DeepSeek Code Review', timeoutMin\);/.test(fuente));
   check('R1 F4: deja rastro en stderr', /BE-195 — informe de \$\{m\.nombre\} anulado/.test(cuerpo));
   check('el pie muestra las lecturas', /\(reads: \$\{ds\.lecturas\}\)/.test(cuerpo));

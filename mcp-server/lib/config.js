@@ -367,6 +367,8 @@ function loadConfig(cwd = process.cwd()) {
     agyAutoRecoger: false,
     // FEAT-228 — Al cerrar un hilo, el alma deja una nota para el siguiente. Prendido por defecto; solo global.
     almasTraspaso: true,
+    // FEAT-259 — Las corridas automáticas de audit, review y plan van al historial del proyecto. Prendido; solo global.
+    historialMotores: true,
     // FEAT-240 — A dónde sale la web de las almas: null (DeepSeek), 'agy' o 'apagada'; el tope diario de agy. Solo global.
     almasWeb: null,
     almasWebTope: 20,
@@ -437,6 +439,7 @@ function loadConfig(cwd = process.cwd()) {
       aplicarBooleanoDeAlmas(config, parsed, 'almas_avisos_encargan', 'almasAvisosEncargan');
       aplicarBooleanoDeAlmas(config, parsed, 'almas_encargos_cambios', 'almasEncargosCambios');
       aplicarBooleanoDeAlmas(config, parsed, 'almas_encargos_revision', 'almasEncargosRevision');
+      aplicarBooleanoDeAlmas(config, parsed, 'historial_motores', 'historialMotores'); // FEAT-259: mismo patrón
       aplicarEncargos(config, parsed);
       aplicarAlmasWeb(config, parsed);
       aplicarImagenes(config, parsed);
@@ -471,6 +474,7 @@ function loadConfig(cwd = process.cwd()) {
       aplicarBooleanoDeAlmas(config, parsed, 'almas_avisos_encargan', 'almasAvisosEncargan', { global: false });
       aplicarBooleanoDeAlmas(config, parsed, 'almas_encargos_cambios', 'almasEncargosCambios', { global: false });
       aplicarBooleanoDeAlmas(config, parsed, 'almas_encargos_revision', 'almasEncargosRevision', { global: false });
+      aplicarBooleanoDeAlmas(config, parsed, 'historial_motores', 'historialMotores', { global: false });
       aplicarEncargos(config, parsed, { global: false });
       aplicarAlmasWeb(config, parsed, { global: false });
       aplicarImagenes(config, parsed, { global: false });
