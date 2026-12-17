@@ -48,7 +48,10 @@ function planDe(inv, id, fuentes) {
   const f = fuentes.get(rel.toLowerCase());
   if (!f) return { codigo: 409, error: 'Esa fuente ya no está en fuentes.json.' };
   const g = inv.grupos.find((x) => x.id === 'imagenes');
-  const carpeta = g && g.carpetas.find((c) => c.existe && path.basename(c.ruta).toLowerCase() === 'models');
+  // La que contiene la ruta del elemento, y la más honda: la raíz de ComfyUI también puede llamarse «models».
+  const carpeta = g && g.carpetas
+    .filter((c) => c.existe && path.basename(c.ruta).toLowerCase() === 'models' && dentroDe(c.ruta, e.ruta))
+    .sort((a, b) => b.ruta.length - a.ruta.length)[0];
   if (!carpeta) return { codigo: 409, error: 'No se encontró la carpeta de modelos de ComfyUI.' };
   const destino = dentroSinEnlaces(carpeta.ruta, rel.split('/'));
   if (!destino || path.resolve(destino) !== path.resolve(e.ruta)) return { codigo: 409, error: 'El destino tiene un enlace o no coincide con el inventario.' };
@@ -73,6 +76,34 @@ function libreEn(dir) {
   try { const s = fs.statfsSync(dir); return Number(s.bavail) * Number(s.bsize); } catch { return null; }
 }
 
+/** Para comparar rutas: en Windows sin mayúsculas. */
+const clave = (p) => (process.platform === 'win32' ? path.resolve(p).toLowerCase() : path.resolve(p));
+
+function dentroDe(base, ruta) {
+  const rel = path.relative(base, ruta);
+  return !!rel && !rel.startsWith('..') && !path.isAbsolute(rel);
+}
+
+/** Hay algo en `p`, también un enlace colgante (que `existsSync` no ve). */
+function hayAlgo(p) {
+  try { fs.lstatSync(p); return true; } catch { return false; }
+}
+
+/**
+ * Pone el parcial en su destino sin pisar: el enlace duro falla con EEXIST de forma atómica. En un disco sin enlaces
+ * duros (exFAT) queda mirar y renombrar.
+ */
+function colocar(parcial, destino) {
+  try {
+    fs.linkSync(parcial, destino);
+  } catch (e) {
+    if ((e && e.code === 'EEXIST') || hayAlgo(destino)) throw new ErrorDescarga('El archivo apareció mientras bajaba: no se pisa.');
+    fs.renameSync(parcial, destino);
+    return;
+  }
+  fs.rmSync(parcial, { force: true });
+}
+
 /**
  * `inventario`: arma el inventario (`index.armar`). `fuentes`: `() => Map` (de `fuentes.cargar`). `publicar(datos)`: el
  * evento. `resolverToken(ref, variable)` → `{ valor, codigo, motivo }`. `env`: para las variables de los tokens.
@@ -91,7 +122,7 @@ function crearDescargas({ inventario, fuentes, publicar = () => {}, resolverToke
     x.total = fuente.bytes || (fuente.mb ? Math.round(fuente.mb * 1024 * 1024) : null);
     avisar(x);
     crearCarpetas(modelos, path.dirname(destino));
-    if (fs.existsSync(destino)) throw new ErrorDescarga('El archivo ya existe: no se pisa.');
+    if (hayAlgo(destino)) throw new ErrorDescarga('El archivo ya existe: no se pisa.');
     const disponible = libre(path.dirname(destino));
     if (disponible != null && disponible < (x.total || 0) + MARGEN_LIBRE) throw new ErrorDescarga(`No hay espacio: hacen falta ${Math.ceil(((x.total || 0) + MARGEN_LIBRE) / 1e9)} GB libres.`);
 
@@ -99,7 +130,10 @@ function crearDescargas({ inventario, fuentes, publicar = () => {}, resolverToke
     if (fuente.token) {
       const variable = VARIABLE_TOKEN[fuente.token];
       const ref = (typeof env[variable] === 'string' && env[variable].trim()) || REF_POR_DEFECTO[fuente.token];
-      const r = await resolverToken(ref, variable);
+      // Con KeePassXC bloqueado la lectura puede tardar: cancelar no la espera.
+      const cancelada = new Promise((_, no) => x.abort.signal.addEventListener('abort', () => no(new ErrorDescarga('cancelada')), { once: true }));
+      cancelada.catch(() => {});
+      const r = await Promise.race([resolverToken(ref, variable), cancelada]);
       if (!r || !r.valor) {
         const n = NOMBRE_TOKEN[fuente.token];
         throw new ErrorDescarga(r && r.codigo === 'sin-entrada'
@@ -116,7 +150,7 @@ function crearDescargas({ inventario, fuentes, publicar = () => {}, resolverToke
     let r = null;
     for (let i = 0; i <= MAX_REDIRECCIONES; i++) {
       const cabeceras = { 'user-agent': 'lagrange-inventario' };
-      if (token && url.hostname === origen.hostname) cabeceras.authorization = `Bearer ${token}`;
+      if (token && url.origin === origen.origin) cabeceras.authorization = `Bearer ${token}`;
       const corte = setTimeout(() => x.abort.abort(), TIEMPO_CABECERAS_MS);
       try {
         r = await fetchImpl(url.href, { redirect: 'manual', headers: cabeceras, signal: x.abort.signal });
@@ -143,8 +177,18 @@ function crearDescargas({ inventario, fuentes, publicar = () => {}, resolverToke
     }
     if (!r.ok || !r.body) throw new ErrorDescarga(`La fuente respondió ${r.status}.`);
     const largo = Number(r.headers.get('content-length'));
-    if (fuente.bytes && Number.isFinite(largo) && largo > 0 && largo !== fuente.bytes) throw new ErrorDescarga(`El tamaño no coincide (${largo} en vez de ${fuente.bytes}).`);
-    if (!x.total && Number.isFinite(largo) && largo > 0) x.total = largo;
+    const anunciado = Number.isFinite(largo) && largo > 0 ? largo : null;
+    if (fuente.bytes && anunciado && anunciado !== fuente.bytes) throw new ErrorDescarga(`El tamaño no coincide (${anunciado} en vez de ${fuente.bytes}).`);
+    if (!fuente.bytes && anunciado) {
+      // La fuente solo traía una estimación (Civitai): manda lo anunciado, también para el espacio.
+      x.total = anunciado;
+      const hay = libre(path.dirname(destino));
+      if (hay != null && hay < anunciado + MARGEN_LIBRE) {
+        try { await r.body.cancel(); } catch {}
+        throw new ErrorDescarga(`No hay espacio: hacen falta ${Math.ceil((anunciado + MARGEN_LIBRE) / 1e9)} GB libres.`);
+      }
+    }
+    const esperado = fuente.bytes || anunciado;
 
     try { fs.rmSync(parcial, { force: true }); } catch {}
     const fh = await fs.promises.open(parcial, 'wx');
@@ -158,18 +202,19 @@ function crearDescargas({ inventario, fuentes, publicar = () => {}, resolverToke
         hash.update(value);
         await fh.write(value);
         x.bytes += value.byteLength;
-        if (fuente.bytes && x.bytes > fuente.bytes) throw new ErrorDescarga('Llegó más de lo esperado.');
+        if (esperado && x.bytes > esperado) throw new ErrorDescarga('Llegó más de lo esperado.');
         if (ahora() - ultimo >= CADA_MS) { ultimo = ahora(); avisar(x); }
       }
     } finally {
       await fh.close();
     }
+    if (x.cancelada) throw new ErrorDescarga('cancelada');
     x.estado = 'verificando';
     avisar(x);
-    if (fuente.bytes && x.bytes !== fuente.bytes) throw new ErrorDescarga(`Llegaron ${x.bytes} bytes en vez de ${fuente.bytes}.`);
+    if (esperado && x.bytes !== esperado) throw new ErrorDescarga(`Llegaron ${x.bytes} bytes en vez de ${esperado}.`);
     if (hash.digest('hex') !== fuente.sha256) throw new ErrorDescarga('El sha256 no coincide: el archivo se descartó.');
-    if (fs.existsSync(destino)) throw new ErrorDescarga('El archivo apareció mientras bajaba: no se pisa.');
-    fs.renameSync(parcial, destino);
+    if (x.cancelada) throw new ErrorDescarga('cancelada');
+    colocar(parcial, destino);
   }
 
   async function siguiente() {
@@ -205,7 +250,7 @@ function crearDescargas({ inventario, fuentes, publicar = () => {}, resolverToke
     const inv = await inventario();
     const plan = planDe(inv, id, fuentes());
     if (!plan.ok) return { ok: false, ...plan };
-    if (cola.some((c) => path.resolve(c.plan.destino) === path.resolve(plan.destino))) return { codigo: 409, ok: false, error: 'Ese destino ya se está bajando.' };
+    if (cola.some((c) => clave(c.plan.destino) === clave(plan.destino))) return { codigo: 409, ok: false, error: 'Ese destino ya se está bajando.' };
     if (!esCarpeta(plan.modelos)) return { codigo: 409, ok: false, error: 'La carpeta de modelos no existe.' };
     const x = { id, plan, estado: 'en-cola', bytes: 0, total: null, abort: new AbortController(), cancelada: false };
     cola.push(x);
