@@ -28,6 +28,7 @@ const DE_FABRICA_POR_ROL = Object.freeze({
   'encargo-revision': Object.freeze({ modelo: MODELO_REVISION_DE_FABRICA, esfuerzo: 'high' })
 });
 const { ORIGENES, verificarPoliticas } = require('./politicas.js');
+const corriendoTerminal = require('../lib/corriendo-terminal.js');
 const { destinoManual } = require('./manual.js');
 const { prepararAislamiento } = require('./aislamiento.js');
 
@@ -241,6 +242,9 @@ async function despacharApi({ eleccion, pedido, contexto = {}, perfilEsperado })
   const edicion = perfilEsperado === 'edicion';
   const correr = (contexto.ejecutores && contexto.ejecutores[edicion ? 'edicion' : 'lectura'])
     || (edicion ? require('./edicion-api.js').editarRepo : require('./lectura-api.js').revisarRepo);
+  // FEAT-261 — Pasó el preflight y se lanza: el pane de Lagrange Terminal que lo pidió ve el motor (fuera de una tool
+  // envuelta, nada).
+  corriendoTerminal.alLanzar({ motor: motor.id, modelo, esfuerzo });
   const r = await correr({
     repo: pedido.cwd, denyPaths: aislamiento.denyPaths, prompt: pedido.prompt, esfuerzo, motor: motor.id, modelo,
     timeoutMinutes: pedido.timeoutMinutes || 25, signal: contexto.signal || null, ...(contexto.homeDir ? { homeDir: contexto.homeDir } : {}),
@@ -295,6 +299,7 @@ async function despacharAgy({ pedido, lanzar, manual = null }) {
   }
   if (manual === null ? agyModo.enModoManual() : manual) return { success: false, error: agyModo.MENSAJE, manual: true, causa: 'manual', lanzado: false };
   if (typeof lanzar !== 'function') return { success: false, error: 'despacharAgy: falta el ejecutor de agy', lanzado: false };
+  corriendoTerminal.alLanzar({ motor: antigravity.id, modelo: pedido.modelo || null, esfuerzo: pedido.esfuerzo || null }); // FEAT-261
   return lanzar();
 }
 

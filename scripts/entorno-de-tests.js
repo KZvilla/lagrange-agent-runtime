@@ -21,7 +21,8 @@ const path = require('path');
 // BE-187 — Los hijos tampoco tienen home real (HOME, USERPROFILE, LOCALAPPDATA y APPDATA en un temporal).
 const { armarHomeFalso, sinClaves, temporalDe, MARCA: MARCA_HOME } = require('../test/lib/home-falso.js');
 
-const VARIABLES_DE_SESION = ['CLAUDE_CODE_SESSION_ID', 'CLAUDE_PID'];
+// FEAT-261 — Y las del pane de Lagrange Terminal: un test que corre más de 3 s no le avisa al host real.
+const VARIABLES_DE_SESION = ['CLAUDE_CODE_SESSION_ID', 'CLAUDE_PID', 'LAGRANGE_TERM_PIPE', 'LAGRANGE_PANE_ID', 'LAGRANGE_PANE_TOKEN'];
 const XDG = ['XDG_CONFIG_HOME', 'XDG_STATE_HOME', 'XDG_DATA_HOME'];
 const MARCA = 'LAGRANGE_TESTS_AISLADOS';
 
