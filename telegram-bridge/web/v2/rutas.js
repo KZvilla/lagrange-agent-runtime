@@ -77,7 +77,7 @@ export function crearAtenderV2({ token, tokenCoincide, capacidades, almacen = nu
     if (!almacen) return json(404, NO_EXISTE);
     const temas = String(url.searchParams.get('temas') || '').split(',').map((t) => t.trim()).filter(Boolean);
     if (!temas.length || temas.length > TOPE_TEMAS || !temas.every((t) => RE_TEMA.test(t))) {
-      return json(400, { ok: false, error: 'temas: una lista de sujeto:<id>, sujeto:*, carriles, salud, log o claude.' });
+      return json(400, { ok: false, error: 'temas: una lista de sujeto:<id>, sujeto:*, carriles, salud, log, claude o instalacion.' });
     }
     const ultimo = req.headers['last-event-id'] || url.searchParams.get('desde') || null;
     res.writeHead(200, cabeceras({ 'content-type': 'text/event-stream; charset=utf-8' }));

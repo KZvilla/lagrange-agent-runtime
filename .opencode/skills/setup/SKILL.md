@@ -51,7 +51,15 @@ never walk someone through a step they have already completed.
 | `lagrange_narrate_voices` | whether Voicebox is reachable, which voice profiles exist |
 | `lagrange_telegram_bridge_status` | daemon state, which copy of the code each half runs, the effective `.env` path, shared state |
 
-These three cover tracks A to D and G. The other four have no status tool, and
+**Start with the inventory.** `node scripts/inventario.mjs` from the clone lists, per area (images, voice,
+engines and accounts, services and files), what Lagrange needs, where it is,
+whether it is there, what takes disk space without Lagrange using it, and the
+track that installs what is missing (`[pista X]`); `--json` gives all of it. It
+only reads files and never reads a secret (a key in KeePassXC shows as unknown),
+so it adds to the three tools below (what runs and answers) instead of replacing
+them.
+
+These three cover tracks A to D and G. The other five have no status tool, and
 their diagnosis is heavier, so run it only for a track the user wants:
 
 - Track E: read `statusLine.command` directly (see Track E below).
@@ -61,11 +69,13 @@ their diagnosis is heavier, so run it only for a track the user wants:
 - Track I: `GET http://127.0.0.1:8188/system_stats` answers if ComfyUI runs (step 4 of
   Track I); the `imagenes` section of the global `antigravity.json` says whether Soul
   images are on and in which provider order.
+- Track J: the inventory above says what is there; Lagrange Desktop itself is
+  the user's to open.
 
-Report a short status of all nine tracks (A–I), marking as "not checked" the ones
+Report a short status of all ten tracks (A–J), marking as "not checked" the ones
 you did not diagnose, then work only on what is missing.
 
-## Step 2 — The nine tracks are independent
+## Step 2 — The ten tracks are independent
 
 Present them as such. A linear installer would push someone who only wanted
 desktop notifications into registering a background daemon they do not need.
@@ -81,6 +91,7 @@ desktop notifications into registering a background daemon they do not need.
 | **G. DeepSeek and OpenCode Go** | running a Soul (or its consolidation) on one of them instead of agy, or as the fallback when agy cannot run | Yes — needs C's `.env` |
 | **H. Native opencode (opencode >= 2)** | `session_summary` and `narrate` reading an opencode session, with the session id injected automatically | Yes — only for someone who also uses opencode |
 | **I. Local ComfyUI** | Soul images on the user's GPU, without agy quota, and img2img from a photo | Yes — without it, Soul images go through agy |
+| **J. Lagrange Desktop** | the terminal with sessions, the Souls' chats, Ajustes, the inventory and its downloads (Windows) | Yes — needs D |
 
 Ask which ones they want before walking through anything. If they already said
 ("configurar telegram"), do C, mention D exists, and skip B.
@@ -608,6 +619,25 @@ through it:
    provider order, per Soul); `/cancel imagen` cuts what is queued;
    `/otra` replying to an image makes another version, `/variar` a variation of it. Turning images off stops
    the queue at once.
+
+### Track J — Lagrange Desktop (optional, Windows)
+
+Lagrange Desktop is the Windows app: a terminal with persistent sessions, the
+Souls' chats, Ajustes and the daemon dialog. It talks to the daemon through the
+v2 API, so it needs Track D running.
+
+1. **The inventory, in the terminal:** the «Instalación» dialog shows the same
+   inventory as `scripts/inventario.mjs`, plus Desktop itself, and opens the
+   folder of anything that is there.
+2. **Downloads:** from that dialog the user downloads a missing image model that
+   has a known source (one at a time, verified by SHA-256 before it lands in
+   ComfyUI's `models\` folder). Only the user starts one; you never do. Hugging
+   Face and Civitai need a token: `HF_TOKEN` and `CIVITAI_TOKEN` in the bridge
+   `.env`, or the KeePassXC entries `lagrange://huggingface` and
+   `lagrange://civitai` (Configuration wiki, *Secrets in KeePassXC*). Never print
+   them.
+3. **Claude Code and each account's plugins:** the «Claude» tab of the daemon
+   dialog updates them in a visible pane, with the right account.
 
 ## After a Lagrange update
 

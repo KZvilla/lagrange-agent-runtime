@@ -145,7 +145,7 @@ function listaDeServicios(servicios) {
   try { const l = servicios(); return Array.isArray(l) ? l : []; } catch { return []; }
 }
 
-export function rutasLecturaV2({ nucleo, estadoDeCarriles, recorte, extras = null, recolector = null, arranque, version = null, secretos = null, servicios = null, redactar = (t) => t, idem = null }) {
+export function rutasLecturaV2({ nucleo, estadoDeCarriles, recorte, extras = null, recolector = null, arranque, version = null, secretos = null, servicios = null, redactar = (t) => t, idem = null, inventario = null }) {
   async function resolverSujeto(id) {
     if (!RE_ID.test(String(id))) return null;
     const s = await nucleo.sujetos();
@@ -279,7 +279,9 @@ export function rutasLecturaV2({ nucleo, estadoDeCarriles, recorte, extras = nul
       const r = await nucleo.logDaemon(lineasLogV2(url.searchParams.get('n')));
       return r && r.ok === false ? r : logDaemonV2(r, redactar);
     } },
-    { metodo: 'GET', patron: /^\/api\/v2\/salud\/?$/, fn: () => ({ ok: true, ...saludV2({ recolector, arranque, version, secretos, servicios }) }) }
+    { metodo: 'GET', patron: /^\/api\/v2\/salud\/?$/, fn: () => ({ ok: true, ...saludV2({ recolector, arranque, version, secretos, servicios }) }) },
+    // FEAT-266 — El inventario de lo instalado, armado al pedirlo (el diálogo «Instalación» al abrirse y con «Releer»).
+    ...(inventario ? [{ metodo: 'GET', patron: /^\/api\/v2\/instalacion\/?$/, fn: async () => ({ ok: true, ...(await inventario()) }) }] : [])
   ];
 }
 
