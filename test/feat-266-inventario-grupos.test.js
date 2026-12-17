@@ -106,9 +106,9 @@ const SECRETO = 'sk-SECRETO-literal-1234567890';
     malo.grupos[0].elementos[0].estado = 'roto';
     check('un estado inventado no valida', validar(cargarContrato(), 'instalacion', malo).length > 0);
     check('buscar un elemento por id', buscar(inv, 'imagenes:comfyui') && buscar(inv, 'nada') === null);
-    const roto = await armar({ home, env: {}, config: { imagenes: 5, voice_setup: { defaults: { es: { audio: { provider: 'voicebox', engine: 'qwen' } } } } }, rutaConfig: 'x', bridge: { datos: null, envArchivo: null, envBridge: {}, daemon: null }, motores: { resolverAgy: () => { throw new Error('agy explotó'); }, resolverClaude: () => ({ ok: false }), buscar: () => null } });
+    const roto = await armar({ home, env: {}, config: { imagenes: 5, voice_setup: { defaults: { es: { audio: { provider: 'voicebox', engine: 'qwen' } } } } }, rutaConfig: 'x', bridge: { datos: null, envArchivo: null, envBridge: {}, daemon: null }, motores: { resolverAgy: () => { throw new Error('el resolvedor explotó'); }, resolverClaude: () => ({ ok: false }), buscar: () => null } });
     const m = roto.grupos.find((g) => g.id === 'motores');
-    check('un grupo que tira queda vacío con su error, y los demás siguen', m.elementos.length === 0 && /agy explotó/.test(m.avisos[0]) && roto.grupos.length === 4);
+    check('un grupo que tira queda vacío con su error, y los demás siguen', m.elementos.length === 0 && /el resolvedor explotó/.test(m.avisos[0]) && roto.grupos.length === 4);
   });
 
   await group('la ruta GET /api/v2/instalacion', async () => {
