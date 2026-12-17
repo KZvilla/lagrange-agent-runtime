@@ -175,6 +175,16 @@ async function main() {
       llamar: () => motores.despacharAgy({ pedido: { herramienta: 'agy_run', perfil: 'lectura' }, manual: true, lanzar: async () => ({ success: true }) })
     });
     check('en modo manual no lanza ni avisa el motor', !g2.avisos.some((a) => a.motor));
+    // Implementación S1 F2: el modelo y el esfuerzo de agy llegan en el pedido (de --model/--effort).
+    const g3 = grabador();
+    await ct.conAvisoTerminal({
+      herramienta: 'audit', env: PANE, esperaMs: 10, reportarFn: g3.fn,
+      llamar: () => motores.despacharAgy({ pedido: { herramienta: 'agy_audit', perfil: 'lectura', modelo: 'gemini-4-hydrogen', esfuerzo: 'high' }, manual: false, lanzar: async () => { await dormir(40); return { success: true }; } })
+    });
+    await dormir(20);
+    check('despacharAgy: modelo y esfuerzo del pedido', g3.avisos[0] && g3.avisos[0].modelo === 'gemini-4-hydrogen' && g3.avisos[0].esfuerzo === 'high', JSON.stringify(g3.avisos[0]));
+    const idxSrc = fs.readFileSync(path.join(__dirname, '..', 'mcp-server', 'index.js'), 'utf8');
+    check('lanzarAgy y lanzarAgyStdin pasan el modelo de la línea de comandos', (idxSrc.match(/pedido: conModeloDeCli\(pedido, cliArgs\)/g) || []).length === 2);
     const src = fs.readFileSync(path.join(__dirname, '..', 'mcp-server', 'motores', 'index.js'), 'utf8');
     const i = src.indexOf('corriendoTerminal.alLanzar({ motor: motor.id, modelo, esfuerzo });');
     const pre = src.indexOf('const aislamiento = await prepararAislamiento(motor, pedido);');
@@ -183,6 +193,78 @@ async function main() {
     const idx = fs.readFileSync(path.join(__dirname, '..', 'mcp-server', 'index.js'), 'utf8');
     check('el despacho de tools/call envuelve el historial con el aviso', /corriendoTerminal\.conAvisoTerminal\(\{[\s\S]{0,400}llamar: \(\) => historialMotores\.conHistorial\(/.test(idx));
     check('el ajuste se lee de la config', idx.includes("activo: () => loadConfig(argsTool.cwd).avisoTerminal !== false"));
+  });
+
+  await group('implementación S1 F3: Go por el despachador real, y el respaldo en sus dos formas', async () => {
+    const el = motores.elegirLlamada(null, 'audit', { engine: 'opencode-go', model: 'glm-5.3' });
+    const base = { rol: 'audit', perfil: 'lectura', herramienta: 'agy_audit', prompt: 'p', origen: 'usuario', cwd: process.cwd(), denyPaths: [] };
+    const contexto = (ok) => ({
+      ejecutores: { lectura: async () => { await dormir(40); return ok ? { ok: true, texto: 'informe', pasos: 2, herramientas: 1, uso: {} } : { ok: false, error: 'Go caído', pasos: 1 }; } },
+      modelosServidos: async () => ({ ok: true, ids: ['glm-5.3', 'deepseek-v4.1-flash'] })
+    });
+    const g = grabador();
+    await ct.conAvisoTerminal({ herramienta: 'audit', env: PANE, esperaMs: 10, reportarFn: g.fn, llamar: () => motores.despacharLectura({ eleccion: el, pedido: base, contexto: contexto(true) }) });
+    await dormir(20);
+    check('despacharLectura: corre con Go, su modelo y su esfuerzo', g.avisos[0] && g.avisos[0].motor === 'opencode-go' && g.avisos[0].modelo === 'glm-5.3' && g.avisos[0].via === 'directo', JSON.stringify(g.avisos[0]));
+    const rechazo = grabador();
+    await ct.conAvisoTerminal({ herramienta: 'audit', env: PANE, esperaMs: 10, reportarFn: rechazo.fn, llamar: async () => {
+      const r = await motores.despacharLectura({ eleccion: el, pedido: { ...base, origen: undefined }, contexto: contexto(true) });
+      await dormir(30);
+      return r;
+    } });
+    await dormir(20);
+    check('un rechazo antes de lanzar no avisa ningún motor', rechazo.avisos.length === 2 && !rechazo.avisos.some((a) => a.motor), JSON.stringify(rechazo.avisos));
+    // Go corre y falla; después agy: el segundo motor es el respaldo.
+    const g2 = grabador();
+    await ct.conAvisoTerminal({ herramienta: 'audit', env: PANE, esperaMs: 10, reportarFn: g2.fn, llamar: async () => {
+      await motores.despacharLectura({ eleccion: el, pedido: base, contexto: contexto(false) });
+      return motores.despacharAgy({ pedido: { herramienta: 'agy_audit', perfil: 'lectura' }, manual: false, lanzar: async () => { await dormir(20); return { success: true }; } });
+    } });
+    await dormir(20);
+    const ev = g2.avisos.map((a) => `${a.evento}:${a.motor || ''}:${a.via || ''}`).join(' ');
+    check('Go y después agy: corre con Go directo, actualiza con agy respaldo', ev === 'corre:opencode-go:directo actualiza:antigravity:respaldo termina::', ev);
+    // El motor del rol ni llegó a lanzarse (esRespaldo): el primero que corre ya es el respaldo (S1 F6).
+    const g3 = grabador();
+    await ct.conAvisoTerminal({ herramienta: 'audit', env: PANE, esperaMs: 10, reportarFn: g3.fn, llamar: async () => {
+      ct.esRespaldo();
+      return motores.despacharAgy({ pedido: { herramienta: 'agy_audit', perfil: 'lectura' }, manual: false, lanzar: async () => { await dormir(40); return { success: true }; } });
+    } });
+    await dormir(20);
+    check('esRespaldo: el primer motor ya va como respaldo', g3.avisos[0] && g3.avisos[0].motor === 'antigravity' && g3.avisos[0].via === 'respaldo', JSON.stringify(g3.avisos[0]));
+    const idx = fs.readFileSync(path.join(__dirname, '..', 'mcp-server', 'index.js'), 'utf8');
+    check('correrDeepseekLectura con fallback y el respaldo de agy marcan esRespaldo', /if \(fallback\) corriendoTerminal\.esRespaldo\(\);/.test(idx) && /corriendoTerminal\.esRespaldo\(\); \/\/ FEAT-261 \(S1 F6\): agy corre como respaldo/.test(idx));
+  });
+
+  await group('implementación S1 F1: el plazo de cada tool, leído recién a los 3 s', async () => {
+    let leido = 0;
+    const g = grabador();
+    await ct.conAvisoTerminal({ herramienta: 'review', env: PANE, esperaMs: 20, reportarFn: g.fn, plazoMin: () => { leido++; return 20; }, llamar: async () => 'corta' });
+    check('una llamada corta no calcula el plazo', leido === 0);
+    await ct.conAvisoTerminal({ herramienta: 'review', env: PANE, esperaMs: 10, reportarFn: g.fn, plazoMin: () => { leido++; return 20; }, llamar: async () => { await dormir(40); } });
+    await dormir(20);
+    check('una larga, una vez, en ms', leido === 1 && g.avisos[0].plazo_ms === 1200000);
+    const roto = grabador();
+    await ct.conAvisoTerminal({ herramienta: 'run', env: PANE, esperaMs: 10, reportarFn: roto.fn, plazoMin: () => { throw new Error('config rota'); }, llamar: async () => { await dormir(40); } });
+    await dormir(20);
+    check('un plazo que lanza: sin plazo, y avisa igual', roto.avisos[0] && roto.avisos[0].plazo_ms === null);
+    const idx = fs.readFileSync(path.join(__dirname, '..', 'mcp-server', 'index.js'), 'utf8');
+    check('el despacho pasa plazoDeTool', idx.includes('plazoMin: () => plazoDeTool(name, argsTool),'));
+    check('los defectos de los handlers: audit 25, review y research 20, run/plan/session_summary de la config', /PLAZO_FIJO = Object\.freeze\(\{ agy_audit: 25, agy_review: 20, agy_research: 20 \}\)/.test(idx) && /PLAZO_DE_CONFIG = new Set\(\['agy_run', 'agy_plan', 'agy_session_summary'\]\)/.test(idx));
+    for (const [tool, min] of [['agy_audit', 25], ['agy_review', 20], ['agy_research', 20]]) {
+      const caso = idx.indexOf(`case '${tool}': {`);
+      const linea = idx.slice(caso, caso + 4000).match(/const timeoutMin = args\.timeout_minutes \|\| (\d+);/);
+      check(`${tool}: el defecto del handler sigue siendo ${min}`, linea && Number(linea[1]) === min, linea && linea[0]);
+    }
+  });
+
+  await group('implementación S1 F4: un lterm que no existe de verdad resuelve false enseguida', async () => {
+    const { spawn } = require('node:child_process');
+    const vivo = setInterval(() => {}, 1000);
+    const t0 = Date.now();
+    const r = await ct.reportar({ evento: 'corre' }, { lanzar: (c, a, o) => spawn('lagrange-no-existe-261', a, { ...o, shell: false }) });
+    clearInterval(vivo);
+    check('false, por el evento error del hijo', r === false);
+    check('sin esperar el tope de 4 s', Date.now() - t0 < 2000, String(Date.now() - t0));
   });
 
   report();

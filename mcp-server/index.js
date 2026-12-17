@@ -2477,6 +2477,7 @@ const TOOL_DE_USO = Object.freeze({ agy_audit: 'audit', agy_review: 'review', ag
  */
 async function correrDeepseekLectura({ herramienta, args, config = null, perms, prompt, timeoutMin, contexto, fallback, motor = 'deepseek', eleccion = null }) {
   const rol = TOOL_DE_USO[herramienta] || 'plan';
+  if (fallback) corriendoTerminal.esRespaldo(); // FEAT-261 (S1 F6): el aviso a la terminal lo dice como respaldo
   const el = eleccion || { ...motores.elegirLlamada(null, rol, { engine: motor }), seleccion: 'defecto', fijo: false };
   if (el.error) return { ok: false, error: el.error, pasos: 0, herramientas: 0, motor, esfuerzo: null, modelo: null };
   const r = await motores.despacharLectura({
@@ -2561,6 +2562,7 @@ async function correrAgyComoRespaldoDeLectura({ herramienta, rol, lz, timeoutMin
     modeloParaCuota: lz.modeloParaCuota, estado: estadoFallback, revisarCuota: (m) => cuotaAgy.cuotaDeModelo(m),
     refrescarCuota: refrescarCuotaAgy, cooldownRefrescos, signal: contexto && contexto.signal
   });
+  corriendoTerminal.esRespaldo(); // FEAT-261 (S1 F6): agy corre como respaldo de un motor de API
   if (pl.bloquea) {
     const error = `${porque} y agy tampoco: ${fallbackAgy.textoDeCuotaPrevia({ ...pl, modelo: lz.modeloParaCuota })}`;
     return { result: { success: false, error }, pie: `Isolation: none (quota preflight; nothing was launched)
@@ -2764,11 +2766,33 @@ const { prepararSchemaTemporal, parsearSalidaEstructurada } = require('./lib/sal
  * `D8: excepción`; el test de S6 falla con cualquier otro lanzamiento.
  */
 function lanzarAgy(pedido, cliArgs, opciones) {
-  return motores.despacharAgy({ pedido, lanzar: () => executeAgy(cliArgs, opciones) }); // D8: puerta
+  return motores.despacharAgy({ pedido: conModeloDeCli(pedido, cliArgs), lanzar: () => executeAgy(cliArgs, opciones) }); // D8: puerta
 }
 
 function lanzarAgyStdin(pedido, bin, prompt, cliArgs, opciones) {
-  return motores.despacharAgy({ pedido, lanzar: () => executeAgyStdin(bin, prompt, cliArgs, opciones) }); // D8: puerta
+  return motores.despacharAgy({ pedido: conModeloDeCli(pedido, cliArgs), lanzar: () => executeAgyStdin(bin, prompt, cliArgs, opciones) }); // D8: puerta
+}
+
+/** FEAT-261 (implementación S1 F2): el modelo y el esfuerzo de agy viven en `--model`/`--effort`; el pedido los lleva para el aviso. */
+function conModeloDeCli(pedido, cliArgs) {
+  const valor = (flag) => {
+    const i = Array.isArray(cliArgs) ? cliArgs.indexOf(flag) : -1;
+    return i >= 0 && typeof cliArgs[i + 1] === 'string' ? cliArgs[i + 1] : null;
+  };
+  return { ...pedido, modelo: pedido.modelo || valor('--model'), esfuerzo: pedido.esfuerzo || valor('--effort') };
+}
+
+/**
+ * FEAT-261 (implementación S1 F1): el plazo de cada tool, con la misma regla que su handler (`timeout_minutes` o su
+ * defecto). Se llama recién a los 3 s: una llamada corta no lee la configuración.
+ */
+const PLAZO_FIJO = Object.freeze({ agy_audit: 25, agy_review: 20, agy_research: 20 });
+const PLAZO_DE_CONFIG = new Set(['agy_run', 'agy_plan', 'agy_session_summary']);
+function plazoDeTool(name, args) {
+  if (args && args.timeout_minutes) return args.timeout_minutes;
+  if (PLAZO_FIJO[name]) return PLAZO_FIJO[name];
+  if (PLAZO_DE_CONFIG.has(name)) return loadConfig(args && args.cwd).defaultTimeoutMinutes || 15;
+  return null;
 }
 
 function executeAgy(args, options = {}) {
@@ -5401,7 +5425,7 @@ rl.on('line', async (line) => {
           // FEAT-261 — Dentro de un pane de Lagrange Terminal, lo que pasa de 3 s se ve en ese pane (por fuera del historial).
           const result = await corriendoTerminal.conAvisoTerminal({
             herramienta: publico, args: argsTool,
-            plazoMin: argsTool.timeout_minutes || (name === 'agy_audit' ? 25 : null),
+            plazoMin: () => plazoDeTool(name, argsTool),
             activo: () => loadConfig(argsTool.cwd).avisoTerminal !== false,
             llamar: () => historialMotores.conHistorial({
               name, args: argsTool, contexto: ctx,

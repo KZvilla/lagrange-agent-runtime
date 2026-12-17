@@ -15,15 +15,15 @@
  */
 
 const { AsyncLocalStorage } = require('node:async_hooks');
-const { spawn, spawnSync } = require('node:child_process');
+const { spawn } = require('node:child_process');
 const crypto = require('node:crypto');
 
 const ESPERA_MS = 3000;
 const TOPE_LTERM_MS = 4000;
 const MAX_OBJETIVO = 120;
 const MAX_PLAZO_MIN = 360;
-/** De dónde sale el objetivo, en orden: el primero que sea un texto no vacío. */
-const CAMPOS_OBJETIVO = Object.freeze(['target', 'review_target', 'task', 'prompt', 'query', 'question', 'message', 'text', 'topic']);
+/** De dónde sale el objetivo, en orden (los del plan primero): el primero que sea un texto no vacío. */
+const CAMPOS_OBJETIVO = Object.freeze(['target', 'task', 'prompt', 'review_target', 'query', 'question', 'message', 'text', 'topic']);
 
 const als = new AsyncLocalStorage();
 const win = process.platform === 'win32';
@@ -59,7 +59,7 @@ function plazoMs(minutos) {
  * Corre `lterm reportar corriendo` con `datos` por stdin. Resuelve `true` si salió bien; nunca rechaza. Al vencer el tope
  * corta el árbol entero (en Windows el hijo directo es el `cmd.exe` del shell, como en `hooks/lterm.js`).
  */
-function reportar(datos, { env = process.env, lanzar = spawn, topeMs = TOPE_LTERM_MS } = {}) {
+function reportar(datos, { env = process.env, lanzar = spawn, matar = spawn, topeMs = TOPE_LTERM_MS } = {}) {
   return new Promise((ok) => {
     let p;
     try {
@@ -70,9 +70,13 @@ function reportar(datos, { env = process.env, lanzar = spawn, topeMs = TOPE_LTER
     let listo = false;
     const fin = (v) => { if (!listo) { listo = true; clearTimeout(tope); ok(v); } };
     const tope = setTimeout(() => {
+      // Implementación S1 F5: el `taskkill` sin esperarlo (`spawnSync` frenaba el bucle del servidor MCP hasta 2 s).
       try {
-        if (win && p.pid) spawnSync('taskkill', ['/pid', String(p.pid), '/t', '/f'], { stdio: 'ignore', windowsHide: true, timeout: 2000 });
-        else p.kill();
+        if (win && p.pid) {
+          const k = matar('taskkill', ['/pid', String(p.pid), '/t', '/f'], { stdio: 'ignore', windowsHide: true });
+          if (k && k.on) k.on('error', () => {});
+          if (k && k.unref) k.unref();
+        } else p.kill();
       } catch { /* nada */ }
       fin(false);
     }, topeMs);
@@ -89,9 +93,10 @@ function reportar(datos, { env = process.env, lanzar = spawn, topeMs = TOPE_LTER
 }
 
 /**
- * Envuelve una llamada a una tool. `activo()` (el ajuste) se mira recién a los 3 s: una llamada corta no lee nada.
+ * Envuelve una llamada a una tool. `activo()` (el ajuste) y `plazoMin` (un número o una función, para no leer la
+ * configuración en una llamada corta) se miran recién a los 3 s.
  * @param {{ herramienta: string, args?: object, llamar: () => Promise<any>, env?: object, activo?: () => boolean,
- *   plazoMin?: number|null, esperaMs?: number, reportarFn?: Function }} o
+ *   plazoMin?: number|null|(() => number|null), esperaMs?: number, reportarFn?: Function }} o
  */
 async function conAvisoTerminal({ herramienta, args = {}, llamar, env = process.env, activo = () => true, plazoMin = null, esperaMs = ESPERA_MS, reportarFn = reportar }) {
   if (!enPane(env)) return llamar();
@@ -107,8 +112,9 @@ async function conAvisoTerminal({ herramienta, args = {}, llamar, env = process.
   };
   e.alLanzar = ({ motor, modelo = null, esfuerzo = null } = {}) => {
     if (!motor) return;
-    // El primero es directo; otro motor en la misma llamada es el respaldo del anterior.
-    const via = e.motor && e.motor !== motor ? 'respaldo' : (e.via || 'directo');
+    // El primero es directo, salvo que el plugin ya dijo que corre el respaldo (`esRespaldo`: el motor del rol no llegó
+    // a lanzarse); otro motor en la misma llamada es el respaldo del anterior.
+    const via = e.respaldo || (e.motor && e.motor !== motor) ? 'respaldo' : (e.via || 'directo');
     Object.assign(e, { motor: String(motor), via, modelo: modelo ? String(modelo) : null, esfuerzo: esfuerzo ? String(esfuerzo) : null });
     if (e.avisado) enviar('actualiza', motorDe());
   };
@@ -117,7 +123,9 @@ async function conAvisoTerminal({ herramienta, args = {}, llamar, env = process.
     try { on = activo() !== false; } catch { on = false; }
     if (!on || e.terminado) return;
     e.avisado = true;
-    enviar('corre', { herramienta: nombreCorto(herramienta), objetivo: objetivoDe(args), plazo_ms: plazoMs(plazoMin), pid: process.pid, ...motorDe() });
+    let plazo = null;
+    try { plazo = typeof plazoMin === 'function' ? plazoMin() : plazoMin; } catch { plazo = null; }
+    enviar('corre', { herramienta: nombreCorto(herramienta), objetivo: objetivoDe(args), plazo_ms: plazoMs(plazo), pid: process.pid, ...motorDe() });
   }, esperaMs);
   if (timer.unref) timer.unref();
   try {
@@ -129,6 +137,15 @@ async function conAvisoTerminal({ herramienta, args = {}, llamar, env = process.
   }
 }
 
+/**
+ * Implementación S1 F6: lo que se lance de acá en adelante en esta llamada es el respaldo (el motor del rol no llegó a
+ * lanzarse: sin cupo, sin key). Fuera de una llamada envuelta, nada.
+ */
+function esRespaldo() {
+  const e = als.getStore();
+  if (e) e.respaldo = true;
+}
+
 /** Lo llaman los despachadores al lanzar un motor. Fuera de una llamada envuelta, no hace nada. Nunca lanza. */
 function alLanzar(datos) {
   const e = als.getStore();
@@ -136,4 +153,4 @@ function alLanzar(datos) {
   try { e.alLanzar(datos); } catch { /* nada */ }
 }
 
-module.exports = { ESPERA_MS, TOPE_LTERM_MS, MAX_OBJETIVO, conAvisoTerminal, alLanzar, reportar, objetivoDe, nombreCorto, plazoMs, enPane };
+module.exports = { ESPERA_MS, TOPE_LTERM_MS, MAX_OBJETIVO, conAvisoTerminal, alLanzar, esRespaldo, reportar, objetivoDe, nombreCorto, plazoMs, enPane };
