@@ -22,8 +22,8 @@ const G = 'motores';
 const SECRETOS = Object.freeze({
   OPENCODE_GO_API_KEY: { nombre: 'Clave de OpenCode Go', motor: 'opencode-go', pista: 'G' },
   DEEPSEEK_API_KEY: { nombre: 'Clave de DeepSeek', motor: 'deepseek', pista: 'G' },
-  HF_TOKEN: { nombre: 'Token de Hugging Face (descargas)', defecto: 'keepassxc:huggingface', pista: 'desktop' },
-  CIVITAI_TOKEN: { nombre: 'Token de Civitai (descargas)', defecto: 'keepassxc:civitai', pista: 'desktop' }
+  HF_TOKEN: { nombre: 'Token de Hugging Face (descargas)', defecto: 'keepassxc:huggingface', pista: 'J' },
+  CIVITAI_TOKEN: { nombre: 'Token de Civitai (descargas)', defecto: 'keepassxc:civitai', pista: 'J' }
 });
 
 /** El estado de un secreto sin leerlo: `{ estado, detalle }`. */
