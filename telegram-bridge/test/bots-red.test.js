@@ -505,8 +505,11 @@ console.log('✔ Test 143 [BE-051]: estado de Telegram por (bot, chat), migraci�
 
     // 4.2. Un bot extra que no arranca queda caído y se reintenta.
     let intentos = 0;
+    // FEAT-263 — El fallo de arranque y el arranque bueno llegan al vigía de los servicios caídos.
+    const alVigia = [];
+    const vigia = { arranqueFallido: (n, m) => alVigia.push(['fallo', n, m]), arranqueBueno: (n) => alVigia.push(['bien', n]) };
     await botMod.arrancarBotExtra({ nombre: 'alya', botId: ALMA_ID }, {
-      reintentoMs: 10,
+      reintentoMs: 10, vigia,
       iniciar: (b, onStart) => {
         intentos++;
         if (intentos === 1) return Promise.reject(Object.assign(new Error('x'), { error: { error_code: 401, description: 'Unauthorized' } }));
@@ -516,6 +519,7 @@ console.log('✔ Test 143 [BE-051]: estado de Telegram por (bot, chat), migraci�
     });
     await esperar(() => intentos >= 2);
     assert.strictEqual(intentos, 2, 'se reintentó después de caer');
+    assert.deepStrictEqual(alVigia, [['fallo', 'alya', 'Unauthorized'], ['bien', 'alya']], 'el vigía supo del fallo y del arranque');
   } finally {
     botMod.resetRuntimeState();
     tareas.reiniciarParaTests();
