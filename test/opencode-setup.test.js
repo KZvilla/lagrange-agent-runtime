@@ -532,7 +532,7 @@ async function main() {
     check('diagnose pide copy-plugin-tui', ids(d).includes('copy-plugin-tui') && ids(d).includes('restart-opencode'), JSON.stringify(ids(d)));
     check('el informe trae globalPluginTui', d.globalPluginTui?.path === rutaTui && d.globalPluginTui.exists === false);
     const r = await aplicar(b);
-    check('apply copia plugin, tui y config', r.status === 'applied' && r.changes.map((c) => c.what).join() === 'plugin,plugin-tui,config', JSON.stringify(r.changes.map((c) => c.what)));
+    check('apply copia plugin, tui y config', r.status === 'applied' && r.changes.map((c) => c.what).join() === 'plugin,plugin-tui,tui-root,config', JSON.stringify(r.changes.map((c) => c.what)));
     check('la copia es idéntica a la fuente', hash(rutaTui) === hash(path.join(fuente, '.opencode', 'lagrange-tui.js')));
     check('la segunda pasada no la toca', !ids(await diagnose(b.opts)).includes('copy-plugin-tui'));
     // Desactualizada: se reemplaza con respaldo `tui-lagrange-*`, sin mezclarse con los `lagrange-*` del plugin.
@@ -548,6 +548,29 @@ async function main() {
     const vieja = base();
     const dv = await diagnose(vieja.opts);
     check('sin tui en la fuente: ni acción ni copia', !ids(dv).includes('copy-plugin-tui') && !(await aplicar(vieja)).changes.some((c) => c.what === 'plugin-tui'));
+    check('sin tui en la fuente: tampoco la raíz', !ids(dv).includes('write-tui-root'));
+  });
+
+  await group('FEAT-267 S3: lagrange.json con la raíz del plugin junto a la TUI', async () => {
+    const fuente = armarFuente();
+    fs.writeFileSync(path.join(fuente, '.opencode', 'lagrange-tui.js'), '// tui');
+    const b = base({ fuente });
+    const rutaRaiz = path.join(b.configDir, 'plugins', 'lagrange-tui', 'lagrange.json');
+    const d = await diagnose(b.opts);
+    check('diagnose pide write-tui-root y el informe lo trae', ids(d).includes('write-tui-root') && d.globalPluginTui.raiz?.path === rutaRaiz && d.globalPluginTui.raiz.ok === false, JSON.stringify(ids(d)));
+    const r = await aplicar(b);
+    const raiz = JSON.parse(leer(rutaRaiz)).raiz;
+    check('apply lo crea con la raíz de la fuente', raiz === path.resolve(fuente) && r.changes.some((c) => c.what === 'tui-root' && c.created), raiz);
+    check('la segunda pasada no lo toca', !ids(await diagnose(b.opts)).includes('write-tui-root'));
+    // Una copia que apunta a otra raíz (otra versión del plugin): se reescribe con respaldo `tui-raiz-*`.
+    fs.writeFileSync(rutaRaiz, JSON.stringify({ raiz: 'C:\\otra\\copia' }));
+    const d2 = await diagnose(b.opts);
+    check('otra raíz: lo pide de nuevo', ids(d2).includes('write-tui-root') && !ids(d2).includes('copy-plugin-tui'));
+    const r2 = await aplicar(b);
+    const c2 = r2.changes.find((c) => c.what === 'tui-root');
+    check('se reescribe con respaldo propio', JSON.parse(leer(rutaRaiz)).raiz === path.resolve(fuente) && path.basename(c2?.backup ?? '').startsWith('tui-raiz-'), c2?.backup);
+    fs.writeFileSync(rutaRaiz, '{roto');
+    check('un archivo roto también se reescribe', ids(await diagnose(b.opts)).includes('write-tui-root'));
   });
 }
 

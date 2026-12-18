@@ -77,6 +77,21 @@ test('informes: la línea de base no avisa; un informe estable nuevo avisa una s
   expect(avisosInformes(nuevo.estado, [inf('aaaaaa'), inf('bbbbbb', { tipo: 'review', veredicto: null })]).avisos).toEqual([])
 })
 
+test('FEAT-267 S3: en inglés para la TUI de opencode; sin idioma, en español como siempre', () => {
+  const base = avisosCuota(undefined, cuota(0.5), AHORA, 'claude@trabajo', 'en')
+  const cruce = avisosCuota(base.estado, cuota(0.91), AHORA, 'claude@trabajo', 'en')
+  expect(cruce.avisos[0].texto).toMatch(/^⚠️ claude@trabajo at 91% \(5 h\) · back at \d\d:\d\d$/)
+  const libre = avisosCuota(cruce.estado, cuota(0.91), Date.parse(EN_1H) + 1000, 'claude@trabajo', 'en')
+  expect(libre.avisos.map((a) => a.texto)).toEqual(['🔋 claude@trabajo: 5 h window reset'])
+  const agy = (p: number): CuotaPanel => ({ antigravity: { grupos: { gemini: { ventana5h: p, ventana7d: 0.1, resetea5h: EN_1H } }, vistoEn: null }, claude: null, claudePorCuenta: null })
+  const agotada = avisosCuota(avisosCuota(undefined, agy(0.5), AHORA, null, 'en').estado, agy(0.96), AHORA, null, 'en')
+  expect(avisosCuota(agotada.estado, agy(0.2), AHORA, null, 'en').avisos.map((a) => a.texto)).toEqual(['🔋 agy «gemini» available again'])
+  const inf = (id: string): InformeBanda => ({ id, tipo: 'audit', modo: 'plan', veredicto: 'PASS', propio: false })
+  const b = avisosInformes(undefined, [inf('aaaaaa')], 'en')
+  expect(avisosInformes(b.estado, [inf('aaaaaa'), inf('cccccc')], 'en').avisos.map((a) => a.texto)).toEqual(['📋 Report cccccc ready (audit · PASS)'])
+  expect(avisosInformes(b.estado, [inf('aaaaaa'), inf('cccccc')]).avisos.map((a) => a.texto)).toEqual(['📋 Informe cccccc listo (audit · PASS)'])
+})
+
 test('tipos: lista conocida, sin dato todos', () => {
   // `lotes` (BE-185) y `fanout` (BE-192) ya no son tipos: se ignoran como cualquier desconocido.
   expect([...tiposDe(['cuota', 'fanout', 'lotes', 'x'])]).toEqual(['cuota'])
