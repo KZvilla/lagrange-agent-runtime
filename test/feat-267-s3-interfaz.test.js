@@ -33,6 +33,8 @@ const enqueued = (item) => ({ type: 'session.inbox.enqueued', data: { sessionID:
     check('sin repo, igual', sinRepo?.quien === 'pane 3 (opencode)' && sinRepo.texto === 'hola');
     const panel = mod.mensajeDelBuzon(enqueued({ type: 'synthetic', payload: { text: '[mensaje del panel de pedidos — no es el usuario; contestá con: lterm msg 0 --responde m_2 "…"] listo' } }));
     check('del panel de pedidos', panel?.quien === 'panel de pedidos' && panel.texto === 'listo');
+    const corto = mod.mensajeDelBuzon(enqueued({ type: 'synthetic', payload: { text: '[mensaje del pane 6 (Claude Code) — no es el usuario] hola' } }));
+    check('la forma corta del encabezado (F4)', corto?.quien === 'pane 6 (Claude Code)' && corto.texto === 'hola');
     check('un mensaje del usuario no', mod.mensajeDelBuzon(enqueued({ type: 'user', payload: { text: `${ENC}x` } })) === null);
     check('un synthetic sin encabezado no', mod.mensajeDelBuzon(enqueued({ type: 'synthetic', payload: { text: 'otra cosa' } })) === null);
     check('otro evento no', mod.mensajeDelBuzon({ type: 'session.execution.succeeded', data: { sessionID: S } }) === null);
@@ -56,8 +58,9 @@ const enqueued = (item) => ({ type: 'session.inbox.enqueued', data: { sessionID:
       { id: 'deepseek-v4.1-flash-free', modelID: 'deepseek-v4.1-flash-free', providerID: 'opencode', limit: { context: 200000, output: 32000 } },
       { id: 'deepseek-v4.1-flash-free', modelID: 'deepseek-v4.1-flash-free', providerID: 'otro', limit: { context: 64000 } },
     ];
-    check('por id y proveedor', mod.ventanaDelModelo(modelos, { id: 'deepseek-v4.1-flash-free', providerID: 'opencode' }) === 200000);
-    check('el otro proveedor', mod.ventanaDelModelo(modelos, { id: 'deepseek-v4.1-flash-free', providerID: 'otro' }) === 64000);
+    check('por id y proveedor: la ventana menos la salida (F1)', mod.ventanaDelModelo(modelos, { id: 'deepseek-v4.1-flash-free', providerID: 'opencode' }) === 168000);
+    check('el otro proveedor, sin output: el contexto entero', mod.ventanaDelModelo(modelos, { id: 'deepseek-v4.1-flash-free', providerID: 'otro' }) === 64000);
+    check('un output absurdo (>= contexto) no cuenta', mod.ventanaDelModelo([{ modelID: 'm', limit: { context: 1000, output: 1000 } }], { id: 'm' }) === 1000);
     check('desconocido o sin datos: null', mod.ventanaDelModelo(modelos, { id: 'x' }) === null && mod.ventanaDelModelo(null, {}) === null);
   });
 

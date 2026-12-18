@@ -174,7 +174,8 @@ const TOPE_NODE_MS = 15_000;
 const TOAST_MS = 8_000;
 
 // `mensajes::encabezado` de Desktop: `[mensaje del <quien> — no es el usuario; contestá con: lterm msg …] <texto>`.
-const RE_ENCABEZADO = /^\[mensaje del (.+?) — no es el usuario;[^\]]*\]\s?([\s\S]*)$/;
+// Auditoría del plan F4: también la forma corta, sin «contestá con».
+const RE_ENCABEZADO = /^\[mensaje del (.+?) — no es el usuario[^\]]*\]\s?([\s\S]*)$/;
 
 /**
  * Un mensaje del buzón en un evento: `session.inbox.enqueued` con un `synthetic` que empieza con el encabezado de la
@@ -211,13 +212,20 @@ export function tokensDeContexto(mensajes) {
   return null;
 }
 
-/** La ventana de contexto (`limit.context`) del modelo `{ id, providerID }` en la lista de modelos, o `null`. */
+/**
+ * La ventana contra la que se mide el freno, del modelo `{ id, providerID }` en la lista de modelos, o `null`.
+ * `handoff-texto.ts` pide medir contra la ventana en la que se compacta, no contra la del modelo (auditoría del plan
+ * F1): opencode no la expone, así que se usa la que queda para la entrada, `limit.context - limit.output` (lo mismo
+ * que deja libre para responder); sin `output` válido, `limit.context`. Es la más chica de las dos: avisa antes.
+ */
 export function ventanaDelModelo(modelos, modelo) {
   if (!Array.isArray(modelos) || !modelo) return null;
   const id = modelo.id ?? modelo.modelID;
   const m = modelos.find((x) => (x?.modelID === id || x?.id === id) && (!modelo.providerID || x?.providerID === modelo.providerID));
   const v = m?.limit?.context;
-  return typeof v === 'number' && v > 0 ? v : null;
+  if (typeof v !== 'number' || v <= 0) return null;
+  const salida = m.limit.output;
+  return typeof salida === 'number' && salida > 0 && salida < v ? v - salida : v;
 }
 
 /** ¿Hay que avisar de este tipo? Hasta saber los tipos (`background_toasts`), solo los mensajes: son de este pane. */
@@ -418,9 +426,18 @@ async function armarInterfaz(api, { raiz, pane }) {
   const buscar = () => correrNode(join(raiz, 'hooks', 'handoff-archivo.js'), [], { stdin: JSON.stringify({ cwd: carpeta() }) });
   const oferta = ht && raiz && vistosStore ? crearOferta(ht, { buscar, vistos: vistosStore, avisar: (t) => toast(t, TOAST_MS * 2) }) : null;
   if (oferta) {
-    const id = sesionDeRuta();
-    const nueva = !id || !tokensDeContexto(api.data?.session?.message?.list?.(id));
-    if (nueva) void oferta.mirar().catch(() => {});
+    // Auditoría del plan F2: solo en el inicio o en una sesión sin respuestas, como `mods.tsx` (0 turnos). Con `-s` los
+    // mensajes pueden no estar en el caché todavía: se sincronizan, y los tokens de la sesión también cuentan.
+    void (async () => {
+      const id = sesionDeRuta();
+      if (id) {
+        try { await api.data.session.message.sync(id); } catch { /* se mira lo que haya */ }
+        const s = api.data?.session?.get?.(id);
+        const usados = (Number(s?.tokens?.input) || 0) + (Number(s?.tokens?.output) || 0);
+        if (usados > 0 || tokensDeContexto(api.data?.session?.message?.list?.(id))) return;
+      }
+      await oferta.mirar();
+    })().catch(() => {});
   }
 
   // Los eventos: el buzón (solo en la terminal) y las mediciones.
