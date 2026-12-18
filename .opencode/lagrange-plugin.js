@@ -743,19 +743,23 @@ export function crearBuzon({ correr, inyectar, dormir = (ms) => new Promise((ok)
   let cerrado = false;
   let actual = null;
 
+  /** Toma e inyecta hasta vaciar el buzón; devuelve cuántos tomó. */
   async function vaciar() {
+    let tomados = 0;
     for (let vuelta = 0; vuelta < MAX_VUELTAS_INBOX && !cerrado; vuelta++) {
       actual = correr(['inbox', '--json'], 4000);
       const r = await actual.promesa;
       actual = null;
-      if (!r || r.ok !== true || !Array.isArray(r.mensajes)) return;
+      if (!r || r.ok !== true || !Array.isArray(r.mensajes)) return tomados;
+      tomados += r.mensajes.length;
       for (const m of r.mensajes) {
         const texto = `${typeof m?.encabezado === 'string' ? m.encabezado : ''}${typeof m?.texto === 'string' ? m.texto : ''}`;
         if (!texto.trim() || !sesion) continue;
         try { await inyectar(sesion, texto); } catch { /* la sesión se fue: el mensaje ya salió del buzón */ }
       }
-      if (!(Number(r.quedan) > 0)) return;
+      if (!(Number(r.quedan) > 0)) return tomados;
     }
+    return tomados;
   }
 
   async function lazo() {
@@ -772,9 +776,17 @@ export function crearBuzon({ correr, inyectar, dormir = (ms) => new Promise((ok)
           await dormir(PAUSA_ESPERA_FALLIDA_MS);
           continue;
         }
-        fallos = 0;
-        if (r.motivo === 'mensaje') await vaciar();
-        else if (r.motivo !== 'tope') return; // reemplazada, revocado, pane cerrado
+        if (r.motivo === 'mensaje') {
+          // Con la marca, `esperar` vuelve mientras haya algo sin entregar: si `inbox` no trae nada, es un fallo (sin
+          // esto el lazo giraría en vacío).
+          if ((await vaciar()) > 0) fallos = 0;
+          else if (++fallos >= MAX_ESPERAS_FALLIDAS) return;
+          else await dormir(PAUSA_ESPERA_FALLIDA_MS);
+        } else if (r.motivo === 'tope') {
+          fallos = 0;
+        } else {
+          return; // reemplazada, revocado, pane cerrado
+        }
       }
     } finally {
       corriendo = false;
@@ -787,7 +799,7 @@ export function crearBuzon({ correr, inyectar, dormir = (ms) => new Promise((ok)
     sesion = id;
     if (marca !== 'no') return;
     marca = 'pidiendo';
-    const r = await correr(['reportar', 'buzon'], 4000).promesa;
+    const r = await correr(['reportar', 'buzon', '--json'], 4000).promesa;
     if (cerrado) return;
     if (!r || r.ok !== true || r.aplicado !== true) {
       marca = 'rechazada';

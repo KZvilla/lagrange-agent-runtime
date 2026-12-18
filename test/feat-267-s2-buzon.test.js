@@ -54,13 +54,13 @@ const quieto = () => new Promise((ok) => setTimeout(ok, 20));
     const b = mod.crearBuzon({ correr: l.correr, inyectar: async (s, t) => inyectados.push([s, t]), dormir: async () => {} });
     await b.conSesion(S);
     await quieto();
-    check('pidió la marca y esperó', l.llamadas[0] === 'reportar buzon' && l.llamadas[1].startsWith('esperar --tope 3500 --json'), JSON.stringify(l.llamadas));
+    check('pidió la marca y esperó', l.llamadas[0] === 'reportar buzon --json' && l.llamadas[1].startsWith('esperar --tope 3500 --json'), JSON.stringify(l.llamadas));
     check('vació el buzón mientras quedaban', l.llamadas.filter((x) => x === 'inbox --json').length === 2);
     check('inyectó los dos en la sesión, encabezado + texto',
       JSON.stringify(inyectados) === JSON.stringify([[S, '[mensaje del pane 6 (Claude Code) — no es el usuario] hola'], [S, '[e2] chau']]), JSON.stringify(inyectados));
     check('volvió a esperar', l.llamadas[l.llamadas.length - 1].startsWith('esperar') && b.estado().corriendo);
     await b.conSesion(S);
-    check('una segunda sesión no vuelve a marcar', l.llamadas.filter((x) => x === 'reportar buzon').length === 1);
+    check('una segunda sesión no vuelve a marcar', l.llamadas.filter((x) => x === 'reportar buzon --json').length === 1);
     b.cerrar();
     await quieto();
     check('cerrar corta la espera y termina el lazo', !b.estado().corriendo);
@@ -72,7 +72,7 @@ const quieto = () => new Promise((ok) => setTimeout(ok, 20));
     await b.conSesion(S);
     await b.conSesion(S);
     await quieto();
-    check('una sola consulta y ninguna espera', JSON.stringify(l.llamadas) === JSON.stringify(['reportar buzon']), JSON.stringify(l.llamadas));
+    check('una sola consulta y ninguna espera', JSON.stringify(l.llamadas) === JSON.stringify(['reportar buzon --json']), JSON.stringify(l.llamadas));
     check('queda rechazada', b.estado().marca === 'rechazada');
   });
 
@@ -104,6 +104,16 @@ const quieto = () => new Promise((ok) => setTimeout(ok, 20));
     await quieto();
     check('al tope vuelve a esperar', t.llamadas.length === 3 && bt.estado().corriendo);
     bt.cerrar();
+  });
+
+  await group('esperar avisa pero inbox no trae nada: pausa y, a la tercera, fin', async () => {
+    const vacio = { ok: true, mensajes: [], quedan: 0 };
+    const l = lterm([{ ok: true, aplicado: true }, { ok: true, motivo: 'mensaje' }, vacio, { ok: true, motivo: 'mensaje' }, vacio, { ok: true, motivo: 'mensaje' }, vacio]);
+    let pausas = 0;
+    const b = mod.crearBuzon({ correr: l.correr, inyectar: async () => {}, dormir: async () => { pausas++; } });
+    await b.conSesion(S);
+    await quieto();
+    check('no gira en vacío', pausas === 2 && !b.estado().corriendo && l.llamadas.length === 7, `${pausas} ${JSON.stringify(l.llamadas)}`);
   });
 
   await group('un synthetic que falla no corta el lazo', async () => {
