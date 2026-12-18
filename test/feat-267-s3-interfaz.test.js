@@ -64,6 +64,11 @@ const enqueued = (item) => ({ type: 'session.inbox.enqueued', data: { sessionID:
     check('desconocido o sin datos: null', mod.ventanaDelModelo(modelos, { id: 'x' }) === null && mod.ventanaDelModelo(null, {}) === null);
   });
 
+  group('cuándo se vuelve a medir', () => {
+    for (const t of ['session.step.ended', 'session.execution.succeeded', 'session.execution.failed', 'session.execution.interrupted', 'session.compaction.ended', 'session.viewed']) check(`${t}: sí`, mod.RE_MEDIR.test(t));
+    for (const t of ['session.step.started', 'session.text.ended', 'session.usage.updated', 'session.viewed.x']) check(`${t}: no`, !mod.RE_MEDIR.test(t));
+  });
+
   group('qué avisos salen', () => {
     check('sin tipos todavía, solo los mensajes', mod.quiereAviso(null, 'mensajes') && !mod.quiereAviso(null, 'cuota'));
     check('con tipos, los que el usuario eligió', mod.quiereAviso(new Set(['cuota']), 'cuota') && !mod.quiereAviso(new Set(['cuota']), 'mensajes'));
@@ -75,11 +80,11 @@ const enqueued = (item) => ({ type: 'session.inbox.enqueued', data: { sessionID:
     f.medir(50000, 200000);
     check('al 25 %: nada', avisos.length === 0 && f.fila() === null);
     f.medir(142000, 200000);
-    check('al 71 %: un aviso y la fila', avisos.length === 1 && /71 %/.test(avisos[0]) && /lagrange-handoff/.test(avisos[0]) && f.fila() === '⚠ ctx 71% · /lagrange-handoff', `${avisos} / ${f.fila()}`);
+    check('al 71 %: un aviso y la fila', avisos.length === 1 && /Context at 71%/.test(avisos[0]) && /lagrange-handoff/.test(avisos[0]) && f.fila() === '⚠ ctx 71%', `${avisos} / ${f.fila()}`);
     f.medir(150000, 200000);
     check('el mismo umbral no repite', avisos.length === 1);
     f.medir(172000, 200000);
-    check('al 86 %: el segundo', avisos.length === 2 && /86 %/.test(avisos[1]));
+    check('al 86 %: el segundo', avisos.length === 2 && /86%/.test(avisos[1]));
     f.descartar();
     check('descartar saca la fila', f.fila() === null);
     f.medir(20000, 200000);
@@ -87,7 +92,7 @@ const enqueued = (item) => ({ type: 'session.inbox.enqueued', data: { sessionID:
     check('tras bajar del rearme, vuelve a avisar', avisos.length === 3);
     const g = mod.crearFreno(ht, { avisar: (t) => avisos.push(t) });
     g.medir(300000, 1000000);
-    check('con ventana grande, en tokens', avisos.length === 4 && /300k tokens/.test(avisos[3]) && g.fila() === '⚠ ctx 300k · /lagrange-handoff', `${avisos[3]} / ${g.fila()}`);
+    check('con ventana grande, en tokens', avisos.length === 4 && /300k tokens/.test(avisos[3]) && g.fila() === '⚠ ctx 300k', `${avisos[3]} / ${g.fila()}`);
     g.reiniciar();
     check('reiniciar (otra sesión) lo vacía', g.fila() === null && g.estado().disparados.length === 0);
     f.medir(undefined, 200000);
@@ -105,7 +110,7 @@ const enqueued = (item) => ({ type: 'session.inbox.enqueued', data: { sessionID:
     check('la primera lectura es la línea de base', toasts.length === 0 && a.tipos()?.has('cuota'));
     lectura = { tipos: ['cuota', 'informes'], cuota: { claude: { ventana5h: 0.1, resetea5h: '2026-12-18T16:00:00Z' } }, informes: [{ id: 'abc123', tipo: 'audit' }, { id: 'def456', tipo: 'review', veredicto: 'FAIL' }] };
     await a.mirar();
-    check('la cuota liberada y el informe nuevo', toasts.some(([t]) => /claude/.test(t) && /liberada/.test(t)) && toasts.some(([t]) => /def456/.test(t)) && toasts.length === 2, JSON.stringify(toasts));
+    check('la cuota liberada y el informe nuevo', toasts.some(([t]) => /claude/.test(t) && /5 h window reset/.test(t)) && toasts.some(([t]) => /Report def456 ready/.test(t)) && toasts.length === 2, JSON.stringify(toasts));
     lectura = { tipos: ['cuota'], cuota: agotada, informes: [{ id: 'ghi789', tipo: 'audit' }] };
     const antes = toasts.length;
     await a.mirar();
@@ -122,7 +127,7 @@ const enqueued = (item) => ({ type: 'session.inbox.enqueued', data: { sessionID:
     let encontrado = o1;
     const of = mod.crearOferta(ht, { buscar: async () => encontrado, vistos: { leer: () => vistos, guardar: (v) => { vistos = v; } }, avisar: (t) => toasts.push(t) });
     await of.mirar();
-    check('avisa con la fecha y el título', toasts.length === 1 && /2026-12-17/.test(toasts[0]) && /S2 del buzón/.test(toasts[0]) && /lagrange-retomar/.test(toasts[0]), toasts[0]);
+    check('avisa con la fecha y el título', toasts.length === 1 && /2026-12-17/.test(toasts[0]) && /S2 del buzón/.test(toasts[0]) && /lagrange-resume/.test(toasts[0]) && /^Handoff available/.test(toasts[0]), toasts[0]);
     check('y lo marca visto', ht.estaVisto(vistos, o1.ruta, o1.mtimeMs));
     await of.mirar();
     check('el mismo no vuelve a avisar', toasts.length === 1);
@@ -165,9 +170,13 @@ const enqueued = (item) => ({ type: 'session.inbox.enqueued', data: { sessionID:
   });
 
   group('el pie y el pedido del handoff', () => {
-    check('en la terminal, con freno', mod.lineaDelPie({ pane: '2', freno: '⚠ ctx 71% · /lagrange-handoff' }) === '⧉ 2 · ⚠ ctx 71% · /lagrange-handoff');
+    check('en la terminal, con freno', mod.lineaDelPie({ pane: '2', freno: '⚠ ctx 71%' }) === '⧉ 2 · ⚠ ctx 71%');
     check('fuera de la terminal, sin freno: vacío', mod.lineaDelPie({ pane: null, freno: null }) === '');
     check('el pedido nombra session_summary con foco handoff', /session_summary/.test(mod.PEDIDO_HANDOFF) && /focus: "handoff"/.test(mod.PEDIDO_HANDOFF));
+    const r = mod.pedidoDeRetomar('C:/Users/mi usuario/x.md');
+    check('retomar: la ruta entera y entre comillas', r.includes('"C:/Users/mi usuario/x.md"') && /^Resume the work/.test(r));
+    // Lo visible va en inglés (prueba en vivo): ni el pedido ni el de retomar tienen tildes ni «Generá/Retomá».
+    check('los pedidos, en inglés', !/[áéíóúñ]/i.test(mod.PEDIDO_HANDOFF + r));
   });
 
   report();

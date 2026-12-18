@@ -9,6 +9,9 @@ import type { CuotaPanel, VentanaCuota, MensajeBanda, InformeBanda } from '../ty
  * un reload del mod (las variables del módulo vuelven a cero) no repite nada.
  */
 
+/** FEAT-267 S3 — El idioma de los textos: los mods de Claude, en español; la TUI de opencode, en inglés. */
+export type Idioma = 'es' | 'en'
+
 export type TipoAviso = 'cuota' | 'mensajes' | 'informes'
 export const TIPOS_AVISO: TipoAviso[] = ['cuota', 'mensajes', 'informes']
 export type Aviso = { tipo: TipoAviso; texto: string; timeoutMs: number }
@@ -60,7 +63,8 @@ const vigente = (iso: string | null | undefined, ahora: number) => {
  * una sesión mida de nuevo, pero la ventana vence a su hora. Con la de 7 días
  * también agotada no hay liberación que avisar.
  */
-export function avisosCuota(previo: EstadoCuota | undefined, c: CuotaPanel | null, ahora: number, propia: string | null): Resultado<EstadoCuota> {
+export function avisosCuota(previo: EstadoCuota | undefined, c: CuotaPanel | null, ahora: number, propia: string | null, idioma: Idioma = 'es'): Resultado<EstadoCuota> {
+  const en = idioma === 'en'
   const agotadas: Record<string, string | null> = { ...(previo?.agotadas ?? {}) }
   const cruces = [...(previo?.cruces ?? [])]
   const avisos: Aviso[] = []
@@ -76,7 +80,10 @@ export function avisosCuota(previo: EstadoCuota | undefined, c: CuotaPanel | nul
       if (e.nombre === propia && !cruces.includes(cruce)) {
         cruces.push(cruce)
         const vuelve = hora(reset)
-        if (previo !== undefined) avisos.push({ tipo: 'cuota', texto: `⚠️ ${e.texto} al ${Math.round(p5 * 100)} % (5 h)${vuelve ? ` · vuelve ${vuelve}` : ''}`, timeoutMs: CUOTA_MS })
+        const texto = en
+          ? `⚠️ ${e.texto} at ${Math.round(p5 * 100)}% (5 h)${vuelve ? ` · back at ${vuelve}` : ''}`
+          : `⚠️ ${e.texto} al ${Math.round(p5 * 100)} % (5 h)${vuelve ? ` · vuelve ${vuelve}` : ''}`
+        if (previo !== undefined) avisos.push({ tipo: 'cuota', texto, timeoutMs: CUOTA_MS })
       }
       continue
     }
@@ -85,7 +92,9 @@ export function avisosCuota(previo: EstadoCuota | undefined, c: CuotaPanel | nul
     if (!libre || semana) continue
     delete agotadas[e.nombre]
     if (previo !== undefined) {
-      const texto = e.nombre.startsWith('agy ') ? `🔋 ${e.texto} disponible otra vez` : `🔋 ${e.texto}: ventana de 5 h liberada`
+      const texto = e.nombre.startsWith('agy ')
+        ? (en ? `🔋 ${e.texto} available again` : `🔋 ${e.texto} disponible otra vez`)
+        : (en ? `🔋 ${e.texto}: 5 h window reset` : `🔋 ${e.texto}: ventana de 5 h liberada`)
       avisos.push({ tipo: 'cuota', texto, timeoutMs: CUOTA_MS })
     }
   }
@@ -117,7 +126,7 @@ export function avisosMensajes(previo: EstadoMensajes | undefined, mensajes: Men
 export type EstadoInformes = string[]
 
 /** Un informe manual estable nuevo que quedó listo. Sin baseline previo no avisa. */
-export function avisosInformes(previo: EstadoInformes | undefined, informes: InformeBanda[]): Resultado<EstadoInformes> {
+export function avisosInformes(previo: EstadoInformes | undefined, informes: InformeBanda[], idioma: Idioma = 'es'): Resultado<EstadoInformes> {
   const estado = informes.map((i) => i.id)
   if (previo === undefined) return { avisos: [], estado }
   const vistos = new Set(previo)
@@ -125,7 +134,7 @@ export function avisosInformes(previo: EstadoInformes | undefined, informes: Inf
     .filter((i) => !vistos.has(i.id))
     .map((i): Aviso => ({
       tipo: 'informes',
-      texto: `📋 Informe ${i.id} listo (${i.tipo}${i.veredicto ? ` · ${i.veredicto}` : ''})`,
+      texto: `📋 ${idioma === 'en' ? `Report ${i.id} ready` : `Informe ${i.id} listo`} (${i.tipo}${i.veredicto ? ` · ${i.veredicto}` : ''})`,
       timeoutMs: FIN_MS
     }))
   return { avisos, estado }
