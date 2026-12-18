@@ -531,7 +531,9 @@ own has no `scripts/` and no `mcp-server/` next to it. Copy the plugin or the cl
    Show the user the host, whether their working directory is inside a clone (here
    it will be), the Lagrange version of the script, the effective opencode config
    (`opencode.json` or `opencode.jsonc`, and which one wins), the shape of the MCP
-   entry, the global plugin (is it stale?) and the proposed actions. `--json` gives
+   entry, the global plugin (is it stale?), its TUI part (`plugins/lagrange-tui/tui.js`,
+   the bridge that tells Lagrange Terminal the pane's session, a pending permission
+   and the end of a turn) and the proposed actions. `--json` gives
    the exact fields. `--probe` also asks opencode (`mcp list`, `plugin list`,
    `debug paths config`); it talks to opencode's background service and `debug
    paths` creates directories, so it is opt-in and reflects that service's state.

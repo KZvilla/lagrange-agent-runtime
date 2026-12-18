@@ -153,7 +153,9 @@ id. Inside the clone, the addon `.opencode/plugins/lagrange-addon.js` injects th
 is missing (it does not touch descriptions). Without either, pass `session_id: "ses_..."` manually; without that, the
 session tools fail closed instead of reading a Claude session. Do not copy the plugin by hand: run `/lagrange:setup opencode` (Track H), which uses
 `node scripts/opencode-setup.mjs`. `--diagnose` is read-only and reports where you stand; `--apply --yes` copies the
-plugin to `~/.config/opencode/plugins/` and merges an entry with an absolute MCP path and the host marker into your
+plugin to `~/.config/opencode/plugins/` (with its TUI part in `plugins/lagrange-tui/`: inside a Lagrange Terminal pane
+it reports the session, a pending permission and the end of each turn, so the terminal can resume the conversation and
+show «waiting for input») and merges an entry with an absolute MCP path and the host marker into your
 `opencode.json`. It backs up what it replaces (`.backups/`, five of each kind), aborts before writing if the config
 needs a human and never rewrites an `opencode.jsonc` (it prints a fragment to paste instead). Run from the clone,
 the copy and the MCP path point at the clone; run from the installed plugin, they do not. If the TUI only says

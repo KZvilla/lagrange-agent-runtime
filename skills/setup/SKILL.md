@@ -523,7 +523,9 @@ applies it. It is plain Node with no dependencies, and it never installs opencod
    Show the user the host, whether **their working directory** is inside a clone,
    the Lagrange version the script runs, the effective opencode config
    (`opencode.json` or `opencode.jsonc`, and which one wins), the shape of the MCP
-   entry, the global plugin and the proposed actions. `--json` gives the exact
+   entry, the global plugin, its TUI part (`plugins/lagrange-tui/tui.js`, the
+   bridge that tells Lagrange Terminal the pane's session, a pending permission
+   and the end of a turn) and the proposed actions. `--json` gives the exact
    fields. `--probe` also asks opencode itself (`mcp list`, `plugin list`,
    `debug paths config`); it talks to opencode's background service and `debug
    paths` creates directories, so it is opt-in and the answer reflects that

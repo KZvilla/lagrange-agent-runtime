@@ -38,6 +38,9 @@ const TIMEOUT_SERVICIO = { startup: 10_000, catalog: 10_000, execution: TIMEOUT_
 // BE-167: la fuente vive fuera de `.opencode/plugins/`, que opencode carga solo;
 // si no, el clon tendría dos plugins con el id `lagrange`.
 const RELATIVO_PLUGIN = path.join('.opencode', 'lagrange-plugin.js');
+// FEAT-267: la parte TUI (el puente con Lagrange Terminal). Se instala como un plugin aparte con solo `tui.js`,
+// en `<configDir>/plugins/lagrange-tui/`; si falta en la fuente (una copia vieja), el resto del setup sigue igual.
+const RELATIVO_PLUGIN_TUI = path.join('.opencode', 'lagrange-tui.js');
 const RELATIVO_MCP = path.join('mcp-server', 'index.js');
 const MAX_SALIDA_PROBE = 4000;
 
@@ -150,7 +153,8 @@ function detectarFuente(raiz) {
   let version = null;
   try { version = JSON.parse(fs.readFileSync(path.join(raiz, 'package.json'), 'utf8')).version ?? null; } catch { /* sin package.json */ }
   if (!version || !parsearSemver(version)) return null;
-  return { root: raiz, version, plugin, mcpServer };
+  const tui = path.join(raiz, RELATIVO_PLUGIN_TUI);
+  return { root: raiz, version, plugin, pluginTui: fs.existsSync(tui) ? tui : null, mcpServer };
 }
 
 const tieneArchivosDeLagrange = (dir) =>
@@ -387,6 +391,14 @@ async function analizar(options = {}) {
   const config = leerConfig(configDir);
   const cache = leerCache(claudeDir);
 
+  const rutaPluginTui = path.join(configDir, 'plugins', 'lagrange-tui', 'tui.js');
+  const existeTui = fs.existsSync(rutaPluginTui);
+  const globalPluginTui = {
+    path: rutaPluginTui,
+    exists: existeTui,
+    stale: Boolean(fuente?.pluginTui) && existeTui && sha256(rutaPluginTui) !== sha256(fuente.pluginTui)
+  };
+
   const rutaPlugin = path.join(configDir, 'plugins', 'lagrange.js');
   const existe = fs.existsSync(rutaPlugin);
   const globalPlugin = {
@@ -431,6 +443,10 @@ async function analizar(options = {}) {
   } else {
     if (!globalPlugin.exists) actions.push({ id: 'copy-plugin', reason: `falta ${rutaPlugin}` });
     else if (globalPlugin.stale) actions.push({ id: 'copy-plugin', reason: `${rutaPlugin} difiere de la copia ${fuente.version}` });
+    if (fuente.pluginTui) {
+      if (!globalPluginTui.exists) actions.push({ id: 'copy-plugin-tui', reason: `falta ${rutaPluginTui}` });
+      else if (globalPluginTui.stale) actions.push({ id: 'copy-plugin-tui', reason: `${rutaPluginTui} difiere de la copia ${fuente.version}` });
+    }
 
     if (config.format === 'invalid') {
       actions.push({ id: 'manual-merge', reason: `${config.file} no se puede leer (${config.problem}); arreglalo a mano` });
@@ -451,7 +467,7 @@ async function analizar(options = {}) {
       const motivos = config.format === 'none' ? [`${path.join(configDir, 'opencode.json')} no existe: se crea`] : motivosDeMerge(config, fuente);
       if (motivos.length) actions.push({ id: 'merge-config', reason: motivos.join('; ') });
     }
-    if (actions.some((a) => a.id === 'copy-plugin' || a.id === 'merge-config')) {
+    if (actions.some((a) => a.id === 'copy-plugin' || a.id === 'copy-plugin-tui' || a.id === 'merge-config')) {
       actions.push({ id: 'restart-opencode', reason: 'después de aplicar, reiniciá opencode o corré `opencode reload`; verificá en una corrida posterior' });
     }
     if (cache.latest && compararSemver(cache.latest, fuente.version) > 0) {
@@ -468,6 +484,7 @@ async function analizar(options = {}) {
     source: fuente,
     config: { ...configPublica, ...(problem ? { problem } : {}), ...(ambiguous ? { ambiguous } : {}), entryType },
     globalPlugin,
+    globalPluginTui,
     cache,
     opencode,
     actions,
@@ -652,6 +669,23 @@ export async function apply(options = {}) {
       resultado.changes.push({ what: 'plugin', path: destinoPlugin, backup: respaldo, from: antes?.slice(0, 12) ?? null, to: sha256(destinoPlugin).slice(0, 12) });
     }
 
+    // 7b. FEAT-267: la parte TUI, igual que el plugin (backup con otro prefijo: `lagrange-` rota los del plugin).
+    const tui = reporte.globalPluginTui;
+    if (fuente.pluginTui && (!tui.exists || tui.stale)) {
+      asegurarDir(path.dirname(tui.path));
+      const antes = tui.exists ? sha256(tui.path) : null;
+      const respaldo = tui.exists ? respaldar(tui.path, backupsDir, 'tui-lagrange', '.js', ahora) : null;
+      const tmp = `${tui.path}.tmp-${process.pid}`;
+      try {
+        fs.copyFileSync(fuente.pluginTui, tmp);
+        fs.renameSync(tmp, tui.path);
+      } catch (e) {
+        try { fs.rmSync(tmp, { force: true }); } catch { /* ya no está */ }
+        throw e;
+      }
+      resultado.changes.push({ what: 'plugin-tui', path: tui.path, backup: respaldo, from: antes?.slice(0, 12) ?? null, to: sha256(tui.path).slice(0, 12) });
+    }
+
     // 8. La config.
     if (config.format === 'jsonc') {
       if (reporte.actions.some((a) => a.id === 'manual-jsonc')) resultado.fragment = fragmentoJsonc(config, fuente);
@@ -725,6 +759,7 @@ function informe(r) {
   if (c.command) l.push(`  command: ${c.command.join(' ')}${c.absolute === false ? '  (ruta relativa)' : ''}${c.commandVersion ? `  [v${c.commandVersion}]` : ''}`);
   if (c.hostMarker !== null || c.timeout !== null) l.push(`  LAGRANGE_HOST: ${c.hostMarker ?? '—'}; timeout: ${c.timeout ?? '—'}`);
   l.push(`Plugin global: ${r.globalPlugin.exists ? (r.globalPlugin.stale ? 'desactualizado' : 'al día') : 'no está'} (${r.globalPlugin.path})`);
+  if (r.globalPluginTui) l.push(`Plugin TUI (puente con Lagrange Terminal): ${r.globalPluginTui.exists ? (r.globalPluginTui.stale ? 'desactualizado' : 'al día') : 'no está'} (${r.globalPluginTui.path})`);
   const vistas = r.cache.versions.slice(0, 5).join(', ') + (r.cache.versions.length > 5 ? `, … (${r.cache.versions.length} en total)` : '');
   l.push(`Caché de Claude Code: ${r.cache.versions.length ? `${vistas}; última estable ${r.cache.latest ?? '—'}` : 'vacía'}`);
   const o = r.opencode;
