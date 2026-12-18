@@ -134,7 +134,8 @@ const quieto = () => new Promise((ok) => setTimeout(ok, 20));
       process.env.PATH = `${dir}${path.delimiter}${viejo}`;
       const r = await mod.correrLterm(['esperar', '--tope', '1', '--json'], 5000).promesa;
       check('lee la primera línea', r && r.ok === true && r.motivo === 'tope', JSON.stringify(r));
-      process.env.PATH = viejo.split(path.delimiter).filter((p) => p !== dir).join(path.delimiter);
+      // Sin ningún lterm: dentro de un pane de Lagrange el real está en el PATH (y contestaría con el buzón de verdad).
+      process.env.PATH = process.platform === 'win32' ? path.join(process.env.SystemRoot || 'C:\\Windows', 'System32') : '/usr/bin:/bin';
       const t = Date.now();
       const sin = await mod.correrLterm(['inbox', '--json'], 5000).promesa;
       check('sin lterm: null y rápido', sin === null && Date.now() - t < 5000);
