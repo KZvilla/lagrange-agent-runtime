@@ -522,6 +522,33 @@ async function main() {
     try { dj = JSON.parse(enJson.stdout); } catch { /* se verifica abajo */ }
     check('--apply --json: status y report', dj?.status === 'aborted' && dj.abort?.id === 'install-opencode' && dj.report?.insideClone === true);
   });
+
+  await group('FEAT-267: la parte TUI se instala como plugin aparte, con su propio respaldo', async () => {
+    const fuente = armarFuente();
+    fs.writeFileSync(path.join(fuente, '.opencode', 'lagrange-tui.js'), '// tui v1');
+    const b = base({ fuente });
+    const rutaTui = path.join(b.configDir, 'plugins', 'lagrange-tui', 'tui.js');
+    const d = await diagnose(b.opts);
+    check('diagnose pide copy-plugin-tui', ids(d).includes('copy-plugin-tui') && ids(d).includes('restart-opencode'), JSON.stringify(ids(d)));
+    check('el informe trae globalPluginTui', d.globalPluginTui?.path === rutaTui && d.globalPluginTui.exists === false);
+    const r = await aplicar(b);
+    check('apply copia plugin, tui y config', r.status === 'applied' && r.changes.map((c) => c.what).join() === 'plugin,plugin-tui,config', JSON.stringify(r.changes.map((c) => c.what)));
+    check('la copia es idéntica a la fuente', hash(rutaTui) === hash(path.join(fuente, '.opencode', 'lagrange-tui.js')));
+    check('la segunda pasada no la toca', !ids(await diagnose(b.opts)).includes('copy-plugin-tui'));
+    // Desactualizada: se reemplaza con respaldo `tui-lagrange-*`, sin mezclarse con los `lagrange-*` del plugin.
+    fs.writeFileSync(path.join(fuente, '.opencode', 'lagrange-tui.js'), '// tui v2');
+    fs.writeFileSync(path.join(fuente, '.opencode', 'lagrange-plugin.js'), '// plugin v2');
+    const r2 = await aplicar(b);
+    const cambios = Object.fromEntries(r2.changes.map((c) => [c.what, c]));
+    check('se reemplazó por la fuente nueva', leer(rutaTui) === '// tui v2' && Boolean(cambios['plugin-tui']));
+    check('su respaldo tiene otro prefijo que el del plugin',
+      path.basename(cambios['plugin-tui'].backup).startsWith('tui-lagrange-') && path.basename(cambios.plugin.backup).startsWith('lagrange-2030'),
+      `${cambios['plugin-tui']?.backup} / ${cambios.plugin?.backup}`);
+    // Una fuente sin la parte TUI (una copia vieja): el resto sigue igual y no se pide nada de la TUI.
+    const vieja = base();
+    const dv = await diagnose(vieja.opts);
+    check('sin tui en la fuente: ni acción ni copia', !ids(dv).includes('copy-plugin-tui') && !(await aplicar(vieja)).changes.some((c) => c.what === 'plugin-tui'));
+  });
 }
 
 main()
