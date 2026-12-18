@@ -3,7 +3,7 @@
  * global; vive fuera de `.opencode/plugins/` para que opencode no lo cargue
  * dos veces (el setup lo copia a `<configDir>/plugins/lagrange.js`).
  *
- * Hace tres cosas:
+ * Hace cuatro cosas:
  *  1. Inyecta el `session_id` de opencode en `session_summary`/`narrate`
  *     para que el MCP no dependa de que el modelo lo pase a mano.
  *  2. Neutraliza las menciones a Claude Code/Codex en las descripciones de las
@@ -14,13 +14,16 @@
  *     cuando un comando shell matchea una guarda y, si no hay guarda, pregunta
  *     cuando una medición encuentra daño (links, versionados, commits que se
  *     perderían, matar node).
+ *  4. FEAT-267 S2 — Dentro de un pane de Lagrange Terminal, el buzón: toma los
+ *     mensajes de otros panes y los inyecta en la sesión (sección «buzón»). La
+ *     sesión, el estado y los permisos los reporta la parte TUI (`lagrange-tui.js`).
  *
  * Sin dependencias ni imports relativos: solo `node:*`; la copia global vive
  * sola en `~/.config/opencode/plugins/lagrange.js`. La API V2 se registra con
  * `setup(ctx)`; `server` y `tool.definition` son V1 y opencode 2.x los ignora.
  */
 
-import { execFile } from 'node:child_process';
+import { execFile, spawn } from 'node:child_process';
 import { lstat, readFile, realpath, stat } from 'node:fs/promises';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
@@ -674,6 +677,186 @@ export function walkDescriptions(nodo, fn) {
   }
 }
 
+// ------------------------------------------------------------------ buzón
+
+// FEAT-267 S2 — El buzón de Lagrange Terminal para opencode: lo que en Claude Code hacen `hooks/buzon.js` y los
+// `buzon-*` de `hooks/lterm.js`. Dentro de un pane de la terminal, con la sesión del pane conocida, marca el pane
+// (`lterm reportar buzon`: desde ahí el host deja de escribir los mensajes en la pantalla), espera uno con
+// `lterm esperar` (conexión bloqueante, sin sondeo) y lo inyecta con `ctx.session.synthetic`: entra como aviso del
+// sistema, despierta una sesión ociosa y se suma a un turno en curso (medido en S0). Corre en el servidor porque es la
+// parte que tiene `ctx.session`; ve `LAGRANGE_*` con `--standalone`, que es como lo lanza Lagrange. Sin eso, o con un
+// host que no conoce `buzon`, los mensajes siguen por la escritura directa de siempre.
+
+const TOPE_ESPERA_S = 3500;
+const PAUSA_ESPERA_FALLIDA_MS = 5000;
+const MAX_ESPERAS_FALLIDAS = 3;
+const MAX_VUELTAS_INBOX = 50;
+const ID_SESION_OPENCODE = /^ses_[A-Za-z0-9]{20,40}$/;
+
+export function enPaneDeLagrange(env = process.env) {
+  return Boolean(env.LAGRANGE_PANE_TOKEN && env.LAGRANGE_TERM_PIPE && env.LAGRANGE_PANE_ID);
+}
+
+/**
+ * Corre `lterm` (en Windows `lterm.cmd`, lo resuelve el shell; los argumentos son fijos de este archivo) y devuelve
+ * `{ promesa, cortar }`: la promesa resuelve con el JSON de la primera línea de la salida, o `null`. Al vencer el
+ * tope, o con `cortar`, termina el árbol sin esperar (dentro de opencode nada puede quedar bloqueado).
+ */
+export function correrLterm(args, topeMs, { spawnImpl = spawn, plataforma = process.platform } = {}) {
+  let p = null;
+  let listo = null;
+  const matar = () => {
+    try {
+      if (plataforma === 'win32' && p?.pid) spawnImpl('taskkill', ['/pid', String(p.pid), '/t', '/f'], { stdio: 'ignore', windowsHide: true }).on?.('error', () => {});
+      else p?.kill();
+    } catch { /* nada */ }
+  };
+  const promesa = new Promise((ok) => {
+    listo = ok;
+    let salida = '';
+    try {
+      p = spawnImpl('lterm', args, { shell: plataforma === 'win32', stdio: ['ignore', 'pipe', 'ignore'], windowsHide: true });
+    } catch {
+      return ok(null);
+    }
+    const tope = setTimeout(() => { matar(); ok(null); }, topeMs);
+    p.stdout?.on('data', (d) => { if (salida.length < 262144) salida += d; });
+    p.on('error', () => { clearTimeout(tope); ok(null); });
+    p.on('close', () => {
+      clearTimeout(tope);
+      try { ok(JSON.parse(String(salida).split(/\r?\n/)[0])); } catch { ok(null); }
+    });
+  });
+  return { promesa, cortar: () => { matar(); listo?.(null); } };
+}
+
+/**
+ * La máquina del buzón, sin opencode ni procesos: `correr(args, topeMs)` es `correrLterm` y `inyectar(sesion, texto)`
+ * es `ctx.session.synthetic`. Marca el pane una sola vez (si el host no la acepta, no insiste) y corre un solo lazo de
+ * espera, que termina si otra espera del pane lo reemplaza (una recarga del plugin), si el pane se cierra o con tres
+ * fallos seguidos.
+ */
+export function crearBuzon({ correr, inyectar, dormir = (ms) => new Promise((ok) => setTimeout(ok, ms)) }) {
+  let sesion = null;
+  let marca = 'no'; // no | pidiendo | puesta | rechazada
+  let corriendo = false;
+  let cerrado = false;
+  let actual = null;
+  let perdidos = 0;
+
+  /** Toma e inyecta hasta vaciar el buzón; devuelve cuántos tomó. */
+  async function vaciar() {
+    let tomados = 0;
+    for (let vuelta = 0; vuelta < MAX_VUELTAS_INBOX && !cerrado; vuelta++) {
+      actual = correr(['inbox', '--json'], 4000);
+      const r = await actual.promesa;
+      actual = null;
+      if (!r || r.ok !== true || !Array.isArray(r.mensajes)) return tomados;
+      tomados += r.mensajes.length;
+      for (const m of r.mensajes) {
+        const texto = `${typeof m?.encabezado === 'string' ? m.encabezado : ''}${typeof m?.texto === 'string' ? m.texto : ''}`;
+        if (!texto.trim() || !sesion) continue;
+        try {
+          await inyectar(sesion, texto);
+        } catch (e) {
+          // La sesión se fue: el mensaje ya salió del buzón. Queda el rastro (auditoría `7de3c8` F3).
+          perdidos += 1;
+          if (process.env.LAGRANGE_PLUGIN_DEBUG === '1') console.error(`[lagrange] buzón: no se pudo inyectar ${m?.id ?? '?'}: ${e?.message ?? e}`);
+        }
+      }
+      if (!(Number(r.quedan) > 0)) return tomados;
+    }
+    return tomados;
+  }
+
+  async function lazo() {
+    corriendo = true;
+    let fallos = 0;
+    try {
+      while (!cerrado) {
+        actual = correr(['esperar', '--tope', String(TOPE_ESPERA_S), '--json'], (TOPE_ESPERA_S + 30) * 1000);
+        const r = await actual.promesa;
+        actual = null;
+        if (cerrado) return;
+        if (!r || r.ok !== true) {
+          if (++fallos >= MAX_ESPERAS_FALLIDAS) return;
+          await dormir(PAUSA_ESPERA_FALLIDA_MS);
+          continue;
+        }
+        if (r.motivo === 'mensaje') {
+          // Con la marca, `esperar` vuelve mientras haya algo sin entregar: si `inbox` no trae nada, es un fallo (sin
+          // esto el lazo giraría en vacío).
+          if ((await vaciar()) > 0) fallos = 0;
+          else if (++fallos >= MAX_ESPERAS_FALLIDAS) return;
+          else await dormir(PAUSA_ESPERA_FALLIDA_MS);
+        } else if (r.motivo === 'tope') {
+          fallos = 0;
+        } else {
+          return; // reemplazada, revocado, pane cerrado
+        }
+      }
+    } finally {
+      corriendo = false;
+    }
+  }
+
+  /** La sesión del pane (la raíz que creó o en la que escribió el usuario). La primera válida marca el pane. */
+  async function conSesion(id) {
+    if (cerrado || typeof id !== 'string' || !ID_SESION_OPENCODE.test(id)) return;
+    sesion = id;
+    // Con la marca ya puesta, un lazo que se cortó (tres fallos) se vuelve a armar: el host no escribe nada en un pane
+    // marcado, así que sin lazo los mensajes no tendrían dueño (auditoría `7de3c8` F1).
+    if (marca === 'puesta') {
+      if (!corriendo) void lazo().catch(() => {});
+      return;
+    }
+    if (marca !== 'no') return;
+    marca = 'pidiendo';
+    const r = await correr(['reportar', 'buzon', '--json'], 4000).promesa;
+    if (cerrado) return;
+    if (!r || r.ok !== true || r.aplicado !== true) {
+      marca = 'rechazada';
+      return;
+    }
+    marca = 'puesta';
+    if (!corriendo) void lazo().catch(() => {});
+  }
+
+  function cerrar() {
+    cerrado = true;
+    try { actual?.cortar(); } catch { /* nada */ }
+  }
+
+  return { conSesion, cerrar, estado: () => ({ sesion, marca, corriendo, perdidos }) };
+}
+
+/** Si un evento dice cuál es la sesión del pane: una raíz recién creada o un mensaje del usuario. */
+export function sesionDeEvento(ev) {
+  const d = ev?.data;
+  if (!d || typeof d.sessionID !== 'string') return null;
+  if (ev.type === 'session.created') return d.parentID ? null : d.sessionID;
+  if (ev.type === 'session.inbox.enqueued') return d.item?.type === 'user' ? d.sessionID : null;
+  return null;
+}
+
+function arrancarBuzon(ctx) {
+  if (!enPaneDeLagrange() || typeof ctx.event?.subscribe !== 'function' || typeof ctx.session?.synthetic !== 'function') return null;
+  const buzon = crearBuzon({
+    correr: (args, tope) => correrLterm(args, tope),
+    inyectar: (sesion, texto) => ctx.session.synthetic({ sessionID: sesion, text: texto }),
+  });
+  const ac = new AbortController();
+  void (async () => {
+    try {
+      for await (const ev of ctx.event.subscribe({ types: ['session.created', 'session.inbox.enqueued'], signal: ac.signal })) {
+        const id = sesionDeEvento(ev);
+        if (id) void buzon.conSesion(id).catch(() => {});
+      }
+    } catch { /* cierre o servidor sin eventos: los mensajes siguen por la escritura directa */ }
+  })();
+  return { dispose: async () => { ac.abort(); buzon.cerrar(); } };
+}
+
 const setup = async (ctx) => {
   const registros = [];
   try {
@@ -710,6 +893,9 @@ const setup = async (ctx) => {
       ? await ctx.permission.hook('evaluate', (event) => evaluar(ctx, guardas, event))
       : null;
     if (permiso) registros.push(permiso);
+
+    const buzon = arrancarBuzon(ctx);
+    if (buzon) registros.push(buzon);
 
     return async () => {
       await Promise.allSettled(registros.map((r) => r.dispose()));

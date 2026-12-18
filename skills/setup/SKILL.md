@@ -525,7 +525,8 @@ applies it. It is plain Node with no dependencies, and it never installs opencod
    (`opencode.json` or `opencode.jsonc`, and which one wins), the shape of the MCP
    entry, the global plugin, its TUI part (`plugins/lagrange-tui/tui.js`, the
    bridge that tells Lagrange Terminal the pane's session, a pending permission
-   and the end of a turn) and the proposed actions. `--json` gives the exact
+   and the end of a turn; the global plugin then takes the messages from other
+   panes and injects them as a system notice) and the proposed actions. `--json` gives the exact
    fields. `--probe` also asks opencode itself (`mcp list`, `plugin list`,
    `debug paths config`); it talks to opencode's background service and `debug
    paths` creates directories, so it is opt-in and the answer reflects that
