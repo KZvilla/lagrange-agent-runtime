@@ -2,6 +2,7 @@
 /**
  * FEAT-177 — Track H de `lagrange:setup`: opencode nativo (plugin global y MCP).
  * BE-167: también dentro del clon; ahí el plugin del repo es un addon con otro id.
+ * FEAT-267 S5: también copia los comandos (`/lagrange-*`) y las skills (`lagrange-*`) a la config global.
  *
  * Diagnostica dónde está parado el usuario (¿su cwd está en el clon?, ¿qué
  * versión de Lagrange corre este script?, ¿qué config de opencode manda?, ¿el
@@ -42,6 +43,12 @@ const RELATIVO_PLUGIN = path.join('.opencode', 'lagrange-plugin.js');
 // en `<configDir>/plugins/lagrange-tui/`; si falta en la fuente (una copia vieja), el resto del setup sigue igual.
 const RELATIVO_PLUGIN_TUI = path.join('.opencode', 'lagrange-tui.js');
 const RELATIVO_MCP = path.join('mcp-server', 'index.js');
+// FEAT-267 S5: los comandos (`/lagrange-*`) y las skills (`lagrange-*`) que el setup copia a la config global, para
+// que opencode los tenga en cualquier proyecto y no solo parado en el clon.
+const RELATIVO_COMANDOS = path.join('.opencode', 'commands');
+const RELATIVO_SKILLS = path.join('.opencode', 'skills');
+const NOMBRE_COMANDO = /^lagrange-[a-z0-9-]+\.md$/;
+const NOMBRE_SKILL = /^lagrange-[a-z0-9-]+$/;
 const MAX_SALIDA_PROBE = 4000;
 
 // ---------------------------------------------------------------------------
@@ -261,7 +268,56 @@ function detectarFuente(raiz) {
   try { version = JSON.parse(fs.readFileSync(path.join(raiz, 'package.json'), 'utf8')).version ?? null; } catch { /* sin package.json */ }
   if (!version || !parsearSemver(version)) return null;
   const tui = path.join(raiz, RELATIVO_PLUGIN_TUI);
-  return { root: raiz, version, plugin, pluginTui: fs.existsSync(tui) ? tui : null, mcpServer };
+  const { commands, skills } = instalablesDe(raiz);
+  return { root: raiz, version, plugin, pluginTui: fs.existsSync(tui) ? tui : null, mcpServer, commands, skills };
+}
+
+/** FEAT-267 S5 — Los archivos comunes bajo `dir`, recursivos y sin seguir enlaces, como rutas relativas con `/`. */
+function archivosComunes(dir, rel = '') {
+  let entradas = [];
+  try { entradas = fs.readdirSync(rel ? path.join(dir, ...rel.split('/')) : dir, { withFileTypes: true }); } catch { return []; }
+  const salida = [];
+  for (const e of entradas) {
+    const r = rel ? `${rel}/${e.name}` : e.name;
+    if (e.isSymbolicLink()) continue;
+    if (e.isDirectory()) salida.push(...archivosComunes(dir, r));
+    else if (e.isFile()) salida.push(r);
+  }
+  return salida.sort();
+}
+
+/**
+ * FEAT-267 S5 — Lo que la fuente instala en la config global: `commands` (`<config>/commands/lagrange-*.md`) y
+ * `skills` (cada archivo de `<config>/skills/lagrange-*`), con `rel` relativo a esa carpeta. Una copia vieja (con
+ * `.opencode/commands/lagrange/`) da listas vacías.
+ */
+function instalablesDe(raiz) {
+  const dirComandos = path.join(raiz, RELATIVO_COMANDOS);
+  const commands = archivosComunes(dirComandos)
+    .filter((f) => !f.includes('/') && NOMBRE_COMANDO.test(f))
+    .map((f) => ({ rel: f, path: path.join(dirComandos, f) }));
+  const dirSkills = path.join(raiz, RELATIVO_SKILLS);
+  let entradas = [];
+  try { entradas = fs.readdirSync(dirSkills, { withFileTypes: true }); } catch { /* sin skills */ }
+  const skills = [];
+  for (const e of entradas.sort((a, b) => a.name.localeCompare(b.name))) {
+    if (e.isSymbolicLink() || !e.isDirectory() || !NOMBRE_SKILL.test(e.name)) continue;
+    const archivos = archivosComunes(path.join(dirSkills, e.name));
+    if (!archivos.includes('SKILL.md')) continue;
+    for (const f of archivos) skills.push({ rel: `${e.name}/${f}`, path: path.join(dirSkills, e.name, ...f.split('/')) });
+  }
+  return { commands, skills };
+}
+
+/** FEAT-267 S5 — Qué archivos de `lista` faltan o difieren en `dir`. */
+function estadoDeCopias(dir, lista) {
+  const r = { dir, missing: [], stale: [] };
+  for (const a of lista ?? []) {
+    const destino = path.join(dir, ...a.rel.split('/'));
+    if (!fs.existsSync(destino)) r.missing.push(a.rel);
+    else if (sha256(destino) !== sha256(a.path)) r.stale.push(a.rel);
+  }
+  return r;
 }
 
 const tieneArchivosDeLagrange = (dir) =>
@@ -540,6 +596,10 @@ async function analizar(options = {}) {
     stale: Boolean(fuente) && existe && sha256(rutaPlugin) !== sha256(fuente.plugin)
   };
 
+  // FEAT-267 S5: los comandos y las skills globales, archivo por archivo.
+  const globalCommands = estadoDeCopias(path.join(configDir, 'commands'), fuente?.commands);
+  const globalSkills = estadoDeCopias(path.join(configDir, 'skills'), fuente?.skills);
+
   const host = env.OPENCODE === '1' || env.OPENCODE_SESSION_ID
     ? { detected: 'opencode', reason: env.OPENCODE === '1' ? 'OPENCODE=1' : 'OPENCODE_SESSION_ID' }
     : Object.keys(env).some((k) => k.toUpperCase().startsWith('CLAUDE_CODE_'))
@@ -581,6 +641,9 @@ async function analizar(options = {}) {
       else if (globalPluginTui.stale) actions.push({ id: 'copy-plugin-tui', reason: `${rutaPluginTui} difiere de la copia ${fuente.version}` });
       if (!globalPluginTui.raiz.ok) actions.push({ id: 'write-tui-root', reason: `${globalPluginTui.raiz.path} ${globalPluginTui.raiz.exists ? 'no apunta a' : 'falta; apunta a'} ${fuente.root}` });
     }
+    const faltan = (g) => `${g.missing.length} faltan y ${g.stale.length} difieren de la copia ${fuente.version}, en ${g.dir}`;
+    if (globalCommands.missing.length || globalCommands.stale.length) actions.push({ id: 'install-commands', reason: `comandos /lagrange-*: ${faltan(globalCommands)}` });
+    if (globalSkills.missing.length || globalSkills.stale.length) actions.push({ id: 'install-skills', reason: `archivos de las skills lagrange-*: ${faltan(globalSkills)}` });
 
     if (config.format === 'invalid') {
       actions.push({ id: 'manual-merge', reason: `${config.file} no se puede leer (${config.problem}); arreglalo a mano` });
@@ -606,7 +669,7 @@ async function analizar(options = {}) {
       const motivos = config.format === 'none' ? [`${path.join(configDir, 'opencode.json')} no existe: se crea`] : motivosDeMerge(config, objetivo);
       if (motivos.length) actions.push({ id: 'merge-config', reason: motivos.join('; ') });
     }
-    if (actions.some((a) => ['copy-plugin', 'copy-plugin-tui', 'write-tui-root', 'merge-config', 'rewrite-jsonc-mcp'].includes(a.id))) {
+    if (actions.some((a) => ['copy-plugin', 'copy-plugin-tui', 'install-commands', 'install-skills', 'write-tui-root', 'merge-config', 'rewrite-jsonc-mcp'].includes(a.id))) {
       actions.push({ id: 'restart-opencode', reason: 'después de aplicar, reiniciá opencode o corré `opencode reload`; verificá en una corrida posterior' });
     }
     if (cache.latest && compararSemver(cache.latest, fuente.version) > 0) {
@@ -625,6 +688,8 @@ async function analizar(options = {}) {
     config: { ...configPublica, ...(problem ? { problem } : {}), ...(ambiguous ? { ambiguous } : {}), entryType },
     globalPlugin,
     globalPluginTui,
+    globalCommands,
+    globalSkills,
     cache,
     opencode,
     actions,
@@ -676,6 +741,18 @@ function escribirAtomico(destino, contenido) {
   const tmp = `${destino}.tmp-${process.pid}`;
   try {
     fs.writeFileSync(tmp, contenido);
+    fs.renameSync(tmp, destino);
+  } catch (e) {
+    try { fs.rmSync(tmp, { force: true }); } catch { /* ya no está */ }
+    throw e;
+  }
+}
+
+/** FEAT-267 S5 — Copia atómica: a un temporal vecino y rename sobre el destino. */
+function copiarAtomico(origen, destino) {
+  const tmp = `${destino}.tmp-${process.pid}`;
+  try {
+    fs.copyFileSync(origen, tmp);
     fs.renameSync(tmp, destino);
   } catch (e) {
     try { fs.rmSync(tmp, { force: true }); } catch { /* ya no está */ }
@@ -857,19 +934,29 @@ export async function apply(options = {}) {
       resultado.changes.push({ what: 'plugin-tui', path: tui.path, backup: respaldo, from: antes?.slice(0, 12) ?? null, to: sha256(tui.path).slice(0, 12) });
     }
 
-    // 7c. FEAT-267 S3: `lagrange.json` con la raíz de esta copia, junto a la TUI.
-    if (fuente.pluginTui && !tui.raiz.ok) {
-      asegurarDir(path.dirname(tui.raiz.path));
-      const respaldo = tui.raiz.exists ? respaldar(tui.raiz.path, backupsDir, 'tui-raiz', '.json', ahora) : null;
-      const tmp = `${tui.raiz.path}.tmp-${process.pid}`;
-      try {
-        fs.writeFileSync(tmp, `${JSON.stringify({ raiz: fuente.root }, null, 2)}\n`);
-        fs.renameSync(tmp, tui.raiz.path);
-      } catch (e) {
-        try { fs.rmSync(tmp, { force: true }); } catch { /* ya no está */ }
-        throw e;
+    // 7b'. FEAT-267 S5: los comandos y las skills globales. Van antes de la raíz, que se escribe al final: una raíz al
+    // día implica que las copias salieron de esa versión. Lo que se reemplaza se respalda con `cmd-*` / `skill-*`
+    // (no `lagrange-*`, que rota los respaldos del plugin). No se borra nada que la copia ya no traiga.
+    for (const [what, g, lista, prefijo] of [
+      ['commands', reporte.globalCommands, fuente.commands, 'cmd'],
+      ['skills', reporte.globalSkills, fuente.skills, 'skill']
+    ]) {
+      const tocar = new Set([...g.missing, ...g.stale]);
+      if (!tocar.size) continue;
+      // Se informa recién con el primer archivo copiado: un fallo antes no figura como «ya se hizo» (auditoría F1).
+      const cambio = { what, path: g.dir, files: [], backups: [] };
+      for (const a of lista) {
+        if (!tocar.has(a.rel)) continue;
+        const destino = path.join(g.dir, ...a.rel.split('/'));
+        asegurarDir(path.dirname(destino));
+        if (g.stale.includes(a.rel)) {
+          const ext = path.extname(a.rel);
+          cambio.backups.push(respaldar(destino, backupsDir, `${prefijo}-${a.rel.slice(0, a.rel.length - ext.length).replace(/\//g, '-')}`, ext, ahora));
+        }
+        copiarAtomico(a.path, destino);
+        if (!cambio.files.length) resultado.changes.push(cambio);
+        cambio.files.push(a.rel);
       }
-      resultado.changes.push({ what: 'tui-root', path: tui.raiz.path, backup: respaldo, created: !tui.raiz.exists });
     }
 
     // 8. La config.
@@ -901,11 +988,27 @@ export async function apply(options = {}) {
         resultado.changes.push({ what: 'config', path: destino, backup: respaldo, created: false });
       }
     }
+
+    // 9. FEAT-267 S3: `lagrange.json` con la raíz de esta copia, junto a la TUI. S5: va al final de todo, así una raíz al
+    // día implica que el plugin, la TUI, los comandos, las skills y la config de esta copia ya se escribieron.
+    if (fuente.pluginTui && !tui.raiz.ok) {
+      asegurarDir(path.dirname(tui.raiz.path));
+      const respaldo = tui.raiz.exists ? respaldar(tui.raiz.path, backupsDir, 'tui-raiz', '.json', ahora) : null;
+      const tmp = `${tui.raiz.path}.tmp-${process.pid}`;
+      try {
+        fs.writeFileSync(tmp, `${JSON.stringify({ raiz: fuente.root }, null, 2)}\n`);
+        fs.renameSync(tmp, tui.raiz.path);
+      } catch (e) {
+        try { fs.rmSync(tmp, { force: true }); } catch { /* ya no está */ }
+        throw e;
+      }
+      resultado.changes.push({ what: 'tui-root', path: tui.raiz.path, backup: respaldo, created: !tui.raiz.exists });
+    }
   } catch (e) {
     return abortar('write-failed', `${e instanceof Error ? e.message : e}${resultado.changes.length ? ` (ya se hizo: ${resultado.changes.map((c) => c.what).join(', ')})` : ''}`);
   }
 
-  // 9. No se verifica «connected» en el acto: el servicio de fondo puede tener la config vieja.
+  // 10. No se verifica «connected» en el acto: el servicio de fondo puede tener la config vieja.
   if (resultado.changes.length) {
     resultado.status = 'applied';
     resultado.notes.push('Reiniciá opencode o corré `opencode reload`; verificá en una corrida posterior con `opencode mcp list` y `opencode plugin list`.');
@@ -942,7 +1045,7 @@ function parsearArgumentos(argv) {
   return opciones;
 }
 
-function informe(r) {
+export function informe(r) {
   const l = [];
   l.push(`Host: ${r.host.detected} (${r.host.reason})`);
   l.push(`cwd: ${r.cwd}${r.insideClone ? '  — dentro de un clon de Lagrange' : ''}`);
@@ -957,6 +1060,11 @@ function informe(r) {
   if (c.mcpOrigen) l.push(`  MCP desde: ${({ fuente: 'esta copia', clon: 'un clon', otro: 'otra ruta' })[c.mcpOrigen]} (${c.mcpPath})`);
   l.push(`Plugin global: ${r.globalPlugin.exists ? (r.globalPlugin.stale ? 'desactualizado' : 'al día') : 'no está'} (${r.globalPlugin.path})`);
   if (r.globalPluginTui) l.push(`Plugin TUI (puente con Lagrange Terminal): ${r.globalPluginTui.exists ? (r.globalPluginTui.stale ? 'desactualizado' : 'al día') : 'no está'} (${r.globalPluginTui.path})`);
+  for (const [nombre, g, lista] of [['Comandos globales (/lagrange-*)', r.globalCommands, r.source?.commands], ['Skills globales (lagrange-*)', r.globalSkills, r.source?.skills]]) {
+    if (!g || !r.source) continue;
+    const pendientes = g.missing.length + g.stale.length;
+    l.push(`${nombre}: ${!lista?.length ? 'esta copia no los trae' : pendientes ? `${g.missing.length} faltan, ${g.stale.length} desactualizados` : 'al día'} (${g.dir})`);
+  }
   if (r.globalPluginTui?.raiz) l.push(`Raíz del plugin para la TUI: ${r.globalPluginTui.raiz.ok ? 'al día' : r.globalPluginTui.raiz.exists ? 'apunta a otra copia' : 'no está'} (${r.globalPluginTui.raiz.path})`);
   const vistas = r.cache.versions.slice(0, 5).join(', ') + (r.cache.versions.length > 5 ? `, … (${r.cache.versions.length} en total)` : '');
   l.push(`Caché de Claude Code: ${r.cache.versions.length ? `${vistas}; última estable ${r.cache.latest ?? '—'}` : 'vacía'}`);
@@ -989,6 +1097,10 @@ function informeDeApply(r) {
   l.push(`Resultado: ${estados[r.status]}`);
   if (r.abort) l.push(`  ${r.abort.id}: ${r.abort.reason}`);
   for (const c of r.changes) {
+    if (c.files) {
+      l.push(`  ${c.what === 'commands' ? 'comandos' : 'skills'}: ${c.files.join(', ')} en ${c.path}${c.backups.length ? `\n    backups: ${c.backups.join(', ')}` : ''}`);
+      continue;
+    }
     l.push(`  ${({ plugin: 'plugin', 'plugin-tui': 'plugin TUI', 'tui-root': 'raíz de la TUI', config: 'config' })[c.what] ?? c.what}: ${c.created ? 'creado' : 'escrito'} ${c.path}${c.from || c.to ? ` (${c.from ?? 'nuevo'} → ${c.to})` : ''}${c.backup ? `\n    backup: ${c.backup}` : ''}`);
   }
   if (r.fragment) l.push(`\nFragmento para tu opencode.jsonc (${r.fragment.where}):\n${r.fragment.text}`);

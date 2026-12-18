@@ -76,7 +76,7 @@ function arbol(dir) {
 }
 
 async function main() {
-  const { diagnose, apply, parsearSemver, compararSemver } = await import(pathToFileURL(SCRIPT).href);
+  const { diagnose, apply, informe, parsearSemver, compararSemver } = await import(pathToFileURL(SCRIPT).href);
   const base = (extra = {}) => {
     const fuente = extra.fuente ?? armarFuente();
     const { home, configDir } = armarHome();
@@ -539,7 +539,7 @@ async function main() {
     check('diagnose pide copy-plugin-tui', ids(d).includes('copy-plugin-tui') && ids(d).includes('restart-opencode'), JSON.stringify(ids(d)));
     check('el informe trae globalPluginTui', d.globalPluginTui?.path === rutaTui && d.globalPluginTui.exists === false);
     const r = await aplicar(b);
-    check('apply copia plugin, tui y config', r.status === 'applied' && r.changes.map((c) => c.what).join() === 'plugin,plugin-tui,tui-root,config', JSON.stringify(r.changes.map((c) => c.what)));
+    check('apply copia plugin, tui y config, y la raíz al final (S5)', r.status === 'applied' && r.changes.map((c) => c.what).join() === 'plugin,plugin-tui,config,tui-root', JSON.stringify(r.changes.map((c) => c.what)));
     check('la copia es idéntica a la fuente', hash(rutaTui) === hash(path.join(fuente, '.opencode', 'lagrange-tui.js')));
     check('la segunda pasada no la toca', !ids(await diagnose(b.opts)).includes('copy-plugin-tui'));
     // Desactualizada: se reemplaza con respaldo `tui-lagrange-*`, sin mezclarse con los `lagrange-*` del plugin.
@@ -686,6 +686,87 @@ async function main() {
     await aplicar(j);
     check('json sin --mcp-server: la fuente, como siempre', JSON.parse(leer(rutaConfig(j))).mcp.servers.lagrange.command[1] === path.join(j.fuente, 'mcp-server', 'index.js'));
     check('json: otro origen', (await diagnose({ ...j.opts, sourceRoot: armarFuente() })).config.mcpOrigen === 'otro');
+  });
+
+  await group('FEAT-267 S5: comandos y skills globales', async () => {
+    const fuente = armarFuente();
+    fs.writeFileSync(path.join(fuente, '.opencode', 'lagrange-tui.js'), '// tui');
+    escribir(path.join(fuente, '.opencode', 'commands', 'lagrange-setup.md'), 'setup v1');
+    escribir(path.join(fuente, '.opencode', 'commands', 'lagrange-audit.md'), 'audit v1');
+    escribir(path.join(fuente, '.opencode', 'commands', 'otro.md'), 'no es de lagrange');
+    escribir(path.join(fuente, '.opencode', 'commands', 'lagrange', 'viejo.md'), 'formato anidado de antes');
+    escribir(path.join(fuente, '.opencode', 'skills', 'lagrange-setup', 'SKILL.md'), 'skill v1');
+    escribir(path.join(fuente, '.opencode', 'skills', 'lagrange-setup', 'ref', 'notas.md'), 'notas');
+    escribir(path.join(fuente, '.opencode', 'skills', 'lagrange-vacia', 'README.md'), 'sin SKILL.md: no es una skill');
+    escribir(path.join(fuente, '.opencode', 'skills', 'ajena', 'SKILL.md'), 'sin prefijo');
+    // Enlaces en la fuente: no se siguen (una carpeta de skill enlazada y una subcarpeta enlazada).
+    const afuera = nuevoDir('afuera');
+    escribir(path.join(afuera, 'SKILL.md'), 'de afuera');
+    let conEnlaces = true;
+    try {
+      fs.symlinkSync(afuera, path.join(fuente, '.opencode', 'skills', 'lagrange-enlazada'), 'junction');
+      fs.symlinkSync(afuera, path.join(fuente, '.opencode', 'skills', 'lagrange-setup', 'enlace'), 'junction');
+      fs.symlinkSync(afuera, path.join(fuente, '.opencode', 'commands', 'lagrange-enlazado.md'), 'junction');
+    } catch { conEnlaces = false; }
+    check('se pudieron crear los enlaces de prueba (si no, el check de enlaces no corre)', conEnlaces);
+
+    const b = base({ fuente });
+    const d = await diagnose(b.opts);
+    check('la fuente lista solo los comandos lagrange-*.md de primer nivel', d.source.commands.map((c) => c.rel).join() === 'lagrange-audit.md,lagrange-setup.md', JSON.stringify(d.source.commands));
+    check('la fuente lista los archivos de las skills lagrange-* con SKILL.md', d.source.skills.map((s) => s.rel).join() === 'lagrange-setup/SKILL.md,lagrange-setup/ref/notas.md', JSON.stringify(d.source.skills.map((s) => s.rel)));
+    if (conEnlaces) check('los enlaces de la fuente no se siguen', !JSON.stringify(d.source.skills).includes('enlaz') && !JSON.stringify(d.source.skills).includes('enlace') && !JSON.stringify(d.source.commands).includes('enlazado'));
+    check('diagnose pide install-commands e install-skills', ids(d).includes('install-commands') && ids(d).includes('install-skills') && ids(d).includes('restart-opencode'), JSON.stringify(ids(d)));
+    check('el reporte trae los faltantes', d.globalCommands.missing.length === 2 && d.globalSkills.missing.length === 2 && d.globalCommands.dir === path.join(b.configDir, 'commands'));
+    const texto = informe(d);
+    check('el informe de texto los nombra', texto.includes('Comandos globales (/lagrange-*): 2 faltan, 0 desactualizados') && texto.includes('Skills globales (lagrange-*): 2 faltan, 0 desactualizados'), texto);
+
+    const r = await aplicar(b);
+    const orden = r.changes.map((c) => c.what);
+    check('apply copia comandos y skills antes de la raíz', r.status === 'applied' && orden.indexOf('commands') > -1 && orden.indexOf('skills') > orden.indexOf('commands') && orden.indexOf('tui-root') > orden.indexOf('skills') && orden.indexOf('tui-root') > orden.indexOf('config') && orden.at(-1) === 'tui-root', JSON.stringify(orden));
+    check('los comandos quedan planos en <config>/commands', leer(path.join(b.configDir, 'commands', 'lagrange-setup.md')) === 'setup v1' && !fs.existsSync(path.join(b.configDir, 'commands', 'otro.md')) && !fs.existsSync(path.join(b.configDir, 'commands', 'lagrange')));
+    check('la skill se copia con su carpeta entera', leer(path.join(b.configDir, 'skills', 'lagrange-setup', 'SKILL.md')) === 'skill v1' && leer(path.join(b.configDir, 'skills', 'lagrange-setup', 'ref', 'notas.md')) === 'notas');
+    check('ni la skill sin SKILL.md ni la ajena', !fs.existsSync(path.join(b.configDir, 'skills', 'lagrange-vacia')) && !fs.existsSync(path.join(b.configDir, 'skills', 'ajena')));
+    const d2 = await diagnose(b.opts);
+    check('la segunda pasada no pide nada de esto', !ids(d2).includes('install-commands') && !ids(d2).includes('install-skills'));
+    check('y apply no cambia nada', (await aplicar(b)).status === 'noop');
+    check('al día, el informe de texto lo dice', informe(d2).includes('Comandos globales (/lagrange-*): al día'));
+
+    // Desactualizados: se reemplazan con respaldo `cmd-*` y `skill-*`; un comando que la fuente ya no trae queda.
+    escribir(path.join(fuente, '.opencode', 'commands', 'lagrange-setup.md'), 'setup v2');
+    escribir(path.join(fuente, '.opencode', 'skills', 'lagrange-setup', 'SKILL.md'), 'skill v2');
+    fs.rmSync(path.join(fuente, '.opencode', 'commands', 'lagrange-audit.md'));
+    const d3 = await diagnose(b.opts);
+    check('diagnose ve los desactualizados', d3.globalCommands.stale.join() === 'lagrange-setup.md' && d3.globalSkills.stale.join() === 'lagrange-setup/SKILL.md');
+    const r3 = await aplicar(b);
+    const c3 = Object.fromEntries(r3.changes.map((c) => [c.what, c]));
+    check('se reemplazan', leer(path.join(b.configDir, 'commands', 'lagrange-setup.md')) === 'setup v2' && leer(path.join(b.configDir, 'skills', 'lagrange-setup', 'SKILL.md')) === 'skill v2');
+    check('con respaldo de prefijo propio', path.basename(c3.commands?.backups[0] ?? '').startsWith('cmd-lagrange-setup-2030') && path.basename(c3.skills?.backups[0] ?? '').startsWith('skill-lagrange-setup-SKILL-2030'), JSON.stringify([c3.commands?.backups, c3.skills?.backups]));
+    check('el respaldo guarda la versión anterior', leer(c3.commands.backups[0]) === 'setup v1');
+    check('lo que la fuente ya no trae no se borra', leer(path.join(b.configDir, 'commands', 'lagrange-audit.md')) === 'audit v1');
+    check('sin tocar el plugin ni la raíz', !r3.changes.some((c) => ['plugin', 'tui-root'].includes(c.what)));
+
+    // Una copia vieja, con los comandos anidados en `commands/lagrange/`: no trae nada de esto.
+    const vieja = armarFuente();
+    escribir(path.join(vieja, '.opencode', 'commands', 'lagrange', 'setup.md'), 'viejo');
+    escribir(path.join(vieja, '.opencode', 'skills', 'setup', 'SKILL.md'), 'viejo');
+    const bv = base({ fuente: vieja });
+    const dv = await diagnose(bv.opts);
+    check('copia vieja: listas vacías y sin acciones nuevas', dv.source.commands.length === 0 && dv.source.skills.length === 0 && !ids(dv).includes('install-commands') && !ids(dv).includes('install-skills'));
+    // Si la config no se puede escribir, la raíz no queda al día (va al final de todo).
+    const fc = base({ fuente });
+    escribir(rutaConfig(fc), { $schema: 'https://opencode.ai/config.json', mcp: { servers: {} } });
+    fs.writeFileSync(path.join(fc.configDir, '.backups'), 'soy un archivo: el respaldo de la config falla');
+    const rf = await aplicar(fc);
+    check('config que falla: write-failed y sin lagrange.json', rf.status === 'aborted' && rf.abort.id === 'write-failed' && /commands, skills/.test(rf.abort.reason)
+      && !fs.existsSync(path.join(fc.configDir, 'plugins', 'lagrange-tui', 'lagrange.json')), JSON.stringify(rf.abort));
+    check('copia vieja: el informe dice que no los trae', informe(dv).includes('Comandos globales (/lagrange-*): esta copia no los trae'));
+    // Un fallo antes del primer archivo copiado no figura como hecho (auditoría de la implementación, F1).
+    const fa = base({ fuente });
+    fs.mkdirSync(fa.configDir, { recursive: true });
+    fs.writeFileSync(path.join(fa.configDir, 'commands'), 'soy un archivo, no una carpeta');
+    const ra = await aplicar(fa);
+    check('commands que es un archivo: write-failed sin «commands» entre lo hecho', ra.status === 'aborted' && ra.abort.id === 'write-failed' && !/commands/.test(ra.abort.reason.split('ya se hizo:')[1] ?? '') && /plugin-tui/.test(ra.abort.reason), JSON.stringify(ra.abort));
+    check('copia vieja: apply no escribe commands/ ni skills/', !(await aplicar(bv)).changes.some((c) => c.files) && !fs.existsSync(path.join(bv.configDir, 'commands')));
   });
 }
 

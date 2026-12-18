@@ -163,6 +163,14 @@ the copy and the MCP path point at the clone; run from the installed plugin, the
 `lagrange@Plugin fail`, `opencode api get "/api/plugin?location[directory]=<clone>"` shows each plugin's error. Restart or reload opencode before checking `opencode mcp list`, and run
 the track again after each Lagrange release: the copy and the path stay at the version that ran the script.
 
+The same `--apply --yes` copies the commands and the skills to opencode's global config, so they work in **any
+project**, not only inside a clone: `<config>/commands/lagrange-*.md` gives `/lagrange-setup`, `/lagrange-audit`,
+`/lagrange-summary` and the rest (the same eleven as Claude Code's `/lagrange:*`), and `<config>/skills/lagrange-*`
+gives the five skills with a `lagrange-` prefix, so they do not collide with skills of the same name elsewhere. The
+global `lagrange-setup` skill finds the script through the `raiz` that the setup writes to `plugins/lagrange-tui/lagrange.json`.
+Replaced files are backed up (`cmd-*`, `skill-*`); a command or skill that a later version drops stays in the config
+until you delete it. Lagrange Desktop's «Update integration» runs the same script.
+
 The same plugin installs the **guards** and the **damage preview** in opencode. The `guardas` of
 `~/.claude/antigravity.json` are shared with Claude Code and ask before a matching `shell` command with the
 rule's reason (or deny with `guardas_efecto: "deny"`); if no rule matches, a destructive command is measured and
@@ -174,13 +182,13 @@ different `workdir` can pass unmeasured. The guards without `raiz` still apply i
 
 ## What does not carry over
 
-- **Slash commands** (`/lagrange:*`) remain Claude Code-specific. Codex loads the shared `skills/**`; opencode is
-  covered by its `.opencode/` integration; generic clients call the tools directly.
+- **Slash commands:** `/lagrange:*` is Claude Code's form. opencode gets the same commands as `/lagrange-*` once
+  the setup has run (above); Codex loads the shared `skills/**`; generic clients call the tools directly.
 - **Config and state stay in `~/.claude/`** (`antigravity.json`, usage), even if you never use
   Claude Code. One directory per client would split the configuration and the usage count.
 - **`session_summary` and `narrate` need a host session source.** Claude uses its project logs; Codex uses the
   trusted session hook and fails closed on missing or ambiguous pointers; opencode (>= 2) uses
-  `opencode session export` inside a clone, with the plugin or an explicit id. Generic MCP clients have no adapter,
+  `opencode session export`, with the global plugin (in any project; inside a clone, also the addon) or an explicit id. Generic MCP clients have no adapter,
   so use their native handoff and `say`.
 - **The Claude Code statusline** relies on Claude Code's `statusLine` contract (for `agy`'s own status bar with context, quota and pending requests, run `npm run agy:plugin -- --statusline`, `--statusline-stack` or `--statusline-off`).
 - **Telegram:** the outbound tools work from any client. The bot's `/claude` command launches Claude Code only.
@@ -197,4 +205,4 @@ different `workdir` can pass unmeasured. The guards without `raiz` still apply i
 | `telegram` | Notifications, questions and voice notes to your phone — see [[Telegram Bridge]] |
 | `daemon` | The bidirectional Telegram bot as a background service — see [[Telegram Bridge]] |
 | `cuenta` | A second Claude account for the fallback — see [[Engines and Fallback]] |
-| `opencode` | The global opencode plugin and MCP entry (opencode >= 2) — see above |
+| `opencode` | The global opencode plugin, its commands and skills, and the MCP entry (opencode >= 2) — see above |

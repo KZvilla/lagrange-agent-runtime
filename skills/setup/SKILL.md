@@ -526,7 +526,9 @@ applies it. It is plain Node with no dependencies, and it never installs opencod
    entry, the global plugin, its TUI part (`plugins/lagrange-tui/tui.js`, the
    bridge that tells Lagrange Terminal the pane's session, a pending permission
    and the end of a turn; the global plugin then takes the messages from other
-   panes and injects them as a system notice) and the proposed actions. `--json` gives the exact
+   panes and injects them as a system notice), the global commands
+   (`<config dir>/commands/lagrange-*.md`: `/lagrange-setup`, `/lagrange-audit` and the rest, in any project, not
+   only inside a clone) and skills (`<config dir>/skills/lagrange-*`), and the proposed actions. `--json` gives the exact
    fields. `--probe` also asks opencode itself (`mcp list`, `plugin list`,
    `debug paths config`); it talks to opencode's background service and `debug
    paths` creates directories, so it is opt-in and the answer reflects that
@@ -560,8 +562,8 @@ applies it. It is plain Node with no dependencies, and it never installs opencod
    where it goes; the user pastes it. If both `opencode.json` and `opencode.jsonc`
    exist, opencode reads the `.jsonc` and the `.json` is ignored: say so, and
    leave the `.json` alone.
-5. **A stale copy:** the global plugin and the MCP path are frozen at the version
-   that ran the script. After each Lagrange release, run this track again; there is
+5. **A stale copy:** the global plugin, its commands and skills and the MCP path are frozen at the version
+   that ran the script. A command or skill that a later version drops is not deleted from the config dir. After each Lagrange release, run this track again; there is
    no link that updates it by itself. If Lagrange is uninstalled from this host,
    the absolute MCP path stops existing.
 6. **Limits to say out loud:** opencode >= 2 only (the diagnosis reports an older or

@@ -1,5 +1,5 @@
 ---
-name: session-summary
+name: lagrange-session-summary
 description: '[skill, loads itself] How to turn the active session into a saved summary or handoff document with session_summary, in Claude Code, Codex and opencode. Use when the user wants a written record of the session, a handoff for a fresh session, or to preserve context before compaction. Covers when a document is worth the call, declaring what must survive (key_points), the focuses, verification and what to do with its findings, and the host boundary: Codex requires the packaged session hook to be trusted, opencode >= 2 uses `opencode session export`, and a host without a session adapter should use its native handoff.'
 user-invocable: false
 ---
@@ -96,7 +96,7 @@ The spoken digest is produced in the same call that writes the document, at no e
 - `output_path`: where to save it. It must resolve inside the project root or `~/.claude`. The default is `~/.claude/session-summaries/<date>-<session-id-short>.md`.
 - `model` and `effort`: omit them. The tool uses the configured default, and above a 700 KB preprocessed prompt it raises the effort to `high` by itself. An explicit `model` always wins, and the output says which model and effort ran.
 
-opencode exposes `/lagrange/summary`, with a focus or a `ses_...` session ID as its argument; Claude Code exposes `/lagrange:summary`.
+opencode exposes `/lagrange-summary`, with a focus or a `ses_...` session ID as its argument; Claude Code exposes `/lagrange:summary`.
 
 ## After the call
 

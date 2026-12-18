@@ -124,7 +124,7 @@ async function main() {
     check('el mismo promptFinal va a ejecutarSoloLectura', /ejecutarSoloLectura\(\{[^}]*prompt: promptFinal/.test(fuente));
     check('ejecutarSoloLectura pasa prompt a DeepSeek/Go', /correrDeepseekLectura\(\{ herramienta, args, config, perms, prompt, timeoutMin/.test(fuente));
     const skill = fs.readFileSync(path.join(ROOT, 'skills', 'agy-cli', 'SKILL.md'), 'utf8').replace(/\r\n/g, '\n');
-    const skillOc = fs.readFileSync(path.join(ROOT, '.opencode', 'skills', 'agy-cli', 'SKILL.md'), 'utf8').replace(/\r\n/g, '\n');
+    const skillOc = fs.readFileSync(path.join(ROOT, '.opencode', 'skills', 'lagrange-agy-cli', 'SKILL.md'), 'utf8').replace(/\r\n/g, '\n');
     for (const [nombre, s] of [['claude', skill], ['opencode', skillOc]]) {
       check(`${nombre}: la skill nombra mode consultation`, /mode: "consultation"/.test(s));
       check(`${nombre}: la skill mapea las tools hermanas`, /`(lagrange_)?review`/.test(s) && /`(lagrange_)?audit`/.test(s));

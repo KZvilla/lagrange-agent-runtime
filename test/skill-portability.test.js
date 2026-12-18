@@ -51,6 +51,13 @@ async function main() {
     }
     check('ninguna skill de opencode fija el prefijo de Claude', !/mcp__lagrange__/i.test(todoOc));
     check('las skills de opencode usan el prefijo lagrange_ donde corresponde', /lagrange_status/.test(todoOc));
+    // FEAT-267 S5: con prefijo, porque el setup las copia a la carpeta global de skills de opencode.
+    check('las skills de opencode se llaman lagrange-*', ocDirs.every((d) => d.startsWith('lagrange-')), ocDirs.join(', '));
+    const ocCmds = fs.readdirSync(path.join(ROOT, '.opencode', 'commands'), { withFileTypes: true });
+    check('los comandos de opencode son planos y se llaman lagrange-*.md', ocCmds.length === 11 && ocCmds.every((e) => e.isFile() && /^lagrange-[a-z]+\.md$/.test(e.name)), ocCmds.map((e) => e.name).join(', '));
+    const todoCmds = ocCmds.map((e) => fs.readFileSync(path.join(ROOT, '.opencode', 'commands', e.name), 'utf8')).join('\n');
+    check('ningún comando ni skill de opencode nombra la forma anidada /lagrange/x', !/\/lagrange\/[a-z]/.test(todoOc.replace(/plugins\/cache\/\*\/lagrange\/\*/g, '')) && !/\/lagrange\/[a-z]/.test(todoCmds));
+    check('el comando de setup carga la skill lagrange-setup', /Load the `lagrange-setup` skill/.test(todoCmds));
   });
 
   await group('cada flujo central se descubre por nombre semantico', () => {
@@ -96,7 +103,7 @@ async function main() {
     const lee = (...partes) => fs.readFileSync(path.join(ROOT, ...partes), 'utf8').replace(/\r\n/g, '\n');
     const script = lee('scripts', 'opencode-setup.mjs');
     const cc = fuentes.get('setup');
-    const oc = lee('.opencode', 'skills', 'setup', 'SKILL.md');
+    const oc = lee('.opencode', 'skills', 'lagrange-setup', 'SKILL.md');
     const trozo = (texto) => texto.slice(texto.indexOf('### Track H'), texto.indexOf('## Step 3'));
     const hCc = trozo(cc);
     const hOc = trozo(oc);
@@ -118,9 +125,11 @@ async function main() {
 
     check('opencode: existe el Track H y cuenta diez (A–J), no nueve', hOc.startsWith('### Track H') && /all ten tracks \(A–J\)/.test(oc) && /The ten tracks are independent/.test(oc) && !/all nine tracks|The nine tracks/.test(oc));
     check('opencode: la tabla lista el Track H', /\| \*\*H\. Native opencode/.test(oc));
-    check('BE-167 opencode: --apply corre desde el clon y el addon conserva el session id sin global', /lagrange-addon\.js`[\s\S]{0,200}while\s+the global copy is missing/.test(hOc) && /\*\*Apply,\*\* also from the clone root[\s\S]{0,200}--apply --yes\n/.test(hOc) && !/`--apply` does nothing/.test(hOc));
+    check('BE-167 opencode: --apply corre desde el clon y el addon conserva el session id sin global', /lagrange-addon\.js`[\s\S]{0,200}while\s+the global copy is missing/.test(hOc) && /\*\*Apply,\*\* with the same `<root>`, also inside the clone[\s\S]{0,200}--apply --yes\n/.test(hOc) && !/`--apply` does nothing/.test(hOc));
     check('BE-167 opencode: el diagnóstico de un plugin que falla es /api/plugin', /\/api\/plugin\?location\[directory\]=<clone>[\s\S]{0,200}Duplicate plugin ID/.test(hOc));
     check('opencode: avisa que un SKILL.md suelto no trae scripts/ ni mcp-server/', /no `scripts\/` and no `mcp-server\/`/.test(hOc));
+    check('FEAT-267 S5 opencode: fuera del clon el script sale de la raiz de lagrange.json o de la caché', /read\s+`raiz` from `<config dir>\/plugins\/lagrange-tui\/lagrange\.json`/.test(hOc) && /plugins\/cache\/\*\/lagrange\/\*\/[^\n]*opencode-setup\.mjs" --diagnose/.test(hOc) && /node "<root>\/scripts\/opencode-setup\.mjs" --diagnose/.test(hOc));
+    check('FEAT-267 S5: las dos skills nombran los comandos y las skills globales', /<config dir>\/commands\/lagrange-\*\.md/.test(hCc) && /<config dir>\/commands\//.test(hOc) && /<config dir>\/skills\/lagrange-\*/.test(hOc));
     check('opencode: el Track H nombra el Track G sin duplicarlo', /Track G, above/.test(hOc) && !/Track G[^\n]*is not in\s+this skill yet/.test(hOc));
     check('opencode: verifica tras reiniciar o recargar', /Verify by effect, in a later run[\s\S]{0,200}opencode reload/.test(hOc));
 
@@ -133,14 +142,14 @@ async function main() {
     }
 
     const cmdCc = lee('commands', 'setup.md');
-    const cmdOc = lee('.opencode', 'commands', 'lagrange', 'setup.md');
+    const cmdOc = lee('.opencode', 'commands', 'lagrange-setup.md');
     check('commands/setup.md: el argument-hint incluye opencode y la descripción lo nombra', /^argument-hint: \[voicebox \| telegram \| daemon \| cuenta \| opencode\]$/m.test(cmdCc) && /^description:[^\n]*native opencode/m.test(cmdCc));
     check('el comando de opencode nombra opencode y no promete un argument-hint', /^description:[^\n]*native opencode/m.test(cmdOc) && !/argument-hint/.test(cmdOc));
     check('el prefijo de opencode sigue prohibido en las skills compartidas', !/lagrange_agy_/i.test(todo));
   });
 
   await group('BE-160: el Track G (DeepSeek y OpenCode Go) en el setup de opencode', () => {
-    const oc = ocFuentes.get('setup');
+    const oc = ocFuentes.get('lagrange-setup');
     const g = oc.slice(oc.indexOf('### Track G'), oc.indexOf('### Track H'));
     check('existe el Track G antes del Track H', g.startsWith('### Track G'));
     check('la tabla lista el Track G y cuenta diez', /\| \*\*G\. DeepSeek and OpenCode Go/.test(oc) && /all ten tracks \(A–J\)/.test(oc));
@@ -162,7 +171,7 @@ async function main() {
   });
 
   await group('FEAT-186: el snapshot selectivo se documenta en las dos skills', () => {
-    for (const [nombre, texto] of [['claude', fuentes.get('agy-cli')], ['opencode', ocFuentes.get('agy-cli')]]) {
+    for (const [nombre, texto] of [['claude', fuentes.get('agy-cli')], ['opencode', ocFuentes.get('lagrange-agy-cli')]]) {
       check(`${nombre}: tope de 300 MB`, /300 MB/.test(texto));
       check(`${nombre}: opt-in completo`, /LAGRANGE_SNAPSHOT=completo/.test(texto));
       check(`${nombre}: AGENTS.md gitignored`, /AGENTS\.md/.test(texto));
