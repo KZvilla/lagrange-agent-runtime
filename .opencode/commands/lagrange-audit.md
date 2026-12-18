@@ -32,7 +32,7 @@ Instructions:
    - **Pending and yours** -> show the id and how to run it, and end the turn (no watchers, no waiting).
    - **Pending and it is someone else's** (the result says "No es tuyo") -> this session audits it: `action: "take"` with
      the `id`, follow the returned request step by step (it carries the full adversarial process; use the
-     adversarial-review skill), do not edit any file, then `action: "submit"` with the whole report. If `entregar`
+     lagrange-adversarial-review skill), do not edit any file, then `action: "submit"` with the whole report. If `entregar`
      lists format problems, fix them and deliver again. If you cannot finish, `action: "release"`. Tell the user the
      report is ready for the session that asked.
    - **A legacy agy request** (the result points to `/lagrange-audit <id>`): collect it with `lagrange_audit` and

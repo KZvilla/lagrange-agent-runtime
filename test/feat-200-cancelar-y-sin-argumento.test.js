@@ -182,7 +182,7 @@ async function main() {
     });
 
     await group('comandos: sin argumento va a la cola (D1, F2, F5)', () => {
-      for (const rel of ['commands/audit.md', '.opencode/commands/lagrange/audit.md']) {
+      for (const rel of ['commands/audit.md', '.opencode/commands/lagrange-audit.md']) {
         const t = leerMd(rel);
         check(`${rel}: sin default git diff HEAD~1 para el vacío`, !t.includes('If nothing was given, default `target`') && !t.includes('**Anything else, or nothing**'));
         check(`${rel}: nada → list primero`, /\*\*Nothing\*\*[\s\S]{0,200}`action: "list"`/.test(t));

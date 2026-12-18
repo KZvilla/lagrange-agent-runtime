@@ -70,19 +70,19 @@ async function main() {
 
   try {
     await group('Parte 1: skills y comandos documentan flujo determinista (Claude y OpenCode)', () => {
-      for (const rel of ['skills/agy-cli/SKILL.md', '.opencode/skills/agy-cli/SKILL.md']) {
+      for (const rel of ['skills/agy-cli/SKILL.md', '.opencode/skills/lagrange-agy-cli/SKILL.md']) {
         const s = fs.readFileSync(path.join(RAIZ, rel), 'utf8');
         check(`${rel} documenta Manual mode`, /### Manual mode/.test(s));
         check(`${rel} ordena cerrar turno y prohíbe watchers`, /end the turn/i.test(s) && /Never invent watchers/i.test(s));
         check(`${rel} indica wait_seconds: 0`, /wait_seconds: 0/.test(s));
       }
-      for (const rel of ['skills/adversarial-review/SKILL.md', '.opencode/skills/adversarial-review/SKILL.md']) {
+      for (const rel of ['skills/adversarial-review/SKILL.md', '.opencode/skills/lagrange-adversarial-review/SKILL.md']) {
         const s = fs.readFileSync(path.join(RAIZ, rel), 'utf8');
         check(`${rel} agrega guía manual bajo Delegated audits`, /## Delegated audits[\s\S]*manual mode/i.test(s));
       }
       for (const cmd of ['audit', 'review', 'plan']) {
         const cc = fs.readFileSync(path.join(RAIZ, 'commands', `${cmd}.md`), 'utf8');
-        const oc = fs.readFileSync(path.join(RAIZ, '.opencode', 'commands', 'lagrange', `${cmd}.md`), 'utf8');
+        const oc = fs.readFileSync(path.join(RAIZ, '.opencode', 'commands', `lagrange-${cmd}.md`), 'utf8');
         check(`commands/${cmd}.md incluye cierre de turno`, /request_id: "<id>"/.test(cc) && /end the turn/i.test(cc));
         check(`.opencode/.../${cmd}.md usa tool lagrange_${cmd} y cierra turno`, oc.includes(`lagrange_${cmd}`) && /end the turn/i.test(oc));
       }

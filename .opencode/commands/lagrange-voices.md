@@ -14,4 +14,4 @@ Instructions:
    - If omitted or "all" -> pass `language: "all"`
 2. Call the `lagrange_narrate_voices` tool.
 3. Present the returned markdown table, setup state, data source, and service status to the user.
-4. Explain how to invoke any of the listed voices using `/lagrange/narrate <name>` or natural prompt.
+4. Explain how to invoke any of the listed voices using `/lagrange-narrate <name>` or natural prompt.

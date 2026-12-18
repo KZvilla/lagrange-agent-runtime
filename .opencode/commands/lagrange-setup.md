@@ -8,7 +8,7 @@ Which track they asked for (may be empty - if so, cover all of them):
 $ARGUMENTS
 
 Instructions:
-1. Load the `setup` skill and follow it. It carries the full procedure, the
+1. Load the `lagrange-setup` skill and follow it. It carries the full procedure, the
    per-track detail, and the rule about never handling secrets in the chat.
 2. Always diagnose first with `lagrange_status`, `lagrange_narrate_voices` and
    `lagrange_telegram_bridge_status`, and only walk through what is actually missing. Do

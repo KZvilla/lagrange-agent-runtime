@@ -1,5 +1,5 @@
 ---
-name: recall
+name: lagrange-recall
 description: '[skill, loads itself] How to bring this project''s memory over from another Claude account on the same machine with the `recall` tool, and how to save it without copying blindly. Use when the user works on a project with a second Claude account (for example `claude-work`) and wants the notes the other account learned, or says "traé las notas", "recall", "qué sabe la otra cuenta de este proyecto", "sync memory", "bring the memory over".'
 user-invocable: false
 ---

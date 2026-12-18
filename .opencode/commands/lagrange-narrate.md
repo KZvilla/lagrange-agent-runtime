@@ -18,7 +18,7 @@ Instructions:
      * Otherwise -> default to `personality: false` (clean professional tone).
 2. Call the `lagrange_narrate` tool with `local_playback: true`.
    The tool's own default is `false` (silent generation for background/agentic use), but someone
-   typing `/lagrange/narrate` is asking to *hear* it, so this command always plays it aloud.
+   typing `/lagrange-narrate` is asking to *hear* it, so this command always plays it aloud.
    Pass `local_playback: false` only if the user explicitly asks to keep the PC silent
    (e.g. "mandamelo solo al telefono", "sin sonido aca").
 3. The plugin will automatically:

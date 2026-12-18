@@ -1,6 +1,6 @@
 ---
-name: setup
-description: '[skill, loads itself] Guided setup and troubleshooting for Antigravity CLI, local Voicebox TTS, Telegram notifications, the bidirectional daemon, the Claude Code-only statusline, a second Claude account (`claude-work`) next to the default one, DeepSeek or OpenCode Go for Souls, native opencode, and a local ComfyUI for Soul images (a global plugin and MCP entry for opencode >= 2). Use when the user wants to configure, install, connect or fix those components. Claude Code exposes /lagrange:setup and opencode /lagrange/setup; other hosts discover this skill by intent.'
+name: lagrange-setup
+description: '[skill, loads itself] Guided setup and troubleshooting for Antigravity CLI, local Voicebox TTS, Telegram notifications, the bidirectional daemon, the Claude Code-only statusline, a second Claude account (`claude-work`) next to the default one, DeepSeek or OpenCode Go for Souls, native opencode, and a local ComfyUI for Soul images (a global plugin and MCP entry for opencode >= 2). Use when the user wants to configure, install, connect or fix those components. Claude Code exposes /lagrange:setup and opencode /lagrange-setup; other hosts discover this skill by intent.'
 user-invocable: false
 license: MIT
 ---
@@ -51,7 +51,8 @@ never walk someone through a step they have already completed.
 | `lagrange_narrate_voices` | whether Voicebox is reachable, which voice profiles exist |
 | `lagrange_telegram_bridge_status` | daemon state, which copy of the code each half runs, the effective `.env` path, shared state |
 
-**Start with the inventory.** `node scripts/inventario.mjs` from the clone lists, per area (images, voice,
+**Start with the inventory.** `node "<root>/scripts/inventario.mjs"` (`<root>` as in Track H, «Where the
+script is») lists, per area (images, voice,
 engines and accounts, services and files), what Lagrange needs, where it is,
 whether it is there, what takes disk space without Lagrange using it, and the
 track that installs what is missing (`[pista X]`); `--json` gives all of it. It
@@ -65,7 +66,7 @@ their diagnosis is heavier, so run it only for a track the user wants:
 - Track E: read `statusLine.command` directly (see Track E below).
 - Track F: its diagnosis is step 0 of Track F.
 - Track H has no status tool either: its diagnosis is
-  `node scripts/opencode-setup.mjs --diagnose` from the clone (see Track H below).
+  `node "<root>/scripts/opencode-setup.mjs" --diagnose` (see Track H below).
 - Track I: `GET http://127.0.0.1:8188/system_stats` answers if ComfyUI runs (step 4 of
   Track I); the `imagenes` section of the global `antigravity.json` says whether Soul
   images are on and in which provider order.
@@ -517,16 +518,28 @@ the clone opencode also loads `opencode.json` and the addon
 `.opencode/plugins/lagrange-addon.js` (its own id), which only injects the session id
 while the global copy is missing. So opencode needs, here and in any **other**
 project, a **global copy of the plugin** and an MCP entry with an **absolute** path,
-plus `LAGRANGE_HOST=opencode`. This skill lives in the clone, so here the track is to
-**install, verify and refresh** that copy; `scripts/opencode-setup.mjs` does the work. It is
-plain Node with no dependencies and it never installs opencode.
+plus `LAGRANGE_HOST=opencode`. The track is to **install, verify and refresh** that copy;
+`scripts/opencode-setup.mjs` does the work. It is plain Node with no dependencies and it
+never installs opencode. It also copies the commands (`/lagrange-setup`, `/lagrange-audit`
+and the rest) to `<config dir>/commands/` and these skills to `<config dir>/skills/lagrange-*`,
+so they work in any project, not only inside the clone.
 
-Do not hand someone a copied `SKILL.md` and expect it to work: a skill copied on its
-own has no `scripts/` and no `mcp-server/` next to it. Copy the plugin or the clone.
-
-0. **Diagnose, read-only,** from the clone root:
+**Where the script is.** This skill may be the global copy: then it has no `scripts/` and no `mcp-server/`
+next to it. Inside a clone, `<root>` is the clone root. Anywhere else, read
+`raiz` from `<config dir>/plugins/lagrange-tui/lagrange.json` (the setup writes it; the config
+dir is `~/.config/opencode` unless `OPENCODE_CONFIG_DIR` or `XDG_CONFIG_HOME` says otherwise):
+that is the copy of the plugin the integration came from. If that file is missing, or its
+folder no longer has `scripts/opencode-setup.mjs`, take the newest copy in the Claude Code
+cache:
    ```
-   node scripts/opencode-setup.mjs --diagnose
+   plugin_dir=$(ls -1d "${CLAUDE_CONFIG_DIR:-$HOME/.claude}"/plugins/cache/*/lagrange/*/ 2>/dev/null | sort -V | tail -1); node "${plugin_dir}scripts/opencode-setup.mjs" --diagnose
+   ```
+With neither, Lagrange is not installed here: say so and stop. Do not hand someone a copied
+`SKILL.md` alone and expect it to work: copy the plugin or the clone.
+
+0. **Diagnose, read-only:**
+   ```
+   node "<root>/scripts/opencode-setup.mjs" --diagnose
    ```
    Show the user the host, whether their working directory is inside a clone (here
    it will be), the Lagrange version of the script, the effective opencode config
@@ -538,9 +551,9 @@ own has no `scripts/` and no `mcp-server/` next to it. Copy the plugin or the cl
    the exact fields. `--probe` also asks opencode (`mcp list`, `plugin list`,
    `debug paths config`); it talks to opencode's background service and `debug
    paths` creates directories, so it is opt-in and reflects that service's state.
-1. **Apply,** also from the clone root (since BE-167 `insideClone` only informs):
+1. **Apply,** with the same `<root>`, also inside the clone (since BE-167 `insideClone` only informs):
    ```
-   node scripts/opencode-setup.mjs --apply --yes
+   node "<root>/scripts/opencode-setup.mjs" --apply --yes
    ```
    The global copy and the MCP path then point at this clone, and the copy goes stale
    each time `.opencode/lagrange-plugin.js` changes: run the track again after that.
@@ -566,8 +579,9 @@ own has no `scripts/` and no `mcp-server/` next to it. Copy the plugin or the cl
    `"type": "local"` and where it goes; the user pastes it. If `opencode.json` and
    `opencode.jsonc` both exist, opencode reads the `.jsonc`: say so and leave the
    `.json` alone.
-4. **Refresh after every release.** The global plugin and the MCP path are frozen at
-   the version that ran the script, and nothing updates them by itself. If the clone
+4. **Refresh after every release.** The global plugin, the commands, the skills and the
+   MCP path are frozen at the version that ran the script, and nothing updates them by itself.
+   A command or skill that a later version drops is not deleted from the config dir. If the clone
    moves or is deleted, the absolute MCP path stops existing.
 5. **Limits to say out loud:** opencode >= 2 only; no npm publishing; no secrets read
    or written; `LAGRANGE_HOST` goes only in opencode's own config; always restart or

@@ -60,6 +60,9 @@ For known technical debt and deliberately deferred work, see [[Technical Debt]].
 - **On Linux, `systemd --user` needs linger** (`loginctl enable-linger`) or the daemon is gone after the next reboot.
 - **Each plugin version installs into its own directory and old ones are not deleted.** Install the daemon from a
   clone, never from the plugin copy, or it stays pinned to an old version.
+- **The opencode setup does not delete what a later version drops.** It copies the `/lagrange-*` commands and the
+  `lagrange-*` skills to opencode's global config and replaces the ones that changed, but a command or skill that a
+  newer version no longer ships stays there until you delete it.
 
 ## Voice and Telegram
 
