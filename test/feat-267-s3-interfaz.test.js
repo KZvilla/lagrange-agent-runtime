@@ -181,7 +181,9 @@ const enqueued = (item) => ({ type: 'session.inbox.enqueued', data: { sessionID:
   });
 
   group('el pie y el pedido del handoff', () => {
-    check('en la terminal, con freno', mod.lineaDelPie({ pane: '2', freno: '⚠ ctx 71%' }) === '⧉ 2 · ⚠ ctx 71%');
+    // FEAT-267 S4: espacios duros adentro de cada parte; el separador sigue con espacios comunes.
+    check('en la terminal, con freno', mod.lineaDelPie({ pane: '2', freno: '⚠ ctx 71%' }) === '⧉\u00a02 · ⚠\u00a0ctx\u00a071%');
+    check('solo el pane', mod.lineaDelPie({ pane: '12', freno: null }) === '⧉\u00a012');
     check('fuera de la terminal, sin freno: vacío', mod.lineaDelPie({ pane: null, freno: null }) === '');
     check('el pedido nombra session_summary con foco handoff', /session_summary/.test(mod.PEDIDO_HANDOFF) && /focus: "handoff"/.test(mod.PEDIDO_HANDOFF));
     const r = ht.promptDeRetomar('C:/Users/mi usuario/x.md', 'en');
