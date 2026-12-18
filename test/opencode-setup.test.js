@@ -76,7 +76,7 @@ function arbol(dir) {
 }
 
 async function main() {
-  const { diagnose, apply, parsearSemver, compararSemver } = await import(pathToFileURL(SCRIPT).href);
+  const { diagnose, apply, informe, parsearSemver, compararSemver } = await import(pathToFileURL(SCRIPT).href);
   const base = (extra = {}) => {
     const fuente = extra.fuente ?? armarFuente();
     const { home, configDir } = armarHome();
@@ -706,15 +706,19 @@ async function main() {
     try {
       fs.symlinkSync(afuera, path.join(fuente, '.opencode', 'skills', 'lagrange-enlazada'), 'junction');
       fs.symlinkSync(afuera, path.join(fuente, '.opencode', 'skills', 'lagrange-setup', 'enlace'), 'junction');
+      fs.symlinkSync(afuera, path.join(fuente, '.opencode', 'commands', 'lagrange-enlazado.md'), 'junction');
     } catch { conEnlaces = false; }
+    check('se pudieron crear los enlaces de prueba (si no, el check de enlaces no corre)', conEnlaces);
 
     const b = base({ fuente });
     const d = await diagnose(b.opts);
     check('la fuente lista solo los comandos lagrange-*.md de primer nivel', d.source.commands.map((c) => c.rel).join() === 'lagrange-audit.md,lagrange-setup.md', JSON.stringify(d.source.commands));
     check('la fuente lista los archivos de las skills lagrange-* con SKILL.md', d.source.skills.map((s) => s.rel).join() === 'lagrange-setup/SKILL.md,lagrange-setup/ref/notas.md', JSON.stringify(d.source.skills.map((s) => s.rel)));
-    if (conEnlaces) check('los enlaces de la fuente no se siguen', !JSON.stringify(d.source.skills).includes('enlaz') && !JSON.stringify(d.source.skills).includes('enlace'));
+    if (conEnlaces) check('los enlaces de la fuente no se siguen', !JSON.stringify(d.source.skills).includes('enlaz') && !JSON.stringify(d.source.skills).includes('enlace') && !JSON.stringify(d.source.commands).includes('enlazado'));
     check('diagnose pide install-commands e install-skills', ids(d).includes('install-commands') && ids(d).includes('install-skills') && ids(d).includes('restart-opencode'), JSON.stringify(ids(d)));
-    check('el informe trae los faltantes', d.globalCommands.missing.length === 2 && d.globalSkills.missing.length === 2 && d.globalCommands.dir === path.join(b.configDir, 'commands'));
+    check('el reporte trae los faltantes', d.globalCommands.missing.length === 2 && d.globalSkills.missing.length === 2 && d.globalCommands.dir === path.join(b.configDir, 'commands'));
+    const texto = informe(d);
+    check('el informe de texto los nombra', texto.includes('Comandos globales (/lagrange-*): 2 faltan, 0 desactualizados') && texto.includes('Skills globales (lagrange-*): 2 faltan, 0 desactualizados'), texto);
 
     const r = await aplicar(b);
     const orden = r.changes.map((c) => c.what);
@@ -725,6 +729,7 @@ async function main() {
     const d2 = await diagnose(b.opts);
     check('la segunda pasada no pide nada de esto', !ids(d2).includes('install-commands') && !ids(d2).includes('install-skills'));
     check('y apply no cambia nada', (await aplicar(b)).status === 'noop');
+    check('al día, el informe de texto lo dice', informe(d2).includes('Comandos globales (/lagrange-*): al día'));
 
     // Desactualizados: se reemplazan con respaldo `cmd-*` y `skill-*`; un comando que la fuente ya no trae queda.
     escribir(path.join(fuente, '.opencode', 'commands', 'lagrange-setup.md'), 'setup v2');
@@ -754,7 +759,14 @@ async function main() {
     const rf = await aplicar(fc);
     check('config que falla: write-failed y sin lagrange.json', rf.status === 'aborted' && rf.abort.id === 'write-failed' && /commands, skills/.test(rf.abort.reason)
       && !fs.existsSync(path.join(fc.configDir, 'plugins', 'lagrange-tui', 'lagrange.json')), JSON.stringify(rf.abort));
-    check('copia vieja: apply no escribe commands/ ni skills/',!(await aplicar(bv)).changes.some((c) => c.files) && !fs.existsSync(path.join(bv.configDir, 'commands')));
+    check('copia vieja: el informe dice que no los trae', informe(dv).includes('Comandos globales (/lagrange-*): esta copia no los trae'));
+    // Un fallo antes del primer archivo copiado no figura como hecho (auditoría de la implementación, F1).
+    const fa = base({ fuente });
+    fs.mkdirSync(fa.configDir, { recursive: true });
+    fs.writeFileSync(path.join(fa.configDir, 'commands'), 'soy un archivo, no una carpeta');
+    const ra = await aplicar(fa);
+    check('commands que es un archivo: write-failed sin «commands» entre lo hecho', ra.status === 'aborted' && ra.abort.id === 'write-failed' && !/commands/.test(ra.abort.reason.split('ya se hizo:')[1] ?? '') && /plugin-tui/.test(ra.abort.reason), JSON.stringify(ra.abort));
+    check('copia vieja: apply no escribe commands/ ni skills/', !(await aplicar(bv)).changes.some((c) => c.files) && !fs.existsSync(path.join(bv.configDir, 'commands')));
   });
 }
 

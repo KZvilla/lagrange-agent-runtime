@@ -3,8 +3,8 @@
 > Retired in 4.0.0: `fanout` and its `watch` command, `cast_agent` (persistent agents), `console`, `/meta`, the node
 > network, the web console, the board and scheduled work. Calling one of the tools says so. The confined `batch` went away in 3.0.0.
 
-Lagrange exposes two surfaces: **slash commands** (`/lagrange:*`, Claude Code only) that you type, and **MCP
-tools** that Claude (or Codex) calls on its own when you ask in plain language. Most commands are thin wrappers
+Lagrange exposes two surfaces: **slash commands** (`/lagrange:*` in Claude Code; `/lagrange-*` in opencode, once its setup has run, see
+[[Installation]]) that you type, and **MCP tools** that Claude (or Codex, or opencode) calls on its own when you ask in plain language. Most commands are thin wrappers
 around one tool.
 
 This page groups them by what they are for. The exact parameters, defaults and timeouts live in the

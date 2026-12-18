@@ -541,8 +541,7 @@ With neither, Lagrange is not installed here: say so and stop. Do not hand someo
    ```
    node "<root>/scripts/opencode-setup.mjs" --diagnose
    ```
-   Show the user the host, whether their working directory is inside a clone (here
-   it will be), the Lagrange version of the script, the effective opencode config
+   Show the user the host, whether their working directory is inside a clone, the Lagrange version of the script, the effective opencode config
    (`opencode.json` or `opencode.jsonc`, and which one wins), the shape of the MCP
    entry, the global plugin (is it stale?), its TUI part (`plugins/lagrange-tui/tui.js`,
    the bridge that tells Lagrange Terminal the pane's session, a pending permission
@@ -555,7 +554,7 @@ With neither, Lagrange is not installed here: say so and stop. Do not hand someo
    ```
    node "<root>/scripts/opencode-setup.mjs" --apply --yes
    ```
-   The global copy and the MCP path then point at this clone, and the copy goes stale
+   The global copy and the MCP path then point at `<root>`, and the copy goes stale
    each time `.opencode/lagrange-plugin.js` changes: run the track again after that.
    `--cwd <dir>` measures another directory instead of the current one. If the TUI
    shows `lagrange@Plugin fail` with no reason, ask the server:

@@ -167,7 +167,7 @@ The same `--apply --yes` copies the commands and the skills to opencode's global
 project**, not only inside a clone: `<config>/commands/lagrange-*.md` gives `/lagrange-setup`, `/lagrange-audit`,
 `/lagrange-summary` and the rest (the same eleven as Claude Code's `/lagrange:*`), and `<config>/skills/lagrange-*`
 gives the five skills with a `lagrange-` prefix, so they do not collide with skills of the same name elsewhere. The
-global `setup` skill finds the script through the `raiz` that the setup writes to `plugins/lagrange-tui/lagrange.json`.
+global `lagrange-setup` skill finds the script through the `raiz` that the setup writes to `plugins/lagrange-tui/lagrange.json`.
 Replaced files are backed up (`cmd-*`, `skill-*`); a command or skill that a later version drops stays in the config
 until you delete it. Lagrange Desktop's «Update integration» runs the same script.
 

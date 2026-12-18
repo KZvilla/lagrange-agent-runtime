@@ -943,8 +943,8 @@ export async function apply(options = {}) {
     ]) {
       const tocar = new Set([...g.missing, ...g.stale]);
       if (!tocar.size) continue;
+      // Se informa recién con el primer archivo copiado: un fallo antes no figura como «ya se hizo» (auditoría F1).
       const cambio = { what, path: g.dir, files: [], backups: [] };
-      resultado.changes.push(cambio);
       for (const a of lista) {
         if (!tocar.has(a.rel)) continue;
         const destino = path.join(g.dir, ...a.rel.split('/'));
@@ -954,6 +954,7 @@ export async function apply(options = {}) {
           cambio.backups.push(respaldar(destino, backupsDir, `${prefijo}-${a.rel.slice(0, a.rel.length - ext.length).replace(/\//g, '-')}`, ext, ahora));
         }
         copiarAtomico(a.path, destino);
+        if (!cambio.files.length) resultado.changes.push(cambio);
         cambio.files.push(a.rel);
       }
     }
@@ -1044,7 +1045,7 @@ function parsearArgumentos(argv) {
   return opciones;
 }
 
-function informe(r) {
+export function informe(r) {
   const l = [];
   l.push(`Host: ${r.host.detected} (${r.host.reason})`);
   l.push(`cwd: ${r.cwd}${r.insideClone ? '  — dentro de un clon de Lagrange' : ''}`);
