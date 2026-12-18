@@ -526,7 +526,6 @@ function escribirAtomico(destino, contenido) {
   }
 }
 
-/** Copia `origen` a `<configDir>/.backups/<prefijo>-<fecha><ext>` y rota los propios hasta MAX_BACKUPS por tipo. */
 /** FEAT-267 S3 — El `lagrange.json` de la TUI: si existe y si su `raiz` es la de esta copia. */
 function estadoRaizTui(ruta, raiz) {
   let actual = null;
@@ -535,6 +534,7 @@ function estadoRaizTui(ruta, raiz) {
   return { path: ruta, exists: existe, ok: Boolean(raiz) && existe && actual === raiz };
 }
 
+/** Copia `origen` a `<configDir>/.backups/<prefijo>-<fecha><ext>` y rota los propios hasta MAX_BACKUPS por tipo. */
 function respaldar(origen, backupsDir, prefijo, extension, ahora) {
   asegurarDir(backupsDir);
   const marca = ahora().toISOString().replace(/[:.]/g, '-');

@@ -64,6 +64,17 @@ const enqueued = (item) => ({ type: 'session.inbox.enqueued', data: { sessionID:
     check('desconocido o sin datos: null', mod.ventanaDelModelo(modelos, { id: 'x' }) === null && mod.ventanaDelModelo(null, {}) === null);
   });
 
+  group('la familia de la sesión (auditoría 538c53 F1)', () => {
+    const tabla = { ses_hija: { parentID: 'ses_raiz' }, ses_raiz: {}, ses_otra: {} };
+    const sesion = (id) => tabla[id];
+    check('la misma sesión', mod.mismaFamilia('ses_raiz', 'ses_raiz', sesion));
+    check('una subsesión de la ruta', mod.mismaFamilia('ses_hija', 'ses_raiz', sesion) && mod.mismaFamilia('ses_raiz', 'ses_hija', sesion));
+    check('la sesión de otro pane: no', !mod.mismaFamilia('ses_otra', 'ses_raiz', sesion));
+    check('sin ruta (el inicio) o sin sesión en el evento: no', !mod.mismaFamilia('ses_raiz', null, sesion) && !mod.mismaFamilia(null, 'ses_raiz', sesion));
+    const ciclo = { a: { parentID: 'b' }, b: { parentID: 'a' } };
+    check('un ciclo de parentID no cuelga', !mod.mismaFamilia('a', 'a', (id) => ciclo[id]));
+  });
+
   group('cuándo se vuelve a medir', () => {
     for (const t of ['session.step.ended', 'session.execution.succeeded', 'session.execution.failed', 'session.execution.interrupted', 'session.compaction.ended', 'session.viewed']) check(`${t}: sí`, mod.RE_MEDIR.test(t));
     for (const t of ['session.step.started', 'session.text.ended', 'session.usage.updated', 'session.viewed.x']) check(`${t}: no`, !mod.RE_MEDIR.test(t));
@@ -173,10 +184,11 @@ const enqueued = (item) => ({ type: 'session.inbox.enqueued', data: { sessionID:
     check('en la terminal, con freno', mod.lineaDelPie({ pane: '2', freno: '⚠ ctx 71%' }) === '⧉ 2 · ⚠ ctx 71%');
     check('fuera de la terminal, sin freno: vacío', mod.lineaDelPie({ pane: null, freno: null }) === '');
     check('el pedido nombra session_summary con foco handoff', /session_summary/.test(mod.PEDIDO_HANDOFF) && /focus: "handoff"/.test(mod.PEDIDO_HANDOFF));
-    const r = mod.pedidoDeRetomar('C:/Users/mi usuario/x.md');
+    const r = ht.promptDeRetomar('C:/Users/mi usuario/x.md', 'en');
     check('retomar: la ruta entera y entre comillas', r.includes('"C:/Users/mi usuario/x.md"') && /^Resume the work/.test(r));
     // Lo visible va en inglés (prueba en vivo): ni el pedido ni el de retomar tienen tildes ni «Generá/Retomá».
     check('los pedidos, en inglés', !/[áéíóúñ]/i.test(mod.PEDIDO_HANDOFF + r));
+    check('sin idioma, el de Claude sigue en español', /^Retomá el trabajo/.test(ht.promptDeRetomar('x.md')));
   });
 
   report();
