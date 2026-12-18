@@ -742,6 +742,7 @@ export function crearBuzon({ correr, inyectar, dormir = (ms) => new Promise((ok)
   let corriendo = false;
   let cerrado = false;
   let actual = null;
+  let perdidos = 0;
 
   /** Toma e inyecta hasta vaciar el buzón; devuelve cuántos tomó. */
   async function vaciar() {
@@ -755,7 +756,13 @@ export function crearBuzon({ correr, inyectar, dormir = (ms) => new Promise((ok)
       for (const m of r.mensajes) {
         const texto = `${typeof m?.encabezado === 'string' ? m.encabezado : ''}${typeof m?.texto === 'string' ? m.texto : ''}`;
         if (!texto.trim() || !sesion) continue;
-        try { await inyectar(sesion, texto); } catch { /* la sesión se fue: el mensaje ya salió del buzón */ }
+        try {
+          await inyectar(sesion, texto);
+        } catch (e) {
+          // La sesión se fue: el mensaje ya salió del buzón. Queda el rastro (auditoría `7de3c8` F3).
+          perdidos += 1;
+          if (process.env.LAGRANGE_PLUGIN_DEBUG === '1') console.error(`[lagrange] buzón: no se pudo inyectar ${m?.id ?? '?'}: ${e?.message ?? e}`);
+        }
       }
       if (!(Number(r.quedan) > 0)) return tomados;
     }
@@ -797,6 +804,12 @@ export function crearBuzon({ correr, inyectar, dormir = (ms) => new Promise((ok)
   async function conSesion(id) {
     if (cerrado || typeof id !== 'string' || !ID_SESION_OPENCODE.test(id)) return;
     sesion = id;
+    // Con la marca ya puesta, un lazo que se cortó (tres fallos) se vuelve a armar: el host no escribe nada en un pane
+    // marcado, así que sin lazo los mensajes no tendrían dueño (auditoría `7de3c8` F1).
+    if (marca === 'puesta') {
+      if (!corriendo) void lazo().catch(() => {});
+      return;
+    }
     if (marca !== 'no') return;
     marca = 'pidiendo';
     const r = await correr(['reportar', 'buzon', '--json'], 4000).promesa;
@@ -806,7 +819,7 @@ export function crearBuzon({ correr, inyectar, dormir = (ms) => new Promise((ok)
       return;
     }
     marca = 'puesta';
-    if (!corriendo) void lazo();
+    if (!corriendo) void lazo().catch(() => {});
   }
 
   function cerrar() {
@@ -814,7 +827,7 @@ export function crearBuzon({ correr, inyectar, dormir = (ms) => new Promise((ok)
     try { actual?.cortar(); } catch { /* nada */ }
   }
 
-  return { conSesion, cerrar, estado: () => ({ sesion, marca, corriendo }) };
+  return { conSesion, cerrar, estado: () => ({ sesion, marca, corriendo, perdidos }) };
 }
 
 /** Si un evento dice cuál es la sesión del pane: una raíz recién creada o un mensaje del usuario. */
@@ -837,7 +850,7 @@ function arrancarBuzon(ctx) {
     try {
       for await (const ev of ctx.event.subscribe({ types: ['session.created', 'session.inbox.enqueued'], signal: ac.signal })) {
         const id = sesionDeEvento(ev);
-        if (id) void buzon.conSesion(id);
+        if (id) void buzon.conSesion(id).catch(() => {});
       }
     } catch { /* cierre o servidor sin eventos: los mensajes siguen por la escritura directa */ }
   })();

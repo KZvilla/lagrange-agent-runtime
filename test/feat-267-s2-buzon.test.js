@@ -144,6 +144,85 @@ const quieto = () => new Promise((ok) => setTimeout(ok, 20));
     }
   });
 
+  await group('auditoría 7de3c8 F1: con la marca puesta, un lazo cortado se vuelve a armar', async () => {
+    const l = lterm([{ ok: true, aplicado: true }, null, null, null, 'colgar']);
+    const b = mod.crearBuzon({ correr: l.correr, inyectar: async () => {}, dormir: async () => {} });
+    await b.conSesion(S);
+    await quieto();
+    check('tres fallos: el lazo terminó', !b.estado().corriendo && b.estado().marca === 'puesta');
+    await b.conSesion(S);
+    await quieto();
+    check('otra señal de sesión lo rearma sin volver a marcar', b.estado().corriendo && l.llamadas.filter((x) => x.startsWith('reportar')).length === 1, JSON.stringify(l.llamadas));
+    b.cerrar();
+  });
+
+  await group('auditoría 7de3c8 F2: el cableado real de setup, con un lterm falso en el PATH', async () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'feat267-s2-setup-'));
+    const anotado = path.join(dir, 'args.txt');
+    if (process.platform === 'win32') {
+      fs.writeFileSync(path.join(dir, 'lterm.cmd'), `@echo off\r\necho %*>> "${anotado}"\r\nif "%1"=="reportar" echo {"ok":true,"aplicado":true}\r\nif "%1"=="esperar" echo {"ok":true,"motivo":"reemplazada"}\r\n`);
+    } else {
+      fs.writeFileSync(path.join(dir, 'lterm'), `#!/bin/sh\necho "$@" >> "${anotado}"\n[ "$1" = reportar ] && echo '{"ok":true,"aplicado":true}'\n[ "$1" = esperar ] && echo '{"ok":true,"motivo":"reemplazada"}'\nexit 0\n`, { mode: 0o755 });
+    }
+    const viejo = { ...process.env };
+    const leer = () => (fs.existsSync(anotado) ? fs.readFileSync(anotado, 'utf8').trim().split(/\r?\n/).map((x) => x.trim()) : []);
+    const ctx = (suscrito) => ({
+      options: { guardasPath: path.join(dir, 'no-existe.json') },
+      tool: { hook: async () => ({ dispose: async () => {} }), transform: async () => ({ dispose: async () => {} }) },
+      session: { synthetic: async () => {} },
+      event: {
+        subscribe: ({ signal }) => {
+          suscrito.n++;
+          return (async function* () {
+            yield { type: 'session.created', data: { sessionID: S } };
+            await new Promise((ok) => signal.addEventListener('abort', ok));
+          })();
+        },
+      },
+    });
+    try {
+      process.env.PATH = `${dir}${path.delimiter}${viejo.PATH}`;
+      delete process.env.LAGRANGE_PANE_TOKEN;
+      const fuera = { n: 0 };
+      const limpiar0 = await mod.default.setup(ctx(fuera));
+      check('fuera de un pane no se suscribe', fuera.n === 0);
+      await limpiar0();
+      Object.assign(process.env, { LAGRANGE_PANE_TOKEN: 'x'.repeat(64), LAGRANGE_TERM_PIPE: 'tubo', LAGRANGE_PANE_ID: '7' });
+      const dentro = { n: 0 };
+      const limpiar = await mod.default.setup(ctx(dentro));
+      const fin = Date.now() + 8000;
+      while (leer().length < 2 && Date.now() < fin) await new Promise((ok) => setTimeout(ok, 50));
+      const args = leer();
+      check('dentro de un pane: marca y espera', dentro.n === 1 && args[0] === 'reportar buzon --json' && (args[1] || '').startsWith('esperar --tope 3500 --json'), JSON.stringify(args));
+      await limpiar();
+    } finally {
+      process.env = viejo;
+      try { fs.rmSync(dir, { recursive: true, force: true }); } catch { /* temporal */ }
+    }
+  });
+
+  await group('auditoría 7de3c8 F2: un lterm colgado se corta al tope y con cortar()', async () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'feat267-s2-colgado-'));
+    if (process.platform === 'win32') fs.writeFileSync(path.join(dir, 'lterm.cmd'), '@echo off\r\nping -n 30 127.0.0.1 > nul\r\n');
+    else fs.writeFileSync(path.join(dir, 'lterm'), '#!/bin/sh\nsleep 30\n', { mode: 0o755 });
+    const viejo = process.env.PATH;
+    try {
+      process.env.PATH = `${dir}${path.delimiter}${viejo}`;
+      const t = Date.now();
+      const r = await mod.correrLterm(['esperar', '--tope', '3500', '--json'], 300).promesa;
+      check('al tope: null y enseguida', r === null && Date.now() - t < 3000, `${Date.now() - t} ms`);
+      const c = mod.correrLterm(['esperar', '--tope', '3500', '--json'], 60000);
+      setTimeout(() => c.cortar(), 200);
+      const t2 = Date.now();
+      const r2 = await c.promesa;
+      check('cortar(): null y enseguida', r2 === null && Date.now() - t2 < 3000, `${Date.now() - t2} ms`);
+      await new Promise((ok) => setTimeout(ok, 1500));
+    } finally {
+      process.env.PATH = viejo;
+      try { fs.rmSync(dir, { recursive: true, force: true }); } catch { /* el árbol puede tardar en morir */ }
+    }
+  });
+
   report();
 })().catch((e) => {
   console.error(e);
