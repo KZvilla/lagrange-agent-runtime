@@ -383,7 +383,8 @@ export const RE_MEDIR = /^session\.(step\.ended|execution\.(succeeded|failed|int
 
 /** La línea del pie: el pane (en la terminal) y la fila del freno. Corta: el pie de un pane es angosto. */
 export function lineaDelPie({ pane, freno }) {
-  return [pane ? `⧉ ${pane}` : null, freno].filter(Boolean).join(' · ');
+  // FEAT-267 S4: espacio duro en `⧉ N` (y en la fila del freno): en un pane angosto el pie los partía en dos renglones.
+  return [pane ? `⧉\u00a0${pane}` : null, freno ? freno.replace(/ /g, '\u00a0') : null].filter(Boolean).join(' · ');
 }
 
 /** Arma la interfaz de S3. Devuelve su limpieza. Cualquier falta (raíz, módulos, API) apaga solo lo que la necesita. */

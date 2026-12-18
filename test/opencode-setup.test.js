@@ -498,6 +498,13 @@ async function main() {
     check('el home pasado por --home define el configDir', datos?.config.dir === path.join(home, '.config', 'opencode'));
     const texto = correr(['--diagnose', '--home', home, '--cwd', cwd]);
     check('informe legible: exit 0 y menciona las acciones', texto.status === 0 && /Acciones:/.test(texto.stdout) && /copy-plugin/.test(texto.stdout));
+    // Auditoría S4, F7 y F5: el flag llega por la CLI, y vacío no se ignora.
+    for (const [valor, nombre] of [['relativa/mcp-server/index.js', 'relativa'], ['', 'vacía']]) {
+      const r = correr(['--diagnose', '--json', '--home', home, '--cwd', cwd, '--mcp-server', valor]);
+      let d = null;
+      try { d = JSON.parse(r.stdout); } catch { /* se verifica abajo */ }
+      check(`--mcp-server por la CLI (${nombre}): bad-mcp-server`, r.status === 0 && d?.actions.some((x) => x.id === 'bad-mcp-server'), r.stdout + r.stderr);
+    }
     const sinModo = correr([]);
     check('sin --diagnose: exit 2 y uso', sinModo.status === 2 && /--diagnose/.test(sinModo.stderr));
     const raro = correr(['--diagnose', '--nada']);
@@ -571,6 +578,114 @@ async function main() {
     check('se reescribe con respaldo propio', JSON.parse(leer(rutaRaiz)).raiz === path.resolve(fuente) && path.basename(c2?.backup ?? '').startsWith('tui-raiz-'), c2?.backup);
     fs.writeFileSync(rutaRaiz, '{roto');
     check('un archivo roto también se reescribe', ids(await diagnose(b.opts)).includes('write-tui-root'));
+  });
+
+  await group('FEAT-267 S4: de dónde sale el MCP y --mcp-server', async () => {
+    // Un clon: la fuente con `.git`.
+    const clon = armarFuente();
+    fs.mkdirSync(path.join(clon, '.git'));
+    const mcpClon = path.join(clon, 'mcp-server', 'index.js');
+    const jsoncCon = (ruta) => [
+      '{',
+      '  // Lagrange: el MCP del clon (comentario que tiene que quedar)',
+      '  "mcp": {',
+      '    "servers": {',
+      '      "lagrange": {',
+      '        "type": "local",',
+      `        "command": ["node", ${JSON.stringify(ruta)}], /* y este también */`,
+      '        "environment": { "LAGRANGE_HOST": "opencode" },',
+      '      },',
+      '    },',
+      '  },',
+      '}',
+      ''
+    ].join('\n');
+
+    const b = base();
+    const rutaJsonc = path.join(b.configDir, 'opencode.jsonc');
+    escribir(rutaJsonc, jsoncCon(mcpClon));
+    const d = await diagnose(b.opts);
+    check('jsonc: mcpPath y mcpOrigen clon', d.config.mcpPath === mcpClon && d.config.mcpOrigen === 'clon', JSON.stringify(d.config));
+    check('jsonc: el command se informa', Array.isArray(d.config.command) && d.config.command[0] === 'node');
+    check('sin --mcp-server el .jsonc sigue manual (D5)', ids(d).includes('manual-jsonc') && !ids(d).includes('rewrite-jsonc-mcp'));
+    const intacto = leer(rutaJsonc);
+    const r0 = await aplicar(b);
+    check('apply sin --mcp-server no toca el .jsonc', leer(rutaJsonc) === intacto && Boolean(r0.fragment));
+
+    // --mcp-server con la caché (la fuente): solo cambia la ruta.
+    const mcpFuente = path.join(b.fuente, 'mcp-server', 'index.js');
+    const dF = await diagnose({ ...b.opts, mcpServer: mcpFuente });
+    check('con --mcp-server pide rewrite-jsonc-mcp y reinicio', ids(dF).includes('rewrite-jsonc-mcp') && ids(dF).includes('restart-opencode') && dF.mcpTarget === path.resolve(mcpFuente), JSON.stringify(ids(dF)));
+    const r1 = await aplicar(b, { mcpServer: mcpFuente });
+    const despues = leer(rutaJsonc);
+    check('apply cambia solo el texto de la ruta', despues === jsoncCon(path.resolve(mcpFuente)), despues);
+    check('los comentarios quedan', despues.includes('comentario que tiene que quedar') && despues.includes('/* y este también */'));
+    // Auditoría S4, F1: un carácter fuera del BMP en un comentario no corre las posiciones.
+    const e = base();
+    const rutaE = path.join(e.configDir, 'opencode.jsonc');
+    const conEmoji = (ruta) => jsoncCon(ruta).replace('// Lagrange:', '// 🚀 Lagrange 🛰️:');
+    escribir(rutaE, conEmoji(mcpClon));
+    check('con un emoji en un comentario: mcpPath sigue', (await diagnose(e.opts)).config.mcpPath === mcpClon);
+    await aplicar(e, { mcpServer: mcpFuente });
+    check('y la reescritura cambia solo la ruta', leer(rutaE) === conEmoji(path.resolve(mcpFuente)), leer(rutaE));
+    const cambio = r1.changes.find((c) => c.what === 'config');
+    check('con respaldo .jsonc y la ruta nueva en el cambio', cambio && path.basename(cambio.backup).startsWith('opencode-') && cambio.backup.endsWith('.jsonc') && cambio.mcp === path.resolve(mcpFuente), JSON.stringify(cambio));
+    const d2 = await diagnose({ ...b.opts, mcpServer: mcpFuente });
+    check('después: mcpOrigen fuente y nada que reescribir', d2.config.mcpOrigen === 'fuente' && !ids(d2).includes('rewrite-jsonc-mcp') && !ids(d2).includes('manual-jsonc'), JSON.stringify(ids(d2)));
+    check('sin --mcp-server también queda al día (apunta a la fuente)', !ids(await diagnose(b.opts)).includes('manual-jsonc'));
+
+    // Y de vuelta al clon.
+    const r2 = await aplicar(b, { mcpServer: mcpClon });
+    check('de vuelta al clon', leer(rutaJsonc) === jsoncCon(path.resolve(mcpClon)) && r2.changes.some((c) => c.what === 'config'));
+    check('origen clon otra vez', (await diagnose(b.opts)).config.mcpOrigen === 'clon');
+
+    // Una ruta escapada a lo Windows (con \\) se decodifica para comparar y se reescribe bien.
+    const w = base();
+    const rutaW = path.join(w.configDir, 'opencode.jsonc');
+    escribir(rutaW, jsoncCon(mcpClon));
+    const dW = await diagnose(w.opts);
+    check('la ruta del command se decodifica del JSON', dW.config.mcpPath === mcpClon);
+
+    // --mcp-server inválido: no es un mcp-server/index.js de Lagrange.
+    const malo = path.join(nuevoDir('malo'), 'index.js');
+    escribir(malo, '//');
+    const dM = await diagnose({ ...b.opts, mcpServer: malo });
+    check('--mcp-server inválido: bad-mcp-server en el diagnóstico', ids(dM).includes('bad-mcp-server'));
+    const antes = leer(rutaJsonc);
+    const rM = await aplicar(b, { mcpServer: malo });
+    check('--mcp-server inválido: apply aborta sin tocar nada', rM.status === 'aborted' && rM.abort.id === 'bad-mcp-server' && leer(rutaJsonc) === antes);
+    check('--mcp-server relativo: inválido', ids(await diagnose({ ...b.opts, mcpServer: 'mcp-server/index.js' })).includes('bad-mcp-server'));
+
+    // Sin LAGRANGE_HOST la entrada no se reescribe sola: sigue el fragmento.
+    const sinHost = base();
+    const rutaSH = path.join(sinHost.configDir, 'opencode.jsonc');
+    escribir(rutaSH, `{ "mcp": { "servers": { "lagrange": { "type": "local", "command": ["node", ${JSON.stringify(mcpClon)}] } } } }`);
+    const dSH = await diagnose({ ...sinHost.opts, mcpServer: mcpFuente });
+    check('sin LAGRANGE_HOST: manual-jsonc aunque haya --mcp-server', ids(dSH).includes('manual-jsonc') && !ids(dSH).includes('rewrite-jsonc-mcp'));
+
+    // Una entrada sin command, o con command anidado en otro objeto, no se entiende: manual.
+    const anidado = base();
+    escribir(path.join(anidado.configDir, 'opencode.jsonc'), `{ "mcp": { "servers": { "lagrange": { "environment": { "LAGRANGE_HOST": "opencode", "x": { "command": ["node", ${JSON.stringify(mcpClon)}] } } } } } }`);
+    const dA = await diagnose({ ...anidado.opts, mcpServer: mcpFuente });
+    check('command anidado no cuenta: sin mcpPath y manual', dA.config.mcpPath === null && ids(dA).includes('manual-jsonc'), JSON.stringify(dA.config));
+
+    // Legacy (`mcp.lagrange`) también se entiende.
+    const leg = base();
+    const rutaL = path.join(leg.configDir, 'opencode.jsonc');
+    escribir(rutaL, `{\n  "mcp": {\n    "lagrange": { "type": "local", "command": ["node", ${JSON.stringify(mcpClon)}], "environment": { "LAGRANGE_HOST": "opencode" }, "timeout": 1800000 }\n  }\n}\n`);
+    await aplicar(leg, { mcpServer: mcpFuente });
+    check('legacy: se cambia la ruta', JSON.parse(leer(rutaL)).mcp.lagrange.command[1] === path.resolve(mcpFuente));
+
+    // .json: mcpPath y --mcp-server entran en el merge de siempre.
+    const j = base();
+    escribir(rutaConfig(j), { mcp: { servers: { lagrange: entrada(clon) } } });
+    const dJ = await diagnose(j.opts);
+    check('json: mcpOrigen clon', dJ.config.mcpOrigen === 'clon' && dJ.config.mcpPath === mcpClon);
+    await aplicar(j, { mcpServer: mcpClon });
+    check('json con --mcp-server al clon: queda en el clon', JSON.parse(leer(rutaConfig(j))).mcp.servers.lagrange.command[1] === path.resolve(mcpClon));
+    await aplicar(j);
+    check('json sin --mcp-server: la fuente, como siempre', JSON.parse(leer(rutaConfig(j))).mcp.servers.lagrange.command[1] === path.join(j.fuente, 'mcp-server', 'index.js'));
+    check('json: otro origen', (await diagnose({ ...j.opts, sourceRoot: armarFuente() })).config.mcpOrigen === 'otro');
   });
 }
 

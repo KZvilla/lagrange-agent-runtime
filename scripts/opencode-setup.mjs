@@ -141,6 +141,113 @@ function quitarComentarios(texto) {
   return salida;
 }
 
+/**
+ * FEAT-267 S4 — Como `quitarComentarios`, pero cambia cada carácter de un comentario por un espacio (los saltos de
+ * línea quedan): el texto conserva el largo, así una posición vale también en el original con comentarios.
+ */
+function enmascararComentarios(texto) {
+  // Unidades UTF-16, no puntos de código: un emoji en un comentario cambiaría el largo (auditoría S4, F1).
+  const c = texto.split('');
+  let i = 0;
+  let enCadena = false;
+  const blanco = (j) => { if (c[j] !== '\n' && c[j] !== '\r') c[j] = ' '; };
+  while (i < c.length) {
+    if (enCadena) {
+      if (c[i] === '\\') { i += 2; continue; }
+      if (c[i] === '"') enCadena = false;
+      i++;
+      continue;
+    }
+    if (c[i] === '"') { enCadena = true; i++; continue; }
+    if (c[i] === '/' && c[i + 1] === '/') {
+      while (i < c.length && c[i] !== '\n') blanco(i++);
+      continue;
+    }
+    if (c[i] === '/' && c[i + 1] === '*') {
+      blanco(i++); blanco(i++);
+      while (i < c.length && !(c[i] === '*' && c[i + 1] === '/')) blanco(i++);
+      if (i < c.length) { blanco(i++); blanco(i++); }
+      continue;
+    }
+    i++;
+  }
+  return c.join('');
+}
+
+/** El fin de la cadena JSON que empieza en `i` (la comilla de apertura): la posición después de la de cierre. */
+function finDeCadena(t, i) {
+  let j = i + 1;
+  while (j < t.length && t[j] !== '"') j += t[j] === '\\' ? 2 : 1;
+  return j + 1;
+}
+
+/** La posición del cierre (`}` o `]`) que corresponde a la apertura en `i`, respetando cadenas; -1 si no cierra. */
+function cierre(t, i) {
+  let nivel = 0;
+  for (let j = i; j < t.length;) {
+    const ch = t[j];
+    if (ch === '"') { j = finDeCadena(t, j); continue; }
+    if (ch === '{' || ch === '[') nivel++;
+    else if (ch === '}' || ch === ']') { nivel--; if (nivel === 0) return j; }
+    j++;
+  }
+  return -1;
+}
+
+/**
+ * FEAT-267 S4 — La entrada `lagrange` de un `.jsonc` sin parser: el arreglo `command` (de primer nivel dentro de la
+ * entrada) y dónde está, en el texto original, la cadena del script. `null` si no hay una sola entrada o no se
+ * entiende. Las posiciones salen del texto enmascarado, que mide lo mismo que el original.
+ */
+function entradaJsonc(texto) {
+  const t = enmascararComentarios(texto);
+  const claves = [...t.matchAll(/"lagrange"\s*:\s*\{/g)];
+  if (claves.length !== 1) return null;
+  const abre = claves[0].index + claves[0][0].length - 1;
+  const fin = cierre(t, abre);
+  if (fin < 0) return null;
+  // La clave `command` a primer nivel de la entrada.
+  let nivel = 0;
+  let arreglo = -1;
+  for (let j = abre; j < fin;) {
+    const ch = t[j];
+    if (ch === '"') {
+      const f = finDeCadena(t, j);
+      if (nivel === 1 && t.slice(j, f) === '"command"') {
+        const m = /^\s*:\s*\[/.exec(t.slice(f));
+        if (m) { arreglo = f + m[0].length - 1; break; }
+      }
+      j = f;
+      continue;
+    }
+    if (ch === '{' || ch === '[') nivel++;
+    else if (ch === '}' || ch === ']') nivel--;
+    j++;
+  }
+  if (arreglo < 0) return null;
+  const cierraArreglo = cierre(t, arreglo);
+  if (cierraArreglo < 0) return null;
+  let command;
+  try { command = JSON.parse(t.slice(arreglo, cierraArreglo + 1).replace(/,(\s*)\]$/, '$1]')); } catch { return null; }
+  const script = scriptDelComando(command);
+  if (!script) return null;
+  // La cadena del script (no la del ejecutable): la primera después de la primera que decodifica igual.
+  let vistas = 0;
+  for (let j = arreglo + 1; j < cierraArreglo;) {
+    if (t[j] === '"') {
+      const f = finDeCadena(t, j);
+      let valor = null;
+      try { valor = JSON.parse(texto.slice(j, f)); } catch { return null; }
+      if (vistas > 0 && valor === script) return { command, script, span: [j, f] };
+      vistas++;
+      j = f;
+      continue;
+    }
+    j++;
+  }
+  return null;
+}
+
 // ---------------------------------------------------------------------------
 // Fuente, clon y directorios
 // ---------------------------------------------------------------------------
@@ -265,7 +372,8 @@ function leerConfig(configDir) {
     commandVersion: null,
     entryType: null,
     text: null,
-    scan: null
+    scan: null,
+    entradaJsonc: null
   };
   if (!hayJson && !hayJsonc) return config;
 
@@ -292,6 +400,15 @@ function leerConfig(configDir) {
     else if (lagrange === 1 && tieneMcp) config.shape = 'legacy';
     else { config.shape = 'both'; config.ambiguous = true; }
     config.hostMarker = /"LAGRANGE_HOST"\s*:\s*"([^"]*)"/.exec(limpio)?.[1] ?? null;
+    // FEAT-267 S4: el `command` de la entrada, para saber de dónde sale el MCP y poder cambiar solo su ruta.
+    if (config.shape === 'servers' || config.shape === 'legacy') {
+      config.entradaJsonc = entradaJsonc(texto);
+      if (config.entradaJsonc) {
+        config.command = config.entradaJsonc.command;
+        config.absolute = esAbsoluta(config.entradaJsonc.script);
+        config.commandVersion = versionDelComando(config.entradaJsonc.script);
+      }
+    }
     return config;
   }
 
@@ -391,6 +508,20 @@ async function analizar(options = {}) {
   const config = leerConfig(configDir);
   const cache = leerCache(claudeDir);
 
+  // FEAT-267 S4: de dónde sale hoy el MCP, y a dónde tiene que apuntar (`--mcp-server`, o la fuente).
+  config.mcpPath = scriptDelComando(config.command);
+  config.mcpOrigen = origenDelMcp(config.mcpPath, fuente);
+  let destinoMcp = fuente?.mcpServer ?? null;
+  // Un `--mcp-server ""` también se rechaza, no se ignora (auditoría S4, F5).
+  const hayMcpPedido = options.mcpServer !== undefined && options.mcpServer !== null;
+  const mcpPedido = hayMcpPedido ? mcpServerValido(options.mcpServer) : null;
+  if (hayMcpPedido && !mcpPedido) {
+    actions.push({ id: 'bad-mcp-server', reason: `--mcp-server ${options.mcpServer} no es el mcp-server/index.js de un árbol de Lagrange` });
+  } else if (mcpPedido) {
+    destinoMcp = mcpPedido;
+  }
+  const objetivo = fuente ? { ...fuente, mcpServer: destinoMcp } : null;
+
   const rutaPluginTui = path.join(configDir, 'plugins', 'lagrange-tui', 'tui.js');
   const existeTui = fs.existsSync(rutaPluginTui);
   const globalPluginTui = {
@@ -461,16 +592,21 @@ async function analizar(options = {}) {
     } else if (config.entryType !== null && config.entryType !== 'local') {
       actions.push({ id: 'manual-merge', reason: `la entrada «lagrange» es de tipo ${config.entryType}, no local: no se convierte sola` });
     } else if (config.format === 'jsonc') {
-      const listo = config.shape !== 'none'
+      const apunta = config.mcpPath
+        ? normalizar(config.mcpPath) === normalizar(objetivo.mcpServer)
         // En un JSON la barra invertida de una ruta de Windows va escapada (`C:\\x`): se deshace antes de comparar.
-        && normalizar(config.text.replace(/\\\\/g, '\\')).includes(normalizar(fuente.mcpServer))
-        && config.hostMarker === 'opencode';
-      if (!listo) actions.push({ id: 'manual-jsonc', reason: `${config.file} es JSONC y no se reescribe: pegá el fragmento de merge` });
+        : normalizar(config.text.replace(/\\\\/g, '\\')).includes(normalizar(objetivo.mcpServer));
+      const listo = config.shape !== 'none' && apunta && config.hostMarker === 'opencode';
+      // FEAT-267 S4: con `--mcp-server` explícito y una entrada entendible a la que solo le falta la ruta, se cambia
+      // solo el texto de la ruta. Sin `--mcp-server` el .jsonc sigue sin tocarse (D5).
+      const reescribible = Boolean(mcpPedido) && config.hostMarker === 'opencode' && config.entradaJsonc?.command[0] === 'node';
+      if (!listo && reescribible) actions.push({ id: 'rewrite-jsonc-mcp', reason: `en ${config.file} se cambia solo la ruta del MCP a ${objetivo.mcpServer}` });
+      else if (!listo) actions.push({ id: 'manual-jsonc', reason: `${config.file} es JSONC y no se reescribe: pegá el fragmento de merge` });
     } else {
-      const motivos = config.format === 'none' ? [`${path.join(configDir, 'opencode.json')} no existe: se crea`] : motivosDeMerge(config, fuente);
+      const motivos = config.format === 'none' ? [`${path.join(configDir, 'opencode.json')} no existe: se crea`] : motivosDeMerge(config, objetivo);
       if (motivos.length) actions.push({ id: 'merge-config', reason: motivos.join('; ') });
     }
-    if (actions.some((a) => ['copy-plugin', 'copy-plugin-tui', 'write-tui-root', 'merge-config'].includes(a.id))) {
+    if (actions.some((a) => ['copy-plugin', 'copy-plugin-tui', 'write-tui-root', 'merge-config', 'rewrite-jsonc-mcp'].includes(a.id))) {
       actions.push({ id: 'restart-opencode', reason: 'después de aplicar, reiniciá opencode o corré `opencode reload`; verificá en una corrida posterior' });
     }
     if (cache.latest && compararSemver(cache.latest, fuente.version) > 0) {
@@ -479,12 +615,13 @@ async function analizar(options = {}) {
   }
   if (config.shadowed) warnings.push('shadowed: opencode.jsonc tapa a opencode.json; el .json no se toca');
 
-  const { text, scan, problem, ambiguous, entryType, ...configPublica } = config;
+  const { text, scan, problem, ambiguous, entryType, entradaJsonc: _entrada, ...configPublica } = config;
   const reporte = {
     host,
     cwd,
     insideClone,
     source: fuente,
+    mcpTarget: destinoMcp,
     config: { ...configPublica, ...(problem ? { problem } : {}), ...(ambiguous ? { ambiguous } : {}), entryType },
     globalPlugin,
     globalPluginTui,
@@ -493,7 +630,27 @@ async function analizar(options = {}) {
     actions,
     warnings
   };
-  return { reporte, config };
+  return { reporte, config, objetivo };
+}
+
+/**
+ * FEAT-267 S4 — De dónde sale el MCP: `fuente` (la copia que corre el script), `clon` (un clon de Lagrange: `.git`
+ * junto al MCP y al plugin) u `otro`; `null` sin entrada.
+ */
+function origenDelMcp(script, fuente) {
+  if (!script) return null;
+  if (fuente && normalizar(script) === normalizar(fuente.mcpServer)) return 'fuente';
+  if (!esAbsoluta(script)) return 'otro';
+  const raiz = path.dirname(path.dirname(path.resolve(script)));
+  return fs.existsSync(path.join(raiz, '.git')) && tieneArchivosDeLagrange(raiz) ? 'clon' : 'otro';
+}
+
+/** FEAT-267 S4 — `--mcp-server`: una ruta absoluta a `mcp-server/index.js` de un árbol de Lagrange; si no, null. */
+function mcpServerValido(ruta) {
+  if (typeof ruta !== 'string' || !esAbsoluta(ruta)) return null;
+  const r = path.resolve(ruta);
+  if (path.basename(r) !== 'index.js' || path.basename(path.dirname(r)) !== 'mcp-server') return null;
+  return tieneArchivosDeLagrange(path.dirname(path.dirname(r))) ? r : null;
 }
 
 /** El informe de §5.2: lo que ve el usuario y lo que serializa `--json`. */
@@ -613,7 +770,8 @@ function fragmentoJsonc(config, fuente) {
 /**
  * §5.3: aplica lo que el diagnóstico encontró. Exige `yes: true`. Todos los
  * abortos se resuelven antes de escribir nada (preflight); después se copia el
- * plugin y se fusiona la config `.json`. Un `.jsonc` nunca se reescribe.
+ * plugin y se fusiona la config `.json`. Un `.jsonc` nunca se reescribe, salvo con `--mcp-server`, que cambia solo la
+ * ruta del `command` de la entrada `lagrange` (FEAT-267 S4).
  *
  * Devuelve `{ status, abort, changes, fragment, notes, report }`; `status` es
  * `aborted`, `applied` o `noop`.
@@ -621,7 +779,7 @@ function fragmentoJsonc(config, fuente) {
 export async function apply(options = {}) {
   if (options.yes !== true) throw new Error('apply necesita yes: true (--yes): no se escribe nada sin confirmación');
   const ahora = options.now ?? (() => new Date());
-  const { reporte, config } = await analizar(options);
+  const { reporte, config, objetivo } = await analizar(options);
   const fuente = reporte.source;
   const resultado = { status: 'noop', abort: null, changes: [], fragment: null, notes: [], report: reporte };
   const abortar = (id, reason, fragment = null) => {
@@ -648,9 +806,11 @@ export async function apply(options = {}) {
   }
 
   // Preflight: nada se copia antes de resolver estos abortos.
+  const malMcp = reporte.actions.find((a) => a.id === 'bad-mcp-server');
+  if (malMcp) return abortar('bad-mcp-server', malMcp.reason);
   const bloqueo = reporte.actions.find((a) => a.id === 'manual-merge');
   if (bloqueo) {
-    const fragment = config.format === 'jsonc' && (config.ambiguous || config.shape === 'both') ? fragmentoJsonc(config, fuente) : null;
+    const fragment = config.format === 'jsonc' && (config.ambiguous || config.shape === 'both') ? fragmentoJsonc(config, objetivo) : null;
     return abortar('manual-merge', bloqueo.reason, fragment);
   }
   if (reporte.cache.latest && compararSemver(reporte.cache.latest, fuente.version) > 0) {
@@ -714,9 +874,18 @@ export async function apply(options = {}) {
 
     // 8. La config.
     if (config.format === 'jsonc') {
-      if (reporte.actions.some((a) => a.id === 'manual-jsonc')) resultado.fragment = fragmentoJsonc(config, fuente);
+      if (reporte.actions.some((a) => a.id === 'manual-jsonc')) resultado.fragment = fragmentoJsonc(config, objetivo);
+      // FEAT-267 S4: solo el texto de la ruta; comentarios y formato quedan como estaban.
+      if (reporte.actions.some((a) => a.id === 'rewrite-jsonc-mcp')) {
+        const destino = path.join(configDir, config.file);
+        const [inicio, fin] = config.entradaJsonc.span;
+        const nuevo = `${config.text.slice(0, inicio)}${JSON.stringify(objetivo.mcpServer)}${config.text.slice(fin)}`;
+        const respaldo = respaldar(destino, backupsDir, 'opencode', '.jsonc', ahora);
+        escribirAtomico(destino, nuevo);
+        resultado.changes.push({ what: 'config', path: destino, backup: respaldo, created: false, mcp: objetivo.mcpServer });
+      }
     } else if (config.format === 'none') {
-      const nueva = { $schema: ESQUEMA, mcp: { servers: { lagrange: entradaNueva(fuente) } } };
+      const nueva = { $schema: ESQUEMA, mcp: { servers: { lagrange: entradaNueva(objetivo) } } };
       asegurarDir(configDir);
       const destino = path.join(configDir, 'opencode.json');
       escribirAtomico(destino, `${JSON.stringify(nueva, null, 2)}\n`);
@@ -725,7 +894,7 @@ export async function apply(options = {}) {
       const destino = path.join(configDir, config.file);
       const datos = JSON.parse(fs.readFileSync(destino, 'utf8'));
       const original = JSON.parse(JSON.stringify(datos));
-      fusionarEntrada(datos, fuente);
+      fusionarEntrada(datos, objetivo);
       if (!igual(original, datos)) {
         const respaldo = respaldar(destino, backupsDir, 'opencode', '.json', ahora);
         escribirAtomico(destino, `${JSON.stringify(datos, null, 2)}\n`);
@@ -767,6 +936,7 @@ function parsearArgumentos(argv) {
     else if (a === '--home') opciones.home = valor(i++, a);
     else if (a === '--config-dir') opciones.configDir = valor(i++, a);
     else if (a === '--opencode-bin') opciones.opencodeBin = valor(i++, a);
+    else if (a === '--mcp-server') opciones.mcpServer = valor(i++, a);
     else throw new Error(`argumento desconocido: ${a}`);
   }
   return opciones;
@@ -784,6 +954,7 @@ function informe(r) {
     : '  sin opencode.json ni opencode.jsonc');
   if (c.command) l.push(`  command: ${c.command.join(' ')}${c.absolute === false ? '  (ruta relativa)' : ''}${c.commandVersion ? `  [v${c.commandVersion}]` : ''}`);
   if (c.hostMarker !== null || c.timeout !== null) l.push(`  LAGRANGE_HOST: ${c.hostMarker ?? '—'}; timeout: ${c.timeout ?? '—'}`);
+  if (c.mcpOrigen) l.push(`  MCP desde: ${({ fuente: 'esta copia', clon: 'un clon', otro: 'otra ruta' })[c.mcpOrigen]} (${c.mcpPath})`);
   l.push(`Plugin global: ${r.globalPlugin.exists ? (r.globalPlugin.stale ? 'desactualizado' : 'al día') : 'no está'} (${r.globalPlugin.path})`);
   if (r.globalPluginTui) l.push(`Plugin TUI (puente con Lagrange Terminal): ${r.globalPluginTui.exists ? (r.globalPluginTui.stale ? 'desactualizado' : 'al día') : 'no está'} (${r.globalPluginTui.path})`);
   if (r.globalPluginTui?.raiz) l.push(`Raíz del plugin para la TUI: ${r.globalPluginTui.raiz.ok ? 'al día' : r.globalPluginTui.raiz.exists ? 'apunta a otra copia' : 'no está'} (${r.globalPluginTui.raiz.path})`);
@@ -808,8 +979,9 @@ function informe(r) {
 
 const USO = `Uso:
   node scripts/opencode-setup.mjs --diagnose [--json] [--probe]
-  node scripts/opencode-setup.mjs --apply --yes [--json] [--probe] [--force]
-Opciones: --cwd <dir> --home <dir> --config-dir <dir> --opencode-bin <path>`;
+  node scripts/opencode-setup.mjs --apply --yes [--json] [--probe] [--force] [--mcp-server <ruta>]
+Opciones: --cwd <dir> --home <dir> --config-dir <dir> --opencode-bin <path>
+  --mcp-server: el mcp-server/index.js que usa el MCP (por defecto, el de esta copia); con un .jsonc, cambia solo esa ruta`;
 
 function informeDeApply(r) {
   const l = [];
