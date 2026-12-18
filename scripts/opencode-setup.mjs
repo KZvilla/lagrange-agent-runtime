@@ -146,7 +146,8 @@ function quitarComentarios(texto) {
  * línea quedan): el texto conserva el largo, así una posición vale también en el original con comentarios.
  */
 function enmascararComentarios(texto) {
-  const c = [...texto];
+  // Unidades UTF-16, no puntos de código: un emoji en un comentario cambiaría el largo (auditoría S4, F1).
+  const c = texto.split('');
   let i = 0;
   let enCadena = false;
   const blanco = (j) => { if (c[j] !== '\n' && c[j] !== '\r') c[j] = ' '; };
@@ -511,8 +512,10 @@ async function analizar(options = {}) {
   config.mcpPath = scriptDelComando(config.command);
   config.mcpOrigen = origenDelMcp(config.mcpPath, fuente);
   let destinoMcp = fuente?.mcpServer ?? null;
-  const mcpPedido = options.mcpServer ? mcpServerValido(options.mcpServer) : null;
-  if (options.mcpServer && !mcpPedido) {
+  // Un `--mcp-server ""` también se rechaza, no se ignora (auditoría S4, F5).
+  const hayMcpPedido = options.mcpServer !== undefined && options.mcpServer !== null;
+  const mcpPedido = hayMcpPedido ? mcpServerValido(options.mcpServer) : null;
+  if (hayMcpPedido && !mcpPedido) {
     actions.push({ id: 'bad-mcp-server', reason: `--mcp-server ${options.mcpServer} no es el mcp-server/index.js de un árbol de Lagrange` });
   } else if (mcpPedido) {
     destinoMcp = mcpPedido;
@@ -767,7 +770,8 @@ function fragmentoJsonc(config, fuente) {
 /**
  * §5.3: aplica lo que el diagnóstico encontró. Exige `yes: true`. Todos los
  * abortos se resuelven antes de escribir nada (preflight); después se copia el
- * plugin y se fusiona la config `.json`. Un `.jsonc` nunca se reescribe.
+ * plugin y se fusiona la config `.json`. Un `.jsonc` nunca se reescribe, salvo con `--mcp-server`, que cambia solo la
+ * ruta del `command` de la entrada `lagrange` (FEAT-267 S4).
  *
  * Devuelve `{ status, abort, changes, fragment, notes, report }`; `status` es
  * `aborted`, `applied` o `noop`.

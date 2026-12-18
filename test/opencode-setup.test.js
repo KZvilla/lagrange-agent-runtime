@@ -498,6 +498,13 @@ async function main() {
     check('el home pasado por --home define el configDir', datos?.config.dir === path.join(home, '.config', 'opencode'));
     const texto = correr(['--diagnose', '--home', home, '--cwd', cwd]);
     check('informe legible: exit 0 y menciona las acciones', texto.status === 0 && /Acciones:/.test(texto.stdout) && /copy-plugin/.test(texto.stdout));
+    // Auditoría S4, F7 y F5: el flag llega por la CLI, y vacío no se ignora.
+    for (const [valor, nombre] of [['relativa/mcp-server/index.js', 'relativa'], ['', 'vacía']]) {
+      const r = correr(['--diagnose', '--json', '--home', home, '--cwd', cwd, '--mcp-server', valor]);
+      let d = null;
+      try { d = JSON.parse(r.stdout); } catch { /* se verifica abajo */ }
+      check(`--mcp-server por la CLI (${nombre}): bad-mcp-server`, r.status === 0 && d?.actions.some((x) => x.id === 'bad-mcp-server'), r.stdout + r.stderr);
+    }
     const sinModo = correr([]);
     check('sin --diagnose: exit 2 y uso', sinModo.status === 2 && /--diagnose/.test(sinModo.stderr));
     const raro = correr(['--diagnose', '--nada']);
@@ -613,6 +620,14 @@ async function main() {
     const despues = leer(rutaJsonc);
     check('apply cambia solo el texto de la ruta', despues === jsoncCon(path.resolve(mcpFuente)), despues);
     check('los comentarios quedan', despues.includes('comentario que tiene que quedar') && despues.includes('/* y este también */'));
+    // Auditoría S4, F1: un carácter fuera del BMP en un comentario no corre las posiciones.
+    const e = base();
+    const rutaE = path.join(e.configDir, 'opencode.jsonc');
+    const conEmoji = (ruta) => jsoncCon(ruta).replace('// Lagrange:', '// 🚀 Lagrange 🛰️:');
+    escribir(rutaE, conEmoji(mcpClon));
+    check('con un emoji en un comentario: mcpPath sigue', (await diagnose(e.opts)).config.mcpPath === mcpClon);
+    await aplicar(e, { mcpServer: mcpFuente });
+    check('y la reescritura cambia solo la ruta', leer(rutaE) === conEmoji(path.resolve(mcpFuente)), leer(rutaE));
     const cambio = r1.changes.find((c) => c.what === 'config');
     check('con respaldo .jsonc y la ruta nueva en el cambio', cambio && path.basename(cambio.backup).startsWith('opencode-') && cambio.backup.endsWith('.jsonc') && cambio.mcp === path.resolve(mcpFuente), JSON.stringify(cambio));
     const d2 = await diagnose({ ...b.opts, mcpServer: mcpFuente });

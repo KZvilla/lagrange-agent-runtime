@@ -554,7 +554,8 @@ applies it. It is plain Node with no dependencies, and it never installs opencod
    not trust a check made before the reload: right after `--apply`, `mcp list`
    can still report no servers. An `session_summary` without
    `session_id` from an opencode session is the final check, optional.
-4. **A `.jsonc` config is never rewritten** (no JSONC parser, so comments and order
+4. **A `.jsonc` config is never rewritten** by `--apply --yes` (only `--mcp-server <path>`, which Lagrange
+   Desktop uses, replaces the path in the `lagrange` entry's `command` and nothing else) (no JSONC parser, so comments and order
    would be lost). The script prints a merge fragment with `"type": "local"` and
    where it goes; the user pastes it. If both `opencode.json` and `opencode.jsonc`
    exist, opencode reads the `.jsonc` and the `.json` is ignored: say so, and
