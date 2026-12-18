@@ -18,7 +18,7 @@
  * Sin dependencias ni imports relativos: solo `node:*` (la copia global vive sola).
  */
 
-import { spawn, spawnSync } from 'node:child_process';
+import { spawn } from 'node:child_process';
 
 /** El id de una sesión de opencode (`ses_d787a39b6ffedSPKVERM11tYOv`). Va a una línea de comandos: nada más pasa. */
 export const ID_SESION = /^ses_[A-Za-z0-9]{20,40}$/;
@@ -39,8 +39,10 @@ export function cwdValido(c) {
 
 /**
  * La máquina del puente, sin opencode ni procesos: recibe cómo leer la ruta de la TUI y una sesión del caché, y a quién
- * pasarle cada reporte. Solo cuenta la sesión de la ruta (la raíz, si es una subsesión) y su familia, como la
- * integración de herdr: los eventos de otras sesiones del mismo servidor no tocan este pane.
+ * pasarle cada reporte. Solo cuenta la sesión de la ruta y su familia, como la integración de herdr: los eventos de
+ * otras sesiones del mismo servidor no tocan este pane. Si la ruta es una subsesión (la TUI mostrando un subagente),
+ * el puente se ancla en su raíz a propósito (auditoría `652749` F2): lo que se retoma al reabrir es la conversación
+ * principal, el turno del pane es el de la raíz, y el permiso de cualquier subagente de esa raíz deja al pane esperando.
  *
  * @param {{ ruta: () => any, sesion: (id: string) => any, reportar: (args: string[], cwd?: string|null) => void,
  *           directorio?: (id: string) => string|null }} deps
@@ -128,7 +130,7 @@ export function crearPuente({ ruta, sesion, reportar, directorio = () => null })
  * Corre `lterm` con argumentos fijos (en Windows `lterm.cmd`, lo resuelve el shell; los argumentos son de la lista de
  * arriba o un id que pasó `ID_SESION`). Al vencer el tope corta el árbol entero, como `hooks/lterm.js`.
  */
-export function correrLterm(args, entorno = process.env) {
+export function correrLterm(args, entorno = process.env, topeMs = TOPE_LTERM_MS) {
   return new Promise((ok) => {
     let p;
     try {
@@ -138,11 +140,12 @@ export function correrLterm(args, entorno = process.env) {
     }
     const tope = setTimeout(() => {
       try {
-        if (win && p.pid) spawnSync('taskkill', ['/pid', String(p.pid), '/t', '/f'], { stdio: 'ignore', windowsHide: true, timeout: 2000 });
+        // Sin esperar: dentro de la TUI un `spawnSync` congelaría opencode (auditoría `652749` F4).
+        if (win && p.pid) spawn('taskkill', ['/pid', String(p.pid), '/t', '/f'], { stdio: 'ignore', windowsHide: true }).on('error', () => {});
         else p.kill();
       } catch { /* nada */ }
       ok(false);
-    }, TOPE_LTERM_MS);
+    }, topeMs);
     p.on('error', () => { clearTimeout(tope); ok(false); });
     p.on('close', (c) => { clearTimeout(tope); ok(c === 0); });
   });

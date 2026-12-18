@@ -4,7 +4,7 @@
  *
  * La máquina (`crearPuente`) se prueba sin opencode ni procesos: una ruta y un caché de sesiones de mentira, y los
  * reportes que pide. Los eventos son los medidos en vivo en S0 (opencode 2.3.2; anexo del plan en Desktop). `setup`
- * se prueba con un `api` mockeado y sin `lterm` real: fuera de un pane no hace nada, y dentro reporta por `lterm`.
+ * se prueba con un `api` mockeado y un `lterm` falso en el PATH: fuera de un pane no hace nada, y dentro reporta por `lterm`.
  */
 const fs = require('node:fs');
 const path = require('node:path');
@@ -123,6 +123,73 @@ const ev = (type, data) => ({ type, data });
     process.env = viejo;
     check('el id del plugin es otro que el del global', mod.default.id === 'lagrange-tui');
   });
+
+  // Auditoría `652749` F1: el cableado real, con un `lterm` falso en el PATH que anota argumentos y entorno.
+  const os = require('node:os');
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'feat267-tui-'));
+  const anotado = path.join(dir, 'args.txt');
+  const anotadoEnv = path.join(dir, 'env.txt');
+  if (process.platform === 'win32') {
+    fs.writeFileSync(path.join(dir, 'lterm.cmd'), `@echo off\r\necho %*>> "${anotado}"\r\necho [%LAGRANGE_HOOK_CWD%]>> "${anotadoEnv}"\r\n`);
+  } else {
+    fs.writeFileSync(path.join(dir, 'lterm'), `#!/bin/sh\necho "$@" >> "${anotado}"\necho "[${'$'}{LAGRANGE_HOOK_CWD}]" >> "${anotadoEnv}"\n`, { mode: 0o755 });
+  }
+  const leer = (f) => (fs.existsSync(f) ? fs.readFileSync(f, 'utf8').trim().split(/\r?\n/).map((l) => l.trim()) : []);
+  const esperar = async (f, n, ms = 8000) => {
+    const fin = Date.now() + ms;
+    while (leer(f).length < n && Date.now() < fin) await new Promise((r) => setTimeout(r, 50));
+    return leer(f);
+  };
+  const entornoViejo = { ...process.env };
+  try {
+    process.env.PATH = `${dir}${path.delimiter}${process.env.PATH}`;
+    Object.assign(process.env, { LAGRANGE_PANE_TOKEN: 'x'.repeat(64), LAGRANGE_TERM_PIPE: 'tubo', LAGRANGE_PANE_ID: '7' });
+    delete process.env.LAGRANGE_HOOK_CWD;
+
+    await group('setup dentro de un pane: sesión, permiso, fin de turno y limpieza', async () => {
+      let oyente = null;
+      let quitado = false;
+      const api = {
+        data: {
+          listen: (fn) => { oyente = fn; return () => { quitado = true; }; },
+          session: { get: (id) => (id === S ? { id: S, location: { directory: 'C:\\vs work\\x' } } : undefined) },
+        },
+        ui: { router: { current: () => ({ type: 'session', sessionID: S }) } },
+      };
+      const limpiar = mod.default.setup(api);
+      check('registró el oyente', typeof oyente === 'function' && typeof limpiar === 'function');
+      oyente({ details: ev('permission.asked', { id: 'per_1', sessionID: S }) });
+      oyente({ details: ev('permission.replied', { sessionID: S, requestID: 'per_1', reply: 'once' }) });
+      oyente({ details: ev('session.execution.succeeded', { sessionID: S }) });
+      const args = await esperar(anotado, 4);
+      check('los cuatro reportes, en orden', JSON.stringify(args) === JSON.stringify([
+        `reportar sesion --opencode ${S}`, 'reportar notification --tipo permission_prompt', 'reportar pre_tool_use', 'reportar stop',
+      ]), JSON.stringify(args));
+      const envs = leer(anotadoEnv);
+      check('la carpeta solo en el reporte de la sesión', envs[0] === '[C:\\vs work\\x]' && envs.slice(1).every((e) => e === '[]' || e === '[%LAGRANGE_HOOK_CWD%]'), JSON.stringify(envs));
+      limpiar();
+      check('la limpieza quita el oyente', quitado);
+    });
+
+    await group('correrLterm: sin lterm o colgado, nunca traba', async () => {
+      const sinLterm = { ...process.env, PATH: entornoViejo.PATH };
+      const t0 = Date.now();
+      const r = await mod.correrLterm(['reportar', 'stop'], sinLterm);
+      check('sin lterm: false y rápido', r === false && Date.now() - t0 < 5000, `${r} ${Date.now() - t0} ms`);
+      const colgado = fs.mkdtempSync(path.join(os.tmpdir(), 'feat267-colgado-'));
+      if (process.platform === 'win32') fs.writeFileSync(path.join(colgado, 'lterm.cmd'), '@echo off\r\nping -n 30 127.0.0.1 > nul\r\n');
+      else fs.writeFileSync(path.join(colgado, 'lterm'), '#!/bin/sh\nsleep 30\n', { mode: 0o755 });
+      const t1 = Date.now();
+      const r2 = await mod.correrLterm(['reportar', 'stop'], { ...process.env, PATH: `${colgado}${path.delimiter}${entornoViejo.PATH}` }, 300);
+      check('colgado: corta al tope y devuelve false', r2 === false && Date.now() - t1 < 3000, `${r2} ${Date.now() - t1} ms`);
+      // El `taskkill` asíncrono termina solo; se da un margen antes de borrar la carpeta.
+      await new Promise((ok) => setTimeout(ok, 1500));
+      try { fs.rmSync(colgado, { recursive: true, force: true }); } catch { /* el árbol puede tardar en morir */ }
+    });
+  } finally {
+    process.env = entornoViejo;
+    try { fs.rmSync(dir, { recursive: true, force: true }); } catch { /* temporal */ }
+  }
 
   report();
 })().catch((e) => {

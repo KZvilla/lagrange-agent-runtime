@@ -790,7 +790,7 @@ function informeDeApply(r) {
   l.push(`Resultado: ${estados[r.status]}`);
   if (r.abort) l.push(`  ${r.abort.id}: ${r.abort.reason}`);
   for (const c of r.changes) {
-    l.push(`  ${c.what === 'plugin' ? 'plugin' : 'config'}: ${c.created ? 'creado' : 'escrito'} ${c.path}${c.from || c.to ? ` (${c.from ?? 'nuevo'} → ${c.to})` : ''}${c.backup ? `\n    backup: ${c.backup}` : ''}`);
+    l.push(`  ${({ plugin: 'plugin', 'plugin-tui': 'plugin TUI', config: 'config' })[c.what] ?? c.what}: ${c.created ? 'creado' : 'escrito'} ${c.path}${c.from || c.to ? ` (${c.from ?? 'nuevo'} → ${c.to})` : ''}${c.backup ? `\n    backup: ${c.backup}` : ''}`);
   }
   if (r.fragment) l.push(`\nFragmento para tu opencode.jsonc (${r.fragment.where}):\n${r.fragment.text}`);
   for (const n of r.notes) l.push(`  ${n}`);
