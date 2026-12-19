@@ -99,6 +99,35 @@ async function main() {
     check('textoPorRol: claude con cuenta', respaldo.textoPorRol({ motores: { roles: { texto: { motor: 'claude', modelo: 'haiku', cuenta: 'trabajo' } } } }).cuenta === 'trabajo');
   });
 
+  await group('BE-210 · el plazo del llamador llega al motor', async () => {
+    const opciones = [];
+    const motoresFalsos = {
+      motorPorId: () => ({ ejecutor: 'ejecutar', preflight: async () => ({ ok: true }) }),
+      despachar: async (d) => { opciones.push(d.opciones.timeoutMinutes); return { ok: true, texto: 'listo' }; }
+    };
+    const comun = { config: {}, prompt: 'p', motores: motoresFalsos };
+    await respaldo.generarConApi({ ...comun, motorId: 'opencode-go', ejecutor: () => {}, nombre: 'OpenCode Go', timeoutMinutes: 15 });
+    await respaldo.generarConApi({ ...comun, motorId: 'opencode-go', ejecutor: () => {}, nombre: 'OpenCode Go' });
+    await respaldo.generarConClaude({ ...comun, cuenta: null, ejecutarClaude: () => {}, timeoutMinutes: 15 });
+    await respaldo.generarConClaude({ ...comun, cuenta: null, ejecutarClaude: () => {} });
+    check('API y claude: el pedido, y sin él 3 minutos', opciones.join() === '15,3,15,3', opciones.join());
+
+    const vistos = [];
+    const generar = async (o) => { vistos.push(o.timeoutMinutes); return { ok: true, texto: 'x', duracion: 0.1 }; };
+    const base = { intentarAgy: async () => ({ success: false, error: 'quota exceeded', data: {} }), prompt: 'p', estado: respaldo.crearEstado({ leerFallback: () => null, guardarFallback: () => {} }), log: () => {}, generar, timeoutMinutes: 15 };
+    await respaldo.conFallback({ ...base, config: { motores: { roles: { texto: { motor: 'opencode-go', modelo: 'deepseek-v4.1-flash' } } } } });
+    modoManual(true);
+    const r = await respaldo.conFallback({ ...base, config: { fallbackAgy: 'deepseek', fallback_agy: 'deepseek' } });
+    modoManual(false);
+    check('por el rol y por el respaldo', vistos.join() === '15,15' && r.via === 'deepseek', `${vistos.join()} via ${r.via}`);
+
+    const fuente = fs.readFileSync(path.join(MCP, 'index.js'), 'utf8');
+    const resumen = fuente.slice(fuente.indexOf("case 'agy_session_summary': {"));
+    const llamadas = resumen.split('await conFallbackAgy({').slice(1, 3).map((x) => x.slice(0, x.indexOf('signal: ejec')));
+    check('ese plazo es el pedido, el de la configuración o 15', resumen.slice(0, resumen.indexOf('await conFallbackAgy({')).includes('const timeoutMin = args.timeout_minutes || config.defaultTimeoutMinutes || 15;'));
+    check('session_summary pasa su plazo en las dos llamadas', llamadas.length === 2 && llamadas.every((x) => (x.match(/timeoutMinutes: timeoutMin,/g) || []).length === 2));
+  });
+
   await group('D8 · la puerta de agy', async () => {
     let lanzados = 0;
     const lanzar = async () => { lanzados += 1; return { success: true }; };
