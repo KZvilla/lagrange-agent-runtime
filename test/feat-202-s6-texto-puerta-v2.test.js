@@ -124,6 +124,7 @@ async function main() {
     const fuente = fs.readFileSync(path.join(MCP, 'index.js'), 'utf8');
     const resumen = fuente.slice(fuente.indexOf("case 'agy_session_summary': {"));
     const llamadas = resumen.split('await conFallbackAgy({').slice(1, 3).map((x) => x.slice(0, x.indexOf('signal: ejec')));
+    check('ese plazo es el pedido, el de la configuración o 15', resumen.slice(0, resumen.indexOf('await conFallbackAgy({')).includes('const timeoutMin = args.timeout_minutes || config.defaultTimeoutMinutes || 15;'));
     check('session_summary pasa su plazo en las dos llamadas', llamadas.length === 2 && llamadas.every((x) => (x.match(/timeoutMinutes: timeoutMin,/g) || []).length === 2));
   });
 
