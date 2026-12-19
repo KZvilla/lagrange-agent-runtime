@@ -19,10 +19,11 @@ import { fileURLToPath } from 'node:url';
 
 /** El id que acepta la terminal (`agy_interactivo::es_conversacion`): va a una línea de comandos. */
 const RE_SESION = /^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$/;
+/** `--agy`: son de agy, no del hook de otro agente que herede el entorno del pane. */
 const EVENTOS = {
-  permiso: ['reportar', 'notification', '--tipo', 'permission_prompt', '--json'],
-  trabaja: ['reportar', 'pre_tool_use', '--json'],
-  fin: ['reportar', 'stop', '--json']
+  permiso: ['reportar', 'notification', '--tipo', 'permission_prompt', '--agy', '--json'],
+  trabaja: ['reportar', 'pre_tool_use', '--agy', '--json'],
+  fin: ['reportar', 'stop', '--agy', '--json']
 };
 const TOPE_LTERM_MS = 2000;
 /** La terminal mira los procesos del pane cada segundo: un agy recién abierto puede no estar todavía. */

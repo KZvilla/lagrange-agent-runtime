@@ -64,14 +64,14 @@ async function main() {
     ver('el nombre de los archivos', path.basename(l[0]), 'sin el token', !l[0].includes('secreto'));
     const t = terminal();
     await p.informar(l[0], { env, correr: t.correr, espera: sinEspera });
-    ver('lo que informa', t.lista(), 'la sesión y después el estado', t.lista() === `sesion --agy ${ID} | pre_tool_use`);
+    ver('lo que informa', t.lista(), 'la sesión y después el estado', t.lista() === `sesion --agy ${ID} | pre_tool_use --agy`);
     ver('la carpeta', t.pedidos[0].cwd, 'por el entorno, nunca en la línea', t.pedidos[0].cwd === 'C:\\p');
     for (let i = 4; i < 40; i++) p.avisar(dibujo('working'), { env, lanzar, t: i });
     ver('36 dibujos iguales', l.length, 'ningún proceso más', l.length === 1);
     p.avisar(dibujo('idle'), { env, lanzar, t: 50 });
     ver('termina el turno', l.length, 'lanza otra vez', l.length === 2);
     await p.informar(l[0], { env, correr: t.correr, espera: sinEspera });
-    ver('solo lo que cambió', t.lista(), 'stop, sin repetir la sesión', t.lista().endsWith('| pre_tool_use | stop') && t.pedidos.length === 3);
+    ver('solo lo que cambió', t.lista(), 'stop, sin repetir la sesión', t.lista().endsWith('| pre_tool_use --agy | stop --agy') && t.pedidos.length === 3);
     ver('después de informar', fs.readdirSync(path.dirname(l[0])).filter((f) => f.endsWith('.candado') || f.endsWith('.tmp')).length, 'sin candados ni temporales', !fs.readdirSync(path.dirname(l[0])).some((f) => /candado|tmp/.test(f)));
   });
 
@@ -105,7 +105,7 @@ async function main() {
     });
     await Promise.all([p.informar(b, { env: env2, correr: t.correr, espera: sinEspera }),
       p.informar(b, { env: env2, correr: async () => { otro++; return { aplicado: true }; }, espera: sinEspera })]);
-    ver('en orden', t.lista(), 'sesión, trabaja, permiso', t.lista() === `sesion --agy ${ID} | pre_tool_use | notification --tipo permission_prompt`);
+    ver('en orden', t.lista(), 'sesión, trabaja, permiso', t.lista() === `sesion --agy ${ID} | pre_tool_use --agy | notification --tipo permission_prompt --agy`);
     ver('el segundo proceso', otro, 'con el candado tomado, nada', otro === 0);
   });
 
@@ -122,7 +122,7 @@ async function main() {
     p.avisar(dibujo('working'), { env: env2, lanzar, t: t0 });
     t = terminal((args) => (args.includes('sesion') ? { ok: true, aplicado: false, error: 'apagada' } : { ok: true, aplicado: true }));
     await p.informar(b2, { env: env2, correr: t.correr, espera: sinEspera });
-    ver('solo la sesión rechazada', t.lista(), 'tres intentos, y el estado pasa', t.pedidos.length === 4 && t.lista().endsWith('pre_tool_use'));
+    ver('solo la sesión rechazada', t.lista(), 'tres intentos, y el estado pasa', t.pedidos.length === 4 && t.lista().endsWith('pre_tool_use --agy'));
     l.length = 0;
     for (let i = 1; i < 30; i++) p.avisar(dibujo('working'), { env: env2, lanzar, t: t0 + i });
     ver('en la pausa', l.length, 'no lanza procesos', l.length === 0);
@@ -164,7 +164,7 @@ async function main() {
       await new Promise((x) => setTimeout(x, 100));
       visto = fs.existsSync(nota) ? fs.readFileSync(nota, 'utf8') : '';
     }
-    ver('lo que informó', JSON.stringify(visto), 'sesión y estado', visto === `reportar sesion --agy ${ID} --json\nreportar pre_tool_use --json\n`);
+    ver('lo que informó', JSON.stringify(visto), 'sesión y estado', visto === `reportar sesion --agy ${ID} --json\nreportar pre_tool_use --agy --json\n`);
     for (let i = 0; i < 50 && fs.existsSync(`${p.base(env)}.candado`); i++) await new Promise((x) => setTimeout(x, 100));
   });
 
