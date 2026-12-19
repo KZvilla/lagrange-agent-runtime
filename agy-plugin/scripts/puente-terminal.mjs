@@ -35,6 +35,8 @@ const VIDA_MS = 25 * 1000;
 const CANDADO_VIEJO_MS = 60 * 1000;
 /** El candado de anotar dura un par de milisegundos; uno de más de esto quedó de un proceso cortado. */
 const ANOTAR_VIEJO_MS = 5 * 1000;
+/** Cuánto espera un dibujo (ya dibujado) para anotar: si se rinde el último de un turno, nadie avisa que terminó. */
+const PACIENCIA_MS = 500;
 const ARCHIVO_VIEJO_MS = 7 * 24 * 60 * 60 * 1000;
 
 const win = process.platform === 'win32';
@@ -58,6 +60,8 @@ export function base(env = process.env) {
   return path.join(carpeta(env), h);
 }
 
+const carpetaValida = (c) => (typeof c === 'string' && c.length > 0 && c.length <= 1024 && !/[\u0000-\u001f\u007f]/.test(c) ? c : null);
+
 /** Lo que hay que informar según el JSON de la status line. `abre`: agy recién arranca, lo informado antes ya no vale. */
 export function quiere(datos) {
   const d = datos && typeof datos === 'object' ? datos : {};
@@ -66,8 +70,7 @@ export function quiere(datos) {
   const evento = d.tool_confirmation_pending === true ? 'permiso'
     : estado === 'working' || estado === 'tool_use' ? 'trabaja'
       : estado === 'idle' ? 'fin' : null;
-  const cwd = typeof d.cwd === 'string' && d.cwd.length > 0 && d.cwd.length <= 1024 && !/[\u0000-\u001f\u007f]/.test(d.cwd) ? d.cwd : null;
-  return { sesion: RE_SESION.test(id) ? id : null, evento, cwd, abre: !id || estado === 'authenticating' || estado === 'initializing' };
+  return { sesion: RE_SESION.test(id) ? id : null, evento, cwd: carpetaValida(d.cwd), abre: !id || estado === 'authenticating' || estado === 'initializing' };
 }
 
 /**
@@ -88,7 +91,7 @@ function leerQuiere(b) {
   if (!q || typeof q !== 'object' || !Number.isFinite(q.t) || !Number.isFinite(q.abre)) return null;
   const sesion = typeof q.sesion === 'string' && RE_SESION.test(q.sesion) ? q.sesion : null;
   const evento = Object.hasOwn(EVENTOS, String(q.evento)) ? q.evento : null;
-  return { t: q.t, abre: q.abre, sesion, evento, cwd: typeof q.cwd === 'string' ? q.cwd : null };
+  return { t: q.t, abre: q.abre, sesion, evento, cwd: carpetaValida(q.cwd) };
 }
 function escribirJson(p, v) {
   const tmp = `${p}.${process.pid}.tmp`;
@@ -116,15 +119,16 @@ export function anotacion(q, antes, t) {
  * lo informa. `t`: cuándo empezó este dibujo. Dos dibujos pueden solaparse: anotar es leer, comparar y escribir con un
  * candado, así el más viejo no pisa al más nuevo. Devuelve si lanzó.
  */
-export function avisar(datos, { env = process.env, t = Date.now(), lanzar = lanzarAparte, paciencia = 20 } = {}) {
+export function avisar(datos, { env = process.env, t = Date.now(), lanzar = lanzarAparte, paciencia = PACIENCIA_MS } = {}) {
   if (!enPane(env)) return false;
   const b = base(env);
   fs.mkdirSync(path.dirname(b), { recursive: true, mode: 0o700 });
   const candado = `${b}.anotar`;
-  let mio = null;
-  for (let i = 0; i < paciencia && !mio; i++) {
+  const hasta = Date.now() + paciencia;
+  let mio = tomarCandado(candado, ANOTAR_VIEJO_MS);
+  while (!mio && Date.now() < hasta) {
+    pausaCorta(5);
     mio = tomarCandado(candado, ANOTAR_VIEJO_MS);
-    if (!mio) pausaCorta(5);
   }
   if (!mio) return false; // el próximo dibujo lo anota
   let nuevo;
@@ -192,8 +196,8 @@ function tomarCandado(p, viejoMs) {
       fs.renameSync(p, aparte);
       // Entre mirar y apartar, otro pudo renovarlo: se le devuelve (si no puso ya otro) y se abandona.
       const eraNuevo = Date.now() - fs.statSync(aparte).mtimeMs < viejoMs;
-      if (eraNuevo) { try { fs.linkSync(aparte, p); } catch {} }
-      fs.rmSync(aparte, { force: true });
+      if (eraNuevo && !fs.existsSync(p)) fs.renameSync(aparte, p);
+      else fs.rmSync(aparte, { force: true });
       if (eraNuevo) return null;
     } catch {}
   }

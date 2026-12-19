@@ -203,7 +203,7 @@ async function main() {
     const env = paneNuevo();
     const codigo = `import(${JSON.stringify(pathToFileURL(path.join(SCRIPTS, 'puente-terminal.mjs')).href)}).then((p) => {
       const estados = ['working', 'idle', 'tool_use'];
-      for (let i = 0; i < 40; i++) { const t = Number(process.argv[1]) + i * 8; p.avisar({ agent_state: estados[t % 3], conversation_id: 'c' + t, cwd: 'x' }, { t, lanzar() {}, paciencia: 4000 }); }
+      for (let i = 0; i < 40; i++) { const t = Number(process.argv[1]) + i * 8; p.avisar({ agent_state: estados[t % 3], conversation_id: 'c' + t, cwd: 'x' }, { t, lanzar() {}, paciencia: 20000 }); }
     });`;
     const hijos = Array.from({ length: 8 }, (_, i) => new Promise((ok) => spawn(process.execPath, ['-e', codigo, String(1 + i)], { env, stdio: 'ignore', windowsHide: true }).on('close', ok)));
     const salidas = await Promise.all(hijos);
