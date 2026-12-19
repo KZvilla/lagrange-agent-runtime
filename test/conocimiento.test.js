@@ -109,6 +109,29 @@ async function main() {
     check('otra ruta no', !rutas.esDelProyecto('C:/otro/repo', raiz));
   });
 
+  await group('BE-209: una subcarpeta del repo es del proyecto', () => {
+    fs.mkdirSync(path.join(clon, 'term', 'src'), { recursive: true });
+    check('una subcarpeta', rutas.esDelProyecto(path.join(clon, 'term'), clon));
+    check('una más honda, con barras de Windows', rutas.esDelProyecto(`${clon}/term/src`.replace(/\//g, '\\'), clon));
+    check('una que ya no existe', rutas.esDelProyecto(`${clon}/borrada/hace/rato`, clon));
+    check('.claude sigue afuera', !rutas.esDelProyecto(`${clon}/.claude`, clon) && !rutas.esDelProyecto(`${clon}/.claude/otra`, clon));
+    check('con .. no', !rutas.esDelProyecto(`${clon}/term/../../otro`, clon));
+    const anidado = path.join(clon, 'vendor', 'otro');
+    fs.mkdirSync(path.join(anidado, '.git'), { recursive: true });
+    fs.mkdirSync(path.join(anidado, 'src'));
+    check('un repo anidado no', !rutas.esDelProyecto(anidado, clon));
+    check('ni una carpeta suya', !rutas.esDelProyecto(path.join(anidado, 'src'), clon));
+    const submodulo = path.join(clon, 'sub');
+    fs.mkdirSync(submodulo);
+    fs.writeFileSync(path.join(submodulo, '.git'), 'gitdir: ../.git/modules/sub\n');
+    check('un submódulo (.git archivo) no', !rutas.esDelProyecto(submodulo, clon));
+    const suelta = tmp('kb-suelta-');
+    fs.mkdirSync(path.join(suelta, 'proyecto'));
+    check('si la raíz no es un repo, solo ella', rutas.esDelProyecto(suelta, suelta) && !rutas.esDelProyecto(path.join(suelta, 'proyecto'), suelta));
+    fs.rmSync(path.join(clon, 'vendor'), { recursive: true, force: true });
+    fs.rmSync(submodulo, { recursive: true, force: true });
+  });
+
   await group('buscar (puro)', () => {
     const c = (ruta, title, cuerpo, at, extra = {}) => ({ ruta, cuerpo, datos: { type: 'Hallazgo', title, generated: { at }, ...extra } });
     const notas = [

@@ -291,6 +291,12 @@ async function main() {
     check('OPENCODE=1 → opencode', (await diagnose({ ...opts, env: { OPENCODE: '1' } })).host.detected === 'opencode');
     check('CLAUDE_CODE_* → claude', (await diagnose({ ...opts, env: { CLAUDE_CODE_SESSION_ID: 'x' } })).host.detected === 'claude');
     check('nada → unknown', (await diagnose(opts)).host.detected === 'unknown');
+    // BE-209: el pane «Diagnóstico completo» de Desktop.
+    const pane = await diagnose({ ...opts, env: { LAGRANGE_PANE_ID: '3' } });
+    check('LAGRANGE_PANE_ID → lagrange-terminal', pane.host.detected === 'lagrange-terminal' && pane.host.reason === 'LAGRANGE_PANE_ID', JSON.stringify(pane.host));
+    check('opencode dentro de un pane sigue siendo opencode', (await diagnose({ ...opts, env: { LAGRANGE_PANE_ID: '3', OPENCODE: '1' } })).host.detected === 'opencode');
+    check('Claude dentro de un pane sigue siendo claude', (await diagnose({ ...opts, env: { LAGRANGE_PANE_ID: '3', CLAUDE_CODE_SESSION_ID: 'x' } })).host.detected === 'claude');
+    check('vacía → unknown', (await diagnose({ ...opts, env: { LAGRANGE_PANE_ID: '' } })).host.detected === 'unknown');
   });
 
   // -------------------------------------------------------------------------
