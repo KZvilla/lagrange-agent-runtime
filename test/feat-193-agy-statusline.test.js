@@ -8,6 +8,9 @@ const { pathToFileURL } = require('node:url');
 const { check, group, report } = require('./lib/assert');
 const { temporalQueSeBorra } = require('./lib/temporales');
 
+// Sin las variables del pane: desde Lagrange Terminal, el puente (FEAT-268) le informaría estos datos al pane real.
+for (const k of Object.keys(process.env)) if (/^LAGRANGE_(PANE|TERM)_/.test(k)) delete process.env[k];
+
 const RAIZ = path.join(__dirname, '..');
 const SCRIPT_SL = path.join(RAIZ, 'agy-plugin', 'scripts', 'statusline.mjs');
 const SCRIPT_CMD = path.join(RAIZ, 'agy-plugin', 'scripts', 'statusline.cmd');
@@ -20,13 +23,10 @@ function entornoAislado(home) {
 }
 
 function correrCliStatusline(input, args = []) {
-  // Sin las variables del pane: desde Lagrange Terminal, el puente (FEAT-268) le informaría estos datos al pane real.
-  const env = Object.fromEntries(Object.entries(process.env).filter(([k]) => !/^LAGRANGE_(PANE|TERM)_/.test(k)));
   return execFileSync(process.execPath, [SCRIPT_SL, ...args], {
     input,
     encoding: 'utf8',
-    windowsHide: true,
-    env
+    windowsHide: true
   });
 }
 

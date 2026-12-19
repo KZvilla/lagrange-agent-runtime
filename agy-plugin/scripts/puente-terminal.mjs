@@ -33,20 +33,29 @@ const ENTRE_INTENTOS_MS = 1500;
 const PAUSA_MS = 60 * 1000;
 const VIDA_MS = 25 * 1000;
 const CANDADO_VIEJO_MS = 60 * 1000;
+/** El candado de anotar dura un par de milisegundos; uno de más de esto quedó de un proceso cortado. */
+const ANOTAR_VIEJO_MS = 5 * 1000;
 const ARCHIVO_VIEJO_MS = 7 * 24 * 60 * 60 * 1000;
 
 const win = process.platform === 'win32';
 const dormir = (ms) => new Promise((r) => setTimeout(r, ms));
+const pausaCorta = (ms) => Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms);
 
 /** ¿Estamos en un pane de Lagrange Terminal? Las tres variables que `lterm` necesita. */
 export function enPane(env = process.env) {
   return Boolean(env.LAGRANGE_PANE_TOKEN && env.LAGRANGE_PANE_ID && env.LAGRANGE_TERM_PIPE);
 }
 
+/** La carpeta de trabajo, del usuario (no la temporal compartida de un Linux con varios). */
+export function carpeta(env = process.env) {
+  const raiz = win ? env.LOCALAPPDATA || os.tmpdir() : env.XDG_RUNTIME_DIR || path.join(env.HOME || os.homedir(), '.cache');
+  return path.join(raiz, 'lagrange', 'agy-puente');
+}
+
 /** Los archivos del pane, sin su token en el nombre. */
 export function base(env = process.env) {
   const h = createHash('sha256').update(`${env.LAGRANGE_TERM_PIPE}\n${env.LAGRANGE_PANE_ID}\n${env.LAGRANGE_PANE_TOKEN}`).digest('hex').slice(0, 24);
-  return path.join(os.tmpdir(), 'lagrange-agy', h);
+  return path.join(carpeta(env), h);
 }
 
 /** Lo que hay que informar según el JSON de la status line. `abre`: agy recién arranca, lo informado antes ya no vale. */
@@ -73,30 +82,53 @@ export function falta(q, hecho, t = Date.now()) {
 }
 
 const leerJson = (p) => { try { return JSON.parse(fs.readFileSync(p, 'utf8')); } catch { return null; } };
+/** Lo anotado, revalidado: de acá sale una línea de comandos. */
+function leerQuiere(b) {
+  const q = leerJson(`${b}.quiere.json`);
+  if (!q || typeof q !== 'object' || !Number.isFinite(q.t) || !Number.isFinite(q.abre)) return null;
+  const sesion = typeof q.sesion === 'string' && RE_SESION.test(q.sesion) ? q.sesion : null;
+  const evento = Object.hasOwn(EVENTOS, String(q.evento)) ? q.evento : null;
+  return { t: q.t, abre: q.abre, sesion, evento, cwd: typeof q.cwd === 'string' ? q.cwd : null };
+}
 function escribirJson(p, v) {
   const tmp = `${p}.${process.pid}.tmp`;
   fs.writeFileSync(tmp, JSON.stringify(v), { mode: 0o600 });
   fs.renameSync(tmp, p);
 }
 
+/** Lo que queda anotado con este dibujo sobre lo que había. Un agy que arranca empieza de cero. */
+export function anotacion(q, antes, t) {
+  // Sin conversación todavía, los dibujos siguientes son del mismo arranque.
+  const sigue = antes && (!q.abre || antes.sesion === null);
+  const previo = sigue ? antes : { abre: t, sesion: null, evento: null };
+  const evento = q.evento === 'fin' && !previo.evento ? null : q.evento || previo.evento;
+  return { t, abre: previo.abre, sesion: q.abre ? null : q.sesion || previo.sesion, evento, cwd: q.cwd };
+}
+
 /**
  * Desde la status line, con lo dibujado ya escrito: anota lo que hay que informar y, si falta algo, lanza el proceso que
- * lo informa. `t`: cuándo empezó este dibujo (dos pueden solaparse; vale el más nuevo). Devuelve si lanzó.
+ * lo informa. `t`: cuándo empezó este dibujo. Dos dibujos pueden solaparse: anotar es leer, comparar y escribir con un
+ * candado, así el más viejo no pisa al más nuevo. Devuelve si lanzó.
  */
-export function avisar(datos, { env = process.env, t = Date.now(), lanzar = lanzarAparte } = {}) {
+export function avisar(datos, { env = process.env, t = Date.now(), lanzar = lanzarAparte, paciencia = 20 } = {}) {
   if (!enPane(env)) return false;
-  const q = quiere(datos);
   const b = base(env);
-  const antes = leerJson(`${b}.quiere.json`);
-  if (antes && antes.t > t) return false;
-  // Lo último que se sabe queda anotado aunque este dibujo no traiga el id o el evento; un agy que arranca empieza de cero.
-  const nuevo = q.abre
-    ? { t, abre: antes && antes.sesion === null && antes.evento === null && antes.abre ? antes.abre : t, sesion: null, evento: null, cwd: q.cwd }
-    : { t, abre: antes ? antes.abre : 0, sesion: q.sesion || (antes && antes.sesion) || null, evento: q.evento || (antes && antes.evento) || null, cwd: q.cwd };
-  const igual = antes && ['abre', 'sesion', 'evento', 'cwd'].every((k) => antes[k] === nuevo[k]);
-  if (!igual) {
-    fs.mkdirSync(path.dirname(b), { recursive: true });
-    escribirJson(`${b}.quiere.json`, nuevo);
+  fs.mkdirSync(path.dirname(b), { recursive: true, mode: 0o700 });
+  const candado = `${b}.anotar`;
+  let mio = null;
+  for (let i = 0; i < paciencia && !mio; i++) {
+    mio = tomarCandado(candado, ANOTAR_VIEJO_MS);
+    if (!mio) pausaCorta(5);
+  }
+  if (!mio) return false; // el próximo dibujo lo anota
+  let nuevo;
+  try {
+    const antes = leerQuiere(b);
+    if (antes && antes.t > t) return false;
+    nuevo = anotacion(quiere(datos), antes, t);
+    if (!antes || ['abre', 'sesion', 'evento', 'cwd'].some((k) => antes[k] !== nuevo[k])) escribirJson(`${b}.quiere.json`, nuevo);
+  } finally {
+    soltarCandado(candado, mio);
   }
   const f = falta(nuevo, hechoVigente(b, nuevo), t);
   if (!f.sesion && !f.evento) return false;
@@ -142,70 +174,88 @@ export function lterm(args, env = process.env, topeMs = TOPE_LTERM_MS) {
   });
 }
 
-function tomarCandado(p) {
+/** Toma el candado y devuelve su marca, o null. Uno viejo (de un proceso cortado) se aparta con un solo movimiento. */
+function tomarCandado(p, viejoMs) {
+  const marca = `${process.pid}-${Date.now()}-${Math.random().toString(36).slice(2)}`;
   for (let i = 0; i < 2; i++) {
-    try { fs.closeSync(fs.openSync(p, 'wx')); return true; } catch {}
+    try { fs.writeFileSync(p, marca, { flag: 'wx', mode: 0o600 }); return marca; } catch {}
     try {
-      if (Date.now() - fs.statSync(p).mtimeMs < CANDADO_VIEJO_MS) return false;
-      fs.rmSync(p, { force: true });
+      if (Date.now() - fs.statSync(p).mtimeMs < viejoMs) return null;
+      const aparte = `${p}.${marca}`;
+      fs.renameSync(p, aparte);
+      // Entre mirar y apartar, otro pudo renovarlo: se le devuelve (si no puso ya otro) y se abandona.
+      const eraNuevo = Date.now() - fs.statSync(aparte).mtimeMs < viejoMs;
+      if (eraNuevo) { try { fs.linkSync(aparte, p); } catch {} }
+      fs.rmSync(aparte, { force: true });
+      if (eraNuevo) return null;
     } catch {}
   }
-  return false;
+  return null;
 }
 
+/** Suelta el candado si sigue siendo el propio. */
+function soltarCandado(p, marca) {
+  try { if (fs.readFileSync(p, 'utf8') === marca) fs.rmSync(p, { force: true }); } catch {}
+}
+
+/** Borra lo de panes que ya no están: solo archivos propios (por su nombre), nunca a través de un enlace. */
 function barrerViejos(dir) {
   try {
-    for (const f of fs.readdirSync(dir)) {
-      const p = path.join(dir, f);
-      try { if (Date.now() - fs.statSync(p).mtimeMs > ARCHIVO_VIEJO_MS) fs.rmSync(p, { force: true }); } catch {}
+    for (const f of fs.readdirSync(dir, { withFileTypes: true })) {
+      if (!f.isFile() || !/^[0-9a-f]{24}\./.test(f.name)) continue;
+      const p = path.join(dir, f.name);
+      try { if (Date.now() - fs.lstatSync(p).mtimeMs > ARCHIVO_VIEJO_MS) fs.rmSync(p, { force: true }); } catch {}
     }
   } catch {}
 }
 
 /**
  * El proceso aparte: con el candado del pane, informa lo último anotado hasta ponerse al día. Como manda lo último y no
- * una lista, dos dibujos seguidos no llegan desordenados. Solo lo que la terminal aplicó cuenta como informado.
+ * una lista, dos dibujos seguidos no llegan desordenados. Solo lo que la terminal aplicó cuenta como informado. Si se le
+ * acaba el tiempo con algo pendiente, le pasa la posta a otro (`relevar`): el que lanzó ese dibujo ya se fue, al
+ * encontrar el candado tomado. La cadena termina porque cada cosa tiene tres intentos y después una pausa.
  */
-export async function informar(b, { env = process.env, correr = lterm, espera = dormir } = {}) {
-  const fin = Date.now() + VIDA_MS;
+export async function informar(b, { env = process.env, correr = lterm, espera = dormir, relevar = lanzarAparte, vida = VIDA_MS } = {}) {
+  const fin = Date.now() + vida;
   const candado = `${b}.candado`;
-  while (Date.now() < fin) {
-    if (!tomarCandado(candado)) return;
+  const pendiente = () => {
+    const q = leerQuiere(b);
+    const f = q ? falta(q, hechoVigente(b, q)) : {};
+    return f.sesion || f.evento ? { q, f } : null;
+  };
+  do {
+    const mio = tomarCandado(candado, CANDADO_VIEJO_MS);
+    if (!mio) return;
     try {
       let intentos = 0;
-      while (Date.now() < fin) {
-        const q = leerJson(`${b}.quiere.json`);
-        if (!q) return;
+      let cual = null;
+      for (let p = pendiente(); p && Date.now() < fin; p = pendiente()) {
+        const { q, f } = p;
         const hecho = hechoVigente(b, q);
-        const f = falta(q, hecho);
-        if (!f.sesion && !f.evento) break;
         // Primero la sesión; el evento, después.
         const que = f.sesion ? 'sesion' : 'evento';
+        // Si lo que hay que informar cambió en la espera, es otra cosa: tiene sus propios intentos.
+        const ahora = `${q.abre} ${que} ${f[que]}`;
+        if (ahora !== cual) { cual = ahora; intentos = 0; }
         const entorno = { ...env };
         delete entorno.LAGRANGE_HOOK_CWD;
         if (q.cwd) entorno.LAGRANGE_HOOK_CWD = q.cwd;
         const r = await correr(f.sesion ? ['reportar', 'sesion', '--agy', f.sesion, '--json'] : EVENTOS[f.evento], entorno);
         if (r && r.aplicado === true) {
-          intentos = 0;
           escribirJson(`${b}.hecho.json`, { ...hecho, [que]: f[que] });
-          continue;
-        }
-        if (++intentos >= INTENTOS) {
+        } else if (++intentos >= INTENTOS) {
           intentos = 0;
           escribirJson(`${b}.hecho.json`, { ...hecho, pausas: { ...hecho.pausas, [que]: Date.now() + PAUSA_MS } });
-          continue;
+        } else {
+          await espera(ENTRE_INTENTOS_MS);
         }
-        await espera(ENTRE_INTENTOS_MS);
       }
     } finally {
-      fs.rmSync(candado, { force: true });
+      soltarCandado(candado, mio);
     }
     // Lo que se anotó entre la última mirada y soltar el candado no lanzó a nadie: se vuelve a mirar.
-    const q = leerJson(`${b}.quiere.json`);
-    if (!q) return;
-    const f = falta(q, hechoVigente(b, q));
-    if (!f.sesion && !f.evento) break;
-  }
+  } while (pendiente() && Date.now() < fin);
+  if (pendiente()) relevar(b, env);
   barrerViejos(path.dirname(b));
 }
 
