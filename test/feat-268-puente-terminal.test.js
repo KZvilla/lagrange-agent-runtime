@@ -95,6 +95,11 @@ async function main() {
     p.avisar(dibujo('tool_use', ID, { tool_confirmation_pending: true }), { env, lanzar, t: 20 }); // empezó antes, llegó tarde
     const q = JSON.parse(fs.readFileSync(`${p.base(env)}.quiere.json`, 'utf8'));
     ver('el que llegó tarde', q.evento, 'no pisa', q.evento === 'fin');
+    // Uno igual al anterior también cuenta: frena al que empezó entre los dos.
+    p.avisar(dibujo('idle'), { env, lanzar, t: 60 });
+    p.avisar(dibujo('working'), { env, lanzar, t: 50 });
+    const q2 = JSON.parse(fs.readFileSync(`${p.base(env)}.quiere.json`, 'utf8'));
+    ver('un viejo entre dos iguales', `${q2.evento} ${q2.t}`, 'no pisa', q2.evento === 'fin' && q2.t === 60);
     // Cambia mientras se informa: el mismo proceso se pone al día, y otro a la vez no hace nada.
     const env2 = paneNuevo(); const b = p.base(env2);
     p.avisar(dibujo('working'), { env: env2, lanzar, t: 1 });

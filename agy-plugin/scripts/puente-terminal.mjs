@@ -93,7 +93,13 @@ function leerQuiere(b) {
 function escribirJson(p, v) {
   const tmp = `${p}.${process.pid}.tmp`;
   fs.writeFileSync(tmp, JSON.stringify(v), { mode: 0o600 });
-  fs.renameSync(tmp, p);
+  // En Windows, renombrar sobre un archivo que otro está leyendo falla por un instante.
+  for (let i = 0; ; i++) {
+    try { return fs.renameSync(tmp, p); } catch (err) {
+      if (i >= 10) { fs.rmSync(tmp, { force: true }); throw err; }
+      pausaCorta(5);
+    }
+  }
 }
 
 /** Lo que queda anotado con este dibujo sobre lo que había. Un agy que arranca empieza de cero. */
@@ -126,7 +132,8 @@ export function avisar(datos, { env = process.env, t = Date.now(), lanzar = lanz
     const antes = leerQuiere(b);
     if (antes && antes.t > t) return false;
     nuevo = anotacion(quiere(datos), antes, t);
-    if (!antes || ['abre', 'sesion', 'evento', 'cwd'].some((k) => antes[k] !== nuevo[k])) escribirJson(`${b}.quiere.json`, nuevo);
+    // También sin cambios: la hora es la que frena a uno más viejo que llegue después.
+    escribirJson(`${b}.quiere.json`, nuevo);
   } finally {
     soltarCandado(candado, mio);
   }
