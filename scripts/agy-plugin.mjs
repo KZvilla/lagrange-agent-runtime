@@ -32,7 +32,7 @@ export const NOMBRE = 'lagrange';
 const MAX_BACKUPS = 10;
 // Campos que el cargador de agy reconoce (los demás los descarta sin avisar).
 const CAMPOS = new Set(['name', 'description', 'logo', 'suggestedPrompts', 'displayName', 'version', 'author', 'homepage', 'repository', 'disabled']);
-const ARCHIVOS_STATUSLINE = ['statusline.mjs', 'statusline.cmd', 'statusline.sh'];
+const ARCHIVOS_STATUSLINE = ['statusline.mjs', 'statusline.cmd', 'statusline.sh', 'puente-terminal.mjs'];
 
 const esObjeto = (v) => v !== null && typeof v === 'object' && !Array.isArray(v);
 

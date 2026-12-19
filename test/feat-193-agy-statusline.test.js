@@ -20,10 +20,13 @@ function entornoAislado(home) {
 }
 
 function correrCliStatusline(input, args = []) {
+  // Sin las variables del pane: desde Lagrange Terminal, el puente (FEAT-268) le informaría estos datos al pane real.
+  const env = Object.fromEntries(Object.entries(process.env).filter(([k]) => !/^LAGRANGE_(PANE|TERM)_/.test(k)));
   return execFileSync(process.execPath, [SCRIPT_SL, ...args], {
     input,
     encoding: 'utf8',
-    windowsHide: true
+    windowsHide: true,
+    env
   });
 }
 

@@ -190,7 +190,7 @@ different `workdir` can pass unmeasured. The guards without `raiz` still apply i
   trusted session hook and fails closed on missing or ambiguous pointers; opencode (>= 2) uses
   `opencode session export`, with the global plugin (in any project; inside a clone, also the addon) or an explicit id. Generic MCP clients have no adapter,
   so use their native handoff and `say`.
-- **The Claude Code statusline** relies on Claude Code's `statusLine` contract (for `agy`'s own status bar with context, quota and pending requests, run `npm run agy:plugin -- --statusline`, `--statusline-stack` or `--statusline-off`).
+- **The Claude Code statusline** relies on Claude Code's `statusLine` contract (for `agy`'s own status bar with context, quota and pending requests, run `npm run agy:plugin -- --statusline`, `--statusline-stack` or `--statusline-off`). Inside a Lagrange Terminal pane that status bar also tells the terminal which conversation is open and whether `agy` is working, done or waiting for a permission (`lterm reportar`), so the pane can be restored and other panes can see its state. It never launches `agy`, adds no timers and does nothing outside a pane; the terminal has a switch for each part (Settings → Agents). Run the command again after updating the plugin: it installs a copy.
 - **Telegram:** the outbound tools work from any client. The bot's `/claude` command launches Claude Code only.
 - **Host-specific names remain only where they are real contracts**, notably `~/.claude/` state and Claude
   session/statusline integrations.

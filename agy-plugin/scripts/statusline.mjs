@@ -10,6 +10,8 @@
  * - Línea 2 (si aplica): pedidos manuales pendientes en `.lagrange/agy/pedidos/` (FEAT-192) y, de la cola neutral
  *   `.lagrange/auditorias/` (FEAT-195 F3), `📋 informe <id> listo` para lo que pidió esta conversación y
  *   `🔍 N para auditar` (los ajenos sin informe y sin tomar, o tomados por esta conversación).
+ * Dentro de un pane de Lagrange Terminal, además le informa la conversación y el estado (`puente-terminal.mjs`, FEAT-268
+ * de Desktop), después de dibujar.
  * Con `--solo-lagrange` (pensado para `stack_with_default: true`) omite modelo, proyecto/rama y costo.
  */
 import fs from 'node:fs';
@@ -425,9 +427,12 @@ function esEntrypoint() {
 }
 
 async function main() {
+  const t = Date.now();
   const soloLagrange = process.argv.includes('--solo-lagrange');
   const datos = await leerStdin();
   process.stdout.write(armarLineas(datos, { soloLagrange }));
+  if (!datos || !process.env.LAGRANGE_PANE_TOKEN) return;
+  try { (await import('./puente-terminal.mjs')).avisar(datos, { t }); } catch {}
 }
 
 if (esEntrypoint()) {

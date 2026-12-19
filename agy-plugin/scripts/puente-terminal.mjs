@@ -1,0 +1,213 @@
+#!/usr/bin/env node
+/**
+ * FEAT-268 (Lagrange Desktop) — Puente agy → Lagrange Terminal. Dentro de un pane de la terminal, la status line deja acá
+ * la conversación y el estado de agy, y este módulo se los informa a la terminal con `lterm reportar`:
+ *  - la conversación (`reportar sesion --agy <id>`), para dejar escrita la línea que la retoma al reabrir el espacio;
+ *  - el estado, con los mismos eventos que el hook de Claude Code: un permiso a la vista (`notification --tipo
+ *    permission_prompt`), trabajando (`pre_tool_use`) y fin del turno (`stop`).
+ *
+ * Nunca demora ni rompe el dibujo: la status line solo escribe un archivo y, si hay algo nuevo, lanza este mismo archivo
+ * como un proceso aparte, uno por pane. No hay temporizadores: todo sale de un dibujo de agy. Fuera de un pane no hace
+ * nada. No lanza agy. Es independiente (`npm run agy:plugin` copia solo `agy-plugin/`): no importa nada de `mcp-server/`.
+ */
+import { spawn, spawnSync } from 'node:child_process';
+import { createHash } from 'node:crypto';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+
+/** El id que acepta la terminal (`agy_interactivo::es_conversacion`): va a una línea de comandos. */
+const RE_SESION = /^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$/;
+const EVENTOS = {
+  permiso: ['reportar', 'notification', '--tipo', 'permission_prompt', '--json'],
+  trabaja: ['reportar', 'pre_tool_use', '--json'],
+  fin: ['reportar', 'stop', '--json']
+};
+const TOPE_LTERM_MS = 2000;
+/** La terminal mira los procesos del pane cada segundo: un agy recién abierto puede no estar todavía. */
+const INTENTOS = 3;
+const ENTRE_INTENTOS_MS = 1500;
+/** Si la terminal no lo aplicó (un interruptor apagado, una versión anterior), no se insiste hasta que pase esto. */
+const PAUSA_MS = 60 * 1000;
+const VIDA_MS = 25 * 1000;
+const CANDADO_VIEJO_MS = 60 * 1000;
+const ARCHIVO_VIEJO_MS = 7 * 24 * 60 * 60 * 1000;
+
+const win = process.platform === 'win32';
+const dormir = (ms) => new Promise((r) => setTimeout(r, ms));
+
+/** ¿Estamos en un pane de Lagrange Terminal? Las tres variables que `lterm` necesita. */
+export function enPane(env = process.env) {
+  return Boolean(env.LAGRANGE_PANE_TOKEN && env.LAGRANGE_PANE_ID && env.LAGRANGE_TERM_PIPE);
+}
+
+/** Los archivos del pane, sin su token en el nombre. */
+export function base(env = process.env) {
+  const h = createHash('sha256').update(`${env.LAGRANGE_TERM_PIPE}\n${env.LAGRANGE_PANE_ID}\n${env.LAGRANGE_PANE_TOKEN}`).digest('hex').slice(0, 24);
+  return path.join(os.tmpdir(), 'lagrange-agy', h);
+}
+
+/** Lo que hay que informar según el JSON de la status line. `abre`: agy recién arranca, lo informado antes ya no vale. */
+export function quiere(datos) {
+  const d = datos && typeof datos === 'object' ? datos : {};
+  const id = typeof d.conversation_id === 'string' ? d.conversation_id.trim() : '';
+  const estado = d.agent_state;
+  const evento = d.tool_confirmation_pending === true ? 'permiso'
+    : estado === 'working' || estado === 'tool_use' ? 'trabaja'
+      : estado === 'idle' ? 'fin' : null;
+  const cwd = typeof d.cwd === 'string' && d.cwd.length > 0 && d.cwd.length <= 1024 && !/[\u0000-\u001f\u007f]/.test(d.cwd) ? d.cwd : null;
+  return { sesion: RE_SESION.test(id) ? id : null, evento, cwd, abre: !id || estado === 'authenticating' || estado === 'initializing' };
+}
+
+/**
+ * Lo que falta informar en `t`: la sesión si cambió, y el evento si cambió (el `fin` de un agy que no empezó nada no
+ * cuenta). Cada uno con su pausa: con la restauración apagada en la terminal, el estado se sigue informando.
+ */
+export function falta(q, hecho, t = Date.now()) {
+  const h = hecho || {};
+  const libre = (k) => !(h.pausas && t < h.pausas[k]);
+  const evento = q.evento && q.evento !== h.evento && !(q.evento === 'fin' && !h.evento) && libre('evento') ? q.evento : null;
+  return { sesion: q.sesion && q.sesion !== h.sesion && libre('sesion') ? q.sesion : null, evento };
+}
+
+const leerJson = (p) => { try { return JSON.parse(fs.readFileSync(p, 'utf8')); } catch { return null; } };
+function escribirJson(p, v) {
+  const tmp = `${p}.${process.pid}.tmp`;
+  fs.writeFileSync(tmp, JSON.stringify(v), { mode: 0o600 });
+  fs.renameSync(tmp, p);
+}
+
+/**
+ * Desde la status line, con lo dibujado ya escrito: anota lo que hay que informar y, si falta algo, lanza el proceso que
+ * lo informa. `t`: cuándo empezó este dibujo (dos pueden solaparse; vale el más nuevo). Devuelve si lanzó.
+ */
+export function avisar(datos, { env = process.env, t = Date.now(), lanzar = lanzarAparte } = {}) {
+  if (!enPane(env)) return false;
+  const q = quiere(datos);
+  const b = base(env);
+  const antes = leerJson(`${b}.quiere.json`);
+  if (antes && antes.t > t) return false;
+  // Lo último que se sabe queda anotado aunque este dibujo no traiga el id o el evento; un agy que arranca empieza de cero.
+  const nuevo = q.abre
+    ? { t, abre: antes && antes.sesion === null && antes.evento === null && antes.abre ? antes.abre : t, sesion: null, evento: null, cwd: q.cwd }
+    : { t, abre: antes ? antes.abre : 0, sesion: q.sesion || (antes && antes.sesion) || null, evento: q.evento || (antes && antes.evento) || null, cwd: q.cwd };
+  const igual = antes && ['abre', 'sesion', 'evento', 'cwd'].every((k) => antes[k] === nuevo[k]);
+  if (!igual) {
+    fs.mkdirSync(path.dirname(b), { recursive: true });
+    escribirJson(`${b}.quiere.json`, nuevo);
+  }
+  const f = falta(nuevo, hechoVigente(b, nuevo), t);
+  if (!f.sesion && !f.evento) return false;
+  lanzar(b, env);
+  return true;
+}
+
+/** Lo informado, si es de este arranque de agy (si no, nada). */
+function hechoVigente(b, q) {
+  const h = leerJson(`${b}.hecho.json`);
+  return h && h.abre === q.abre ? h : { abre: q.abre };
+}
+
+function lanzarAparte(b, env) {
+  const p = spawn(process.execPath, [fileURLToPath(import.meta.url), '--informar', b], {
+    detached: true, stdio: 'ignore', windowsHide: true, env
+  });
+  p.on('error', () => {});
+  p.unref();
+}
+
+/** Corre `lterm` (en Windows `lterm.cmd`, lo resuelve el shell) y devuelve su JSON, o null. Corta el árbol al vencer. */
+export function lterm(args, env = process.env, topeMs = TOPE_LTERM_MS) {
+  return new Promise((ok) => {
+    let salida = '';
+    let p;
+    try {
+      p = spawn('lterm', args, { shell: win, stdio: ['ignore', 'pipe', 'ignore'], windowsHide: true, env });
+    } catch { return ok(null); }
+    const tope = setTimeout(() => {
+      try {
+        if (win && p.pid) spawnSync('taskkill', ['/pid', String(p.pid), '/t', '/f'], { stdio: 'ignore', windowsHide: true, timeout: 2000 });
+        else p.kill('SIGKILL');
+      } catch {}
+      ok(null);
+    }, topeMs);
+    p.stdout.on('data', (d) => { if (salida.length < 65536) salida += d; });
+    p.on('error', () => { clearTimeout(tope); ok(null); });
+    p.on('close', () => {
+      clearTimeout(tope);
+      try { ok(JSON.parse(salida.split(/\r?\n/)[0])); } catch { ok(null); }
+    });
+  });
+}
+
+function tomarCandado(p) {
+  for (let i = 0; i < 2; i++) {
+    try { fs.closeSync(fs.openSync(p, 'wx')); return true; } catch {}
+    try {
+      if (Date.now() - fs.statSync(p).mtimeMs < CANDADO_VIEJO_MS) return false;
+      fs.rmSync(p, { force: true });
+    } catch {}
+  }
+  return false;
+}
+
+function barrerViejos(dir) {
+  try {
+    for (const f of fs.readdirSync(dir)) {
+      const p = path.join(dir, f);
+      try { if (Date.now() - fs.statSync(p).mtimeMs > ARCHIVO_VIEJO_MS) fs.rmSync(p, { force: true }); } catch {}
+    }
+  } catch {}
+}
+
+/**
+ * El proceso aparte: con el candado del pane, informa lo último anotado hasta ponerse al día. Como manda lo último y no
+ * una lista, dos dibujos seguidos no llegan desordenados. Solo lo que la terminal aplicó cuenta como informado.
+ */
+export async function informar(b, { env = process.env, correr = lterm, espera = dormir } = {}) {
+  const fin = Date.now() + VIDA_MS;
+  const candado = `${b}.candado`;
+  while (Date.now() < fin) {
+    if (!tomarCandado(candado)) return;
+    try {
+      let intentos = 0;
+      while (Date.now() < fin) {
+        const q = leerJson(`${b}.quiere.json`);
+        if (!q) return;
+        const hecho = hechoVigente(b, q);
+        const f = falta(q, hecho);
+        if (!f.sesion && !f.evento) break;
+        // Primero la sesión; el evento, después.
+        const que = f.sesion ? 'sesion' : 'evento';
+        const entorno = { ...env };
+        delete entorno.LAGRANGE_HOOK_CWD;
+        if (q.cwd) entorno.LAGRANGE_HOOK_CWD = q.cwd;
+        const r = await correr(f.sesion ? ['reportar', 'sesion', '--agy', f.sesion, '--json'] : EVENTOS[f.evento], entorno);
+        if (r && r.aplicado === true) {
+          intentos = 0;
+          escribirJson(`${b}.hecho.json`, { ...hecho, [que]: f[que] });
+          continue;
+        }
+        if (++intentos >= INTENTOS) {
+          intentos = 0;
+          escribirJson(`${b}.hecho.json`, { ...hecho, pausas: { ...hecho.pausas, [que]: Date.now() + PAUSA_MS } });
+          continue;
+        }
+        await espera(ENTRE_INTENTOS_MS);
+      }
+    } finally {
+      fs.rmSync(candado, { force: true });
+    }
+    // Lo que se anotó entre la última mirada y soltar el candado no lanzó a nadie: se vuelve a mirar.
+    const q = leerJson(`${b}.quiere.json`);
+    if (!q) return;
+    const f = falta(q, hechoVigente(b, q));
+    if (!f.sesion && !f.evento) break;
+  }
+  barrerViejos(path.dirname(b));
+}
+
+if (process.argv[2] === '--informar' && process.argv[3] && enPane()) {
+  informar(process.argv[3]).then(() => process.exit(0), () => process.exit(0));
+}
