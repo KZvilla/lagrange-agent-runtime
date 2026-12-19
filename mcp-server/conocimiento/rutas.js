@@ -88,14 +88,36 @@ function normalizarRuta(ruta) {
 
 /**
  * §1 (ronda 3) — Si el `project:` de un handoff es de este proyecto. Sin
- * fallback al cwd: igual a la raíz o dentro de `<raíz>/.worktrees/` o
- * `<raíz>/.claude/worktrees/`. Comparación de strings, sin git.
+ * fallback al cwd: igual a la raíz, dentro de `<raíz>/.worktrees/` o
+ * `<raíz>/.claude/worktrees/`, o en una subcarpeta del repo (BE-209: la sesión
+ * guarda su cwd como `project`). Sin lanzar git.
  */
 function esDelProyecto(project, raiz) {
   const p = normalizarRuta(project);
   const r = normalizarRuta(raiz);
   if (!p || !r || p === 'unknown') return false;
-  return p === r || p.startsWith(`${r}/.worktrees/`) || p.startsWith(`${r}/.claude/worktrees/`);
+  return p === r || p.startsWith(`${r}/.worktrees/`) || p.startsWith(`${r}/.claude/worktrees/`) || esSubcarpetaDelRepo(p, r);
+}
+
+/**
+ * BE-209 — `p` está dentro de `r` (las dos normalizadas) y es del mismo repo.
+ * - `r` tiene que ser un repo: sin git, `raizDeProyectoSync` devuelve el cwd, y
+ *   abrir en una carpeta de proyectos traería los handoffs de todos.
+ * - Un `.git` en el medio es otro proyecto (un repo anidado o un submódulo).
+ * - `<raíz>/.claude/` queda afuera: sus worktrees ya entraron antes.
+ * Una subcarpeta que ya no existe entra: no hay `.git` que la descarte.
+ */
+function esSubcarpetaDelRepo(p, r) {
+  if (!p.startsWith(`${r}/`)) return false;
+  const partes = p.slice(r.length + 1).split('/').filter(Boolean);
+  if (!partes.length || partes[0] === '.claude' || partes.some((x) => x === '..' || x === '.')) return false;
+  if (!fs.existsSync(`${r}/.git`)) return false;
+  let carpeta = r;
+  for (const parte of partes) {
+    carpeta += `/${parte}`;
+    if (fs.existsSync(`${carpeta}/.git`)) return false;
+  }
+  return true;
 }
 
 /** Existe y es archivo. */

@@ -96,6 +96,10 @@ function nombre(dias, id) {
     const c = escribir(home, nombre(1, 'c'), { proyecto: wt, focus: 'handoff', fin: haceDias(1) });
     check('de .claude/worktrees, desde el clon', buscar(clon, [home]).salida.ruta === c);
     check('y desde otro worktree', buscar(wt, [home]).salida.ruta === c);
+    // BE-209: la sesión abierta en una subcarpeta guarda esa carpeta como `project`.
+    const d = escribir(home, nombre(0, 'd'), { proyecto: path.join(clon, 'term'), focus: 'handoff', fin: haceDias(0.5) });
+    check('de una subcarpeta, desde el clon', buscar(clon, [home]).salida.ruta === d);
+    check('y desde un worktree', buscar(wt, [home]).salida.ruta === d);
     git('worktree', 'remove', '--force', wt);
   });
 

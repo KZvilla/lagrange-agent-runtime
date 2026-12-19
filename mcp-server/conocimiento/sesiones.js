@@ -5,8 +5,8 @@
  * `#`), para que las vistas los enlacen.
  *
  * Entran los `.md` cuyo nombre empieza con una fecha válida de los últimos 60
- * días (de calendario, el del borde entero) y cuyo `project:` es este proyecto (`rutas.esDelProyecto`: sin fallback
- * al cwd). Los demás se ignoran sin error.
+ * días (de calendario, el del borde entero) y cuyo `project:` es este proyecto (`rutas.esDelProyecto`: la raíz,
+ * sus worktrees o una subcarpeta, sin fallback al cwd). Los demás se ignoran sin error.
  */
 'use strict';
 

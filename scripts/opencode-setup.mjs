@@ -604,7 +604,10 @@ async function analizar(options = {}) {
     ? { detected: 'opencode', reason: env.OPENCODE === '1' ? 'OPENCODE=1' : 'OPENCODE_SESSION_ID' }
     : Object.keys(env).some((k) => k.toUpperCase().startsWith('CLAUDE_CODE_'))
       ? { detected: 'claude', reason: 'CLAUDE_CODE_*' }
-      : { detected: 'unknown', reason: 'unknown' };
+      // BE-209: al final, porque un opencode o un Claude dentro de un pane de Lagrange Terminal también la tienen.
+      : env.LAGRANGE_PANE_ID
+        ? { detected: 'lagrange-terminal', reason: 'LAGRANGE_PANE_ID' }
+        : { detected: 'unknown', reason: 'unknown' };
 
   // D3: `versionOpencode` corre siempre y nunca propaga: sin binario, con shim o
   // con opencode 1.x el setup tiene que seguir funcionando.
