@@ -305,9 +305,9 @@ function errorImagenAntesDeLanzar(texto, { aspectRatio = '1:1', pie = 'Isolation
   };
 }
 /** Corre `intentarAgy`; si agy no puede y el fallback está activo, `claude@<cuenta>`, deepseek u opencode-go con el mismo prompt. */
-function conFallbackAgy({ config, intentarAgy, prompt, esfuerzo = null, signal = null, tool = 'texto', modelo = null }) {
+function conFallbackAgy({ config, intentarAgy, prompt, esfuerzo = null, signal = null, tool = 'texto', modelo = null, timeoutMinutes = null }) {
   return fallbackAgy.conRespaldo('textos', {
-    config, intentarAgy, prompt, esfuerzo, signal, tool,
+    config, intentarAgy, prompt, esfuerzo, signal, tool, timeoutMinutes,
     // FEAT-205 — El respaldo del rol `texto` (o el global).
     rol: 'texto',
     estado: estadoFallback,
@@ -5005,6 +5005,8 @@ Be thorough but concise. Prioritize primary sources and official documentation o
         }),
         prompt: promptFinal,
         esfuerzo: effectiveEffort,
+        // BE-210: por Go, claude o DeepSeek, el mismo plazo que por agy (eran 3 minutos fijos).
+        timeoutMinutes: timeoutMin,
         signal: ejecResumen.signal
       });
       const result = fbResumen.res;
@@ -5103,6 +5105,7 @@ Be thorough but concise. Prioritize primary sources and official documentation o
           }),
           prompt: promptStrict,
           esfuerzo: effectiveEffort,
+          timeoutMinutes: timeoutMin,
           signal: ejecStrict.signal
         })).res;
         revisionStrict = rev.success

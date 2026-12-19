@@ -73,6 +73,7 @@ const PERFIL_OPENCODE_GO = Object.freeze({
 /** El perfil de cada destino, por motor. */
 const PERFILES_DE = Object.freeze({ claude: PERFIL, deepseek: PERFIL_DEEPSEEK, 'opencode-go': PERFIL_OPENCODE_GO });
 
+/** Alcanza para un texto corto (say, narrate). BE-210: un resumen de sesión pasa el suyo en `timeoutMinutes`. */
 const TIMEOUT_TEXTOS_MIN = 3;
 const VENTANA_SIN_DATO_MS = 10 * 60 * 1000;
 /** BE-180 — No se reintenta un refresco de `/usage` para el mismo grupo antes de esto. */
@@ -449,7 +450,7 @@ function eleccionDeRespaldo(config, eleccion, camino, { rol = null, hilo = false
  */
 async function generarConClaude({
   config, cuenta, prompt, signal = null, contexto = {}, ejecutarClaude, env = process.env, homeDir = os.homedir(),
-  motores = require('./index.js'), modelo = null, esfuerzo = null
+  motores = require('./index.js'), modelo = null, esfuerzo = null, timeoutMinutes = null
 }) {
   if (signal?.aborted) return { ok: false, cancelado: true, texto: '', duracion: 0, error: 'cancelado' };
   if (typeof ejecutarClaude !== 'function') return { ok: false, texto: '', duracion: 0, error: 'el motor claude no está disponible en este proceso' };
@@ -474,7 +475,7 @@ async function generarConClaude({
   try {
     r = await motores.despachar({
       motor: claude, pedido, pre, ejecutores: { ejecutarClaude }, env, homeDir,
-      opciones: { cwd: os.tmpdir(), timeoutMinutes: TIMEOUT_TEXTOS_MIN, signal }
+      opciones: { cwd: os.tmpdir(), timeoutMinutes: timeoutMinutes || TIMEOUT_TEXTOS_MIN, signal }
     });
   } catch (err) {
     r = { ok: false, error: err.message };
@@ -493,7 +494,7 @@ async function generarConClaude({
  */
 async function generarConApi({
   motorId, ejecutor, nombre, config, prompt, signal = null, contexto = {}, env = process.env, homeDir = os.homedir(),
-  motores = require('./index.js'), modelo = null, esfuerzo = null
+  motores = require('./index.js'), modelo = null, esfuerzo = null, timeoutMinutes = null
 }) {
   if (signal?.aborted) return { ok: false, cancelado: true, texto: '', duracion: 0, error: 'cancelado' };
   if (typeof ejecutor !== 'function') return { ok: false, texto: '', duracion: 0, error: `el motor ${motorId} no está disponible en este proceso` };
@@ -517,7 +518,7 @@ async function generarConApi({
   try {
     r = await motores.despachar({
       motor, pedido, pre, ejecutores: { [motor.ejecutor]: ejecutor }, env, homeDir,
-      opciones: { timeoutMinutes: TIMEOUT_TEXTOS_MIN, signal }
+      opciones: { timeoutMinutes: timeoutMinutes || TIMEOUT_TEXTOS_MIN, signal }
     });
   } catch (err) {
     r = { ok: false, error: err.message };
@@ -549,11 +550,12 @@ function generarConOpencodeGo({ ejecutarOpencodeGo, ...resto }) {
  * `textoEnRol`. agy como motor del rol lo registra quien lo lanzó, con su `data.usage`, como siempre. agy como destino
  * (FEAT-206) lo registra este camino y le saca `data.usage`, así el llamador no lo cuenta otra vez.
  * `esfuerzo` se acepta por compatibilidad de firma: el de los textos lo fija el perfil (BE-120).
+ * `timeoutMinutes` (BE-210): el plazo de cada motor que no es agy; sin él, `TIMEOUT_TEXTOS_MIN`. El de agy lo pone `intentarAgy`.
  */
 async function conFallback({
   config, intentarAgy, prompt, esfuerzo: _esfuerzo = null, signal = null, estado, contexto = {}, ejecutarClaude = null,
   ejecutarDeepseek = null, ejecutarOpencodeGo = null, registrarUso = () => {}, tool = 'texto', ahora = Date.now, log = (l) => process.stderr.write(`${l}\n`),
-  generar = null, modelo = null, revisarCuota = null, refrescarCuota = null, cooldownRefrescos = null, rol = 'texto'
+  generar = null, modelo = null, revisarCuota = null, refrescarCuota = null, cooldownRefrescos = null, rol = 'texto', timeoutMinutes = null
 }) {
   const motores = require('./index.js');
   // FEAT-202 S6 — Con `motores.roles.texto` en otro motor, el texto corre ahí. FEAT-206 — Y si no puede, cae.
@@ -565,10 +567,10 @@ async function conFallback({
   // FEAT-107/179 — La cuota del grupo de ESTE pedido (o la global si el grupo no se conoce).
   const deCuota = modelo || (config && config.defaultModel) || null;
   const cancelado = (via, motivo = null) => ({ res: { success: false, cancelled: true, error: 'cancelado' }, via, motivo });
-  const destinoComun = { alt, config, prompt, signal, contexto, ejecutarClaude, ejecutarDeepseek, ejecutarOpencodeGo, registrarUso, tool, ahora, log, generar, intentarAgy, estado, deCuota, revisarCuota, refrescarCuota, cooldownRefrescos, cancelado };
+  const destinoComun = { alt, config, prompt, signal, contexto, ejecutarClaude, ejecutarDeepseek, ejecutarOpencodeGo, registrarUso, tool, ahora, log, generar, intentarAgy, estado, deCuota, revisarCuota, refrescarCuota, cooldownRefrescos, cancelado, timeoutMinutes };
 
   if (desde !== 'antigravity') {
-    const t = await textoEnRol({ eleccion, config, prompt, signal, contexto, ejecutarClaude, ejecutarDeepseek, ejecutarOpencodeGo, registrarUso, tool, log, generar });
+    const t = await textoEnRol({ eleccion, config, prompt, signal, contexto, ejecutarClaude, ejecutarDeepseek, ejecutarOpencodeGo, registrarUso, tool, log, generar, timeoutMinutes });
     if (t.res.success || t.res.cancelled || !alt) return t;
     const motivo = motivoMotor(desde, { ok: false, causa: t.causa || null });
     if (!motivo) return t;
@@ -609,7 +611,7 @@ async function conFallback({
 async function textoEnDestino({
   alt, motivo, desde, previo, cuotaHasta, viaFallida, config, prompt, signal, contexto, ejecutarClaude, ejecutarDeepseek,
   ejecutarOpencodeGo, registrarUso, tool, ahora, log, generar, intentarAgy, estado, deCuota, revisarCuota, refrescarCuota,
-  cooldownRefrescos, cancelado
+  cooldownRefrescos, cancelado, timeoutMinutes = null
 }) {
   const motorDestino = alt.motor.id;
   const porque = describirCausa(desde, motivo);
@@ -645,7 +647,7 @@ async function textoEnDestino({
   const quien = claveDeDestino({ motor: motorDestino, cuenta });
   const perfil = PERFILES_DE[motorDestino].textos;
   const generador = generar || { deepseek: generarConDeepseek, 'opencode-go': generarConOpencodeGo }[motorDestino] || generarConClaude;
-  const g = await generador({ config, cuenta, prompt, signal, contexto, ejecutarClaude, ejecutarDeepseek, ejecutarOpencodeGo });
+  const g = await generador({ config, cuenta, prompt, signal, contexto, ejecutarClaude, ejecutarDeepseek, ejecutarOpencodeGo, timeoutMinutes });
   if (!g.preflight && !g.cancelado) {
     try {
       registrarUso({
@@ -679,7 +681,7 @@ function textoPorRol(config) {
  * económico del motor si el rol no dice modelo). Devuelve la forma de `conFallback` con `motivo: 'rol'` y, si falló, la
  * `causa` (FEAT-206: con ella `conFallback` decide si cae al respaldo).
  */
-async function textoEnRol({ eleccion, config, prompt, signal, contexto, ejecutarClaude, ejecutarDeepseek, ejecutarOpencodeGo, registrarUso, tool, log, generar }) {
+async function textoEnRol({ eleccion, config, prompt, signal, contexto, ejecutarClaude, ejecutarDeepseek, ejecutarOpencodeGo, registrarUso, tool, log, generar, timeoutMinutes = null }) {
   const motorId = eleccion.motor.id;
   const cuenta = eleccion.cuenta || null;
   const quien = motorId === 'claude' ? (cuenta ? `claude@${cuenta}` : 'claude') : motorId;
@@ -689,7 +691,7 @@ async function textoEnRol({ eleccion, config, prompt, signal, contexto, ejecutar
   }
   const g = await generador({
     config, cuenta, prompt, signal, contexto, ejecutarClaude, ejecutarDeepseek, ejecutarOpencodeGo,
-    modelo: eleccion.modelo || null, esfuerzo: eleccion.esfuerzo || null
+    modelo: eleccion.modelo || null, esfuerzo: eleccion.esfuerzo || null, timeoutMinutes
   });
   const modelo = eleccion.modelo || (PERFILES_DE[motorId] ? PERFILES_DE[motorId].textos.modelo : null);
   if (!g.preflight && !g.cancelado) {
