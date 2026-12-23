@@ -37,7 +37,7 @@ const { fechaDeHoy, fechaConHora } = require('../lib/fecha-hoy.js');
 const ID = 'opencode-go';
 
 /** Lo único que puede viajar en el cuerpo. Un test fija que `tools` nunca entra. */
-const CLAVES_DEL_CUERPO = Object.freeze(['model', 'messages', 'thinking', 'reasoning_effort', 'max_tokens', 'stream', 'user_id']);
+const CLAVES_DEL_CUERPO = Object.freeze(['model', 'messages', 'thinking', 'reasoning_effort', 'max_tokens', 'stream', 'stream_options', 'user_id']);
 /**
  * FEAT-242 D3 — El perfil `charla`: un turno de un alma con herramientas. La misma lista más `tools`, y sin `tool_choice`:
  * `"none"` saca la lista del pedido y relee el hilo entero (S0).
@@ -191,13 +191,17 @@ function armar(pedido, { env = process.env, uuid = crypto.randomUUID, ahora = ne
   // catálogo cambió a mitad del turno (R3 F10): entonces tampoco viaja nada de más.
   const fila = modeloGo(modelo);
   const nivel = esfuerzoDe(modelo, esfuerzo);
+  // FEAT-269 — En vivo solo si el turno lo pide (`goEnVivo`, de `charla.js`) y con un modelo de la tabla: uno derivado del
+  // catálogo, y más si Go lo traduce desde otra API, no está medido en stream. `include_usage`: sin él no hay costo ni tokens.
+  const enVivo = pedido.goEnVivo === true && Boolean(fila) && !fila.derivado && !traducidoGo(modelo);
   const cuerpo = {
     model: modelo,
     messages,
     ...(charla ? { tools: pedido.tools } : {}),
     ...(fila && fila.thinking ? { thinking: { type: 'enabled' } } : {}),
     ...(nivel ? { reasoning_effort: nivel } : {}),
-    stream: false,
+    stream: enVivo,
+    ...(enVivo ? { stream_options: { include_usage: true } } : {}),
     // FEAT-248 (D2) — Un modelo que Go traduce desde otra API no lleva `user_id`: no se traduce y Go responde 400.
     ...(traducidoGo(modelo) ? {} : { user_id: clave ? `alma-${clave}` : 'lagrange' })
   };

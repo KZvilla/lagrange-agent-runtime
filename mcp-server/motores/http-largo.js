@@ -8,12 +8,15 @@
  *
  * Esto es `node:https` (o `node:http`) sin timeouts propios: el plazo lo pone el `signal` del ejecutor. Devuelve la
  * parte de `Response` que usan los ejecutores (`ok`, `status`, `text()`), y un error de red sale con su `code`.
+ *
+ * FEAT-269 — Con `onDatos`, además avisa cada pedazo (bytes) de una respuesta 2xx a medida que llega. Un error no avisa
+ * nada, así quien lo reintenta no mostró media respuesta. `text()` sigue teniendo el cuerpo entero.
  */
 
 const http = require('node:http');
 const https = require('node:https');
 
-function fetchLargo(url, { method = 'GET', headers = {}, body = null, signal } = {}) {
+function fetchLargo(url, { method = 'GET', headers = {}, body = null, signal, onDatos = null } = {}) {
   return new Promise((resolve, reject) => {
     if (signal && signal.aborted) { reject(errorDeAbortar()); return; }
     const u = new URL(url);
@@ -25,7 +28,11 @@ function fetchLargo(url, { method = 'GET', headers = {}, body = null, signal } =
       ...(signal ? { signal } : {})
     }, (res) => {
       const partes = [];
-      res.on('data', (c) => partes.push(c));
+      const avisar = typeof onDatos === 'function' && res.statusCode >= 200 && res.statusCode < 300;
+      res.on('data', (c) => {
+        partes.push(c);
+        if (avisar) onDatos(c);
+      });
       res.on('error', reject);
       res.on('end', () => {
         const texto = Buffer.concat(partes).toString('utf8');

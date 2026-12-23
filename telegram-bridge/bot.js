@@ -1342,7 +1342,9 @@ async function processTaskQueue(carril) {
           onReinicio: (pedido) => parcial?.reiniciar(pedido?.noOfrecido ? ESTADO_DE_PEDIDO.noOfrecido : (ESTADO_DE_PEDIDO[pedido?.tipo] || ESTADO_DE_PEDIDO.archivo)),
           // FEAT-055 — Stream para mostrar la respuesta mientras se escribe.
           stream: true,
-          onTexto: (texto) => parcial?.agregar(texto)
+          onTexto: (texto) => parcial?.agregar(texto),
+          // FEAT-269 — La petición siguiente del turno empieza de cero: lo de la anterior no era la respuesta.
+          onCorte: () => parcial?.reiniciar()
         }
       });
       // FEAT-237 D6a — Si este turno hizo nacer un hilo, el cierre del viejo va al frente del carril (antes que un turno 2
