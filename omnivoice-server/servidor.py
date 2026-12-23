@@ -128,13 +128,25 @@ class Motor:
         self.lock = threading.Lock()          # una GPU, un modelo: se serializa
         self.modelo = None
         self.variante = None
+        self.cargando = False                 # BE-214: ya ocupa la placa y todavia no hay modelo
         self.prompts = OrderedDict()          # LRU de VoiceClonePrompt por voz
         self.generando = False
         self.generando_desde = None
         self.ultimo_uso = time.time()
 
     def _cargar(self):
+        self.cargando = True
+        try:
+            self._cargar_pesos()
+        finally:
+            self.cargando = False
+
+    def _cargar_pesos(self):
         if FAKE:
+            # Para los tests: una carga que tarda, o que falla.
+            time.sleep(float(os.environ.get("OMNIVOICE_FAKE_CARGA_S") or 0))
+            if os.environ.get("OMNIVOICE_FAKE_CARGA_FALLA"):
+                raise RuntimeError("carga rota")
             self.modelo, self.variante = "fake", "fake"
             return
         import torch
@@ -153,13 +165,21 @@ class Motor:
         generación. Reinicia el reloj de inactividad, que es lo único que
         mira la descarga automática.
         """
-        with self.lock:
+        # BE-214 - Si el lock lo tiene un /generate que ya cargo el modelo, no
+        # hay nada que esperar: la generacion puede pasar el plazo del cliente.
+        while not self.lock.acquire(timeout=0.5):
+            if self.generando and self.modelo is not None:
+                self.ultimo_uso = time.time()
+                return {"loaded": True, "already": True, "seconds": 0}
+        try:
             t0 = time.time()
             ya = self.modelo is not None
             if not ya:
                 self._cargar()
             self.ultimo_uso = time.time()
             return {"loaded": True, "already": ya, "seconds": round(time.time() - t0, 2)}
+        finally:
+            self.lock.release()
 
     def descargar(self, motivo):
         with self.lock:
@@ -229,6 +249,7 @@ class Motor:
                 gen_id = str(uuid.uuid4())
                 destino = os.path.join(BASE, "generations", f"{gen_id}.wav")
                 if FAKE:
+                    time.sleep(float(os.environ.get("OMNIVOICE_FAKE_GENERA_S") or 0))
                     muestras = int(SR * 0.5)
                     with wave.open(destino, "wb") as w:
                         w.setnchannels(1)
@@ -255,6 +276,7 @@ class Motor:
         return {
             "models": [{"model_name": "omnivoice", "loaded": self.modelo is not None,
                         "downloaded": True, "size_mb": SIZE_MB}],
+            "cargando": self.cargando,
             "generando": self.generando,
             "generando_desde": self.generando_desde,
         }
@@ -270,11 +292,16 @@ class Handler(BaseHTTPRequestHandler):
 
     def _json(self, codigo, datos):
         cuerpo = json.dumps(datos).encode("utf-8")
-        self.send_response(codigo)
-        self.send_header("Content-Type", "application/json")
-        self.send_header("Content-Length", str(len(cuerpo)))
-        self.end_headers()
-        self.wfile.write(cuerpo)
+        try:
+            self.send_response(codigo)
+            self.send_header("Content-Type", "application/json")
+            self.send_header("Content-Length", str(len(cuerpo)))
+            self.end_headers()
+            self.wfile.write(cuerpo)
+        except ConnectionError:
+            # BE-214 - Se canso de esperar. Lo pedido esta hecho igual: no es un fallo.
+            log(f"{self.path}: el cliente corto antes de la respuesta.")
+            self.close_connection = True
 
     def _cuerpo(self):
         n = int(self.headers.get("Content-Length") or 0)
@@ -306,16 +333,18 @@ class Handler(BaseHTTPRequestHandler):
             if not isinstance(temp, (int, float)):
                 temp = config_inactividad()["class_temperature"]
             try:
-                return self._json(200, self.motor.generar(str(datos["text"]), ref, datos.get("ref_text"), float(temp)))
+                hecho = self.motor.generar(str(datos["text"]), ref, datos.get("ref_text"), float(temp))
             except Exception as err:  # noqa: BLE001 — se informa al cliente, no se cae el server
                 log(f"/generate falló: {err}")
                 return self._json(500, {"detail": str(err)})
+            return self._json(200, hecho)
         if self.path == "/models/omnivoice/load":
             try:
-                return self._json(200, self.motor.cargar())
+                hecho = self.motor.cargar()
             except Exception as err:  # noqa: BLE001 — se informa al cliente, no se cae el server
                 log(f"/models/omnivoice/load falló: {err}")
                 return self._json(500, {"detail": str(err)})
+            return self._json(200, hecho)
         if self.path == "/models/omnivoice/unload":
             return self._json(200, {"unloaded": self.motor.descargar("pedido")})
         if self.path == "/tocar":

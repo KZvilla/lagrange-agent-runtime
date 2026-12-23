@@ -323,6 +323,43 @@ async function main() {
         }
       });
 
+      await group('servidor.py en modo FAKE: mientras carga (BE-214)', async () => {
+        const con = async (caso, extra, fn) => {
+          Object.assign(process.env, extra);
+          let srv;
+          try { srv = await abrir(caso, { voicebox_idle_unload_minutes: 10, voicebox_idle_shutdown_minutes: 0 }); } finally { for (const k of Object.keys(extra)) delete process.env[k]; }
+          try { await fn(srv); } finally { await cerrar(srv); }
+        };
+        await con('cargando', { OMNIVOICE_FAKE_CARGA_S: '2' }, async (srv) => {
+          check('en reposo, no', (await vb.estadoOmniServidor(srv.url)).cargando === false);
+          let corte = null;
+          await vb.cargarOmniServidor(srv.url, { timeout: 400 }).catch((err) => { corte = err; });
+          const eo = await vb.estadoOmniServidor(srv.url);
+          check('el cliente cortó y sigue cargando', Boolean(corte) && eo.cargando === true && eo.models[0].loaded === false, JSON.stringify(eo));
+          const r = await vb.cargarOmniServidor(srv.url);
+          check('otro pedido espera a que termine', r.loaded === true && r.already === true, JSON.stringify(r));
+          const fin = await vb.estadoOmniServidor(srv.url);
+          check('terminada: cargado y ya no «cargando»', fin.cargando === false && fin.models[0].loaded === true);
+          check('el corte no se anota como una carga fallida', !/load fall/.test(srv.salida()) && !/Traceback/.test(srv.salida()), srv.salida().slice(-300));
+        });
+        await con('falla', { OMNIVOICE_FAKE_CARGA_FALLA: '1' }, async (srv) => {
+          const e = await vb.cargarOmniServidor(srv.url).then(() => null, (err) => err);
+          check('si la carga falla, llega el motivo y no queda «cargando»', e && e.status === 500 && /carga rota/.test(e.message) && (await vb.estadoOmniServidor(srv.url)).cargando === false, e && e.message);
+          const otra = await vb.cargarOmniServidor(srv.url).then(() => null, (err) => err);
+          check('ni deja el cerrojo tomado', otra && otra.status === 500, otra && otra.message);
+        });
+        await con('generando', { OMNIVOICE_FAKE_GENERA_S: '4' }, async (srv) => {
+          const muestra = path.join(dir, 'm-generando.wav');
+          wav(muestra, 1);
+          let termino = false;
+          const g = om.sintetizarOmni(srv.url, { texto: 'hola', refAudio: muestra }).then(() => { termino = true; });
+          await esperarHasta(async () => (await vb.estadoOmniServidor(srv.url)).models[0].loaded, 5000, 100);
+          const r = await vb.cargarOmniServidor(srv.url);
+          check('con el modelo cargado, no espera a la generación', r.already === true && termino === false, JSON.stringify({ r, termino }));
+          await g;
+        });
+      });
+
       await group('servidor.py en modo FAKE: cargar sin generar (FEAT-056)', async () => {
         const srv = await abrir('carga', { voicebox_idle_unload_minutes: 0.05, voicebox_idle_shutdown_minutes: 0 });
         try {

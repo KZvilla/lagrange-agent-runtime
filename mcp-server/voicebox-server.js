@@ -45,6 +45,8 @@ const PIN_LOCK_STALE_MS = 5000;
 const VENTANA_EN_USO_MS = 30000;
 const INTERVALO_TOQUE_MS = 10000;
 const MARGEN_VRAM = 1.2;
+// BE-212, BE-214 — Cuánto se espera la carga de OmniVoice, al hablar y en «Preparar voz»: en frío, una notebook tardó 137 s.
+const PLAZO_CARGA_OMNI_MS = 180000;
 const ESTADO_FRESCO_MS = 30000;
 // Una generación que figura «en curso» hace más que esto se considera colgada
 // y no cuenta como uso presente: si no, una tarea muerta en Voicebox dejaba al
@@ -763,21 +765,22 @@ async function estadoModelosTolerante(baseUrl) {
 async function estadoOmniServidor(url) {
   try {
     const r = await pedir(`${url}/models/status`, { timeout: 3000 });
-    if (r.status < 200 || r.status >= 300) return { models: [], generando: false, generando_desde: null };
+    if (r.status < 200 || r.status >= 300) return { models: [], cargando: false, generando: false, generando_desde: null };
     const d = JSON.parse(r.body);
     return {
       models: (Array.isArray(d.models) ? d.models : []).map(m => ({ model_name: m.model_name, loaded: Boolean(m.loaded), size_mb: m.size_mb || SIZE_MB_OMNI })),
+      cargando: Boolean(d.cargando), // BE-214 — un servidor anterior no lo manda
       generando: Boolean(d.generando),
       generando_desde: d.generando_desde || null
     };
   } catch {
-    return { models: [], generando: false, generando_desde: null };
+    return { models: [], cargando: false, generando: false, generando_desde: null };
   }
 }
 
 // FEAT-056 — Carga los pesos de OmniVoice sin generar. Con el modelo en frío
 // tarda del orden de medio minuto; con el modelo cargado vuelve enseguida.
-async function cargarOmniServidor(url, { timeout = 120000 } = {}) {
+async function cargarOmniServidor(url, { timeout = PLAZO_CARGA_OMNI_MS } = {}) {
   const r = await pedir(`${url}/models/omnivoice/load`, { method: 'POST', timeout, body: {} });
   let d = {};
   try { d = JSON.parse(r.body) || {}; } catch {}
@@ -859,14 +862,22 @@ async function aplicarModeloActivo(servidores, { proveedor = 'voicebox', engine,
   const postergados = cargados.filter(n => esModeloTts(n) && n !== objetivo && !aDescargar.includes(n));
 
   const yaCargado = cargados.includes(objetivo);
+  // BE-214 — OmniVoice a medio cargar ya ocupa la placa y todavía no figura `loaded`. Si es el objetivo, medir lo cuenta a él
+  // mismo y rechaza; el pedido de carga que sigue espera a que termine. Si es otro, se le reserva su lugar.
+  const omniCargando = Boolean(omni && omni.cargando);
   let guarda = yaCargado ? 'ya-cargado' : 'omitida';
-  if (!yaCargado) {
+  if (!yaCargado && omniCargando && objetivo === MODELO_OMNI) {
+    guarda = 'cargando';
+  } else if (!yaCargado) {
     const vram = medirVram();
     const tam = (porNombre[objetivo] && porNombre[objetivo].size_mb) || (objetivo === MODELO_OMNI ? SIZE_MB_OMNI : null);
     if (vram && tam) {
       const libera = aDescargar.reduce((s, n) => s + ((porNombre[n] && porNombre[n].size_mb) || 0), 0);
       const necesita = tam * MARGEN_VRAM;
-      if (vram.libreMb + libera < necesita) {
+      if (vram.libreMb + libera < necesita + (omniCargando ? SIZE_MB_OMNI : 0)) {
+        if (omniCargando) {
+          return { ok: false, objetivo, error: `OmniVoice se está cargando; no se puede cargar ${objetivo} ahora. Reintentá en un minuto.` };
+        }
         if (enCurso && candidatos.length) {
           return {
             ok: false,
@@ -970,6 +981,7 @@ module.exports = {
   generacionesActivas,
   historialReciente,
   MODELO_OMNI,
+  PLAZO_CARGA_OMNI_MS,
   SIZE_MB_OMNI,
   estadoModelosTolerante,
   estadoOmniServidor,
