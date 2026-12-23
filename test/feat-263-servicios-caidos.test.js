@@ -125,7 +125,7 @@ async function main() {
     const lecturas = fs.readFileSync(path.join(RAIZ, 'telegram-bridge', 'web', 'v2', 'lecturas.js'), 'utf8');
     check('lecturas.js sigue con sus tres relojes', (lecturas.match(/setInterval\(/g) || []).length === 2 && (lecturas.match(/setTimeout\(/g) || []).length === 1);
     const bot = fs.readFileSync(path.join(RAIZ, 'telegram-bridge', 'bot.js'), 'utf8');
-    const iAuto = bot.indexOf('bot.api.config.use(autoRetry(');
+    const iAuto = bot.indexOf('const reintentar = autoRetry(');
     const iVigia = bot.indexOf('bot.api.config.use(vigiaServicios.observarPolling(nombre))');
     check('el vigía va después de autoRetry (lo envuelve)', iAuto > 0 && iVigia > iAuto);
     check('las cuentas salen de la config del workspace (auditoría F1)', /crearServicios\(\{ vigia: vigiaServicios, version: VERSION_LAGRANGE, cwd: resolveWorkspace\(\) \}\)/.test(bot));

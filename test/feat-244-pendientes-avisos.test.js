@@ -389,7 +389,7 @@ async function main() {
     const pie = bot.pieDeMemoria({ ok: true, herramientas: [{ tipo: 'pendiente', consulta: 'p4: comprar pan', n: 1 }, { tipo: 'aviso', consulta: 'a3 para sáb 12/12 09:00 (espera tu OK: /pendientes)', n: 1 }, { tipo: 'ver-pendientes', n: 2 }, { tipo: 'cancelar-aviso', consulta: 'a1: x', n: 1 }, { tipo: 'cerrar-pendiente', consulta: 'p2', n: 0, rechazo: 'ya estaba cerrado' }] });
     check('el pie dice cada una', /📝 anotó p4: comprar pan/.test(pie) && /⏰ agendó a3 para sáb 12\/12 09:00 \(espera tu OK/.test(pie) && /📋 miró sus pendientes/.test(pie) && /⏰ canceló a1/.test(pie) && /✅ no cerró p2: ya estaba cerrado/.test(pie), pie);
     const f = leerFuente('telegram-bridge/bot.js');
-    check('R1 F11: un aviso no manda «Pensando…» ni abre el modo charla', /if \(task\.origen !== 'aviso'\) \{\s*setModoCharla\(ref, clave\);\s*try \{\s*const sent = await ctx\.reply\(avisoDeDespacho/.test(f));
+    check('R1 F11: un aviso no manda «Pensando…» ni abre el modo charla', /if \(task\.origen !== 'aviso'\) \{\s*setModoCharla\(ref, clave\);\s*const aviso = avisoDeDespacho/.test(f) && (f.match(/ctx\.reply\(aviso\)/g) || []).length === 1);
     check('R2 F5: responderCharla no toca el modo charla de un aviso', /if \(task\.origen !== 'aviso'\) \{\s*if \(turno\.ok\) setModoCharla/.test(f));
     check('R2 F3: el cierre en la cola, al quitar uno y en las excepciones', /cerrarAvisoDeTask\(t, \{ cancelled: true \}\)/.test(f) && /cerrarAvisoDeTask\(quitada, \{ cancelled: true \}\)/.test(f) && /cerrarAvisoDeTask\(task, \{ ok: false, motivo: `error inesperado/.test(f));
     check('R2 F13: un aviso no se reintenta', /t\.motivo === 'aviso'\) return \{ ok: false, codigo: 409/.test(f));

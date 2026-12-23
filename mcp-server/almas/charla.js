@@ -705,10 +705,11 @@ async function charlar({
   // Lo de la anterior no es la respuesta: antes del primer texto de la siguiente, `onCorte` lo borra.
   let escribioEnVivo = false;
   const enVivoDeUnaPeticion = () => {
-    if (typeof opciones.onTexto !== 'function') return undefined;
+    // Quien no pide `onCorte` recibe su `onTexto` tal cual.
+    if (typeof opciones.onTexto !== 'function' || typeof opciones.onCorte !== 'function') return opciones.onTexto;
     let borrar = escribioEnVivo;
     return (texto) => {
-      if (borrar && typeof opciones.onCorte === 'function') opciones.onCorte();
+      if (borrar) opciones.onCorte();
       borrar = false;
       escribioEnVivo = true;
       opciones.onTexto(texto);

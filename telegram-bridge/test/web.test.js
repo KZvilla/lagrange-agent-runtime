@@ -197,7 +197,7 @@ console.log('✔ Test 87 [FEAT-052]: la salida de la terminal imita a bot.api y 
       reply: async () => ({ message_id: 7001 })
     };
     await botMod.dispatchCharla(ctxTg, { clave: 'alya', voz: 'Alya', texto: 'hola' });
-    await esperar(() => !botMod.carrilOcupado('alma') && llamadas.some((l) => l.method === 'editMessageText'), 'la charla de Telegram termina');
+    await esperar(() => !botMod.carrilOcupado('alma') && llamadas.some((l) => l.method === 'sendMessageDraft'), 'la charla de Telegram termina');
     assert(llamadas.every((l) => String(l.payload.chat_id) === USUARIO_OK), 'las llamadas van al chat de Telegram');
     assert.strictEqual(eventos.length, antes, 'y el canal web no recibe nada');
   } finally {

@@ -53,6 +53,22 @@ anything else points to the general bot. What the Soul says on its own (`say`, `
 *notify Telegram*) goes out through its bot. A misconfigured bot is left out with the reason in the banner, log and
 `telegram_bridge_status`; the general bot and the rest keep working.
 
+## Live replies, menu and buttons
+
+Since 4.23.0:
+
+- **Live draft.** While a Soul answers, the chat shows “Thinking…” and then the text as it is written. The draft is only a
+  preview: the reply arrives as one normal message and replaces it. With another chat ahead in the queue, the usual notice
+  comes first. If Telegram rejects a draft, that turn falls back to the old status message. Turn it off with
+  `almas_en_vivo: false` (see [[Configuration]]).
+- **Stop button.** It cuts only the reply being written, not the queue. Telegram does not say who pressed it, so the daemon
+  accepts it only from the private chat of an allowed user and for a draft that is still being written.
+- **`/` menu.** Each bot publishes its own commands when it connects.
+- **Protected output.** `/diff` and `/logs` cannot be forwarded or saved from Telegram.
+
+In the @BotFather app, **Restrict bot usage** adds a second lock on top of `ALLOWED_USER_IDS`: Telegram itself turns other
+users away. Leave **Threaded Mode** off: live replies do not need it, and the daemon does not tell topics apart yet.
+
 ## Daemon from a clone
 
 The installer **refuses to run** from a managed plugin directory (`.claude/plugins/cache/…` or `…/marketplaces/…`)
