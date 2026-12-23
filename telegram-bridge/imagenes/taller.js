@@ -32,6 +32,7 @@ const procesoLib = perezoso('../../mcp-server/imagenes/comfyui-proceso.js');
 const ajustes = perezoso('../../mcp-server/lib/ajustes-imagenes.js');
 const almasRutas = perezoso('../../mcp-server/almas/rutas.js');
 const archivos = perezoso('../../mcp-server/almas/archivos.js');
+const enDisco = perezoso('../../mcp-server/lib/mismo-en-disco.js');
 // FEAT-246 — Qué imagen es y cuánto mide (JPEG, PNG o WebP), para las fotos del disco.
 const formatoLib = perezoso('../../mcp-server/lib/imagen-formato.js');
 // FEAT-246 — La política de lectura del daemon (`permissions.deny_paths`) para las fotos del disco.
@@ -360,14 +361,15 @@ export function crearTaller({
     let fh = null;
     try {
       fh = await fs.promises.open(real, 'r');
-      const st = await fh.stat();
-      const ls = await fs.promises.lstat(real);
-      if (!st.isFile() || ls.isSymbolicLink() || ls.ino !== st.ino || ls.dev !== st.dev) return no(409, 'archivo', 'Esa foto cambió mientras se abría: probá de nuevo.');
+      const st = await fh.stat({ bigint: true });
+      const ls = await fs.promises.lstat(real, { bigint: true });
+      if (!st.isFile() || ls.isSymbolicLink() || !enDisco.mismoEnDisco(st, ls)) return no(409, 'archivo', 'Esa foto cambió mientras se abría: probá de nuevo.');
       if (st.size > TOPE_BYTES) return no(413, 'grande', 'La foto pesa más de 20 MB.');
-      const buf = Buffer.alloc(st.size);
+      const largo = Number(st.size);
+      const buf = Buffer.alloc(largo);
       let leidos = 0;
-      while (leidos < st.size) {
-        const { bytesRead } = await fh.read(buf, leidos, st.size - leidos, leidos);
+      while (leidos < largo) {
+        const { bytesRead } = await fh.read(buf, leidos, largo - leidos, leidos);
         if (!bytesRead) break;
         leidos += bytesRead;
       }

@@ -32,7 +32,7 @@ const retoquesImagen = () => ajustesImagen().RETOQUES;
 const PRINCIPAL = 'principal';
 const RE_CUENTA = /^[a-z0-9][a-z0-9-]{0,31}$/;
 // BE-185 — Sin `readonly_isolation` (el contenedor se retiró en 3.0.0): el PUT la rechaza con un motivo claro.
-const CLAVES_GENERAL = Object.freeze(['model', 'effort', 'timeout_minutes', 'background_toasts', 'agy_modo', 'agy_auto_recoger', 'almas_traspaso', 'almas_web', 'almas_web_tope', 'almas_web_apagada_por', 'almas_herramientas', 'almas_herramientas_fuera', 'almas_avisos_repetidos', 'almas_avisos_tarea', 'almas_avisos_encargan', 'almas_encargos_cambios', 'almas_encargos_revision', 'almas_encargos', 'almas_encargos_carpetas', 'almas_encargos_por_dia', 'almas_encargos_entrega', 'almas_encargos_respaldo', 'go_catalogo_completo', 'go_modelos_que_entrenan', 'go_modelos_traducidos', 'historial_motores', 'aviso_terminal', 'frenos']);
+const CLAVES_GENERAL = Object.freeze(['model', 'effort', 'timeout_minutes', 'background_toasts', 'agy_modo', 'agy_auto_recoger', 'almas_traspaso', 'almas_en_vivo', 'almas_web', 'almas_web_tope', 'almas_web_apagada_por', 'almas_herramientas', 'almas_herramientas_fuera', 'almas_avisos_repetidos', 'almas_avisos_tarea', 'almas_avisos_encargan', 'almas_encargos_cambios', 'almas_encargos_revision', 'almas_encargos', 'almas_encargos_carpetas', 'almas_encargos_por_dia', 'almas_encargos_entrega', 'almas_encargos_respaldo', 'go_catalogo_completo', 'go_modelos_que_entrenan', 'go_modelos_traducidos', 'historial_motores', 'aviso_terminal', 'frenos']);
 // FEAT-242 — Las herramientas de las almas que se pueden apagar: la lista es la del módulo.
 const apagables = () => requireCjs('../../../mcp-server/almas/herramientas.js').APAGABLES;
 const CLAVES_MOTORES = Object.freeze(['fallback_agy']);
@@ -89,6 +89,8 @@ function generalV2(g, motoresConFreno) {
     agy_auto_recoger: typeof o.agy_auto_recoger === 'boolean' ? o.agy_auto_recoger : null,
     // FEAT-228 — `null` es prendido; la terminal oculta la casilla si el campo no viene (un daemon anterior).
     almas_traspaso: typeof o.almas_traspaso === 'boolean' ? o.almas_traspaso : null,
+    // FEAT-270 — Igual.
+    almas_en_vivo: typeof o.almas_en_vivo === 'boolean' ? o.almas_en_vivo : null,
     // FEAT-240 — La web de las almas: null es DeepSeek; el tope null es 20; la nota, tipada y con tope (R2 N5). La
     // terminal oculta la fila si el campo no viene (un daemon anterior).
     almas_web: o.almas_web === 'agy' || o.almas_web === 'apagada' ? o.almas_web : null,

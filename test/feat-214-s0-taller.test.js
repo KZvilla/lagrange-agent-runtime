@@ -832,6 +832,13 @@ async function main() {
     const idc = (n) => `${String(n).repeat(8)}-1111-4111-8111-111111111111`;
     await llamar('POST', '/api/v2/sujetos/alya/turnos', { idCliente: idc(1), texto: 'haceme un faro', taller: true });
     check('el turno pasa taller a la charla', despachos[0] && despachos[0].taller === true);
+    // FEAT-270 — `enVivo`, por el mismo camino.
+    const antesDeVivo = despachos.length;
+    await llamar('POST', '/api/v2/sujetos/alya/turnos', { idCliente: idc(41), texto: 'hola', enVivo: true });
+    await llamar('POST', '/api/v2/sujetos/alya/turnos', { idCliente: idc(42), texto: 'hola', enVivo: false });
+    check('enVivo llega al despacho solo si es true', despachos[antesDeVivo].enVivo === true && !('enVivo' in despachos[antesDeVivo + 1]));
+    check('enVivo que no es booleano: 400', (await llamar('POST', '/api/v2/sujetos/alya/turnos', { idCliente: idc(43), texto: 'x', enVivo: 'si' })).codigo === 400);
+    despachos.length = antesDeVivo;
     check('taller que no es booleano: 400', (await llamar('POST', '/api/v2/sujetos/alya/turnos', { idCliente: idc(2), texto: 'x', taller: 'si' })).codigo === 400);
     await llamar('POST', '/api/v2/sujetos/alya/turnos', { idCliente: idc(3), texto: 'hola' });
     check('sin taller, nada', despachos[1] && despachos[1].taller === undefined);

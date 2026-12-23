@@ -1419,9 +1419,9 @@ async function processTaskQueue(carril) {
           onReinicio: (pedido) => parcial?.reiniciar(pedido?.noOfrecido ? ESTADO_DE_PEDIDO.noOfrecido : (ESTADO_DE_PEDIDO[pedido?.tipo] || ESTADO_DE_PEDIDO.archivo)),
           // FEAT-055 — Stream para mostrar la respuesta mientras se escribe.
           stream: true,
-          // FEAT-269 — Go, en vivo solo si hay un borrador que lo muestre. Lagrange Terminal escribe ella la respuesta entera (a
-          // velocidad fija o al ritmo de la voz) y deja de hacerlo si le llega el texto por partes.
-          goEnVivo: task.enBorrador === true,
+          // FEAT-269 — Go, en vivo si hay un borrador que lo muestre. FEAT-270 — O si lo pidió la terminal: una anterior a la
+          // 0.88.0 no lo pide, porque deja de escribir la respuesta a su ritmo si le llega por partes.
+          goEnVivo: task.enBorrador === true || task.enVivo === true,
           onTexto: (texto) => parcial?.agregar(texto),
           // FEAT-269 — La petición siguiente del turno empieza de cero: lo de la anterior no era la respuesta.
           onCorte: () => parcial?.reiniciar()
@@ -1749,7 +1749,8 @@ function soltarCerrojo() {
   sintesisEnCurso = false;
   sintesisDe = null;
 }
-export const LIMITE_SINTESIS_MS = 120 * 1000;
+// FEAT-270 — Cargar el modelo (hasta 180 s, BE-212) más generar (90 s), con aire: con 120 se cortaba la primera lectura.
+export const LIMITE_SINTESIS_MS = 300 * 1000;
 // FEAT-211 — Cada cuánto reintenta la respuesta en voz de Telegram si el cerrojo lo tiene un fragmento.
 export const REINTENTO_TELEGRAM_MS = 250;
 const CODIGO_POR_MOTIVO_DE_VOZ = Object.freeze({ texto_vacio: 400, generacion: 502, sin_archivo: 502 });
@@ -1929,7 +1930,7 @@ export function probarVoz({ voz, idioma = 'es', proveedor = null, vozPorPerfil =
  * Comparte el cerrojo de la web: si hay otra síntesis en curso no se apila GPU,
  * se deja solo el texto. FEAT-211: la excepción es un cerrojo de un fragmento
  * de la terminal (dueño `'fragmento'`): ahí espera, reintentando cada
- * `cadaMs`, hasta `limiteMs` (`LIMITE_SINTESIS_MS`, 120 s) como mucho; con
+ * `cadaMs`, hasta `limiteMs` (`LIMITE_SINTESIS_MS`) como mucho; con
  * cualquier otro dueño no espera. `sintetizar` ya se acota sola. Nunca libera
  * el modelo (FEAT-056). Devuelve `{ ok, motivo }`.
  */
@@ -2350,7 +2351,7 @@ function almaDeMensajeRespondido(respondido, idDelBot, ref) {
  * Encola un turno de charla en su carril. No toca la sesión de trabajo del chat:
  * el hilo del alma lo resuelve `charlar()` desde su propio estado.
  */
-export async function dispatchCharla(ctx, { clave, voz, texto, diario = null, imagen = null, imagenPerdida = false, alEncolar = null, taller = false, origen = 'usuario', aviso = null, alCerrar = null, externo = null }) {
+export async function dispatchCharla(ctx, { clave, voz, texto, diario = null, imagen = null, imagenPerdida = false, alEncolar = null, taller = false, enVivo = false, origen = 'usuario', aviso = null, alCerrar = null, externo = null }) {
   const chatId = ctx.chat.id;
   const ref = refDe(ctx);
   const task = {
@@ -2358,6 +2359,8 @@ export async function dispatchCharla(ctx, { clave, voz, texto, diario = null, im
     ctx, chatId, ref, kind: 'alma', clave, voz, diario, imagen, imagenPerdida,
     // FEAT-214 — «Que lo prepare el alma».
     taller: taller === true,
+    // FEAT-270 — Lo pidió la terminal: sabe si va a escribir la respuesta o a esperar la voz.
+    enVivo: enVivo === true,
     // FEAT-244 — El turno que arranca un aviso: su origen, el aviso y su cierre (una vez, `cerrarAvisoDeTask`).
     ...(origen === 'aviso' ? { origen: 'aviso', aviso, alCerrar: typeof alCerrar === 'function' ? alCerrar : null } : {}),
     // FEAT-249 (D7, E9) — La entrega de un encargo siembra lo de afuera del turno (el hilo queda marcado).
@@ -4641,7 +4644,7 @@ export function capacidadesV2({ eventLoop = false, secretos = false, leerConfig 
   return {
     ok: true, version: VERSION_LAGRANGE, contrato: '2.0', arranque: INSTANCIA_PROCESO,
     // FEAT-201 F3 — daemonLog y telegramChats: GET /api/v2/daemon/log y /telegram/chats.
-    capacidades: { voz: true, fotos: true, claudeRemoto: true, secretos, salud: { eventLoop }, motores: [], daemonLog: true, telegramChats: true, vozFragmentos: true, imagenes: imagenesDisponibles(leerConfig),
+    capacidades: { voz: true, fotos: true, claudeRemoto: true, secretos, salud: { eventLoop }, motores: [], daemonLog: true, telegramChats: true, vozFragmentos: true, enVivo: true, imagenes: imagenesDisponibles(leerConfig),
       // FEAT-213 — La galería y el proceso de ComfyUI.
       galeria: true, versiones: true, comfyuiProceso: plataforma === 'win32',
       // FEAT-223 — «Abrir la ubicación»: el daemon abre el explorador de Windows (POST /imagenes/<alma>/<tarea>/<n>:mostrar).

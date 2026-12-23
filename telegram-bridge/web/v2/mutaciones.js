@@ -168,9 +168,11 @@ export function rutasMutacionV2({ nucleo, cola, ctx, registro, idem, almacen = n
       if (!t || t.length > topeTexto) return error(400, `El mensaje tiene que tener entre 1 y ${topeTexto} caracteres.`);
       // FEAT-214 — «Que lo prepare el alma».
       if (cuerpo.taller !== undefined && typeof cuerpo.taller !== 'boolean') return error(400, 'taller tiene que ser true o false.', 'taller');
+      // FEAT-270 — La terminal pide la respuesta mientras se escribe (no lo pide si la va a leer en voz alta).
+      if (cuerpo.enVivo !== undefined && typeof cuerpo.enVivo !== 'boolean') return error(400, 'enVivo tiene que ser true o false.', 'enVivo');
       // Desde acá hasta el despacho, sin await.
       return idempotente(s.clave, String(cuerpo.idCliente), {
-        despachar: (alEncolar) => cola.dispatchCharla(ctx, { clave: s.id, voz: s.voz, texto: t, alEncolar, ...(cuerpo.taller === true ? { taller: true } : {}) })
+        despachar: (alEncolar) => cola.dispatchCharla(ctx, { clave: s.id, voz: s.voz, texto: t, alEncolar, ...(cuerpo.taller === true ? { taller: true } : {}), ...(cuerpo.enVivo === true ? { enVivo: true } : {}) })
       });
     } },
     { metodo: 'POST', topeCuerpo: TOPE_FOTO_CUERPO, patron: /^\/api\/v2\/sujetos\/([^/]+)\/fotos\/?$/, fn: async ({ p, cuerpo }) => {

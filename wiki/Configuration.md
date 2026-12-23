@@ -140,7 +140,7 @@ with a warning:
 | `aviso_terminal` | on | Global only (since 4.14.0, FEAT-261). Inside a Lagrange Terminal pane, any Lagrange tool that runs longer than 3 s is shown in that pane (tool, engine, model, elapsed time and deadline) through `lterm reportar corriendo`; the data goes on stdin. Outside a pane it does nothing. `false` turns it off |
 | `historial_motores` | on | Global only (since 4.13.1, FEAT-259). Every automatic run of `audit`, `review` and `plan` is saved under `.lagrange/historial/<id>.md` in the project, for Lagrange Terminal and for `request_id`. `false` turns it off |
 | `almas_traspaso` | on | Global only (since 3.1.0). When a Soul's chat thread closes, the Soul leaves itself a note for the next one — see [[Souls]]. `false` turns it off |
-| `almas_en_vivo` | on | Global only (since 4.23.0). A private Telegram chat with a Soul shows the reply as a live draft with a stop button, and OpenCode Go streams for it. `false` goes back to one reply at the end and the status message. Lagrange Terminal does not change either way |
+| `almas_en_vivo` | on | Global only (since 4.23.1). A private Telegram chat with a Soul shows the reply as a live draft with a stop button, and OpenCode Go streams for it. Since 4.24.0, Lagrange Terminal 0.88.0 or later can ask for it too, and it is in its settings. `false` goes back to one reply at the end and the status message |
 
 The Reference has the full list in the
 [`set_config` row](https://github.com/KZvilla/lagrange-agent-runtime/blob/main/REFERENCE.md#mcp-tools-reference) and a complete

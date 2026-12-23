@@ -26,7 +26,7 @@ const ESFUERZOS = ['low', 'medium', 'high'];
 const MOTORES_CON_FRENO = Object.freeze(Object.keys(CAPACIDADES).filter((m) => CAPACIDADES[m].cupo === 'ventanas'));
 // FEAT-191 — `agy_modo`: auto (Lagrange lanza agy) o manual (nunca lo lanza; lo maneja el usuario).
 const MODOS_AGY = ['auto', 'manual'];
-const CLAVES = ['model', 'effort', 'timeout_minutes', 'background_toasts', 'frenos', 'agy_modo', 'agy_auto_recoger', 'almas_traspaso', 'almas_web', 'almas_web_tope', 'almas_web_apagada_por', 'almas_herramientas', 'almas_herramientas_fuera', 'almas_avisos_repetidos', 'almas_avisos_tarea', 'almas_avisos_encargan', 'almas_encargos_cambios', 'almas_encargos_revision', 'almas_encargos', 'almas_encargos_carpetas', 'almas_encargos_por_dia', 'almas_encargos_entrega', 'almas_encargos_respaldo', 'go_catalogo_completo', 'go_modelos_que_entrenan', 'go_modelos_traducidos', 'historial_motores', 'aviso_terminal'];
+const CLAVES = ['model', 'effort', 'timeout_minutes', 'background_toasts', 'frenos', 'agy_modo', 'agy_auto_recoger', 'almas_traspaso', 'almas_en_vivo', 'almas_web', 'almas_web_tope', 'almas_web_apagada_por', 'almas_herramientas', 'almas_herramientas_fuera', 'almas_avisos_repetidos', 'almas_avisos_tarea', 'almas_avisos_encargan', 'almas_encargos_cambios', 'almas_encargos_revision', 'almas_encargos', 'almas_encargos_carpetas', 'almas_encargos_por_dia', 'almas_encargos_entrega', 'almas_encargos_respaldo', 'go_catalogo_completo', 'go_modelos_que_entrenan', 'go_modelos_traducidos', 'historial_motores', 'aviso_terminal'];
 /**
  * FEAT-247 (D6) — Las dos casillas del catálogo de Go, en Ajustes → General → Motores; viven en `motores.opencode-go` y se
  * escriben con `fusionarMotores`. `null` es el valor de fábrica: «Todos los modelos» prendida, «Modelos que entrenan» apagada.
@@ -69,6 +69,7 @@ function crudoGeneral(datos) {
     agy_modo: datos.agy_modo ?? null,
     agy_auto_recoger: datos.agy_auto_recoger ?? null,
     almas_traspaso: datos.almas_traspaso ?? null,
+    almas_en_vivo: datos.almas_en_vivo ?? null, // FEAT-270
     // FEAT-240 — En la versión: si el runtime apaga la web, un Ajustes abierto antes recibe 409 (R1 F4).
     almas_web: datos.almas_web ?? null,
     almas_web_tope: datos.almas_web_tope ?? null,
@@ -106,7 +107,7 @@ function crudoGeneral(datos) {
 function leerGeneral(datos) {
   const avisos = [];
   const c = crudoGeneral(datos);
-  const general = { model: null, effort: null, timeout_minutes: null, background_toasts: null, agy_modo: null, agy_auto_recoger: null, almas_traspaso: null, almas_web: null, almas_web_tope: null, almas_web_apagada_por: null, almas_herramientas: null, almas_herramientas_fuera: [], almas_avisos_repetidos: null, almas_avisos_tarea: null, almas_avisos_encargan: null, almas_encargos_cambios: null, almas_encargos_revision: null, almas_encargos: null, almas_encargos_carpetas: [], almas_encargos_por_dia: null, almas_encargos_entrega: null, almas_encargos_respaldo: null, go_catalogo_completo: null, go_modelos_que_entrenan: null, go_modelos_traducidos: null, historial_motores: null, aviso_terminal: null, frenos: {} };
+  const general = { model: null, effort: null, timeout_minutes: null, background_toasts: null, agy_modo: null, agy_auto_recoger: null, almas_traspaso: null, almas_en_vivo: null, almas_web: null, almas_web_tope: null, almas_web_apagada_por: null, almas_herramientas: null, almas_herramientas_fuera: [], almas_avisos_repetidos: null, almas_avisos_tarea: null, almas_avisos_encargan: null, almas_encargos_cambios: null, almas_encargos_revision: null, almas_encargos: null, almas_encargos_carpetas: [], almas_encargos_por_dia: null, almas_encargos_entrega: null, almas_encargos_respaldo: null, go_catalogo_completo: null, go_modelos_que_entrenan: null, go_modelos_traducidos: null, historial_motores: null, aviso_terminal: null, frenos: {} };
   // FEAT-191 — Con la misma regla que el runtime (motores/antigravity/modo.js): "Manual " es manual.
   if (c.agy_modo === null) general.agy_modo = null;
   else if (normalizarModo(c.agy_modo)) general.agy_modo = normalizarModo(c.agy_modo);
@@ -116,6 +117,9 @@ function leerGeneral(datos) {
   // FEAT-228 — `null` es prendido (el valor por defecto); en el archivo solo queda `false`.
   if (c.almas_traspaso === null || typeof c.almas_traspaso === 'boolean') general.almas_traspaso = c.almas_traspaso;
   else avisos.push(`almas_traspaso = ${JSON.stringify(c.almas_traspaso)} se ignora (rige true)`);
+  // FEAT-270 — Igual que la de arriba.
+  if (c.almas_en_vivo === null || typeof c.almas_en_vivo === 'boolean') general.almas_en_vivo = c.almas_en_vivo;
+  else avisos.push(`almas_en_vivo = ${JSON.stringify(c.almas_en_vivo)} se ignora (rige true)`);
   // FEAT-245 D3 — Igual: `null` es prendido y en el archivo solo queda `false`.
   // FEAT-259 — `historial_motores`: `null` es prendido (en el archivo solo queda `false`).
   if (c.historial_motores === null || c.historial_motores === undefined || typeof c.historial_motores === 'boolean') general.historial_motores = c.historial_motores ?? null;
@@ -245,6 +249,10 @@ function aplicarGeneral(datos, pedido) {
   if (pedido.almas_traspaso !== undefined) {
     if (pedido.almas_traspaso !== null && typeof pedido.almas_traspaso !== 'boolean') throw new ErrorAjuste('almas_traspaso tiene que ser booleano o null', 'general.almas_traspaso');
     poner('almas_traspaso', pedido.almas_traspaso === false ? false : null);
+  }
+  if (pedido.almas_en_vivo !== undefined) {
+    if (pedido.almas_en_vivo !== null && typeof pedido.almas_en_vivo !== 'boolean') throw new ErrorAjuste('almas_en_vivo tiene que ser booleano o null', 'general.almas_en_vivo');
+    poner('almas_en_vivo', pedido.almas_en_vivo === false ? false : null);
   }
   if (pedido.almas_avisos_repetidos !== undefined) {
     if (pedido.almas_avisos_repetidos !== null && typeof pedido.almas_avisos_repetidos !== 'boolean') throw new ErrorAjuste('almas_avisos_repetidos tiene que ser booleano o null', 'general.almas_avisos_repetidos');
