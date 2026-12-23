@@ -74,6 +74,8 @@ keeper never stops a Voicebox the desktop app started. The statusline shows VRAM
 2 GB of VRAM, with flatter prosody. Install with `npm run omnivoice:install` (Windows + NVIDIA); weights are
 CC-BY-NC. It has its own server, frees its model when idle, and keeps one TTS model resident across both engines.
 `voz_por_perfil` is a provider preference for an explicit voice; an explicit `provider`/`motor`/`engine` wins.
+A voice sample is encoded once per model load; if it does not fit in free VRAM (about 300 MB per second of sample, so
+common on 4 GB cards) it is encoded on the CPU, which adds some seconds to the first narration.
 Voicebox stays the source of truth for voices and samples; a cache lets OmniVoice keep narrating if Voicebox is down.
 
 If no declared provider can be reached, the content is preserved as text with stable reasons such as

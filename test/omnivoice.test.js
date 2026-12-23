@@ -186,6 +186,36 @@ async function main() {
   if (py.error || py.status !== 0) {
     await group('servidor.py (FAKE)', () => { console.log('  (Python no disponible: se omite)'); check('omitido', true); });
   } else {
+    // BE-211 — Placa de 4 GB: procesar la muestra pide ~300 MB por segundo de audio.
+    await group('servidor.py: la muestra va a la CPU si no entra en la placa (BE-211)', () => {
+      const correr = (extra = {}) => {
+        const env = { ...process.env, PYTHONDONTWRITEBYTECODE: '1', ...extra };
+        delete env.OMNIVOICE_FAKE;
+        if (!('USE_HUB_KERNELS' in extra)) delete env.USE_HUB_KERNELS;
+        const r = spawnSync('python', [path.join(__dirname, 'fixtures', 'omnivoice_muestra.py'), path.join(REPO_ROOT, 'omnivoice-server')], { encoding: 'utf8', env });
+        const linea = (r.stdout || '').split(/\r?\n/).find(l => l.startsWith('RESULTADO '));
+        if (!linea) throw new Error(`el script de prueba no terminó: ${r.stderr || r.error}`);
+        return JSON.parse(linea.slice(10));
+      };
+      const r = correr();
+      const igual = (a, b) => JSON.stringify(a) === JSON.stringify(b);
+      check('torch y omnivoice ya encuentran los aceleradores del Hub apagados', r.kernels.torch === '0' && r.kernels.omnivoice === '0', JSON.stringify(r.kernels));
+      check('si el usuario los definió, no se pisa', correr({ USE_HUB_KERNELS: '1' }).kernels.torch === '1');
+      check('la decisión: 8 s y 15,5 s no entran en 2.000 MB; 15,5 s entran en 9.000; sin datos, CPU', igual(r.decidir, [true, true, false, true, true]), JSON.stringify(r.decidir));
+      const ida = ['cpu', 'cuda:0'];
+      check('poca memoria: se procesa en la CPU y el tokenizador vuelve', igual(r.poca.procesadas, ['cpu']) && igual(r.poca.viajes, ida), JSON.stringify(r.poca));
+      check('si la muestra falla, vuelve igual y el error llega', igual(r.poca_falla.viajes, ida) && r.poca_falla.error === 'muestra rota', JSON.stringify(r.poca_falla));
+      check('si no puede volver a la placa: el resultado llega, queda entero en la CPU y se libera el pico', r.no_vuelve.ok && !r.no_vuelve.error && r.no_vuelve.queda === 'cpu' && r.no_vuelve.vaciadas === 1, JSON.stringify(r.no_vuelve));
+      check('y no tapa el error de la muestra', r.no_vuelve_falla.error === 'muestra rota', JSON.stringify(r.no_vuelve_falla));
+      check('sin poder leer la memoria: CPU', igual(r.sin_memoria.procesadas, ['cpu']) && r.sin_memoria.queda === 'cuda:0', JSON.stringify(r.sin_memoria));
+      check('sin poder leer la duración: CPU', igual(r.sin_duracion.procesadas, ['cpu']) && r.sin_duracion.queda === 'cuda:0', JSON.stringify(r.sin_duracion));
+      check('el pico no queda reservado', r.sobra.vaciadas === 1 && r.poca.vaciadas === 1, JSON.stringify(r.sobra));
+      // Guardas: pasan antes y después de BE-211.
+      check('con memoria de sobra no se mueve', igual(r.sobra.procesadas, ['cuda:0']) && !r.sobra.viajes.length, JSON.stringify(r.sobra));
+      check('la segunda vez sale de la caché', r.cache.procesadas.length === 1, JSON.stringify(r.cache));
+      check('con el modelo en la CPU no se toca nada', r.cpu.procesadas.length === 1 && !r.cpu.viajes.length, JSON.stringify(r.cpu));
+    });
+
     dir = tmp();
     const vb = require('../mcp-server/voicebox-server.js');
 
