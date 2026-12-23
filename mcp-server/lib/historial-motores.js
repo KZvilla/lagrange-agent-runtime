@@ -24,6 +24,7 @@ const { execFile } = require('node:child_process');
 const pedidos = require('../motores/antigravity/pedidos.js');
 const { escribirAtomico } = require('./fs-atomico.js');
 const { parsearVeredicto } = require('./veredicto.js');
+const { mismoEnDisco } = require('./mismo-en-disco.js');
 
 const CARPETA = 'historial';
 const DIAS = 30;
@@ -204,7 +205,7 @@ function leer(raiz, id) {
   if (!dir) return null;
   const ruta = path.join(dir, `${id}.md`);
   let st;
-  try { st = fs.lstatSync(ruta); } catch { return null; }
+  try { st = fs.lstatSync(ruta, { bigint: true }); } catch { return null; }
   if (st.isSymbolicLink() || !st.isFile()) throw new Error(`la corrida ${id} no es un archivo regular: no se lee`);
   const tope = MAX_ARCHIVO + 4096;
   if (st.size > tope) throw new Error(`la corrida ${id} pasa de 1 MB: no se lee`);
@@ -212,9 +213,9 @@ function leer(raiz, id) {
   const fd = fs.openSync(ruta, 'r');
   let texto;
   try {
-    const fst = fs.fstatSync(fd);
-    if (!fst.isFile() || fst.ino !== st.ino || fst.dev !== st.dev) throw new Error(`la corrida ${id} cambió mientras se leía: no se lee`);
-    const buf = Buffer.alloc(Math.min(fst.size, tope));
+    const fst = fs.fstatSync(fd, { bigint: true });
+    if (!fst.isFile() || !mismoEnDisco(fst, st)) throw new Error(`la corrida ${id} cambió mientras se leía: no se lee`);
+    const buf = Buffer.alloc(Math.min(Number(fst.size), tope));
     const n = fs.readSync(fd, buf, 0, buf.length, 0);
     texto = buf.subarray(0, n).toString('utf8');
   } finally {

@@ -55,7 +55,7 @@ anything else points to the general bot. What the Soul says on its own (`say`, `
 
 ## Live replies, menu and buttons
 
-Since 4.23.0:
+Since 4.23.1:
 
 - **Live draft.** While a Soul answers, the chat shows “Thinking…” and then the text as it is written. The draft is only a
   preview: the reply arrives as one normal message and replaces it. With another chat ahead in the queue, the usual notice

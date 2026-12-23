@@ -163,7 +163,11 @@ const alma = { vinculo: { tipo: 'alma', ref: 'alya' }, nombre: 'alya' };
     await botMod.dispatchCharla({ chat: { id: 'web:terminal', type: 'private' }, reply: async () => ({ message_id: 1 }) }, { clave: 'alya', voz: 'Alya', texto: 'hola' });
     await esperar(() => enVivo.length === 2, 'corre el de la terminal');
     await libre();
-    assert.deepStrictEqual(enVivo, [true, false], 'Go en vivo solo donde hay borrador');
+    // FEAT-270 — Salvo que lo pida: la terminal sabe si lo va a escribir o a leer en voz alta.
+    await botMod.dispatchCharla({ chat: { id: 'web:terminal', type: 'private' }, reply: async () => ({ message_id: 1 }) }, { clave: 'alya', voz: 'Alya', texto: 'hola', enVivo: true });
+    await esperar(() => enVivo.length === 3, 'corre el que lo pidió');
+    await libre();
+    assert.deepStrictEqual(enVivo, [true, false, true], 'Go en vivo donde hay borrador, o si la terminal lo pide');
     assert.strictEqual(llamadas.length, antes, 'y nada salió por Telegram');
   } finally { baja(); botMod.resetRuntimeState(); }
 }
@@ -247,6 +251,30 @@ console.log('✔ Test 269d [FEAT-269]: frenar corta solo ese turno y solo para s
     await esperar(() => de(llamadas, 'sendMessage').some((l) => l.payload.text.includes('cancelada')), 'el primer toque ya corta');
     await libre();
     assert(tocado && corrio <= 1);
+  } finally { botMod.resetRuntimeState(); }
+}
+
+// 3b-bis. Si el corte no pudo ser, el botón sigue valiendo.
+{
+  botMod.resetRuntimeState();
+  const tareas = await import('../tareas.js');
+  const { bot, llamadas } = botDePrueba(alma);
+  botMod.usarEjecutoresDePrueba({ charlar: ({ opciones }) => new Promise((ok) => { opciones.onSpawn(() => { ok({ ok: false, cancelled: true }); return true; }); }) });
+  try {
+    await bot.handleUpdate(mensaje('hola'));
+    await esperar(() => de(llamadas, 'sendMessageDraft').length > 0, 'arranca');
+    const id = de(llamadas, 'sendMessageDraft')[0].payload.draft_id;
+    const t = tareas.listar({ sujeto: 'alma:alya' }).at(-1);
+    // La tarea figura cerrada por un instante: `cancelarTarea` contesta que no.
+    const real = t.estado;
+    tareas.obtener(t.id).estado = 'ok';
+    const seVe = tareas.obtener(t.id).estado === 'ok';
+    await bot.handleUpdate(frenar(id));
+    assert(seVe && botMod.carrilOcupado('alma'), 'el primer toque no pudo cortar');
+    tareas.obtener(t.id).estado = real;
+    await bot.handleUpdate(frenar(id));
+    await esperar(() => de(llamadas, 'sendMessage').some((l) => l.payload.text.includes('cancelada')), 'el segundo toque sí');
+    await libre();
   } finally { botMod.resetRuntimeState(); }
 }
 
@@ -369,7 +397,15 @@ console.log('✔ Test 269f [FEAT-269]: `almas_en_vivo: false` vuelve a lo de ant
   const corto = await adjuntar('nota.txt');
   const copiar = corto.reply_markup?.inline_keyboard?.[0]?.[0]?.copy_text?.text;
   assert(copiar && fs.existsSync(copiar) && corto.text.includes('Guardado'), `copia la ruta real: ${JSON.stringify(corto).slice(0, 300)}`);
-  assert(/r\.ruta\.length <= TOPE_COPIAR/.test(fuente) && /const TOPE_COPIAR = 256;/.test(fuente), 'y una más larga no lleva botón');
+  // Una ruta de más de 256 no entra en el botón: se manda igual, sin él.
+  const previo = process.env.TELEGRAM_BRIDGE_DATA_DIR;
+  const hondo = (await import('node:path')).join(previo, ...Array.from({ length: 5 }, (_, i) => `${i}`.repeat(50)));
+  fs.mkdirSync(hondo, { recursive: true });
+  process.env.TELEGRAM_BRIDGE_DATA_DIR = hondo;
+  try {
+    const largo = await adjuntar('nota.txt');
+    assert(largo.text.includes('Guardado') && largo.text.length > 256 && !largo.reply_markup, `sin botón: ${largo.text.length}`);
+  } finally { process.env.TELEGRAM_BRIDGE_DATA_DIR = previo; }
   assert(/\.text\('✅ Ejecutar cambios', `exec_plan:\$\{result\.conversationId\}`\)\.success\(\)/.test(fuente) && /\.text\('❌ Descartar', 'cancel_plan'\)\.danger\(\)/.test(fuente), 'verde y rojo en el plan');
   assert.strictEqual((fuente.match(/rc_stop:[^\n]*\)\.danger\(\)/g) || []).length, 4, 'y rojo en los cuatro de detener');
 }

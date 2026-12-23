@@ -117,6 +117,10 @@
             "vozFragmentos": {
               "type": "boolean"
             },
+            "enVivo": {
+              "type": "boolean",
+              "description": "FEAT-270 — true si POST /sujetos/<id>/turnos acepta `enVivo`: la respuesta llega por partes (turno.texto) también con OpenCode Go."
+            },
             "imagenes": {
               "type": "boolean",
               "description": "FEAT-210 — true si imagenes.activas y algún proveedor del orden puede andar. Un daemon con soporte siempre la manda; uno viejo no."

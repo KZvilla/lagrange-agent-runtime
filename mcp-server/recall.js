@@ -14,6 +14,7 @@
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
+const { mismoEnDisco } = require('./lib/mismo-en-disco.js');
 const { claudeDataDir } = require('./session-source.js');
 const { mismaRuta } = require('./motores/roles.js');
 
@@ -173,15 +174,6 @@ function inventario(dir) {
 }
 
 /**
- * Mismo inodo (en `bigint`: como `number` pierde precisión en NTFS) y mismo
- * dispositivo cuando los dos lo informan (en Windows, `lstat` da `dev` 0).
- */
-function mismoArchivo(st, n) {
-  if (st.ino !== n.ino) return false;
-  return !st.dev || !n.dev || st.dev === n.dev;
-}
-
-/**
  * Lee por descriptor y comprueba con `fstat` que sea el mismo archivo regular
  * que vio `lstat`: si lo cambiaron por un enlace en el medio, no se lee. Nunca
  * más de `maximo` bytes. `{ texto, mtimeMs }`: la fecha sale del mismo `fstat`.
@@ -190,7 +182,7 @@ function leerNota(n, maximo) {
   const fd = fs.openSync(n.ruta, 'r');
   try {
     const st = fs.fstatSync(fd, { bigint: true });
-    if (!st.isFile() || !mismoArchivo(st, n)) throw new Error('cambió desde que se listó');
+    if (!st.isFile() || !mismoEnDisco(st, n)) throw new Error('cambió desde que se listó');
     const largo = Math.min(Number(st.size), maximo);
     const buf = Buffer.alloc(largo);
     const leidos = largo ? fs.readSync(fd, buf, 0, largo, 0) : 0;
