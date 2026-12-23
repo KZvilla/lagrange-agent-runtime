@@ -199,16 +199,23 @@ class Motor:
         log(f"Muestra de {'?' if segundos is None else round(segundos, 1)} s, "
             f"{'?' if libre_mb is None else round(libre_mb)} MB libres: se procesa en la {'CPU' if en_cpu else 'placa'}.")
         tokenizador = self.modelo.audio_tokenizer
-        placa = tokenizador.device
         try:
             if en_cpu:
                 tokenizador.to("cpu")
             return procesar()
         finally:
             if en_cpu:
-                tokenizador.to(placa)
+                self._volver_a_la_placa(tokenizador)
             # Sin esto el pico queda reservado y le falta a Voicebox.
             torch.cuda.empty_cache()
+
+    def _volver_a_la_placa(self, tokenizador):
+        try:
+            tokenizador.to(self.modelo.device)
+        except Exception as err:  # noqa: BLE001 - otro programa lleno la placa mientras tanto
+            # Entero en la CPU tambien decodifica; un error aca taparia el resultado.
+            log(f"El tokenizador se queda en la CPU: {err}")
+            tokenizador.to("cpu")
 
     def generar(self, texto, ref_audio, ref_text, class_temperature):
         os.makedirs(os.path.join(BASE, "generations"), exist_ok=True)
