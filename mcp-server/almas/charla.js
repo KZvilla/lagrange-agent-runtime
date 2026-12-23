@@ -701,6 +701,20 @@ async function charlar({
   };
   // FEAT-215 — El proveedor rechazó un pedido con imágenes: el resto del turno va sin ninguna.
   let sinImagenes = false;
+  // FEAT-269 — Un turno hace varias peticiones (herramientas, sin imágenes, el respaldo) y cada una puede escribir en vivo.
+  // Lo de la anterior no es la respuesta: antes del primer texto de la siguiente, `onCorte` lo borra.
+  let escribioEnVivo = false;
+  const enVivoDeUnaPeticion = () => {
+    // Quien no pide `onCorte` recibe su `onTexto` tal cual.
+    if (typeof opciones.onTexto !== 'function' || typeof opciones.onCorte !== 'function') return opciones.onTexto;
+    let borrar = escribioEnVivo;
+    return (texto) => {
+      if (borrar) opciones.onCorte();
+      borrar = false;
+      escribioEnVivo = true;
+      opciones.onTexto(texto);
+    };
+  };
   /**
    * FEAT-215 — Completa en el hilo la descripción de la foto, cuando llegue. Con el lock ocupado reintenta con `setTimeout` (nunca
    * duerme el proceso) y, si no lo consigue, la deja: es lo mejor posible.
@@ -1179,6 +1193,9 @@ async function charlar({
       esfuerzo,
       // FEAT-055 — `stream` es opt-in: el bot lo pide para la respuesta en vivo.
       formato: opciones.stream ? 'stream' : 'json',
+      // FEAT-269 — El de opencode-go va aparte y lo pide quien lo muestra (el borrador de Telegram): `almas_en_vivo: false` lo
+      // apaga sin tocar lo que agy y Claude ya mostraban.
+      ...(opciones.goEnVivo === true && typeof opciones.onTexto === 'function' && !(contextoMotor.config && contextoMotor.config.almasEnVivo === false) ? { goEnVivo: true } : {}),
       origen,
       aislado: Boolean(opciones.aislado),
       // FEAT-166 — El motor deepseek ubica el hilo local por la clave del alma.
@@ -1202,7 +1219,7 @@ async function charlar({
         cwd: opciones.cwd,
         timeoutMinutes,
         onSpawn: opciones.onSpawn,
-        onTexto: opciones.onTexto
+        onTexto: enVivoDeUnaPeticion()
       }
     });
     /** BE-039 — El uso de una petición. FEAT-242: con herramientas nativas, una anotación por petición. */

@@ -17,7 +17,7 @@ import { crearTaller } from './imagenes/taller.js';
 import { crearAntigravity } from './imagenes/antigravity.js';
 import { crearRemoto } from './imagenes/remotos.js';
 import { sinRutas } from './imagenes/sanear-texto.js';
-import { replyWithSmartChunks, formatExecutionMeta, sendSafeChunk, formatElapsed, finalProgressLabel, escapeHtml } from './formatter.js';
+import { replyWithSmartChunks, formatExecutionMeta, sendSafeChunk, formatElapsed, finalProgressLabel, escapeHtml, markdownToTelegramHtml } from './formatter.js';
 import { redactSecrets } from './policy.js';
 import { crearVigia, crearServicios } from './vigia-servicios.js';
 import { startLogRotation } from './logrotate.js';
@@ -60,6 +60,8 @@ import { arrancarEnlaceLocal, resumirRed } from './enlace-local.js';
 import { enqueueTask, dequeueTask, getQueueLength, getQueueSnapshot, clearQueue, quitarDeCola, carrilDe, CARRILES, fotosEnCola, encolarAlFrente, hayEnCola } from './queue.js';
 import * as registroTareas from './tareas.js';
 import { crearAcumuladorParcial, MARCADORES_ALMA } from './parcial.js';
+import { crearBorrador, nuevoIdDeBorrador, colaDelTexto } from './borrador.js';
+import { publicarMenu } from './menu.js';
 import {
   getKnownWorkspaces,
   launchClaudeRemoteSession,
@@ -718,6 +720,7 @@ export function resetRuntimeState() {
   ejecutores = ejecutoresPorDefecto;
   clearQueue();
   ultimaReaccionPorChat.clear();
+  borradoresVivos.clear();
   canalWeb = null;
   sintesisEnCurso = false;
   sintesisDe = null;
@@ -879,15 +882,84 @@ export function alParcial(fn) {
   return () => observadoresParcial.delete(fn);
 }
 
-function crearParcialDeTarea(task, marcador) {
+function crearParcialDeTarea(task, marcador, borrador = null) {
   if (!task?.tareaId) return null;
   return crearAcumuladorParcial({
     marcador,
     publicar: (texto) => {
       // El texto es el visible acumulado (parcial.js), no el fragmento: la redacción de v2 lo ve entero.
       for (const fn of observadoresParcial) { try { fn(task.tareaId, texto); } catch {} }
+      // FEAT-269 — El borrador se suma a la terminal: no la reemplaza.
+      borrador?.actualizar(texto);
     }
   });
+}
+
+// ==============================================================================
+// FEAT-269 S2 — El borrador de una charla por Telegram
+// ==============================================================================
+
+/** `<botId>:<chatId>:<draftId>` → la tarea que se está escribiendo. Lo que no está acá no se puede frenar. */
+const borradoresVivos = new Map();
+const claveDeBorrador = (botId, chatId, draftId) => `${botId}:${chatId}:${draftId}`;
+const ESPERA_BORRADOR_MS = 10 * 1000;
+
+/** ¿Este turno se muestra en vivo? Una charla que escribió el usuario, en un chat privado de Telegram. */
+function vaEnBorrador(ctx, task) {
+  if (task.kind !== 'alma' || task.origen === 'aviso' || esChatWeb(task.chatId) || ctx.chat?.type !== 'private') return false;
+  if (typeof salidaPara(task.ref)?.sendMessageDraft !== 'function') return false;
+  return configDelFreno()?.almasEnVivo !== false;
+}
+
+/**
+ * Abre el borrador del turno. Si Telegram lo rechaza, manda en ese momento el mensaje de estado que se había salteado: el
+ * turno sigue como sin borradores, con su reloj de progreso.
+ */
+function abrirBorrador(ctx, task) {
+  const api = salidaPara(task.ref);
+  if (!api) return null;
+  const draftId = nuevoIdDeBorrador();
+  const clave = claveDeBorrador(task.ref.bot, task.chatId, draftId);
+  const borrador = crearBorrador({
+    enviar: (texto, signal) => api.sendMessageDraft(
+      Number(task.chatId), draftId,
+      texto ? markdownToTelegramHtml(`${PREFIJO_ALMA} *${task.voz}:*\n\n${colaDelTexto(texto)}`) : '',
+      { ...(texto ? { parse_mode: 'HTML' } : {}), ...(task.tareaId ? { can_stop: true } : {}) },
+      AbortSignal.any([signal, AbortSignal.timeout(ESPERA_BORRADOR_MS)])
+    ),
+    alFallar: async (err) => {
+      borradoresVivos.delete(clave);
+      console.warn(`[borrador] Sin respuesta en vivo en este turno: ${redactSecrets(err?.description || err?.message || String(err))}`);
+      if (task.statusMessageId || !task.avisoSalteado) return;
+      const sent = await ctx.reply(task.avisoSalteado);
+      task.statusMessageId = sent?.message_id ?? null;
+    }
+  });
+  if (task.tareaId) borradoresVivos.set(clave, task.tareaId);
+  borrador.abrir();
+  return {
+    actualizar: (texto) => borrador.actualizar(texto),
+    // Terminado el turno, su botón de frenar ya no corta nada.
+    cerrar: () => { borradoresVivos.delete(clave); return borrador.cerrar(); },
+    get vivo() { return borrador.vivo; }
+  };
+}
+
+/**
+ * El botón de frenar. El aviso trae el chat y el borrador, pero no quién lo tocó: en un chat privado, el id del chat es el
+ * del usuario, y contra eso se compara. Corta solo el turno de ese borrador: ni la cola ni otra charla.
+ */
+function frenarBorrador(aviso, { botId, permitidos }) {
+  const chat = aviso?.chat;
+  if (chat?.type !== 'private' || !permitidos.has(String(chat.id))) {
+    console.warn(`[SEGURIDAD] Pedido de frenar descartado: chat ${chat?.id ?? '?'} (${chat?.type ?? 'sin_chat'}).`);
+    return false;
+  }
+  const clave = claveDeBorrador(botId, chat.id, aviso.draft_id);
+  const tareaId = borradoresVivos.get(clave);
+  if (!tareaId || !cancelarTarea(tareaId).ok) return false;
+  borradoresVivos.delete(clave);
+  return true;
 }
 
 /** ¿La tarea sigue abierta en el registro? El `finally` la cierra si nadie lo hizo. */
@@ -1255,6 +1327,8 @@ async function processTaskQueue(carril) {
   let actividad = null;
   // FEAT-055 — Solo la rama del alma lo crea.
   let parcial = null;
+  // FEAT-269 — Lo mismo: solo una charla por Telegram.
+  let borrador = null;
   const updateProgress = async (texto) => {
     if (!task.statusMessageId || !salida) return;
     try {
@@ -1266,7 +1340,8 @@ async function processTaskQueue(carril) {
   };
 
   try {
-    const escribiendo = () => { salida?.sendChatAction(chatId, 'typing').catch(() => {}); };
+    // Con el borrador a la vista, «escribiendo» no suma nada.
+    const escribiendo = () => { if (!borrador?.vivo) salida?.sendChatAction(chatId, 'typing').catch(() => {}); };
     escribiendo();
     typingInterval = setInterval(escribiendo, 4500);
 
@@ -1280,12 +1355,14 @@ async function processTaskQueue(carril) {
     // cierre de abajo guardaría su hilo como sesión del chat, y retomarlo por
     // esa vía correría con el agente por defecto, con escritura.
     if (task.kind === 'alma') {
-      parcial = crearParcialDeTarea(task, MARCADORES_ALMA);
       let canceladoAntesDelSpawn = false;
       // FEAT-210 §2.2 — El `signal` del turno: la visión de una foto segura (y el mediador) lo escuchan.
       const controlTurno = new AbortController();
       const abortarTurno = () => { try { controlTurno.abort(); } catch {} };
       estado.cancelar = () => { canceladoAntesDelSpawn = true; abortarTurno(); return true; };
+      // FEAT-269 — Después del cancelador: el botón de frenar tiene que cortar desde que aparece.
+      if (task.enBorrador) borrador = abrirBorrador(ctx, task);
+      parcial = crearParcialDeTarea(task, MARCADORES_ALMA, borrador);
       const configImagenes = leerConfigImagenes();
       const contextoDelTurno = contextoMotorBot();
       const turno = await ejecutores.charlar({
@@ -1342,7 +1419,12 @@ async function processTaskQueue(carril) {
           onReinicio: (pedido) => parcial?.reiniciar(pedido?.noOfrecido ? ESTADO_DE_PEDIDO.noOfrecido : (ESTADO_DE_PEDIDO[pedido?.tipo] || ESTADO_DE_PEDIDO.archivo)),
           // FEAT-055 — Stream para mostrar la respuesta mientras se escribe.
           stream: true,
-          onTexto: (texto) => parcial?.agregar(texto)
+          // FEAT-269 — Go, en vivo solo si hay un borrador que lo muestre. Lagrange Terminal escribe ella la respuesta entera (a
+          // velocidad fija o al ritmo de la voz) y deja de hacerlo si le llega el texto por partes.
+          goEnVivo: task.enBorrador === true,
+          onTexto: (texto) => parcial?.agregar(texto),
+          // FEAT-269 — La petición siguiente del turno empieza de cero: lo de la anterior no era la respuesta.
+          onCorte: () => parcial?.reiniciar()
         }
       });
       // FEAT-237 D6a — Si este turno hizo nacer un hilo, el cierre del viejo va al frente del carril (antes que un turno 2
@@ -1355,6 +1437,7 @@ async function processTaskQueue(carril) {
       // Antes de cerrar la tarea: un parcial pendiente no puede llegar después
       // de la respuesta final.
       parcial?.cerrar();
+      await borrador?.cerrar();
       clearInterval(typingInterval);
       typingInterval = null;
       clearInterval(progressInterval);
@@ -1424,8 +1507,8 @@ async function processTaskQueue(carril) {
         await replyWithSmartChunks(ctx, `${fullResponse}\n\n_El plan ${motivo}: no se ofrece para ejecutar. Pedilo de nuevo o ajustalo respondiendo._`);
       } else if (planUtil) {
         const keyboard = new InlineKeyboard()
-          .text('✅ Ejecutar cambios', `exec_plan:${result.conversationId}`)
-          .text('❌ Descartar', 'cancel_plan');
+          .text('✅ Ejecutar cambios', `exec_plan:${result.conversationId}`).success()
+          .text('❌ Descartar', 'cancel_plan').danger();
 
         // FEAT-027 — Ajustar un plan ya se puede: el `setConversationId` de
         // arriba deja este plan como sesión del chat, y el texto suelto va en
@@ -1443,6 +1526,7 @@ async function processTaskQueue(carril) {
       await notifyChat(ref, errMsg, { parse_mode: 'Markdown' });
     }
   } catch (err) {
+    await borrador?.cerrar();
     // Si la rama del carril se cayó, `responderCharla` no llegó a correr y el
     // modo quedaría prendido sobre una charla que nunca contestó.
     // FEAT-244 — Un aviso no toca el modo charla del usuario (R2 F5).
@@ -1457,6 +1541,7 @@ async function processTaskQueue(carril) {
     if (typingInterval) clearInterval(typingInterval);
     if (progressInterval) clearInterval(progressInterval);
     parcial?.cerrar();
+    await borrador?.cerrar();
     // Una rama que salió sin cerrar su tarea la dejaría "en curso" para siempre.
     if (tareaAbierta(task)) marcarTarea(task, { estado: 'error', error: 'La tarea terminó sin informar su resultado.' });
     cerrarAvisoDeTask(task, { ok: false, motivo: 'el turno terminó sin informar su resultado' });
@@ -2295,9 +2380,12 @@ export async function dispatchCharla(ctx, { clave, voz, texto, diario = null, im
   // FEAT-244 (R1 F11) — Un aviso no abre el modo charla ni manda «Pensando…»: nadie escribió.
   if (task.origen !== 'aviso') {
     setModoCharla(ref, clave);
+    const aviso = avisoDeDespacho({ habiaTareaEnCurso, posEnCola, mode: 'alma', cierresDelante });
+    // FEAT-269 — En vivo y sin nada delante, el borrador dice lo mismo que «Pensando…»: el aviso queda guardado por si falla.
+    task.enBorrador = vaEnBorrador(ctx, task);
     try {
-      const sent = await ctx.reply(avisoDeDespacho({ habiaTareaEnCurso, posEnCola, mode: 'alma', cierresDelante }));
-      task.statusMessageId = sent?.message_id ?? null;
+      if (task.enBorrador && !habiaTareaEnCurso && posEnCola === 1) task.avisoSalteado = aviso;
+      else task.statusMessageId = (await ctx.reply(aviso))?.message_id ?? null;
     } catch (err) {
       console.error(`[charla] No se pudo enviar el aviso inicial: ${redactSecrets(err.message)}`);
     }
@@ -2494,9 +2582,9 @@ export function describirSesionesClaude(sessions, accounts = []) {
 export function buildSessionsKeyboard(sessions, { abrirOtra = null } = {}) {
   const keyboard = new InlineKeyboard();
   for (const s of sessions) {
-    keyboard.text(`🛑 Detener ${path.basename(s.projectPath)} (${s.account})`, `rc_stop:${s.key}`).row();
+    keyboard.text(`🛑 Detener ${path.basename(s.projectPath)} (${s.account})`, `rc_stop:${s.key}`).danger().row();
   }
-  if (sessions.length > 1) keyboard.text(`🛑 Detener todas (${sessions.length})`, 'rc_stop:all').row();
+  if (sessions.length > 1) keyboard.text(`🛑 Detener todas (${sessions.length})`, 'rc_stop:all').danger().row();
   // `abrirOtra: false` (en el tope de max_sesiones): sin botón a la lista, no hay lugar para otra.
   if (abrirOtra === true) keyboard.text('➕ Abrir otra sesión', 'rc_list');
   else if (abrirOtra === null) keyboard.text('🔄 Ver workspaces', 'rc_list');
@@ -2615,7 +2703,7 @@ async function lanzarSesionClaude(ctx, ws, account = null) {
 
   if (launch.alreadyRunning) {
     const keyboard = new InlineKeyboard()
-      .text('🛑 Detener sesión', `rc_stop:${launch.key}`)
+      .text('🛑 Detener sesión', `rc_stop:${launch.key}`).danger()
       .text('🔄 Ver workspaces', 'rc_list');
     const msg = `ℹ️ *Sesión de Claude Code ya activa*\n\n` +
       `Ya existe un proceso de Remote Control en ejecución para este workspace${launch.source === 'tmux' ? ' (en sesión de tmux)' : ''}:\n` +
@@ -2653,7 +2741,7 @@ async function lanzarSesionClaude(ctx, ws, account = null) {
   if (envUrl) {
     keyboard.url('📲 Abrir en Claude', envUrl).row();
   }
-  keyboard.text('🛑 Detener sesión', `rc_stop:${launch.key}`).text('🔄 Ver workspaces', 'rc_list');
+  keyboard.text('🛑 Detener sesión', `rc_stop:${launch.key}`).danger().text('🔄 Ver workspaces', 'rc_list');
 
   const msg = `🚀 *Sesión de Claude Code iniciada con éxito*\n\n` +
     `• *Proyecto:* \`${launch.projectPath}\`\n` +
@@ -3228,6 +3316,11 @@ const RETIRADO = 'Se retiró en la versión 4.0.0.';
  */
 const COMANDOS_RETIRADOS = Object.freeze(['nodo', 'web', 'cast', 'cron']);
 
+// FEAT-269 — Lo que muestra código o el log del equipo: Telegram no deja reenviarlo ni guardarlo.
+const PROTEGIDO = Object.freeze({ protect_content: true });
+// Lo que admite el botón de copiar.
+const TOPE_COPIAR = 256;
+
 export function createBot({
   token = process.env.TELEGRAM_BOT_TOKEN,
   allowedUserIds = parseAllowedUserIds(),
@@ -3248,7 +3341,9 @@ export function createBot({
   // Respeta `retry_after` de Telegram de forma transparente en cada llamada a la
   // API. Sin esto, un 429 se propaga como error de la tarea y el usuario pierde
   // la respuesta por una limitación temporal de tasa.
-  bot.api.config.use(autoRetry({ maxRetryAttempts: 3, maxDelaySeconds: 60 }));
+  // FEAT-269 — Menos los borradores: esperar hasta 60 s por una vista previa vieja no sirve.
+  const reintentar = autoRetry({ maxRetryAttempts: 3, maxDelaySeconds: 60 });
+  bot.api.config.use((prev, method, payload, signal) => (method === 'sendMessageDraft' ? prev(method, payload, signal) : reintentar(prev, method, payload, signal)));
   // FEAT-263 — Después de autoRetry, así envuelve todo: ve el resultado final de cada getUpdates, no cada reintento.
   bot.api.config.use(vigiaServicios.observarPolling(nombre));
 
@@ -3266,6 +3361,9 @@ export function createBot({
   // al log de seguridad y no dejaría rastro de que ocurrió.
   // --------------------------------------------------------------------------
   bot.use(async (ctx, next) => {
+    // FEAT-269 — «Frenar» no trae usuario: tiene su propio control y no sigue a ningún otro handler.
+    if (ctx.update.stopped_message_generation) return void frenarBorrador(ctx.update.stopped_message_generation, { botId, permitidos: allowedUserIds });
+
     const userId = ctx.from?.id;
     if (!userId || !allowedUserIds.has(String(userId))) {
       console.warn(`[SEGURIDAD] Petición no autorizada descartada: ID ${userId} (@${ctx.from?.username || 'sin_alias'}) en chat ${ctx.chat?.id ?? '?'} (${ctx.chat?.type ?? 'sin_chat'})`);
@@ -3626,7 +3724,7 @@ ${status.extraDirs.length > 0 ? `• *Directorios extra:* \`${status.extraDirs.j
         const ruta = resolverRutaEnWorkspace(arg, cwd);
         resultado = ruta.ok ? diffDeArchivo({ cwd, ...ruta }) : { aviso: `⚠️ ${ruta.motivo}` };
       }
-      await replyWithSmartChunks(ctx, componerRespuesta(resultado));
+      await replyWithSmartChunks(ctx, componerRespuesta(resultado), {}, PROTEGIDO);
     } catch (err) {
       await ctx.reply(`❌ No se pudo obtener el diff: ${redactSecrets(err.message)}`);
     }
@@ -3638,7 +3736,7 @@ ${status.extraDirs.length > 0 ? `• *Directorios extra:* \`${status.extraDirs.j
     const { lineas, aviso } = parsearLineasLogs(ctx.match);
     try {
       const cuerpo = componerRespuesta(logsDelDaemon({ lineas, logFile }));
-      await replyWithSmartChunks(ctx, aviso ? `⚠️ ${aviso}\n\n${cuerpo}` : cuerpo);
+      await replyWithSmartChunks(ctx, aviso ? `⚠️ ${aviso}\n\n${cuerpo}` : cuerpo, {}, PROTEGIDO);
     } catch (err) {
       await ctx.reply(`❌ No se pudo leer el log: ${redactSecrets(err.message)}`);
     }
@@ -4077,7 +4175,10 @@ ${status.extraDirs.length > 0 ? `• *Directorios extra:* \`${status.extraDirs.j
     const r = await recibirAdjunto(ctx);
     if (!r.ok) return ctx.reply(`📎 ${r.mensaje}`);
 
-    await ctx.reply(`📎 Guardado.\n\n<code>${escapeHtml(r.ruta)}</code>\n\nPasame esa ruta en un pedido.`, { parse_mode: 'HTML' });
+    await ctx.reply(`📎 Guardado.\n\n<code>${escapeHtml(r.ruta)}</code>\n\nPasame esa ruta en un pedido.`, {
+      parse_mode: 'HTML',
+      ...(r.ruta.length <= TOPE_COPIAR ? { reply_markup: new InlineKeyboard().copyText('📋 Copiar la ruta', r.ruta) } : {})
+    });
   });
 
   bot.on(['message:video', 'message:sticker'], async (ctx) => {
@@ -4110,11 +4211,19 @@ ${status.extraDirs.length > 0 ? `• *Directorios extra:* \`${status.extraDirs.j
 // 5. Arranque (Long Polling)
 // ==============================================================================
 
-export const ALLOWED_UPDATES = Object.freeze(['message', 'callback_query', 'message_reaction']);
+export const ALLOWED_UPDATES = Object.freeze(['message', 'callback_query', 'message_reaction', 'stopped_message_generation']);
 
 /** Borde testeable: omitir message_reaction acá deja al handler completamente sordo. */
 export function iniciarPolling(bot, onStart) {
   return bot.start({ allowed_updates: ALLOWED_UPDATES, onStart });
+}
+
+// FEAT-269 — El menú de «/», una vez cuando el bot conecta y sin que nada lo espere.
+function menuDe(entrada) {
+  if (!entrada) return;
+  publicarMenu(entrada.bot.api, entrada.vinculo, {
+    avisar: (err) => console.warn(`[menu] ${entrada.nombre} quedó sin menú de comandos: ${redactSecrets(err?.description || err?.message || String(err))}`)
+  });
 }
 
 // FEAT-091 — Cada cuánto se reintenta un bot extra que no pudo arrancar.
@@ -4127,7 +4236,7 @@ const REINTENTO_BOT_EXTRA_MS = 5 * 60 * 1000;
  * `bot.start()` llama a `getMe` antes del primer update, así que ningún bot
  * atiende sin `ctx.me`.
  */
-export function arrancarBotExtra(conf, { iniciar = iniciarPolling, reintentoMs = REINTENTO_BOT_EXTRA_MS, vigia = vigiaServicios } = {}) {
+export function arrancarBotExtra(conf, { iniciar = iniciarPolling, reintentoMs = REINTENTO_BOT_EXTRA_MS, vigia = vigiaServicios, menu = menuDe } = {}) {
   const intentar = () => {
     const entrada = bots.get(conf.botId);
     if (!entrada) return;
@@ -4135,6 +4244,7 @@ export function arrancarBotExtra(conf, { iniciar = iniciarPolling, reintentoMs =
       entrada.caido = null;
       try { vigia.arranqueBueno(conf.nombre); } catch { /* auditoría F2: el vigía nunca corta el arranque */ }
       console.log(`✅ Bot ${conf.nombre} conectado como @${info.username}`);
+      menu(entrada);
     }).catch((err) => {
       const inner = err?.error ?? err;
       const motivo = redactSecrets(inner?.description || err?.message || String(err));
@@ -5019,6 +5129,7 @@ async function main() {
   // esto un token inválido dejaría el proceso vivo pero sordo, sin decir nada.
   iniciarPolling(bot, (botInfo) => {
     console.log(`✅ Bot conectado exitosamente como @${botInfo.username}`);
+    menuDe(bots.get(String(botInfo.id)));
   }).catch((err) => {
     const inner = err?.error ?? err;
     console.error('[FATAL] No se pudo iniciar el long polling:', redactSecrets(inner?.description || err?.message || String(err)));

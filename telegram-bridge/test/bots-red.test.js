@@ -507,9 +507,10 @@ console.log('✔ Test 143 [BE-051]: estado de Telegram por (bot, chat), migraci�
     let intentos = 0;
     // FEAT-263 — El fallo de arranque y el arranque bueno llegan al vigía de los servicios caídos.
     const alVigia = [];
+    const menus = [];
     const vigia = { arranqueFallido: (n, m) => alVigia.push(['fallo', n, m]), arranqueBueno: (n) => alVigia.push(['bien', n]) };
     await botMod.arrancarBotExtra({ nombre: 'alya', botId: ALMA_ID }, {
-      reintentoMs: 10, vigia,
+      reintentoMs: 10, vigia, menu: (e) => menus.push(e.nombre),
       iniciar: (b, onStart) => {
         intentos++;
         if (intentos === 1) return Promise.reject(Object.assign(new Error('x'), { error: { error_code: 401, description: 'Unauthorized' } }));
@@ -520,6 +521,7 @@ console.log('✔ Test 143 [BE-051]: estado de Telegram por (bot, chat), migraci�
     await esperar(() => intentos >= 2);
     assert.strictEqual(intentos, 2, 'se reintentó después de caer');
     assert.deepStrictEqual(alVigia, [['fallo', 'alya', 'Unauthorized'], ['bien', 'alya']], 'el vigía supo del fallo y del arranque');
+    assert.deepStrictEqual(menus, ['alya'], 'FEAT-269: el menú se publica una vez, al conectar');
   } finally {
     botMod.resetRuntimeState();
     tareas.reiniciarParaTests();

@@ -16,6 +16,7 @@
 const crypto = require('node:crypto');
 const { fetchLargo, codigoDeRed, SIN_CONECTAR } = require('./http-largo.js');
 const { causaPorEstado } = require('./causas.js');
+const { crearLectorSse } = require('./sse-chat.js');
 const { leerKeyConMotivo: leerKeyDelEnv, normalizarKey, textoFalta, VARIABLE_KEY_OPENCODE_GO } = require('./deepseek-ejecutar.js');
 // La versión para el user-agent; sin `package.json` (una copia parcial del código) igual carga.
 let version = '0';
@@ -70,13 +71,32 @@ function headersDe(spec, key) {
   return { authorization: `Bearer ${key}`, 'content-type': 'application/json', 'user-agent': USER_AGENT, ...extra };
 }
 
+const CORTES = Object.freeze({
+  ilegible: { error: 'OpenCode Go devolvió una respuesta ilegible.' },
+  // La misma causa que una conexión que se cae: Go no terminó de contestar.
+  incompleta: { error: 'OpenCode Go cortó la respuesta a la mitad. Probá de nuevo.', causa: 'caido' }
+});
+
+/** El cuerpo de un 2xx → `{ respuesta }` o `{ corte }`. FEAT-269: con `lector`, lo que se juntó del SSE. */
+function leerCuerpo(texto, lector) {
+  if (lector) {
+    // Un `fetch` que no avisa por pedazos (los dobles de los tests) deja todo en `text()`.
+    if (!lector.eventos && /^\s*(data|event|id|:)/.test(texto)) lector.agregar(texto);
+    if (lector.eventos) return lector.cerrar();
+  }
+  try { return { respuesta: JSON.parse(texto) }; } catch { return { corte: 'ilegible' }; }
+}
+
 /**
  * `spec` (de `opencode-go.armar`) → `{ success, cancelled, lanzado: false, status,
  * respuesta, hilo, user, error }`, la misma forma que `ejecutarDeepseek`.
  * `esperar` se inyecta en los tests.
+ *
+ * FEAT-269 — Si el cuerpo pide `stream`, `onTexto` recibe el texto visible a medida que llega y la respuesta sale igual,
+ * ya junta. Los reintentos no cambian: son todos anteriores a un 2xx, y una respuesta que se corta a la mitad no se repite.
  */
 async function ejecutarOpencodeGo(spec, {
-  timeoutMinutes = 5, minutosTotales = null, signal, onSpawn, leer = leerKeyConMotivo, fetchImpl = fetchLargo,
+  timeoutMinutes = 5, minutosTotales = null, signal, onSpawn, onTexto = null, leer = leerKeyConMotivo, fetchImpl = fetchLargo,
   esperar = (ms, s) => new Promise((ok) => { const t = setTimeout(ok, ms); s.addEventListener('abort', () => { clearTimeout(t); ok(); }, { once: true }); })
 } = {}) {
   const base = { success: false, cancelled: false, lanzado: false, status: null, respuesta: null, hilo: null, error: null };
@@ -98,9 +118,11 @@ async function ejecutarOpencodeGo(spec, {
   try {
     for (let intento = 0, sinConectar = 0; ; intento++) {
       let r;
+      const lector = spec.cuerpo && spec.cuerpo.stream === true ? crearLectorSse({ onTexto: (t) => { if (!motivo && typeof onTexto === 'function') onTexto(t); } }) : null;
       try {
         r = await fetchImpl(URL_CHAT, {
-          method: 'POST', headers: headersDe(spec, key), body: JSON.stringify(spec.cuerpo), signal: control.signal
+          method: 'POST', headers: headersDe(spec, key), body: JSON.stringify(spec.cuerpo), signal: control.signal,
+          ...(lector ? { onDatos: (c) => lector.agregar(c) } : {})
         });
       } catch (e) {
         // Una conexión que ni se abrió se reintenta una vez: el modelo no hizo nada todavía.
@@ -122,8 +144,8 @@ async function ejecutarOpencodeGo(spec, {
         // FEAT-206 — La causa sale de acá: solo el ejecutor ve si el 429 era la caída del proveedor de atrás.
         return { ...base, status: r.status, error: errorPorEstado(r.status), causa: causaPorEstado(r.status, { upstream: r.status === 429 && RE_UPSTREAM.test(texto) }) };
       }
-      let respuesta;
-      try { respuesta = JSON.parse(texto); } catch { return { ...base, status: r.status, error: 'OpenCode Go devolvió una respuesta ilegible.' }; }
+      const { respuesta, corte } = leerCuerpo(texto, lector);
+      if (corte) return { ...base, status: r.status, ...CORTES[corte] };
       return { ...base, success: true, status: r.status, respuesta, hilo: spec.hiloPrevisto || null, user: spec.user };
     }
   } catch (e) {

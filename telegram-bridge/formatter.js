@@ -217,14 +217,16 @@ export async function sendSafeChunk(ctx, chunkText, extra = {}) {
 
 /**
  * Envía un mensaje completo dividiéndolo en trozos si excede el tamaño máximo
+ *
+ * `extra` va solo en el último trozo (un teclado); `enTodos` (FEAT-269), en cada uno (`protect_content`).
  */
-export async function replyWithSmartChunks(ctx, fullText, extra = {}) {
+export async function replyWithSmartChunks(ctx, fullText, extra = {}, enTodos = {}) {
   const chunks = splitMessage(fullText);
   const sentMessages = [];
 
   for (let i = 0; i < chunks.length; i++) {
     // Solo aplicamos extra (por ejemplo Inline Keyboards) en el último chunk
-    const chunkExtra = (i === chunks.length - 1) ? extra : {};
+    const chunkExtra = { ...enTodos, ...((i === chunks.length - 1) ? extra : {}) };
     const msg = await sendSafeChunk(ctx, chunks[i], chunkExtra);
     sentMessages.push(msg);
   }

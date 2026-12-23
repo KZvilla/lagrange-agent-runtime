@@ -367,6 +367,8 @@ function loadConfig(cwd = process.cwd()) {
     agyAutoRecoger: false,
     // FEAT-228 — Al cerrar un hilo, el alma deja una nota para el siguiente. Prendido por defecto; solo global.
     almasTraspaso: true,
+    // FEAT-269 — La respuesta de un alma mientras se escribe: en vivo por Go y como borrador en Telegram. Prendido; solo global.
+    almasEnVivo: true,
     // FEAT-259 — Las corridas automáticas de audit, review y plan van al historial del proyecto. Prendido; solo global.
     historialMotores: true,
     // FEAT-261 — Dentro de un pane de Lagrange Terminal, le avisa lo que corre más de 3 s. Prendido; solo global.
@@ -436,6 +438,7 @@ function loadConfig(cwd = process.cwd()) {
       aplicarSesionesClaude(config, parsed, { homeDir });
       aplicarAutoRecoger(config, parsed);
       aplicarTraspaso(config, parsed);
+      aplicarBooleanoDeAlmas(config, parsed, 'almas_en_vivo', 'almasEnVivo'); // FEAT-269
       aplicarBooleanoDeAlmas(config, parsed, 'almas_avisos_repetidos', 'almasAvisosRepetidos');
       aplicarBooleanoDeAlmas(config, parsed, 'almas_avisos_tarea', 'almasAvisosTarea');
       aplicarBooleanoDeAlmas(config, parsed, 'almas_avisos_encargan', 'almasAvisosEncargan');
@@ -472,6 +475,7 @@ function loadConfig(cwd = process.cwd()) {
       aplicarSesionesClaude(config, parsed, { global: false });
       aplicarAutoRecoger(config, parsed, { global: false });
       aplicarTraspaso(config, parsed, { global: false });
+      aplicarBooleanoDeAlmas(config, parsed, 'almas_en_vivo', 'almasEnVivo', { global: false }); // FEAT-269
       aplicarBooleanoDeAlmas(config, parsed, 'almas_avisos_repetidos', 'almasAvisosRepetidos', { global: false });
       aplicarBooleanoDeAlmas(config, parsed, 'almas_avisos_tarea', 'almasAvisosTarea', { global: false });
       aplicarBooleanoDeAlmas(config, parsed, 'almas_avisos_encargan', 'almasAvisosEncargan', { global: false });

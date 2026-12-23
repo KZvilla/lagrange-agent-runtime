@@ -103,7 +103,7 @@ const textosEnviados = (llamadas) => llamadas.filter((c) => c.method === 'sendMe
   };
   await iniciarPolling(falso, onStart);
   assert(inicioLlamado, 'el borde de polling llama a bot.start');
-  assert.deepStrictEqual(ALLOWED_UPDATES, ['message', 'callback_query', 'message_reaction'], 'se piden exactamente los tres updates usados');
+  assert.deepStrictEqual(ALLOWED_UPDATES, ['message', 'callback_query', 'message_reaction', 'stopped_message_generation'], 'se piden exactamente los cuatro updates usados');
   assert.deepStrictEqual(opciones.allowed_updates, ALLOWED_UPDATES, 'allowed_updates llega a grammY');
   assert.strictEqual(opciones.onStart, onStart, 'onStart se conserva');
 
