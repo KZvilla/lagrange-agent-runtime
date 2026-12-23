@@ -957,9 +957,9 @@ function frenarBorrador(aviso, { botId, permitidos }) {
   }
   const clave = claveDeBorrador(botId, chat.id, aviso.draft_id);
   const tareaId = borradoresVivos.get(clave);
-  if (!tareaId) return false;
+  if (!tareaId || !cancelarTarea(tareaId).ok) return false;
   borradoresVivos.delete(clave);
-  return cancelarTarea(tareaId).ok;
+  return true;
 }
 
 /** ¿La tarea sigue abierta en el registro? El `finally` la cierra si nadie lo hizo. */
@@ -1340,7 +1340,6 @@ async function processTaskQueue(carril) {
   };
 
   try {
-    if (task.enBorrador) borrador = abrirBorrador(ctx, task);
     // Con el borrador a la vista, «escribiendo» no suma nada.
     const escribiendo = () => { if (!borrador?.vivo) salida?.sendChatAction(chatId, 'typing').catch(() => {}); };
     escribiendo();
@@ -1356,12 +1355,14 @@ async function processTaskQueue(carril) {
     // cierre de abajo guardaría su hilo como sesión del chat, y retomarlo por
     // esa vía correría con el agente por defecto, con escritura.
     if (task.kind === 'alma') {
-      parcial = crearParcialDeTarea(task, MARCADORES_ALMA, borrador);
       let canceladoAntesDelSpawn = false;
       // FEAT-210 §2.2 — El `signal` del turno: la visión de una foto segura (y el mediador) lo escuchan.
       const controlTurno = new AbortController();
       const abortarTurno = () => { try { controlTurno.abort(); } catch {} };
       estado.cancelar = () => { canceladoAntesDelSpawn = true; abortarTurno(); return true; };
+      // FEAT-269 — Después del cancelador: el botón de frenar tiene que cortar desde que aparece.
+      if (task.enBorrador) borrador = abrirBorrador(ctx, task);
+      parcial = crearParcialDeTarea(task, MARCADORES_ALMA, borrador);
       const configImagenes = leerConfigImagenes();
       const contextoDelTurno = contextoMotorBot();
       const turno = await ejecutores.charlar({

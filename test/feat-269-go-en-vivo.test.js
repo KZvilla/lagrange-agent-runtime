@@ -75,6 +75,10 @@ async function main() {
       && c.message.tool_calls[0].id === 'call_a' && JSON.parse(c.message.tool_calls[0].function.arguments).consulta === 'cumpleaños'
       && c.message.tool_calls[1].function.name === 'leer_link' && JSON.parse(c.message.tool_calls[1].function.arguments).url === 'https://a.b');
     check('sin `index` en lo que vuelve a Go', !('index' in c.message.tool_calls[0]));
+    const sinUso = crearLectorSse();
+    sinUso.agregar(delta({ content: 'entera' }, 'stop'));
+    const su = sinUso.cerrar();
+    check('terminada pero sin el uso: la respuesta vale', su.respuesta && su.respuesta.choices[0].message.content === 'entera' && su.respuesta.usage === null);
     const quejoso = crearLectorSse({ onTexto: () => { throw new Error('x'); } });
     quejoso.agregar(sseTexto());
     check('un error de quien mira no corta la respuesta', quejoso.cerrar().respuesta.choices[0].message.content === TEXTO);

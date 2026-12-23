@@ -85,6 +85,7 @@ function crearLectorSse({ onTexto = null } = {}) {
       procesar(decodificador.end());
       if (resto) { linea(resto.replace(/\r$/, '')); resto = ''; }
       if (ilegible) return { corte: 'ilegible' };
+      // Con `finish_reason` el texto está entero: si faltara el evento del uso, se pierde el dato y no la respuesta.
       if (conError || !fin) return { corte: 'incompleta' };
       const pedidas = [...llamadas.entries()].sort((a, b) => a[0] - b[0]).map(([, c]) => c);
       return {

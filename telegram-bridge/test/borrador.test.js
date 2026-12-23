@@ -217,6 +217,43 @@ console.log('✔ Test 269c [FEAT-269]: sin borradores, el mensaje de estado de s
 }
 console.log('✔ Test 269d [FEAT-269]: frenar corta solo ese turno y solo para su dueño');
 
+// 3b. El botón corta desde que aparece, también con un cierre de hilo o una charla delante.
+{
+  botMod.resetRuntimeState();
+  const { bot, llamadas } = botDePrueba(alma);
+  let corrio = 0;
+  let tocado = false;
+  bot.api.config.use(async (prev, method, payload, signal) => {
+    // Frenar en el instante en que Telegram recibe el primer borrador.
+    if (method === 'sendMessageDraft' && !tocado) { tocado = true; await bot.handleUpdate(frenar(payload.draft_id)); }
+    return prev(method, payload, signal);
+  });
+  botMod.usarEjecutoresDePrueba({ charlar: ({ opciones }) => new Promise((ok) => {
+    corrio++;
+    const mirar = setInterval(() => { if (opciones.cancelado()) { clearInterval(mirar); ok({ ok: false, cancelled: true }); } }, 5);
+  }) });
+  try {
+    await bot.handleUpdate(mensaje('hola'));
+    await esperar(() => de(llamadas, 'sendMessage').some((l) => l.payload.text.includes('cancelada')), 'el primer toque ya corta');
+    await libre();
+    assert(tocado && corrio <= 1);
+  } finally { botMod.resetRuntimeState(); }
+}
+
+// 3c. El borrador se saltea `autoRetry`; lo demás no.
+{
+  const bot = botMod.createBot({ token: FAKE_TOKEN, allowedUserIds: new Set([USUARIO_OK]) });
+  const [reintentos] = bot.api.config.installedTransformers();
+  const veces = async (metodo) => {
+    let n = 0;
+    await reintentos(async () => { n++; return n === 1 ? { ok: false, error_code: 429, description: 'x', parameters: { retry_after: 0.05 } } : { ok: true, result: true }; }, metodo, {});
+    return n;
+  };
+  assert.strictEqual(await veces('sendMessageDraft'), 1, 'un borrador no se reintenta');
+  assert.strictEqual(await veces('sendMessage'), 2, 'un mensaje sí, como siempre');
+}
+console.log('✔ Test 269h [FEAT-269]: frenar vale desde el primer borrador, y los borradores no se reintentan');
+
 // 4. Un borrador lento no llega después de la respuesta, y un error del turno también lo cierra.
 {
   botMod.resetRuntimeState();
@@ -305,8 +342,24 @@ console.log('✔ Test 269f [FEAT-269]: `almas_en_vivo: false` vuelve a lo de ant
   const salidas = de(llamadas, 'sendMessage');
   assert(salidas.length >= 2 && salidas.every((l) => l.payload.protect_content === true), '/logs y /diff salen protegidos');
 
-  const teclado = botMod.buildStopMessageAndKeyboard;
-  assert.strictEqual(typeof teclado, 'function');
+  // El botón de copiar, con la ruta que quedó y solo si entra.
+  const adjuntar = async (file_name) => {
+    const real = globalThis.fetch;
+    globalThis.fetch = async () => new Response('hola');
+    const { bot: b, llamadas: ll } = botDePrueba();
+    b.api.config.use(async (prev, method, payload, signal) => (method === 'getFile' ? { ok: true, result: { file_id: 'f', file_unique_id: 'u', file_path: 'documents/x.txt' } } : prev(method, payload, signal)));
+    try {
+      const u = mensaje('x');
+      delete u.message.text;
+      u.message.document = { file_id: 'f', file_unique_id: 'u', file_name, mime_type: 'text/plain', file_size: 4 };
+      await b.handleUpdate(u);
+      return de(ll, 'sendMessage').at(-1).payload;
+    } finally { globalThis.fetch = real; }
+  };
+  const corto = await adjuntar('nota.txt');
+  const copiar = corto.reply_markup?.inline_keyboard?.[0]?.[0]?.copy_text?.text;
+  assert(copiar && fs.existsSync(copiar) && corto.text.includes('Guardado'), `copia la ruta real: ${JSON.stringify(corto).slice(0, 300)}`);
+  assert(/r\.ruta\.length <= TOPE_COPIAR/.test(fuente) && /const TOPE_COPIAR = 256;/.test(fuente), 'y una más larga no lleva botón');
   assert(/\.text\('✅ Ejecutar cambios', `exec_plan:\$\{result\.conversationId\}`\)\.success\(\)/.test(fuente) && /\.text\('❌ Descartar', 'cancel_plan'\)\.danger\(\)/.test(fuente), 'verde y rojo en el plan');
   assert.strictEqual((fuente.match(/rc_stop:[^\n]*\)\.danger\(\)/g) || []).length, 4, 'y rojo en los cuatro de detener');
 }
