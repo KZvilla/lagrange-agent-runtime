@@ -1193,8 +1193,9 @@ async function charlar({
       esfuerzo,
       // FEAT-055 — `stream` es opt-in: el bot lo pide para la respuesta en vivo.
       formato: opciones.stream ? 'stream' : 'json',
-      // FEAT-269 — El de opencode-go va aparte: `almas_en_vivo: false` lo apaga sin tocar lo que agy y Claude ya mostraban.
-      ...(opciones.stream && typeof opciones.onTexto === 'function' && !(contextoMotor.config && contextoMotor.config.almasEnVivo === false) ? { goEnVivo: true } : {}),
+      // FEAT-269 — El de opencode-go va aparte y lo pide quien lo muestra (el borrador de Telegram): `almas_en_vivo: false` lo
+      // apaga sin tocar lo que agy y Claude ya mostraban.
+      ...(opciones.goEnVivo === true && typeof opciones.onTexto === 'function' && !(contextoMotor.config && contextoMotor.config.almasEnVivo === false) ? { goEnVivo: true } : {}),
       origen,
       aislado: Boolean(opciones.aislado),
       // FEAT-166 — El motor deepseek ubica el hilo local por la clave del alma.

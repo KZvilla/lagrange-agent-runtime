@@ -1419,6 +1419,9 @@ async function processTaskQueue(carril) {
           onReinicio: (pedido) => parcial?.reiniciar(pedido?.noOfrecido ? ESTADO_DE_PEDIDO.noOfrecido : (ESTADO_DE_PEDIDO[pedido?.tipo] || ESTADO_DE_PEDIDO.archivo)),
           // FEAT-055 — Stream para mostrar la respuesta mientras se escribe.
           stream: true,
+          // FEAT-269 — Go, en vivo solo si hay un borrador que lo muestre. Lagrange Terminal escribe ella la respuesta entera (a
+          // velocidad fija o al ritmo de la voz) y deja de hacerlo si le llega el texto por partes.
+          goEnVivo: task.enBorrador === true,
           onTexto: (texto) => parcial?.agregar(texto),
           // FEAT-269 — La petición siguiente del turno empieza de cero: lo de la anterior no era la respuesta.
           onCorte: () => parcial?.reiniciar()

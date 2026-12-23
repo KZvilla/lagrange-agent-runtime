@@ -170,18 +170,18 @@ async function main() {
         return { success: true, cancelled: false, lanzado: false, status: 200, respuesta: { model: MODELO, choices: [{ message: { role: 'assistant', content: 'hola vos' }, finish_reason: 'stop' }], usage: USAGE }, hilo: spec.hiloPrevisto, user: spec.user };
       };
       const visto = [];
-      const a = await turno(config, { stream: true, onTexto: (t) => visto.push(t) }, bien);
-      check('con quien mire, el turno va en vivo', a.r.ok && a.specs[0].cuerpo.stream === true && visto.join('') === 'hola vos');
-      const b = await turno({ ...config, almasEnVivo: false }, { stream: true, onTexto: () => {} }, bien);
+      const a = await turno(config, { stream: true, goEnVivo: true, onTexto: (t) => visto.push(t) }, bien);
+      check('con quien lo pida, el turno va en vivo', a.r.ok && a.specs[0].cuerpo.stream === true && visto.join('') === 'hola vos');
+      const b = await turno({ ...config, almasEnVivo: false }, { stream: true, goEnVivo: true, onTexto: () => {} }, bien);
       check('`almas_en_vivo: false` lo deja como antes', b.r.ok && b.specs[0].cuerpo.stream === false);
-      const c = await turno(config, {}, bien);
-      check('sin nadie mirando, como antes', c.r.ok && c.specs[0].cuerpo.stream === false);
+      const c = await turno(config, { stream: true, onTexto: () => {} }, bien);
+      check('sin pedirlo (la terminal), como antes', c.r.ok && c.specs[0].cuerpo.stream === false);
 
       // Dos peticiones en un turno: lo que escribió la primera se borra antes del texto de la segunda, también si la
       // herramienta se rechazó (ahí nadie avisa con 'onReinicio').
       const nativas = { ...config, almasHerramientas: 'nativas', almasHerramientasFuera: [] };
       const orden = [];
-      const d = await turno(nativas, { stream: true, herramientas: herramientas.tiposDeLaConfig(nativas), onTexto: (t) => orden.push(t), onCorte: () => orden.push('|') }, (spec, op, n) => {
+      const d = await turno(nativas, { stream: true, goEnVivo: true, herramientas: herramientas.tiposDeLaConfig(nativas), onTexto: (t) => orden.push(t), onCorte: () => orden.push('|') }, (spec, op, n) => {
         if (n === 1) { op.onTexto('media'); return { success: true, status: 200, respuesta: { model: MODELO, choices: [{ message: { role: 'assistant', content: 'media', tool_calls: [{ id: 'c1', type: 'function', function: { name: 'no_existe', arguments: '{}' } }] }, finish_reason: 'tool_calls' }], usage: USAGE }, hilo: spec.hiloPrevisto, user: spec.user }; }
         op.onTexto('fin'); return bien(spec, {});
       });

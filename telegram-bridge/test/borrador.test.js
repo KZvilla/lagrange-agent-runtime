@@ -132,9 +132,12 @@ const alma = { vinculo: { tipo: 'alma', ref: 'alya' }, nombre: 'alya' };
   botMod.resetRuntimeState();
   const { bot, llamadas } = botDePrueba(alma);
   const aLaTerminal = [];
+  const enVivo = [];
   const baja = botMod.alParcial((_id, t) => aLaTerminal.push(t));
   botMod.usarEjecutoresDePrueba({
     charlar: async ({ opciones }) => {
+      enVivo.push(opciones.goEnVivo);
+      if (enVivo.length > 1) return { ok: true, clave: 'alya', respuesta: 'Desde la terminal.', aplicadas: [], rechazadas: [] };
       opciones.onTexto('Hola *vos* <b>');
       await dormir(600);
       opciones.onTexto(' y chau\n<alma>\nrecordar: x\n</alma>');
@@ -155,6 +158,13 @@ const alma = { vinculo: { tipo: 'alma', ref: 'alya' }, nombre: 'alya' };
     assert.strictEqual(de(llamadas, 'editMessageText').length, 0, 'ni «Completado en»');
     assert(llamadas.map((l) => l.method).lastIndexOf('sendMessageDraft') < llamadas.map((l) => l.method).indexOf('sendMessage'), 'ningún borrador después de la respuesta');
     assert(aLaTerminal.some((t) => t.includes('y chau')), 'la terminal recibió el texto igual');
+    // Un turno de la terminal no pide Go en vivo: ella escribe la respuesta entera a su ritmo.
+    const antes = llamadas.length;
+    await botMod.dispatchCharla({ chat: { id: 'web:terminal', type: 'private' }, reply: async () => ({ message_id: 1 }) }, { clave: 'alya', voz: 'Alya', texto: 'hola' });
+    await esperar(() => enVivo.length === 2, 'corre el de la terminal');
+    await libre();
+    assert.deepStrictEqual(enVivo, [true, false], 'Go en vivo solo donde hay borrador');
+    assert.strictEqual(llamadas.length, antes, 'y nada salió por Telegram');
   } finally { baja(); botMod.resetRuntimeState(); }
 }
 console.log('✔ Test 269b [FEAT-269]: la charla se ve en vivo y deja un solo mensaje');
