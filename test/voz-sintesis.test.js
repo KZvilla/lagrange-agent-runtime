@@ -257,6 +257,21 @@ async function main() {
     check('BE-212: 404 en el segundo intento → también', c.r.ok && c.pasos.at(-1)[0] === 'generar', JSON.stringify(c));
     c = await conCarga([], { proveedor: 'voicebox' });
     check('BE-212: por Voicebox no se carga OmniVoice', c.r.ok && !c.orden.includes('carga'), JSON.stringify(c));
+    // Sin dependencias falsas: las funciones de verdad contra un servidor HTTP.
+    const rutas = [];
+    const srv = require('http').createServer((req, res) => {
+      req.resume();
+      req.on('end', () => {
+        rutas.push(`${req.method} ${req.url}`);
+        res.setHeader('Content-Type', 'application/json');
+        res.end(JSON.stringify(req.url === '/generate' ? { id: 'real', audio_path: 'C:/tmp/r.wav', duration: 1, seconds: 1 } : { loaded: true, already: false }));
+      });
+    });
+    await new Promise((ok) => srv.listen(0, '127.0.0.1', ok));
+    try {
+      r = await voz.generarAudio({ ...omni, omniUrl: `http://127.0.0.1:${srv.address().port}` });
+      check('BE-212: de verdad, pide la carga y después el audio', r.ok && r.speakRes.id === 'real' && rutas.join(',') === 'POST /models/omnivoice/load,POST /generate', JSON.stringify({ r, rutas }));
+    } finally { srv.close(); }
 
     g = guion([errorDe('ECONNREFUSED')]);
     r = await voz.generarAudio({ ...base, deps: { generarVoicebox: g.generar, ensureVoicebox: g.asegurar() } });
