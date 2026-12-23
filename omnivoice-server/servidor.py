@@ -29,6 +29,11 @@ from collections import OrderedDict
 from datetime import datetime, timezone
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
+# BE-211 - transformers 5.27 baja del Hub y usa solo unos aceleradores que piden
+# triton, que no esta instalado: /generate daba 500. Va antes de importar torch
+# (perezoso, en _cargar); quien la defina en su entorno, manda.
+os.environ.setdefault("USE_HUB_KERNELS", "0")
+
 HOME = os.environ.get("HOME") or os.environ.get("USERPROFILE") or os.path.expanduser("~")
 LOCAL = os.environ.get("LOCALAPPDATA") or os.path.join(HOME, "AppData", "Local")
 BASE = os.environ.get("OMNIVOICE_DIR") or os.path.join(LOCAL, "lagrange-omnivoice")
@@ -38,6 +43,10 @@ FAKE = os.environ.get("OMNIVOICE_FAKE") == "1"
 CICLO_S = float(os.environ.get("OMNIVOICE_CICLO_S") or 10)
 SIZE_MB = 2400
 SR = 24000
+# BE-211 - Procesar la muestra en la placa pide unos 305 MB por segundo de audio
+# (medido con 8 y 15,5 s), ademas del modelo ya cargado.
+MUESTRA_MB_POR_S = 320
+MUESTRA_MARGEN_MB = 300
 
 
 def log(msg):
@@ -82,6 +91,35 @@ def config_inactividad():
 def pin_es_omnivoice():
     pin = leer_json(os.path.join(ESTADO_DIR, "pin.json"), None)
     return bool(pin and pin.get("model") == "omnivoice")
+
+
+def muestra_en_cpu(segundos, libre_mb):
+    """BE-211 - True si la muestra no entra en la placa, o si falta un dato para saberlo.
+
+    Cuando no entra, Windows no da error: usa la RAM como memoria de video y
+    /generate pasa los 90 s. En la CPU es mas lento, pero termina.
+    """
+    if segundos is None or libre_mb is None:
+        return True
+    return segundos * MUESTRA_MB_POR_S + MUESTRA_MARGEN_MB > libre_mb
+
+
+def segundos_de(ruta):
+    try:
+        import soundfile as sf
+        return float(sf.info(ruta).duration)
+    except Exception:  # noqa: BLE001 - sin duracion se decide por la CPU
+        return None
+
+
+def libre_en_placa_mb():
+    """Lo libre en la placa mas lo que PyTorch ya reservo y no usa."""
+    try:
+        import torch
+        libre = torch.cuda.mem_get_info()[0]
+        return (libre + torch.cuda.memory_reserved() - torch.cuda.memory_allocated()) / (1024 * 1024)
+    except Exception:  # noqa: BLE001 - sin el dato se decide por la CPU
+        return None
 
 
 class Motor:
@@ -143,11 +181,34 @@ class Motor:
         if clave in self.prompts:
             self.prompts.move_to_end(clave)
             return self.prompts[clave]
-        p = clave if FAKE else self.modelo.create_voice_clone_prompt(ref_audio=ref_audio, ref_text=ref_text or None)
+        p = clave if FAKE else self._procesar_muestra(ref_audio, ref_text)
         self.prompts[clave] = p
         while len(self.prompts) > 8:
             self.prompts.popitem(last=False)
         return p
+
+    def _procesar_muestra(self, ref_audio, ref_text):
+        def procesar():
+            return self.modelo.create_voice_clone_prompt(ref_audio=ref_audio, ref_text=ref_text or None)
+
+        if self.variante != "cuda":
+            return procesar()
+        import torch
+        segundos, libre_mb = segundos_de(ref_audio), libre_en_placa_mb()
+        en_cpu = muestra_en_cpu(segundos, libre_mb)
+        log(f"Muestra de {'?' if segundos is None else round(segundos, 1)} s, "
+            f"{'?' if libre_mb is None else round(libre_mb)} MB libres: se procesa en la {'CPU' if en_cpu else 'placa'}.")
+        tokenizador = self.modelo.audio_tokenizer
+        placa = tokenizador.device
+        try:
+            if en_cpu:
+                tokenizador.to("cpu")
+            return procesar()
+        finally:
+            if en_cpu:
+                tokenizador.to(placa)
+            # Sin esto el pico queda reservado y le falta a Voicebox.
+            torch.cuda.empty_cache()
 
     def generar(self, texto, ref_audio, ref_text, class_temperature):
         os.makedirs(os.path.join(BASE, "generations"), exist_ok=True)
