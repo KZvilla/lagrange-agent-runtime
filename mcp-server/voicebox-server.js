@@ -779,8 +779,15 @@ async function estadoOmniServidor(url) {
 // tarda del orden de medio minuto; con el modelo cargado vuelve enseguida.
 async function cargarOmniServidor(url, { timeout = 120000 } = {}) {
   const r = await pedir(`${url}/models/omnivoice/load`, { method: 'POST', timeout, body: {} });
-  if (r.status < 200 || r.status >= 300) throw new Error(`load de omnivoice devolvió HTTP ${r.status}`);
-  try { return JSON.parse(r.body); } catch { return {}; }
+  let d = {};
+  try { d = JSON.parse(r.body) || {}; } catch {}
+  if (r.status < 200 || r.status >= 300) {
+    // BE-212 — Con el motivo: al hablar, la carga va antes que /generate y es la que falla.
+    const err = new Error(`load de omnivoice devolvió HTTP ${r.status}${d.detail ? `: ${d.detail}` : ''}`);
+    err.status = r.status;
+    throw err;
+  }
+  return d;
 }
 
 async function descargarOmniServidor(url) {

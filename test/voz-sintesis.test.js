@@ -207,24 +207,71 @@ async function main() {
     };
 
     let g = guion([errorDe('ECONNREFUSED', 'connect ECONNREFUSED 127.0.0.1:17494')]);
-    let r = await voz.generarAudio({ ...omni, config: { omnivoiceDir: 'X' }, deps: { sintetizarOmni: g.generar, ensureOmniVoice: g.asegurar() } });
+    let r = await voz.generarAudio({ ...omni, config: { omnivoiceDir: 'X' }, deps: { cargarOmni: async () => ({}), sintetizarOmni: g.generar, ensureOmniVoice: g.asegurar() } });
     check('OmniVoice: ECONNREFUSED → relanza y el segundo intento sale', r.ok && g.llamadas.generar === 2 && g.llamadas.asegurar === 1 && r.generatedWavPath === 'C:/tmp/a.wav', JSON.stringify({ r, l: g.llamadas }));
     check('con la config de quien llama', g.llamadas.config && g.llamadas.config.omnivoiceDir === 'X');
 
     for (const [nombre, err] of [['ECONNRESET', errorDe('ECONNRESET')], ['timeout', errorDe(null, 'timeout de 90000 ms')], ['HTTP 500', errorDe(null, 'OmniVoice respondió HTTP 500: boom')]]) {
       g = guion([err]);
-      r = await voz.generarAudio({ ...omni, deps: { sintetizarOmni: g.generar, ensureOmniVoice: g.asegurar() } });
+      r = await voz.generarAudio({ ...omni, deps: { cargarOmni: async () => ({}), sintetizarOmni: g.generar, ensureOmniVoice: g.asegurar() } });
       check(`OmniVoice: ${nombre} → no reintenta (podría duplicar la nota)`, !r.ok && g.llamadas.generar === 1 && g.llamadas.asegurar === 0, JSON.stringify(g.llamadas));
     }
     check('el error de siempre conserva su prefijo', /^OmniVoice: OmniVoice respondió HTTP 500/.test(r.error), r.error);
 
     g = guion([errorDe('ECONNREFUSED'), errorDe('ECONNREFUSED', 'connect ECONNREFUSED otra vez')]);
-    r = await voz.generarAudio({ ...omni, deps: { sintetizarOmni: g.generar, ensureOmniVoice: g.asegurar() } });
+    r = await voz.generarAudio({ ...omni, deps: { cargarOmni: async () => ({}), sintetizarOmni: g.generar, ensureOmniVoice: g.asegurar() } });
     check('OmniVoice: dos ECONNREFUSED → una sola vez, y el error lo dice', !r.ok && g.llamadas.generar === 2 && /^OmniVoice \(tras relanzarlo\): connect ECONNREFUSED otra vez/.test(r.error), r.error);
 
     g = guion([errorDe('ECONNREFUSED')]);
-    r = await voz.generarAudio({ ...omni, deps: { sintetizarOmni: g.generar, ensureOmniVoice: g.asegurar({ ok: false, error: 'no está instalado' }) } });
+    r = await voz.generarAudio({ ...omni, deps: { cargarOmni: async () => ({}), sintetizarOmni: g.generar, ensureOmniVoice: g.asegurar({ ok: false, error: 'no está instalado' }) } });
     check('OmniVoice: si no se puede relanzar, el motivo', !r.ok && g.llamadas.generar === 1 && /no respondía y no se pudo relanzar: no está instalado/.test(r.error), r.error);
+
+    // BE-212 — Con el disco frío, cargar el modelo tardó 80 s: va aparte de los 90 s de /generate.
+    const conCarga = async (fallas, extra = {}) => {
+      const pasos = [];
+      const g2 = guion([]);
+      const cargarOmni = async (url, opts) => {
+        pasos.push(['carga', url, opts && opts.timeout]);
+        const f = fallas.shift();
+        if (f) throw f;
+        return { loaded: true };
+      };
+      const sintetizarOmni = async (...a) => { pasos.push(['generar']); return g2.generar(...a); };
+      const r2 = await voz.generarAudio({ ...omni, ...extra, deps: { cargarOmni, sintetizarOmni, ensureOmniVoice: g2.asegurar(), generarVoicebox: g2.generar } });
+      return { r: r2, pasos, orden: pasos.map(p => p[0]).join(','), asegurar: g2.llamadas.asegurar };
+    };
+    const conStatus = (status, msg) => Object.assign(new Error(msg), { status });
+    let c = await conCarga([]);
+    check('BE-212: carga primero, con 180 s, y después genera', c.r.ok && c.orden === 'carga,generar' && c.pasos[0][1] === omni.omniUrl && c.pasos[0][2] === 180000, JSON.stringify(c));
+    c = await conCarga([errorDe('ECONNREFUSED')]);
+    check('BE-212: ECONNREFUSED en la carga → relanza y repite las dos', c.r.ok && c.orden === 'carga,carga,generar' && c.asegurar === 1, JSON.stringify(c));
+    c = await conCarga([errorDe('ECONNREFUSED'), errorDe('ECONNREFUSED', 'otra vez')]);
+    check('BE-212: dos veces → corta y lo dice', !c.r.ok && c.orden === 'carga,carga' && /tras relanzarlo\): otra vez/.test(c.r.error), JSON.stringify(c));
+    c = await conCarga([conStatus(500, "load de omnivoice devolvió HTTP 500: No module named 'triton'")]);
+    check('BE-212: un 500 en la carga no genera y dice el motivo', !c.r.ok && c.orden === 'carga' && /triton/.test(c.r.error), JSON.stringify(c));
+    c = await conCarga([errorDe(null, 'timeout de 180000 ms')]);
+    check('BE-212: un timeout en la carga no genera ni reintenta', !c.r.ok && c.orden === 'carga' && c.asegurar === 0, JSON.stringify(c));
+    c = await conCarga([conStatus(404, 'HTTP 404')]);
+    check('BE-212: 404 (servidor viejo) → genera igual', c.r.ok && c.pasos.at(-1)[0] === 'generar', JSON.stringify(c));
+    c = await conCarga([errorDe('ECONNREFUSED'), conStatus(404, 'HTTP 404')]);
+    check('BE-212: 404 en el segundo intento → también', c.r.ok && c.pasos.at(-1)[0] === 'generar', JSON.stringify(c));
+    c = await conCarga([], { proveedor: 'voicebox' });
+    check('BE-212: por Voicebox no se carga OmniVoice', c.r.ok && !c.orden.includes('carga'), JSON.stringify(c));
+    // Sin dependencias falsas: las funciones de verdad contra un servidor HTTP.
+    const rutas = [];
+    const srv = require('http').createServer((req, res) => {
+      req.resume();
+      req.on('end', () => {
+        rutas.push(`${req.method} ${req.url}`);
+        res.setHeader('Content-Type', 'application/json');
+        res.end(JSON.stringify(req.url === '/generate' ? { id: 'real', audio_path: 'C:/tmp/r.wav', duration: 1, seconds: 1 } : { loaded: true, already: false }));
+      });
+    });
+    await new Promise((ok) => srv.listen(0, '127.0.0.1', ok));
+    try {
+      r = await voz.generarAudio({ ...omni, omniUrl: `http://127.0.0.1:${srv.address().port}` });
+      check('BE-212: de verdad, pide la carga y después el audio', r.ok && r.speakRes.id === 'real' && rutas.join(',') === 'POST /models/omnivoice/load,POST /generate', JSON.stringify({ r, rutas }));
+    } finally { srv.close(); }
 
     g = guion([errorDe('ECONNREFUSED')]);
     r = await voz.generarAudio({ ...base, deps: { generarVoicebox: g.generar, ensureVoicebox: g.asegurar() } });

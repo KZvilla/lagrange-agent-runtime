@@ -482,6 +482,22 @@ async function conUnReintento(intento, asegurar, nombre) {
   }
 }
 
+// BE-212 — Recién prendida la PC, leer el modelo del disco tardó 80 s en una notebook.
+const PLAZO_CARGA_OMNI_MS = 180000;
+
+/**
+ * BE-212 — Carga el modelo antes de generar, con su propio plazo: los 90 s de
+ * /generate no alcanzaban para las dos cosas. Un 404 es un servidor anterior a
+ * FEAT-056 que siguió vivo: /generate carga solo, como antes.
+ */
+async function cargarAntesDeGenerar(cargarOmni, omniUrl) {
+  try {
+    await cargarOmni(omniUrl, { timeout: PLAZO_CARGA_OMNI_MS });
+  } catch (err) {
+    if (!err || err.status !== 404) throw err;
+  }
+}
+
 /**
  * Genera el audio con el proveedor ya resuelto. OmniVoice es síncrono y
  * devuelve la ruta; Voicebox devuelve un id y el .wav aparece después en
@@ -501,6 +517,7 @@ async function generarAudio({
   deps = {}
 }) {
   const {
+    cargarOmni = vb.cargarOmniServidor,
     sintetizarOmni = om.sintetizarOmni,
     ensureOmniVoice = om.ensureOmniVoice,
     generarVoicebox = sendVoiceboxGenerate,
@@ -513,12 +530,15 @@ async function generarAudio({
   if (proveedor === 'omnivoice') {
     try {
       const r = await conUnReintento(
-        () => sintetizarOmni(omniUrl, {
-          texto: spokenText,
-          refAudio: muestra.audioPath,
-          refText: muestra.refText,
-          classTemperature
-        }),
+        async () => {
+          await cargarAntesDeGenerar(cargarOmni, omniUrl);
+          return sintetizarOmni(omniUrl, {
+            texto: spokenText,
+            refAudio: muestra.audioPath,
+            refText: muestra.refText,
+            classTemperature
+          });
+        },
         () => ensureOmniVoice(omniUrl, { config: cfg }),
         'OmniVoice');
       return { ok: true, speakRes: { id: r.id, segundos: r.segundos, proveedor: 'omnivoice' }, generatedWavPath: r.audioPath };

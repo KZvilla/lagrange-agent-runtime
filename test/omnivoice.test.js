@@ -133,6 +133,7 @@ async function main() {
 
       let recibido = null;
       const omni = await servidorJson({
+        'POST /models/omnivoice/load': () => [500, { detail: "No module named 'triton'" }],
         'POST /generate': (b) => { recibido = b; return b.ref_audio === 'falta' ? [400, { detail: 'la muestra no existe: falta' }] : [200, { id: 'o1', audio_path: 'C:\\o1.wav', duration: 1.5, seconds: 0.4 }]; }
       });
       try {
@@ -142,6 +143,13 @@ async function main() {
         let error = null;
         try { await om.sintetizarOmni(omni.url, { texto: 'x', refAudio: 'falta' }); } catch (err) { error = err.message; }
         check('un 400 del server llega como error con su detalle', /la muestra no existe/.test(error || ''), error);
+        // BE-212 — La carga va antes de generar: su error tiene que decir el motivo.
+        const vbCarga = require('../mcp-server/voicebox-server.js');
+        const falla = async (url) => { try { await vbCarga.cargarOmniServidor(url); return null; } catch (err) { return err; } };
+        const e500 = await falla(omni.url);
+        check('un 500 de la carga trae el detalle y el status', e500 && e500.status === 500 && /No module named/.test(e500.message), e500 && e500.message);
+        const e404 = await falla(`${omni.url}/viejo`);
+        check('un 404 de la carga trae el status', e404 && e404.status === 404, e404 && e404.message);
       } finally { await new Promise(r => omni.server.close(r)); }
     });
     // BE-043 — Sano no alcanza: si está en el borde de su apagado por
