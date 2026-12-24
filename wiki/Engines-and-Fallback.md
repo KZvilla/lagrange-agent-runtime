@@ -54,6 +54,7 @@ Since 2.10.0, `run` reads `roles.run`. On `opencode-go` with a model whose `edic
 - paths outside the repo, `.git`, `.env` files, `deny_paths` and anything reached through a symlink are refused by
   the tools themselves, and each tool answers with a structured result;
 - every write goes through a temporary file and a rename, so no file is left half-written;
+- an existing file keeps its line endings, CRLF or LF, and `edit_file` matches either (since 4.27.1);
 - the reply lists each file written with its diff, plus the usual working-tree comparison;
 - `mode: "plan"` or a missing `edit` permission reads a snapshot instead;
 - it takes no `conversation_id`, `continue_session`, `agent` or `output_schema`: remove the role to use agy.

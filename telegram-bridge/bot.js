@@ -53,6 +53,7 @@ import {
   registrarTrabajo,
   getTrabajo,
   getPlan,
+  descartarPlan,
   esHiloDePlan,
   getProyecto,
   setProyecto,
@@ -1560,7 +1561,7 @@ async function processTaskQueue(carril) {
       } else if (planUtil) {
         const keyboard = new InlineKeyboard()
           .text('✅ Ejecutar cambios', `exec_plan:${result.conversationId}`).success()
-          .text('❌ Descartar', 'cancel_plan').danger();
+          .text('❌ Descartar', `drop_plan:${result.conversationId}`).danger();
 
         // FEAT-027 — Ajustar un plan ya se puede: el `setConversationId` de
         // arriba deja este plan como sesión del chat, y el texto suelto va en
@@ -2209,7 +2210,7 @@ async function dispatchTask(ctx, prompt, mode = 'accept-edits', forceConvId = nu
 
   // FEAT-272 — Solo «Ejecutar cambios» fuerza un id, y tiene que ser un plan vigente de este chat.
   if (forceConvId !== null && !planDelChat(forceConvId, ref)) {
-    await ctx.reply('Ese plan es anterior a esta versión o ya venció: pedilo de nuevo con /plan.');
+    await ctx.reply('Ese plan es anterior a esta versión, ya venció o se descartó: pedilo de nuevo con /plan.');
     return;
   }
   const previo = activeConvId ? getTrabajo(activeConvId) : null;
@@ -4001,7 +4002,7 @@ ${plan.error ? '• *Planes:* no corren hasta corregir lo de arriba' : plan.api 
       // escritura; retomarlo sería ejecutar sin haber planificado en lectura.
       // FEAT-272 — Y de este chat: el plan lleva guardado en qué proyecto se ejecuta.
       if (!planDelChat(convId, refDe(ctx))) {
-        await ctx.answerCallbackQuery({ text: 'Ese plan es anterior a esta versión o ya venció: pedilo de nuevo con /plan.' });
+        await ctx.answerCallbackQuery({ text: 'Ese plan es anterior a esta versión, ya venció o se descartó: pedilo de nuevo con /plan.' });
         return;
       }
 
@@ -4034,10 +4035,19 @@ ${plan.error ? '• *Planes:* no corren hasta corregir lo de arriba' : plan.api 
         'accept-edits',
         convId
       );
-    } else if (data === 'cancel_plan') {
-      await ctx.answerCallbackQuery({ text: 'Plan descartado' });
+    } else if (data.startsWith('drop_plan:') || data === 'cancel_plan') {
+      // BE-217 — Descartar es olvidar el plan: si seguía siendo la sesión del chat, el pedido siguiente llegaba al motor
+      // como un ajuste suyo. Un botón de antes (`cancel_plan`) no trae el id: sale del de «Ejecutar cambios», a su lado.
+      const id = data.startsWith('drop_plan:')
+        ? data.slice('drop_plan:'.length).trim()
+        : (ctx.callbackQuery.message?.reply_markup?.inline_keyboard || []).flat().map((b) => b.callback_data || '').find((d) => d.startsWith('exec_plan:'))?.slice('exec_plan:'.length) || null;
+      const r = id ? descartarPlan(refDe(ctx), id) : null;
+      await ctx.answerCallbackQuery({ text: !r || r.descartado || r.eraSesion ? 'Plan descartado' : 'Ese plan ya no estaba guardado' });
       try { await ctx.editMessageReplyMarkup({ reply_markup: undefined }); } catch {}
-      await ctx.reply('🗑️ Plan descartado. Puedes enviar una nueva solicitud cuando desees.');
+      await ctx.reply(!r ? '🗑️ Plan descartado. Es de una versión anterior: mandá /reset antes de pedir otra cosa, para empezar de cero.'
+        : r.eraSesion ? '🗑️ Plan descartado. El próximo pedido empieza de cero.'
+          : r.descartado ? '🗑️ Plan descartado. Lo que seguías en este chat no cambia.'
+            : 'Ese plan ya no estaba guardado. Lo que seguías en este chat no cambia.');
     }
 
     if (data.startsWith('rc_start:')) {

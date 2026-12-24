@@ -104,6 +104,70 @@ async function main() {
     } finally { borrar(); }
   });
 
+  await group('BE-218: el salto de línea del archivo', async () => {
+    const { raiz, borrar } = repoDePrueba();
+    try {
+      const f = path.join(raiz, 'src', 'eol.txt');
+      const tocar = async (inicial, tool, args) => {
+        fs.writeFileSync(f, inicial);
+        const estado = ed.crearEstado({ raiz });
+        const r = json(await ed.correrToolEdicion(estado, tool, { path: 'src/eol.txt', ...args }));
+        return { r, texto: fs.readFileSync(f, 'utf8'), estado };
+      };
+      const editar = (inicial, viejo, nuevo) => tocar(inicial, 'edit_file', { old: viejo, new: nuevo });
+      const casos = [
+        ['CRLF: varias líneas', 'uno\r\ndos\r\ntres\r\n', 'uno\ndos', '1\n2', '1\r\n2\r\ntres\r\n'],
+        ['CRLF: una línea por dos', 'uno\r\ndos\r\n', 'uno', '1\n1b', '1\r\n1b\r\ndos\r\n'],
+        ['LF: varias líneas', 'uno\ndos\ntres\n', 'uno\ndos', '1\n2', '1\n2\ntres\n'],
+        ['LF: el modelo manda CRLF', 'uno\ndos\n', 'uno\r\ndos', '1\r\n2', '1\n2\n'],
+        ['empieza y termina con un salto', 'uno\r\ndos\r\ntres', '\ndos\n', '\n2\n', 'uno\r\n2\r\ntres'],
+        ['borrar una línea', 'uno\r\ndos\r\ntres', 'dos\n', '', 'uno\r\ntres'],
+        ['mezclado: el del tramo, y el resto intacto', 'a\nb\r\nc\nd\n', 'b\nc', 'B\nC', 'a\nB\r\nC\nd\n'],
+        ['mezclado: sin saltos en el tramo, el que predomina', 'a\r\nb\r\nc\n', 'c', 'c\nd', 'a\r\nb\r\nc\r\nd\n'],
+        ['empate: LF', 'a\r\nb\nc', 'c', 'c\nd', 'a\r\nb\nc\nd'],
+        ['sin saltos: LF', 'abc', 'b', 'x\ny', 'ax\nyc'],
+        ['literales: $& y signos de regex', 'a.b*(c)[$1]\r\n', 'a.b*(c)[$1]', '$& $1 $$ \\d', '$& $1 $$ \\d\r\n']
+      ];
+      for (const [nombre, inicial, viejo, nuevo, esperado] of casos) {
+        const { r, texto } = await editar(inicial, viejo, nuevo);
+        check(nombre, r.ok && texto === esperado, JSON.stringify(texto));
+      }
+      let x = await editar('axb\r\n', 'a.b', 'z');
+      check('un punto no es un comodín', !x.r.ok && x.r.motivoCodigo === 'old-ausente' && x.texto === 'axb\r\n');
+      x = await editar('a\r\nb\n--\na\nb\n', 'a\nb', 'z');
+      check('repetido con distinto salto sigue siendo repetido', !x.r.ok && x.r.motivoCodigo === 'old-repetido' && /2 veces/.test(x.r.motivo), JSON.stringify(x.r));
+
+      x = await tocar('uno\r\ndos\r\n', 'write_file', { content: 'uno\n2\n' });
+      check('write_file conserva CRLF', x.texto === 'uno\r\n2\r\n', JSON.stringify(x.texto));
+      const diff = ed.resumenDeTocados(x.estado);
+      check('y el diff muestra solo lo cambiado', !/-uno/.test(JSON.stringify(diff)) && /-dos/.test(JSON.stringify(diff)), JSON.stringify(diff).slice(0, 400));
+      check('los bytes contados son los escritos', x.estado.escritos === fs.statSync(f).size, String(x.estado.escritos));
+      x = await tocar('uno\ndos\n', 'write_file', { content: 'a\r\nb\r\n' });
+      check('write_file conserva LF', x.texto === 'a\nb\n', JSON.stringify(x.texto));
+      x = await tocar('a\r\nb\nc', 'write_file', { content: 'a\nb\r\n' });
+      check('mezclado: lo que mandó el modelo', x.texto === 'a\nb\r\n', JSON.stringify(x.texto));
+      x = await tocar('sin saltos', 'write_file', { content: 'a\r\nb\n' });
+      check('sin saltos: lo que mandó el modelo', x.texto === 'a\r\nb\n', JSON.stringify(x.texto));
+      const estado = ed.crearEstado({ raiz });
+      json(await ed.correrToolEdicion(estado, 'write_file', { path: 'src/nuevo-eol.txt', content: 'a\r\nb\n' }));
+      check('un archivo nuevo, como lo mandó', fs.readFileSync(path.join(raiz, 'src', 'nuevo-eol.txt'), 'utf8') === 'a\r\nb\n');
+      // El tope se mide con los \r: en LF entraría justo.
+      const justo = '\n'.repeat(ed.MAX_ARCHIVO - 10);
+      x = await tocar('a\r\n', 'write_file', { content: justo });
+      check('el tope cuenta los \\r', !x.r.ok && x.r.motivoCodigo === 'tope' && x.texto === 'a\r\n', JSON.stringify(x.r));
+      x = await tocar('a\n', 'write_file', { content: justo });
+      check('y en LF entra', x.r.ok);
+      // Sin permiso, ni se lee el archivo que se quería reemplazar.
+      const sinPermiso = ed.crearEstado({ raiz, permisos: { edit: false } });
+      const leer = fs.readFileSync;
+      let leidas = 0;
+      fs.readFileSync = (...a) => { if (a[0] === f) leidas++; return leer(...a); };
+      let sin;
+      try { sin = json(await ed.correrToolEdicion(sinPermiso, 'write_file', { path: 'src/eol.txt', content: 'x' })); } finally { fs.readFileSync = leer; }
+      check('sin permiso no lee', sin.motivoCodigo === 'sin-permiso' && leidas === 0, `${sin.motivoCodigo} ${leidas}`);
+    } finally { borrar(); }
+  });
+
   await group('editarRepo: el bucle con el guion falso', async () => {
     const { padre, raiz, borrar } = repoDePrueba();
     try {

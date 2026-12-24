@@ -68,6 +68,9 @@ Since 4.27.0, `/plan`, `/run`, `/resume`, free text and *Ejecutar cambios* follo
   writing, the bot says the project, the branch and how many files have uncommitted changes; afterwards, which files it wrote.
 - **Following a job.** These engines keep no conversation, so the bot sends the earlier request and its result along with
   yours. It remembers 10 plans and 10 runs for 7 days; `/reset` starts over and keeps the project.
+- **Discarding a plan** (*Descartar*) forgets it, so your next request starts from scratch, in the same project (since 4.27.1;
+  before, the next request reached the engine as a change to the discarded plan). Discarding an old plan leaves alone whatever
+  the chat is following now.
 - **A plan runs where it was made,** even if you chose another project since. If that project is no longer in the list, it
   does not run.
 - Plans from an API engine are saved in the project's `.lagrange/historial/` and show up in Lagrange Terminal
