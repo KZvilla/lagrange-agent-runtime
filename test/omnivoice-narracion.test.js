@@ -61,7 +61,8 @@ async function main() {
   const omniGenerados = [];
   const omni = await servidor((m, url, body) => {
     if (url === '/health') return [200, { status: 'healthy', backend: 'omnivoice', variant: 'fake' }];
-    if (url === '/models/status') return [200, { models: [{ model_name: 'omnivoice', loaded: false, size_mb: 2400 }], generando: false, generando_desde: null }];
+    // 1 MB: la guarda mide la placa de verdad, y con una voz cargada en la PC no entraba nada.
+    if (url === '/models/status') return [200, { models: [{ model_name: 'omnivoice', loaded: false, size_mb: 1 }], generando: false, generando_desde: null }];
     if (url === '/generate' && m === 'POST') {
       omniGenerados.push(body);
       const wav = path.join(dir, `o${omniGenerados.length}.wav`);
