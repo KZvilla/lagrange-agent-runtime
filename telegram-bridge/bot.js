@@ -1499,6 +1499,7 @@ async function processTaskQueue(carril) {
         registrarUso: registrarUsoBot, redactar: redactSecrets
       })
       : null;
+    const respaldoEnAgy = result?.aAgy ? result.nota : null;
     if (!result || result.aAgy) result = await ejecutores.runAgyTask({ ...comunes, mode, conversationId: destino.api ? null : conversationId, cwd: proyecto.ruta });
     const motor = nombreDeMotor(result.api?.motor);
     const tocados = listaDeTocados(result.api);
@@ -1524,7 +1525,8 @@ async function processTaskQueue(carril) {
       // FEAT-272 — Lo que alcanzó a escribir quedó escrito: /cancel no lo deshace.
       if (tocados) await responderTrabajo(ctx, `🛑 La tarea se cortó, pero ya había escrito en \`${proyecto.nombre}\`.\n\n${tocados}\n\nMirá los cambios con /diff.`);
     } else if (result.success) {
-      if (result.conversationId) {
+      // FEAT-272 — Si mientras corría se eligió otro proyecto, la sesión del chat ya no es ésta: lo próximo va al elegido.
+      if (result.conversationId && getProyecto(ref) === task.elegido) {
         setConversationId(ref, result.conversationId);
       }
 
@@ -1539,7 +1541,7 @@ async function processTaskQueue(carril) {
       // El texto lo produce un modelo con acceso al disco: si en algún momento
       // llega a leer el `.env` y lo cita, esto evita que el token acabe tanto en
       // el chat como en `daemon.log`. Barato, y no altera texto legítimo.
-      const fullResponse = redactSecrets(result.responseText) + escrito + meta;
+      const fullResponse = redactSecrets(result.responseText) + escrito + meta + (respaldoEnAgy ? `• Respaldo: ${respaldoEnAgy}\n` : '');
 
       // Si fue un /plan, ofrecer botón interactivo para ejecutarlo.
       // BE-072 — Solo un plan completo: el botón pasa este texto a un hilo que
@@ -2118,7 +2120,7 @@ export function estadoDeCarriles() {
  * Función pura y exportada para poder afirmarlo sin lanzar `agy` ni hablar con
  * Telegram.
  */
-export function avisoDeDespacho({ habiaTareaEnCurso, posEnCola, mode, cierresDelante = 0, motor = 'Antigravity' }) {
+export function avisoDeDespacho({ habiaTareaEnCurso, posEnCola, mode, cierresDelante = 0, motor = 'Antigravity', proyecto = null }) {
   // FEAT-237 D6a — Un cierre de hilo que va adelante no es «otra charla»: no cuenta para la posición.
   const delante = Math.max(0, posEnCola - 1 + (habiaTareaEnCurso ? 1 : 0) - (mode === 'alma' ? cierresDelante : 0));
   if (mode === 'alma' && cierresDelante > 0 && delante === 0) return '💬 Pensando... (primero se cierra un hilo anterior)';
@@ -2126,8 +2128,8 @@ export function avisoDeDespacho({ habiaTareaEnCurso, posEnCola, mode, cierresDel
   if (!encolada) {
     if (mode === 'alma') return '💬 Pensando...';
     return mode === 'plan'
-      ? '🧠 Generando plan arquitectónico...'
-      : `⚙️ Ejecutando tarea con ${motor}...`;
+      ? `🧠 Generando plan con ${motor}${proyecto ? ` en ${proyecto}` : ''}...`
+      : `⚙️ Ejecutando tarea con ${motor}${proyecto ? ` en ${proyecto}` : ''}...`;
   }
   const posicion = posEnCola + (habiaTareaEnCurso ? 1 : 0);
   if (mode === 'alma') return `⏳ Hay otra charla en curso. La tuya queda en la posición #${delante + 1}.`;
@@ -2259,14 +2261,14 @@ async function dispatchTask(ctx, prompt, mode = 'accept-edits', forceConvId = nu
     activeConvId = null;
   }
 
-  const task = { ctx, chatId, ref, prompt, pedido, mode, conversationId: activeConvId, statusMessageId: null, proyecto, destino };
+  const task = { ctx, chatId, ref, prompt, pedido, mode, conversationId: activeConvId, statusMessageId: null, proyecto, destino, elegido: getProyecto(ref) };
 
   const habiaTareaEnCurso = carriles.principal.enCurso !== null;
   const posEnCola = encolar(task);
 
   // El mensaje inicial es el que luego se edita con el tiempo transcurrido, así
   // que se guarda su id en la propia tarea.
-  const aviso = avisoDeDespacho({ habiaTareaEnCurso, posEnCola, mode, motor: nombreDeMotor(destino.motor) });
+  const aviso = avisoDeDespacho({ habiaTareaEnCurso, posEnCola, mode, motor: nombreDeMotor(destino.motor), proyecto: proyecto.nombre });
   // Aparte: el acuse de abajo se va editando con el progreso y lo borraría.
   if (avisoPlan) {
     try { await ctx.reply(avisoPlan); } catch {}
@@ -3688,8 +3690,8 @@ ${status.extraDirs.length > 0 ? `• *Directorios extra:* \`${status.extraDirs.j
 
 🔒 *Controles efectivos* (los impone el sistema)
 • *Chats:* solo conversaciones privadas con usuarios en la whitelist
-${run.api ? `• *Ejecuciones en ${nombreDeMotor(run.motor)}:* edita solo dentro del proyecto, sin comandos ni red; \`deny_paths\` se aplica de verdad` : '• *Aprobación de herramientas:* `/run`, `/resume` y «Ejecutar cambios» con `--dangerously-skip-permissions` (auto-aprobada)'}
-${plan.api ? `• *Planes en ${nombreDeMotor(plan.motor)}:* leen una copia del proyecto, sin escribir, sin comandos ni red. Escribir requiere pulsar «Ejecutar cambios»` : `• *Plan y texto libre:* agente \`${AGENTE_PLAN}\` sin skip: lee el proyecto y la web, no escribe, no corre comandos, las tools MCP se niegan. Escribir requiere pulsar «Ejecutar cambios», que abre una sesión nueva con el plan`}
+${run.error ? '• *Ejecuciones:* no corren hasta corregir lo de arriba' : run.api ? `• *Ejecuciones en ${nombreDeMotor(run.motor)}:* edita solo dentro del proyecto, sin comandos ni red; \`deny_paths\` se aplica de verdad` : '• *Aprobación de herramientas:* `/run`, `/resume` y «Ejecutar cambios» con `--dangerously-skip-permissions` (auto-aprobada)'}
+${plan.error ? '• *Planes:* no corren hasta corregir lo de arriba' : plan.api ? `• *Planes en ${nombreDeMotor(plan.motor)}:* leen una copia del proyecto, sin escribir, sin comandos ni red. Escribir requiere pulsar «Ejecutar cambios»` : `• *Plan y texto libre:* agente \`${AGENTE_PLAN}\` sin skip: lee el proyecto y la web, no escribe, no corre comandos, las tools MCP se niegan. Escribir requiere pulsar «Ejecutar cambios», que abre una sesión nueva con el plan`}
 • *Adjuntos salientes:* \`deny_paths\` se aplica de verdad a los archivos que el bridge sube
 • *Secretos:* el token de Telegram no se hereda al proceso de \`agy\`
 • *Carpeta de trabajo:* fija el \`cwd\` de \`agy\`; *no* limita dónde puede escribir

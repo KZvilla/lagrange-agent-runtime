@@ -163,6 +163,7 @@ try {
   assert(corridas[0].perfil === 'lectura' && corridas[0].repo.toLowerCase() === ALFA.toLowerCase() && corridas[0].motor === 'opencode-go', 'un plan lee, en el proyecto elegido');
   assert.deepStrictEqual(corridas[0].denyPaths, ['.env*', 'secreto/**'], 'con las rutas prohibidas');
   assert(r.pedido.includes('sumar dos') && r.pedido.includes('Planning Subagent'), 'con la consigna de plan del plugin');
+  assert(/Generando plan con OpenCode Go en alfa/.test(r.todo), 'el acuse nombra el motor y el proyecto');
   const plan = r.nuevas.find((l) => l.method === 'sendRichMessage').payload;
   assert(plan.rich_message.html.includes('<table') && plan.rich_message.html.includes('OpenCode Go') && plan.rich_message.html.includes('alfa') && !plan.rich_message.html.includes('Antigravity'), plan.rich_message.html);
   assert(!plan.rich_message.html.includes('no se basa en el código'), 'leyó: sin advertencia');
@@ -180,6 +181,7 @@ try {
   assert(r.pedido.includes('sumar dos') && r.pedido.includes('| 1 | a.js |') && r.pedido.includes('que sean tres'), r.pedido);
   r = await turno(mensaje('y con pruebas'), '# Plan tres');
   assert(r.pedido.includes('sumar dos') && r.pedido.includes('# Plan dos') && !r.pedido.includes('que sean tres') && r.pedido.includes('y con pruebas'), 'el original y el último, sin acumular');
+  assert.strictEqual(corridas.length, 1);
   assert.strictEqual(state.getConversationId(chat), idPlan, 'el botón viejo ejecuta el último');
   assert(r.todo.includes('no se basa en el código'), 'un plan que no leyó nada lo advierte');
   console.log('✔ Test 272b: los planes corren en Go sobre una copia del proyecto, se ajustan y quedan en el historial');
@@ -225,6 +227,11 @@ try {
   assert.strictEqual(fs.readFileSync(path.join(BETA, 'secreto', 'clave.txt'), 'utf8'), 'NO-LEER\n', 'ni escribe');
   assert(!fs.existsSync(path.join(BETA, '.env')) && !fs.existsSync(path.join(raiz, 'afuera.txt')) && !fs.existsSync(path.join(BETA, 'secreto', 'otra.txt')));
   assert(r.todo.includes('No escribió ningún archivo'));
+  // Lo que se ve mientras corre: la herramienta y el archivo.
+  const vistas = [];
+  guion = [[['read_file', { path: 'a.js' }], ['grep', { pattern: 'uno' }]], 'fin'];
+  await trabajos.correrPorApi({ destino: trabajos.motorDeTrabajo('plan', requireCjs('../../mcp-server/lib/config.js').loadConfig(BETA)), prompt: 'x', pedido: 'x', cwd: BETA, config: { historialMotores: false }, denyPaths: [], contexto, onActividad: (t) => vistas.push(t) });
+  assert.deepStrictEqual(vistas, ['read_file → a.js', 'grep → uno']);
   await assert.rejects(trabajos.correrPorApi({ destino: trabajos.motorDeTrabajo('plan', null), cwd: BETA }), /rutas prohibidas/, 'sin rutas prohibidas no corre');
 
   // Un plan de otro chat, uno sin chat (de antes) y uno inventado.
@@ -267,6 +274,23 @@ try {
   let salio = llamadas.slice(desde).map((l) => l.payload.text || '').join('\n');
   assert(salio.includes('Cancelado') && !salio.includes('Error al ejecutar'), 'cancelar corta el pedido y no es un error');
 
+  // Cambiar de proyecto mientras corre: la tarea termina donde empezó, y lo próximo va al elegido.
+  let soltar;
+  trabar = () => new Promise((ok) => { soltar = () => ok(paso('# Plan de alfa')); });
+  desde = llamadas.length;
+  pedidos = [];
+  await bot.handleUpdate(mensaje('/plan en alfa'));
+  while (!pedidos.length) await dormir(5);
+  await bot.handleUpdate(boton(`proy:${idDe(BETA)}`));
+  soltar();
+  await quieto();
+  trabar = null;
+  const delAlfa = /exec_plan:([\w-]+)/.exec(JSON.stringify(llamadas.slice(desde)))[1];
+  assert(state.getConversationId(chat) === null && state.getPlan(delAlfa).ruta.toLowerCase() === ALFA.toLowerCase(), 'el plan queda con su botón, sin quedarse con la sesión');
+  r = await turno(mensaje('algo nuevo'), '# P');
+  assert(corridas[0].repo.toLowerCase() === BETA.toLowerCase() && !r.pedido.includes('Plan de alfa'));
+  await turno(boton(`proy:${idDe(ALFA)}`));
+
   // Cortada con algo ya escrito: se dice.
   const limpiar = () => execFileSync('git', ['-C', ALFA, 'checkout', '-q', '--', '.'], { windowsHide: true });
   limpiar();
@@ -301,8 +325,9 @@ try {
   // Con agy en automático y de respaldo, lo lanza el camino de siempre, en el proyecto y sin el id propio.
   delete process.env.LAGRANGE_AGY_MODO;
   conGo({ fallback_agy: 'antigravity' });
-  await turno(mensaje('/plan con agy de respaldo'), { falla: 'sin cupo', causa: 'cupo' });
+  r = await turno(mensaje('/plan con agy de respaldo'), { falla: 'sin cupo', causa: 'cupo' });
   assert(agy.length === 1 && agy[0].cwd.toLowerCase() === ALFA.toLowerCase() && agy[0].conversationId === null && agy[0].mode === 'plan', JSON.stringify(agy));
+  assert(r.todo.includes('OpenCode Go no pudo y siguió Antigravity'), 'y lo dice');
   await turno(mensaje('/plan que se va a ajustar'), '# Uno');
   assert(trabajos.esIdPropio(state.getConversationId(chat)));
   await turno(mensaje('ajustalo'), { falla: 'sin cupo', causa: 'cupo' });
@@ -342,6 +367,15 @@ try {
   configurar({ permissions: { deny: ['edit'] }, motores: { roles: { plan: GO, run: GO } } });
   r = await turno(mensaje('/run x'));
   assert(r.todo.includes('no permite editar') && !corridas.length && !agy.length);
+  r = await turno(mensaje('/status'));
+  assert(r.todo.includes('no permite editar') && !r.todo.includes('Ejecuciones en OpenCode Go'), '/status no promete lo que no corre');
+  // El rol en agy, escrito a propósito: el camino de siempre.
+  configurar({ motores: { roles: { plan: { motor: 'antigravity' }, run: { motor: 'antigravity' } } } });
+  await turno(mensaje('/reset'));
+  for (const [orden, modo] of [['/plan p', 'plan'], ['/run p', 'accept-edits']]) {
+    r = await turno(mensaje(orden));
+    assert(agy.length === 1 && agy[0].mode === modo && agy[0].prompt === 'p' && !corridas.length, orden);
+  }
   // Sin rol y en WORKSPACE_DIR, agy corre como antes, también sin repo.
   configurar({});
   await turno(boton('proy:ws'));

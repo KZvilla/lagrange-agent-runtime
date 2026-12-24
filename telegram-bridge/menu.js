@@ -21,7 +21,7 @@ const DEL_GENERAL = Object.freeze([
   ['resume', 'Seguir la sesión de trabajo actual'],
   ['proyecto', 'Elegir en qué proyecto corren las tareas'],
   ['claude', 'Abrir o manejar sesiones de Claude Code'],
-  ['status', 'Versión, sesión activa y permisos'],
+  ['status', 'Proyecto, motores, sesión activa y permisos'],
   ['queue', 'Lo que está en curso y en cola'],
   ['cancel', 'Cortar lo que está en curso y vaciar las colas'],
   ['diff', 'Cambios sin commitear del workspace'],
