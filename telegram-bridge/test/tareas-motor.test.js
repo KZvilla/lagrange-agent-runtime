@@ -36,8 +36,12 @@ const CASA = path.join(os.homedir(), '.claude');
 const GLOBAL = path.join(CASA, 'antigravity.json');
 assert(/lagrange-home-/.test(os.homedir()), `el home del test es falso: ${os.homedir()}`);
 fs.mkdirSync(CASA, { recursive: true });
+// `test/run.js` da el mismo home falso a todas las suites: lo que se escribe acá vuelve a como estaba al salir.
+const CLAUDE_JSON = path.join(os.homedir(), '.claude.json');
+const PREVIOS = [GLOBAL, CLAUDE_JSON].map((f) => [f, fs.existsSync(f) ? fs.readFileSync(f) : null]);
+process.once('exit', () => { for (const [f, antes] of PREVIOS) { if (antes) fs.writeFileSync(f, antes); else fs.rmSync(f, { force: true }); } });
 const configurar = (c) => fs.writeFileSync(GLOBAL, JSON.stringify(c));
-const confiar = (...rutas) => fs.writeFileSync(path.join(os.homedir(), '.claude.json'), JSON.stringify({ projects: Object.fromEntries(rutas.map((r) => [r, { hasTrustDialogAccepted: true }])) }));
+const confiar = (...rutas) => fs.writeFileSync(CLAUDE_JSON, JSON.stringify({ projects: Object.fromEntries(rutas.map((r) => [r, { hasTrustDialogAccepted: true }])) }));
 const GO = { motor: 'opencode-go', modelo: 'deepseek-v4.1-flash', esfuerzo: 'max' };
 const conGo = (mas = {}) => configurar({ motores: { roles: { plan: GO, run: GO } }, permissions: { deny_paths: ['.env*', 'secreto/**'] }, ...mas });
 conGo();
