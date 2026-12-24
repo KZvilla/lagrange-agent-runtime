@@ -154,7 +154,11 @@ function leerCacheVoces(env = process.env) {
   return estadoCacheVoces(env).datos;
 }
 
-function guardarCacheVoces({ perfiles = null, muestra = null }, env = process.env) {
+/**
+ * `completa` (BE-215): `{ desde, muestras }` de una lectura entera de Voicebox, con la hora en que empezó. Reemplaza las
+ * muestras, así una que se quitó no queda. Es lo único que mueve `leida`, la fecha que mira `cacheVocesAlDia`.
+ */
+function guardarCacheVoces({ perfiles = null, muestra = null, completa = null }, env = process.env) {
   try {
     vb.asegurarDirEstado(env);
     const actual = leerCacheVoces(env) || { perfiles: [], muestras: {} };
@@ -163,9 +167,32 @@ function guardarCacheVoces({ perfiles = null, muestra = null }, env = process.en
       actual.muestras = actual.muestras || {};
       actual.muestras[muestra.profileId] = { audioPath: muestra.audioPath, refText: muestra.refText };
     }
+    if (completa) {
+      actual.muestras = completa.muestras;
+      actual.leida = completa.desde;
+    }
     actual.actualizado = new Date().toISOString();
     vb.escribirAtomico(rutasOmni(env).cacheVoces, JSON.stringify(actual));
   } catch {}
+}
+
+/**
+ * BE-215 — True si la base de Voicebox no cambió desde la última lectura entera, así que la caché dice lo mismo que diría
+ * abrirlo. Sin fecha o sin base a la vista, false: se abre, como siempre.
+ */
+function cacheVocesAlDia(env = process.env) {
+  const c = leerCacheVoces(env);
+  const leida = Date.parse(c && c.leida);
+  const dir = vb.voiceboxDataDir(env);
+  if (!Number.isFinite(leida) || !dir) return false;
+  const base = path.join(dir, 'voicebox.db');
+  try {
+    // El `-wal` tiene los cambios más nuevos, pero un cierre limpio lo borra.
+    const wal = fs.statSync(`${base}-wal`, { throwIfNoEntry: false });
+    return Math.max(fs.statSync(base).mtimeMs, wal ? wal.mtimeMs : 0) < leida;
+  } catch {
+    return false;
+  }
 }
 
 /** Duración de un .wav PCM leyendo su cabecera, o null si no se puede. */
@@ -189,9 +216,10 @@ function duracionWav(ruta) {
 /**
  * Muestra de voz de un perfil: de la API de Voicebox (y se guarda en la
  * caché) o, si Voicebox no responde, de la caché. `{ audioPath, refText }`
- * con ruta absoluta, o null si el perfil no tiene muestra (preset).
+ * con ruta absoluta, o null si el perfil no tiene muestra (preset). `alFallar`
+ * avisa que Voicebox no la pudo dar y lo que se devuelve es de la caché.
  */
-async function muestraDePerfil(voiceboxUrl, perfil, { env = process.env } = {}) {
+async function muestraDePerfil(voiceboxUrl, perfil, { env = process.env, alFallar = () => {} } = {}) {
   if (!perfil || !perfil.id) return null;
   if (voiceboxUrl) {
     try {
@@ -207,6 +235,7 @@ async function muestraDePerfil(voiceboxUrl, perfil, { env = process.env } = {}) 
         return muestra;
       }
     } catch {}
+    alFallar();
   }
   const c = leerCacheVoces(env);
   const m = c && c.muestras && c.muestras[perfil.id];
@@ -233,6 +262,7 @@ module.exports = {
   tocarOmni,
   sintetizarOmni,
   leerCacheVoces,
+  cacheVocesAlDia,
   estadoCacheVoces,
   guardarCacheVoces,
   duracionWav,
