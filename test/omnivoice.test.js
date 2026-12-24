@@ -342,17 +342,28 @@ async function main() {
           check('terminada: cargado y ya no «cargando»', fin.cargando === false && fin.models[0].loaded === true);
           check('el corte no se anota como una carga fallida', !/load fall/.test(srv.salida()) && !/Traceback/.test(srv.salida()), srv.salida().slice(-300));
         });
+        // 2 s sin uso apagan el servidor; la carga tarda 4.
+        process.env.OMNIVOICE_FAKE_CARGA_S = '4';
+        let lenta;
+        try { lenta = await abrir('lenta', { voicebox_idle_unload_minutes: 10, voicebox_idle_shutdown_minutes: 2 / 60 }); } finally { delete process.env.OMNIVOICE_FAKE_CARGA_S; }
+        try {
+          const r = await vb.cargarOmniServidor(lenta.url).catch((err) => ({ error: err.message }));
+          check('no se apaga por inactividad a mitad de una carga', r.loaded === true && !lenta.salio(), JSON.stringify(r));
+        } finally { await cerrar(lenta); }
+        const anterior = await servidorJson({ 'GET /models/status': () => [200, { models: [{ model_name: 'omnivoice', loaded: false }], generando: false }] });
+        try { check('un servidor anterior no lo manda: false', (await vb.estadoOmniServidor(anterior.url)).cargando === false); } finally { await new Promise((res) => anterior.server.close(res)); }
         await con('falla', { OMNIVOICE_FAKE_CARGA_FALLA: '1' }, async (srv) => {
           const e = await vb.cargarOmniServidor(srv.url).then(() => null, (err) => err);
           check('si la carga falla, llega el motivo y no queda «cargando»', e && e.status === 500 && /carga rota/.test(e.message) && (await vb.estadoOmniServidor(srv.url)).cargando === false, e && e.message);
           const otra = await vb.cargarOmniServidor(srv.url).then(() => null, (err) => err);
           check('ni deja el cerrojo tomado', otra && otra.status === 500, otra && otra.message);
         });
-        await con('generando', { OMNIVOICE_FAKE_GENERA_S: '4' }, async (srv) => {
+        await con('generando', { OMNIVOICE_FAKE_CARGA_S: '1.5', OMNIVOICE_FAKE_GENERA_S: '4' }, async (srv) => {
           const muestra = path.join(dir, 'm-generando.wav');
           wav(muestra, 1);
           let termino = false;
           const g = om.sintetizarOmni(srv.url, { texto: 'hola', refAudio: muestra }).then(() => { termino = true; });
+          check('la carga de /generate también se ve', await esperarHasta(async () => { const e = await vb.estadoOmniServidor(srv.url); return e.cargando && !e.models[0].loaded; }, 1400, 50));
           await esperarHasta(async () => (await vb.estadoOmniServidor(srv.url)).models[0].loaded, 5000, 100);
           const r = await vb.cargarOmniServidor(srv.url);
           check('con el modelo cargado, no espera a la generación', r.already === true && termino === false, JSON.stringify({ r, termino }));

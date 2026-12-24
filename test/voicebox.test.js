@@ -361,6 +361,8 @@ async function main() {
       r = await vb.aplicarModeloActivo(urls, { engine: 'qwen', modelSize: '1.7B' }, deps({ vbModelos: [qwen(false)], omniModelos: [omni(false)], cargando: true, libreMb: 6000 }));
       check('y otro modelo, sin lugar para los dos, espera', !r.ok && /OmniVoice se está cargando/.test(r.error), JSON.stringify(r));
       r = await vb.aplicarModeloActivo(urls, { engine: 'qwen', modelSize: '1.7B' }, deps({ vbModelos: [qwen(false)], omniModelos: [omni(false)], cargando: true, libreMb: 20000 }));
+      const poco = await vb.aplicarModeloActivo(urls, { engine: 'qwen', modelSize: '1.7B' }, deps({ vbModelos: [qwen(false)], omniModelos: [omni(false)], cargando: true, libreMb: 100 }));
+      check('si no entra ni solo, el motivo es la VRAM', !poco.ok && /VRAM insuficiente para qwen/.test(poco.error), poco.error);
       check('con lugar para los dos, sigue', r.ok && r.guarda === 'ok', JSON.stringify(r));
 
       const sinVb = { ...deps({ omniModelos: [omni(false)] }), estadoModelos: async () => { throw new Error('no debía consultar Voicebox'); } };

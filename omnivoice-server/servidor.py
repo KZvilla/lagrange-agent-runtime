@@ -139,6 +139,7 @@ class Motor:
         try:
             self._cargar_pesos()
         finally:
+            self.ultimo_uso = time.time()  # la espera no cuenta como inactividad
             self.cargando = False
 
     def _cargar_pesos(self):
@@ -391,6 +392,8 @@ def vigilar(motor, puerto):
         cfg = config_inactividad()
         inactivo = time.time() - motor.ultimo_uso
         fijado = pin_es_omnivoice()
+        if motor.cargando:
+            continue  # BE-214: apagarse o descargar a mitad de una carga la perdia
         if motor.modelo is not None and not motor.generando and not fijado and inactivo > cfg["unload_s"]:
             motor.descargar(f"sin uso hace {int(inactivo)} s")
         if (motor.modelo is None and not motor.generando and not fijado

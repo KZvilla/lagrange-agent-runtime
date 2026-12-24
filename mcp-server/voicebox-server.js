@@ -875,7 +875,7 @@ async function aplicarModeloActivo(servidores, { proveedor = 'voicebox', engine,
       const libera = aDescargar.reduce((s, n) => s + ((porNombre[n] && porNombre[n].size_mb) || 0), 0);
       const necesita = tam * MARGEN_VRAM;
       if (vram.libreMb + libera < necesita + (omniCargando ? SIZE_MB_OMNI : 0)) {
-        if (omniCargando) {
+        if (omniCargando && vram.libreMb + libera >= necesita) {
           return { ok: false, objetivo, error: `OmniVoice se está cargando; no se puede cargar ${objetivo} ahora. Reintentá en un minuto.` };
         }
         if (enCurso && candidatos.length) {
