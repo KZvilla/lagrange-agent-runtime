@@ -157,6 +157,14 @@ async function main() {
       check('el tope cuenta los \\r', !x.r.ok && x.r.motivoCodigo === 'tope' && x.texto === 'a\r\n', JSON.stringify(x.r));
       x = await tocar('a\n', 'write_file', { content: justo });
       check('y en LF entra', x.r.ok);
+      // Sin permiso, ni se lee el archivo que se quería reemplazar.
+      const sinPermiso = ed.crearEstado({ raiz, permisos: { edit: false } });
+      const leer = fs.readFileSync;
+      let leidas = 0;
+      fs.readFileSync = (...a) => { if (a[0] === f) leidas++; return leer(...a); };
+      let sin;
+      try { sin = json(await ed.correrToolEdicion(sinPermiso, 'write_file', { path: 'src/eol.txt', content: 'x' })); } finally { fs.readFileSync = leer; }
+      check('sin permiso no lee', sin.motivoCodigo === 'sin-permiso' && leidas === 0, `${sin.motivoCodigo} ${leidas}`);
     } finally { borrar(); }
   });
 

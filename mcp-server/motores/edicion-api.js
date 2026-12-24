@@ -325,11 +325,13 @@ async function correrToolEdicion(estado, nombre, args, opciones = {}) {
       if (!c.ok) return JSON.stringify(c);
       if (typeof args.content !== 'string') r = mal('ruta-invalida', 'falta `content`.');
       else {
-        const antes = c.existe ? fs.readFileSync(c.abs, 'utf8') : null;
+        // Antes de leer: sin permiso, el rechazo no depende del archivo.
+        let p = puedeEscribir(estado, c, 0);
+        const antes = p.ok && c.existe ? fs.readFileSync(c.abs, 'utf8') : null;
         // BE-218 — Un archivo que ya existe conserva su salto de línea, si es uno solo. Lo mismo se mide, se escribe y se anota.
         const salto = antes === null ? null : finDeLinea(antes).unico;
         const despues = salto ? conSaltos(args.content, salto) : args.content;
-        const p = puedeEscribir(estado, c, Buffer.byteLength(despues, 'utf8'));
+        if (p.ok) p = puedeEscribir(estado, c, Buffer.byteLength(despues, 'utf8'));
         if (!p.ok) r = p;
         else {
           escribirAtomico(c.abs, despues);

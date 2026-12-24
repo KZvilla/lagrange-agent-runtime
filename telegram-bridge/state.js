@@ -591,10 +591,12 @@ export function descartarPlan(ref, conversationId) {
   let eraSesion = false;
   mutateState((state) => {
     const p = (state.planes || {})[id];
-    if (!id || (p && ((p.tipo || 'plan') !== 'plan' || p.chat !== clave))) return false;
     const chat = state.chats[clave];
+    const esSuSesion = Boolean(id && chat && chat.lastConversationId === id);
+    // Los planes de antes de 4.27.0 no dicen de qué chat son: es de este si es su sesión.
+    if (!id || (p && ((p.tipo || 'plan') !== 'plan' || (p.chat ? p.chat !== clave : !esSuSesion)))) return false;
     // Un plan vencido ya no está guardado, pero puede seguir siendo la sesión de este chat.
-    eraSesion = Boolean(chat && chat.lastConversationId === id);
+    eraSesion = esSuSesion;
     descartado = Boolean(p);
     if (!descartado && !eraSesion) return false;
     if (descartado) delete state.planes[id];

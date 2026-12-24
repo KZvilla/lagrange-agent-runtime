@@ -267,7 +267,7 @@ try {
   // -------------------------------------------------------------------------
   // BE-217 — Descartar un plan
   // -------------------------------------------------------------------------
-  const enDisco = () => JSON.parse(fs.readFileSync(state.STATE_FILE ?? path.join(process.env.TELEGRAM_BRIDGE_DATA_DIR, 'state.json'), 'utf8'));
+  const enDisco = () => JSON.parse(fs.readFileSync(state.getStateFilePath(), 'utf8'));
   const idDelPlan = (t) => /exec_plan:([\w-]+)/.exec(JSON.stringify(t.nuevas))[1];
   await turno(mensaje('/reset'));
   r = await turno(mensaje('/plan ordenar el README'), '# Plan grande');
@@ -306,6 +306,28 @@ try {
   state.setConversationId(chat, 'api-vencido');
   r = await turno(boton('drop_plan:api-vencido'));
   assert(r.todo.includes('empieza de cero') && state.getConversationId(chat) === null);
+  // Uno guardado antes de 4.27.0, sin chat: es de este si es su sesión, y si no, no se toca.
+  state.registrarPlan('plan-sin-chat', { texto: 'x' });
+  r = await turno(boton('drop_plan:plan-sin-chat'));
+  assert(state.getPlan('plan-sin-chat'), 'sin saber de quién es, queda');
+  state.setConversationId(chat, 'plan-sin-chat');
+  r = await turno(boton('drop_plan:plan-sin-chat'));
+  assert(r.todo.includes('empieza de cero') && state.getPlan('plan-sin-chat') === null && state.getConversationId(chat) === null);
+  // Con un ajuste en curso: el ajuste termina, y llega con sus propios botones.
+  r = await turno(mensaje('/plan con ajuste'), '# Plan base');
+  const base = idDelPlan(r);
+  let seguir;
+  trabar = () => new Promise((ok) => { seguir = () => ok(paso('# Plan ajustado')); });
+  pedidos = [];
+  const desdeAjuste = llamadas.length;
+  await bot.handleUpdate(mensaje('sumale algo'));
+  while (!pedidos.length) await dormir(5);
+  await bot.handleUpdate(boton(`drop_plan:${base}`));
+  assert(state.getPlan(base) === null && state.getConversationId(chat) === null);
+  seguir();
+  await quieto();
+  trabar = null;
+  assert(JSON.stringify(llamadas.slice(desdeAjuste)).includes(`drop_plan:${base}`) && state.getPlan(base).texto.includes('Plan ajustado'));
   // El botón de antes: el id sale del de al lado; sin él, lo dice.
   await turno(mensaje('/reset'));
   r = await turno(mensaje('/plan de antes'), '# Plan de antes');
