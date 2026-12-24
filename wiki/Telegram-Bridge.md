@@ -35,7 +35,7 @@ A dev checkout keeps its own `.env` next to the code. The two copies share runti
 running from a clone.
 
 The bidirectional bot (`telegram-bridge/bot.js`, `npm run bridge`) is only needed to message the bot *from* your
-phone to start `agy` tasks or answer `telegram_ask` prompts. Outbound notifications and voice notes work without it.
+phone to start tasks or answer `telegram_ask` prompts. Outbound notifications and voice notes work without it.
 
 ## A bot per Soul
 
@@ -52,6 +52,26 @@ A Soul's bot *is* that Soul: free text talks to it, and it only accepts `/charla
 anything else points to the general bot. What the Soul says on its own (`say`, `narrate`, console schedules with
 *notify Telegram*) goes out through its bot. A misconfigured bot is left out with the reason in the banner, log and
 `telegram_bridge_status`; the general bot and the rest keep working.
+
+## Jobs: which project and which engine
+
+Since 4.27.0, `/plan`, `/run`, `/resume`, free text and *Ejecutar cambios* follow your configuration, like the MCP tools:
+
+- **Project.** `/proyecto` shows buttons with `WORKSPACE_DIR` and the git repositories `/claude` offers: the ones Claude Code
+  trusts and those in `sesiones_claude.directorios`, minus `deny_paths` and whatever `ALLOWED_WORKSPACES` leaves out. The
+  choice is per chat, `/diff` uses it too, and it starts a new session. Without one, `WORKSPACE_DIR` rules as before. A path
+  never travels from Telegram, only an id that is looked up again each time.
+- **Engine.** `/plan` and free text use the `plan` role, `/run`, `/resume` and *Ejecutar cambios* the `run` role (see
+  [[Configuration]]). With the role on `agy`, or none, everything runs as before, and `agy_modo: "manual"` still stops it.
+- **On an API engine** a plan reads a copy of the repository, and a run edits files straight in the project folder. There is
+  no shell: it cannot run commands or tests. `deny_paths` is enforced, and the project must be a git repository. Before
+  writing, the bot says the project, the branch and how many files have uncommitted changes; afterwards, which files it wrote.
+- **Following a job.** These engines keep no conversation, so the bot sends the earlier request and its result along with
+  yours. It remembers 10 plans and 10 runs for 7 days; `/reset` starts over and keeps the project.
+- **A plan runs where it was made,** even if you chose another project since. If that project is no longer in the list, it
+  does not run.
+- Plans from an API engine are saved in the project's `.lagrange/historial/` and show up in Lagrange Terminal
+  (`historial_motores: false` turns that off). If the engine cannot run, its configured fallback does; runs have none.
 
 ## Headings and tables
 
@@ -115,16 +135,17 @@ Code:
 | `/claude` | List trusted workspaces and launch a detached `claude --remote-control` session with inline buttons |
 | `/claude <project> [account]` | Launch in that project with that account |
 | `/claude status` / `stop` / `clean` | List, stop or clean remote sessions |
-| `/plan <task>` | Generate an Antigravity plan with an approve button; runs as the read-only `lagrange-plan` agent |
-| `/run <task>` | Start a subagent with edit permissions |
-| `/resume <task>` | Continue the active conversation |
-| `/status` | Active binary, version, model/effort and permissions |
-| `/diff [file]` | Uncommitted changes, confined to the workspace; anything matching `deny_paths` is never shown, but the rest of the content does reach Telegram |
+| `/proyecto` | Choose the project this chat's jobs run in (since 4.27.0) |
+| `/plan <task>` | Generate a read-only plan with an approve button, on the engine of the `plan` role |
+| `/run <task>` | Start a new job that can edit files, on the engine of the `run` role |
+| `/resume <task>` | Continue the last job |
+| `/status` | Project, engines, agy version and permissions |
+| `/diff [file]` | Uncommitted changes, confined to the project; anything matching `deny_paths` is never shown, but the rest of the content does reach Telegram |
 | `/logs [N]` | Last N lines of the daemon log |
 | `/queue` / `/cancel` | Inspect or abort queued tasks; `/cancel` also cuts the Soul images in the queue, `/cancel imagen` only those |
 | `/otra` | Replying to a Soul's image: another version of it |
 | `/variar` | Replying to a Soul's image: a variation that starts from it |
-| `/reset` | Clear the conversation context |
+| `/reset` | Clear the conversation context; the chosen project stays |
 | `/charla`, `/alma` | Talk to a Soul, inspect or prune its memory |
 | `/pendientes [soul]` | A Soul's to-dos and reminders, with buttons (since 4.2.0) |
 

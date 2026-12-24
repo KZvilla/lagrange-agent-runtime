@@ -237,8 +237,9 @@ export async function replyWithSmartChunks(ctx, fullText, extra = {}, enTodos = 
 /**
  * Formatea un bloque con detalles de la ejecución de Antigravity
  */
-export function formatExecutionMeta(resData, durationSeconds, conversationId, mode, sessionSeconds = 0, { hiloRetomado = false } = {}) {
+export function formatExecutionMeta(resData, durationSeconds, conversationId, mode, sessionSeconds = 0, { hiloRetomado = false, proyecto = null } = {}) {
   let meta = `\n\n---\n⚡ *Antigravity CLI*\n`;
+  if (proyecto) meta += `• Proyecto: \`${proyecto}\`\n`;
   if (conversationId) meta += `• Sesión: \`${conversationId}\`\n`;
   if (mode) meta += `• Modo: \`${mode}\`\n`;
   if (durationSeconds) meta += `• Duración: \`${formatElapsed(durationSeconds)}\`\n`;
@@ -261,6 +262,22 @@ export function formatExecutionMeta(resData, durationSeconds, conversationId, mo
   }
 
   return meta;
+}
+
+/** FEAT-272 — El pie de una tarea que corrió en un motor de API (`api` es lo que devuelve `correrPorApi`). */
+export function formatApiMeta(api, { motor, proyecto, durationSeconds, plan = false }) {
+  const u = api.uso || {};
+  const n = (x) => (x || 0).toLocaleString();
+  return [
+    `\n\n---\n⚡ *${motor}*`,
+    `• Proyecto: \`${proyecto}\``,
+    `• Modelo: \`${api.modelo}\`${api.esfuerzo ? ` (${api.esfuerzo})` : ''}`,
+    `• Duración: \`${formatElapsed(durationSeconds)}\``,
+    `• Pasos: ${api.pasos} · lecturas con contenido: ${api.lecturas}${plan && !api.lecturas ? ' ⚠️ no se basa en el código' : ''}`,
+    `• Tokens: ${n(u.input_tokens)} in / ${n(u.output_tokens)} out (razonamiento: ${n(u.thinking_tokens)})`,
+    ...(api.nota ? [`• Respaldo: ${api.nota}`] : []),
+    ...(api.aviso ? [`• Aviso: ${api.aviso}`] : [])
+  ].join('\n') + '\n';
 }
 
 /**

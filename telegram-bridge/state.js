@@ -55,6 +55,7 @@ const REACCIONABLES_MAX = 300;
 const PLAN_RETENCION_MS = 7 * 24 * 3600 * 1000;
 const PLANES_MAX = 10;
 const PLAN_TEXTO_MAX = 32 * 1024;
+const PEDIDO_MAX = 8 * 1024;
 // Los asks resueltos o expirados se purgan pasado este tiempo.
 const ASK_RETENTION_HOURS = 24;
 // Plazo de gracia que se añade al vencimiento declarado de un ask antes de
@@ -106,7 +107,7 @@ const PREFIJO_CHAT_WEB = 'web:';
  * cualquier otra cosa, lanza: es lo que impide que una llamada vieja siga
  * usando la clave de antes sin que nadie lo note.
  */
-function claveDeChat(ref) {
+export function claveDeChat(ref) {
   if (typeof ref === 'string' && ref.startsWith(PREFIJO_CHAT_WEB)) return ref;
   if (ref && typeof ref === 'object' && /^\d+$/.test(String(ref.bot ?? '')) && /^-?\d+$/.test(String(ref.chat ?? ''))) {
     return `${ref.bot}:${ref.chat}`;
@@ -419,6 +420,19 @@ export function setConversationId(ref, conversationId, meta = {}) {
   });
 }
 
+/** FEAT-272 — El id del proyecto elegido en un chat, o null si rige `WORKSPACE_DIR`. */
+export function getProyecto(ref) {
+  const chat = loadState().chats[claveDeChat(ref)];
+  return (chat && chat.proyecto) || null;
+}
+
+export function setProyecto(ref, id) {
+  const clave = claveDeChat(ref);
+  mutateState((state) => {
+    state.chats[clave] = { ...(state.chats[clave] || {}), proyecto: id || null, updatedAt: new Date().toISOString() };
+  });
+}
+
 /**
  * Limpia el conversation_id de un chat para iniciar sesión nueva
  */
@@ -526,14 +540,24 @@ function purgeReaccionables(state, ahora = Date.now()) {
 // ellos en modo plan) y el último texto de cada uno (para que «Ejecutar
 // cambios» lo pase a un hilo nuevo que sí escribe).
 
+//
+// FEAT-272 — También se guarda el último resultado de las demás tareas (`tipo: 'run'`), y de todas el pedido, el chat, el
+// proyecto y el motor: con un motor de API no hay hilo que retomar, y seguir una tarea es mandar eso con el pedido nuevo.
+
 /** Registra (o actualiza con un ajuste) el texto de un hilo de plan. El texto ya viene redactado. */
-export function registrarPlan(conversationId, { texto } = {}) {
+export function registrarPlan(conversationId, datos = {}) {
+  return registrarTrabajo(conversationId, { ...datos, tipo: 'plan' });
+}
+
+/** FEAT-272 — Una tarea terminada, por el id de su sesión. `proyecto`: el id de `proyectos.js` (null: `WORKSPACE_DIR`). */
+export function registrarTrabajo(conversationId, { tipo = 'run', texto, pedido = null, chat = null, proyecto = null, ruta = null, motor = null } = {}) {
   if (!conversationId) return false;
-  let t = String(texto || '');
-  if (t.length > PLAN_TEXTO_MAX) t = `${t.slice(0, PLAN_TEXTO_MAX)}\n\n[… plan recortado a ${PLAN_TEXTO_MAX / 1024} KB]`;
+  const recortar = (crudo, tope, que) => (crudo.length > tope ? `${crudo.slice(0, tope)}\n\n[… ${que} recortado a ${tope / 1024} KB]` : crudo);
+  const t = recortar(String(texto || ''), PLAN_TEXTO_MAX, tipo === 'plan' ? 'plan' : 'resultado');
+  const p = pedido === null ? null : recortar(String(pedido), PEDIDO_MAX, 'pedido');
   return mutateState((state) => {
     if (!state.planes) state.planes = {};
-    state.planes[String(conversationId)] = { texto: t, ts: new Date().toISOString() };
+    state.planes[String(conversationId)] = { tipo, texto: t, pedido: p, chat, proyecto, ruta, motor, ts: new Date().toISOString() };
     // Igual que en los reaccionables: sin esta segunda pasada, la entrada 11
     // dejaba el mapa por encima de su tope hasta la próxima escritura.
     purgePlanes(state);
@@ -541,12 +565,18 @@ export function registrarPlan(conversationId, { texto } = {}) {
   });
 }
 
-/** `{ texto, ts }` de un hilo de plan vigente, o `null`. */
+/** La entrada de un hilo de plan vigente, o `null`. */
 export function getPlan(conversationId) {
+  const p = getTrabajo(conversationId);
+  return p && p.tipo === 'plan' ? p : null;
+}
+
+/** FEAT-272 — La entrada vigente de una tarea, sea un plan o no, o `null`. Las de antes no traen `tipo`: eran todas planes. */
+export function getTrabajo(conversationId) {
   if (!conversationId) return null;
   const p = (loadState().planes || {})[String(conversationId)];
   if (!p || !Number.isFinite(Date.parse(p.ts || '')) || Date.parse(p.ts) < Date.now() - PLAN_RETENCION_MS) return null;
-  return p;
+  return { ...p, tipo: p.tipo || 'plan' };
 }
 
 export function esHiloDePlan(conversationId) {
@@ -559,8 +589,10 @@ function purgePlanes(state, ahora = Date.now()) {
   const vigentes = Object.entries(mapa)
     .map(([id, p]) => [id, p, Date.parse((p && p.ts) || '')])
     .filter(([, , t]) => Number.isFinite(t) && t >= corte)
-    .sort((a, b) => a[2] - b[2])
-    .slice(-PLANES_MAX);
+    .sort((a, b) => b[2] - a[2])
+    // El tope es por clase: una tanda de /run no se lleva los planes que todavía tienen su botón.
+    .filter(((cuantos) => ([, p]) => { const c = p.tipo || 'plan'; cuantos[c] = (cuantos[c] || 0) + 1; return cuantos[c] <= PLANES_MAX; })({}))
+    .reverse();
 
   if (vigentes.length !== Object.keys(mapa).length) {
     state.planes = Object.fromEntries(vigentes.map(([id, p]) => [id, p]));
