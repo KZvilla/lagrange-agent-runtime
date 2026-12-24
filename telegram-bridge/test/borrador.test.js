@@ -406,7 +406,7 @@ console.log('✔ Test 269f [FEAT-269]: `almas_en_vivo: false` vuelve a lo de ant
     const largo = await adjuntar('nota.txt');
     assert(largo.text.includes('Guardado') && largo.text.length > 256 && !largo.reply_markup, `sin botón: ${largo.text.length}`);
   } finally { process.env.TELEGRAM_BRIDGE_DATA_DIR = previo; }
-  assert(/\.text\('✅ Ejecutar cambios', `exec_plan:\$\{result\.conversationId\}`\)\.success\(\)/.test(fuente) && /\.text\('❌ Descartar', 'cancel_plan'\)\.danger\(\)/.test(fuente), 'verde y rojo en el plan');
+  assert(/\.text\('✅ Ejecutar cambios', `exec_plan:\$\{result\.conversationId\}`\)\.success\(\)/.test(fuente) && /\.text\('❌ Descartar', `drop_plan:\$\{result\.conversationId\}`\)\.danger\(\)/.test(fuente), 'verde y rojo en el plan');
   assert.strictEqual((fuente.match(/rc_stop:[^\n]*\)\.danger\(\)/g) || []).length, 4, 'y rojo en los cuatro de detener');
 }
 console.log('✔ Test 269g [FEAT-269]: el menú, los botones y lo protegido');

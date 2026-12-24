@@ -265,6 +265,61 @@ try {
   console.log('✔ Test 272d: rutas prohibidas, planes ajenos o viejos y proyectos que ya no están no corren');
 
   // -------------------------------------------------------------------------
+  // BE-217 — Descartar un plan
+  // -------------------------------------------------------------------------
+  const enDisco = () => JSON.parse(fs.readFileSync(state.STATE_FILE ?? path.join(process.env.TELEGRAM_BRIDGE_DATA_DIR, 'state.json'), 'utf8'));
+  const idDelPlan = (t) => /exec_plan:([\w-]+)/.exec(JSON.stringify(t.nuevas))[1];
+  await turno(mensaje('/reset'));
+  r = await turno(mensaje('/plan ordenar el README'), '# Plan grande');
+  const grande = idDelPlan(r);
+  const teclas = r.nuevas.find((l) => l.payload.reply_markup).payload.reply_markup.inline_keyboard.flat();
+  assert.deepStrictEqual(teclas.map((b) => b.callback_data), [`exec_plan:${grande}`, `drop_plan:${grande}`]);
+  assert(teclas.every((b) => Buffer.byteLength(b.callback_data) <= 64), 'entran en el botón');
+  // Otro chat, algo inventado o una tarea que no es un plan: no se toca nada.
+  r = await turno(boton(`drop_plan:${grande}`, 555000222));
+  assert(r.todo.includes('ya no estaba guardado') && state.getPlan(grande) && state.getConversationId(chat) === grande, 'desde otro chat no se descarta');
+  r = await turno(boton('drop_plan:'));
+  assert(r.todo.includes('no estaba') || r.todo.includes('/reset'));
+  assert(state.getPlan(grande) && state.getConversationId(chat) === grande);
+  // Ajustado (mismo id) y descartado: lo próximo empieza de cero, en el mismo proyecto.
+  await turno(mensaje('más corto'), '# Plan grande, corto');
+  r = await turno(boton(`drop_plan:${grande}`));
+  assert(r.avisos[0] === 'Plan descartado' && r.todo.includes('empieza de cero') && r.nuevas.some((l) => l.method === 'editMessageReplyMarkup'), r.todo);
+  assert(state.getPlan(grande) === null && state.getConversationId(chat) === null && state.getProyecto(chat) === idDe(ALFA));
+  assert(!enDisco().planes[grande], 'y queda en disco');
+  r = await turno(boton(`exec_plan:${grande}`));
+  assert(r.avisos[0].includes('se descartó') && !corridas.length, 'el otro botón ya no lo ejecuta');
+  r = await turno(mensaje('/plan sumar un crate'), '# Plan chico');
+  assert(r.pedido.includes('sumar un crate') && !r.pedido.includes('README') && !r.pedido.includes('Plan grande') && !r.pedido.includes('Ya hay un plan'), r.pedido);
+  assert(corridas[0].repo.toLowerCase() === ALFA.toLowerCase());
+  // Un plan viejo, con el chat en otra cosa: se borra, y lo que se sigue no cambia.
+  const chico = idDelPlan(r);
+  await turno(mensaje('/run otra tarea'), 'hecho');
+  const enCurso = state.getConversationId(chat);
+  assert(enCurso && enCurso !== chico);
+  r = await turno(boton(`drop_plan:${enCurso}`));
+  assert(state.getConversationId(chat) === enCurso && state.getTrabajo(enCurso) && r.todo.includes('no cambia'), 'una ejecución no es un plan');
+  r = await turno(boton(`drop_plan:${chico}`));
+  assert(r.todo.includes('Plan descartado') && r.todo.includes('no cambia') && state.getConversationId(chat) === enCurso);
+  assert(!enDisco().planes[chico] && enDisco().planes[enCurso], 'el descarte de un plan viejo también queda en disco');
+  // Vencido (ya no está guardado) pero todavía la sesión del chat: se suelta.
+  state.setConversationId(chat, 'api-vencido');
+  r = await turno(boton('drop_plan:api-vencido'));
+  assert(r.todo.includes('empieza de cero') && state.getConversationId(chat) === null);
+  // El botón de antes: el id sale del de al lado; sin él, lo dice.
+  await turno(mensaje('/reset'));
+  r = await turno(mensaje('/plan de antes'), '# Plan de antes');
+  const deAntes = idDelPlan(r);
+  const viejo = boton('cancel_plan');
+  r = await turno(viejo);
+  assert(r.todo.includes('/reset') && state.getConversationId(chat) === deAntes, 'sin id no adivina');
+  const conTeclado = boton('cancel_plan');
+  conTeclado.callback_query.message.reply_markup = { inline_keyboard: [[{ text: 'e', callback_data: `exec_plan:${deAntes}` }, { text: 'd', callback_data: 'cancel_plan' }]] };
+  r = await turno(conTeclado);
+  assert(r.todo.includes('empieza de cero') && state.getPlan(deAntes) === null && state.getConversationId(chat) === null);
+  console.log('✔ Test 217a [BE-217]: descartar un plan lo olvida, y lo próximo empieza de cero');
+
+  // -------------------------------------------------------------------------
   // Cancelar, errores y respaldo
   // -------------------------------------------------------------------------
   trabar = (op) => new Promise((ok) => op.signal.addEventListener('abort', () => ok({ success: false, cancelled: true })));

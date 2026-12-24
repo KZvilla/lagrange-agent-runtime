@@ -579,6 +579,34 @@ export function getTrabajo(conversationId) {
   return { ...p, tipo: p.tipo || 'plan' };
 }
 
+/**
+ * BE-217 — Descarta un plan de un chat, en una sola escritura: lo borra de los guardados y, si es la sesión del chat, la
+ * suelta (el proyecto elegido queda). Uno ajeno, o que no es un plan, no se toca. Devuelve `{ descartado, eraSesion }`.
+ */
+export function descartarPlan(ref, conversationId) {
+  const clave = claveDeChat(ref);
+  const id = String(conversationId || '');
+  // Afuera del mutador: ahí un `false` quiere decir «no escribir», y el descarte de un plan viejo se perdería.
+  let descartado = false;
+  let eraSesion = false;
+  mutateState((state) => {
+    const p = (state.planes || {})[id];
+    if (!id || (p && ((p.tipo || 'plan') !== 'plan' || p.chat !== clave))) return false;
+    const chat = state.chats[clave];
+    // Un plan vencido ya no está guardado, pero puede seguir siendo la sesión de este chat.
+    eraSesion = Boolean(chat && chat.lastConversationId === id);
+    descartado = Boolean(p);
+    if (!descartado && !eraSesion) return false;
+    if (descartado) delete state.planes[id];
+    if (eraSesion) {
+      delete chat.lastConversationId;
+      chat.updatedAt = new Date().toISOString();
+    }
+    return true;
+  });
+  return { descartado, eraSesion };
+}
+
 export function esHiloDePlan(conversationId) {
   return getPlan(conversationId) !== null;
 }

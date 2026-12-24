@@ -9,6 +9,7 @@
  * Las tools de lectura (`list_files`, `read_file`, `grep`) más:
  *   - `edit_file { path, old, new }`: un reemplazo exacto; falla si `old` no aparece o aparece más de una vez;
  *   - `write_file { path, content }`: crea un archivo o lo reemplaza entero.
+ * Las dos conservan el salto de línea del archivo, que el modelo no ve (BE-218).
  * Sin shell y sin red: lo único que sale es el POST al proveedor, con la estructura que pide Go (user-agent,
  * `x-opencode-session`, cuerpo de lista blanca; `opencode-go-ejecutar.js`).
  *
@@ -206,6 +207,34 @@ function escribirAtomico(abs, contenido) {
   }
 }
 
+/**
+ * BE-218 — Los saltos de línea de un texto: `crlf` y `lf` (cuántos hay de cada uno), `unico` (el que tiene, si es uno
+ * solo) y `predomina` (con empate o sin saltos, LF). `read_file` muestra las líneas sin el `\r`: el modelo no lo ve, así
+ * que conservarlo le toca al código.
+ */
+function finDeLinea(texto) {
+  const crlf = texto.split('\r\n').length - 1;
+  const lf = texto.split('\n').length - 1 - crlf;
+  return { crlf, lf, unico: crlf && !lf ? '\r\n' : lf && !crlf ? '\n' : null, predomina: crlf > lf ? '\r\n' : '\n' };
+}
+
+const conSaltos = (texto, salto) => texto.replace(/\r?\n/g, () => salto);
+
+/**
+ * BE-218 — El reemplazo de `edit_file`: `viejo` tiene que aparecer una sola vez, exacto salvo el tipo de salto de línea.
+ * Los saltos de `nuevo` toman el primero del tramo que reemplaza o, si no tiene, el que predomina en el archivo. Fuera del
+ * tramo no cambia nada. Devuelve `{ veces, despues }` (`despues` solo si `veces` es 1).
+ */
+function reemplazoUnico(antes, viejo, nuevo) {
+  const literal = viejo.split(/\r?\n/).map((l) => l.replace(/[\\^$.*+?()[\]{}|]/g, '\\$&')).join('\\r?\\n');
+  const tramos = [...antes.matchAll(new RegExp(literal, 'g'))];
+  if (tramos.length !== 1) return { veces: tramos.length, despues: null };
+  const [tramo] = tramos[0];
+  const i = tramos[0].index;
+  const salto = /\r?\n/.exec(tramo)?.[0] || finDeLinea(antes).predomina;
+  return { veces: 1, despues: antes.slice(0, i) + conSaltos(nuevo, salto) + antes.slice(i + tramo.length) };
+}
+
 /** Un diff de un solo bloque (prefijo y sufijo comunes), acotado: alcanza para ver qué tocó el modelo. */
 function diffSimple(antes, despues, rel) {
   const a = antes === null ? [] : antes.split('\n');
@@ -278,12 +307,10 @@ async function correrToolEdicion(estado, nombre, args, opciones = {}) {
       else if (typeof args.new !== 'string') r = mal('ruta-invalida', 'falta `new`.');
       else {
         const antes = fs.readFileSync(c.abs, 'utf8');
-        const veces = antes.split(args.old).length - 1;
+        const { veces, despues } = reemplazoUnico(antes, args.old, args.new);
         if (veces === 0) r = mal('old-ausente', `\`old\` no aparece en "${c.rel}": leelo de nuevo y copiá el texto exacto.`);
         else if (veces > 1) r = mal('old-repetido', `\`old\` aparece ${veces} veces en "${c.rel}": sumá contexto para que sea único.`);
         else {
-          const i = antes.indexOf(args.old);
-          const despues = antes.slice(0, i) + args.new + antes.slice(i + args.old.length);
           const p = puedeEscribir(estado, c, Buffer.byteLength(despues, 'utf8'));
           if (!p.ok) r = p;
           else {
@@ -298,12 +325,15 @@ async function correrToolEdicion(estado, nombre, args, opciones = {}) {
       if (!c.ok) return JSON.stringify(c);
       if (typeof args.content !== 'string') r = mal('ruta-invalida', 'falta `content`.');
       else {
-        const p = puedeEscribir(estado, c, Buffer.byteLength(args.content, 'utf8'));
+        const antes = c.existe ? fs.readFileSync(c.abs, 'utf8') : null;
+        // BE-218 — Un archivo que ya existe conserva su salto de línea, si es uno solo. Lo mismo se mide, se escribe y se anota.
+        const salto = antes === null ? null : finDeLinea(antes).unico;
+        const despues = salto ? conSaltos(args.content, salto) : args.content;
+        const p = puedeEscribir(estado, c, Buffer.byteLength(despues, 'utf8'));
         if (!p.ok) r = p;
         else {
-          const antes = c.existe ? fs.readFileSync(c.abs, 'utf8') : null;
-          escribirAtomico(c.abs, args.content);
-          anotar(estado, c, antes, args.content);
+          escribirAtomico(c.abs, despues);
+          anotar(estado, c, antes, despues);
           r = bien(`${c.existe ? 'reemplazado' : 'creado'} ${c.rel}`);
         }
       }
@@ -381,5 +411,5 @@ async function editarRepo({ repo, denyPaths = [], permisos = { edit: true }, max
 
 module.exports = {
   MAX_ARCHIVO, MAX_CORRIDA, MAX_TOCADOS, PREFIJO_EDICION, TOOLS_EDICION, TOOL_CERRADA_EDICION, TOOL_NO_SE_PUEDE,
-  confinarEscritura, listarVivo, escribirAtomico, diffSimple, crearEstado, correrToolEdicion, resumenDeTocados, editarRepo
+  confinarEscritura, listarVivo, escribirAtomico, diffSimple, finDeLinea, reemplazoUnico, crearEstado, correrToolEdicion, resumenDeTocados, editarRepo
 };
