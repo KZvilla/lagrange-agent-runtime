@@ -51,7 +51,8 @@ function formatNarrationOutput({ spokenText, profile, language, personality, loc
     const seg = emision && emision.speakRes && emision.speakRes.segundos;
     let linea = `- **Motor**: ${destino.proveedor === 'omnivoice' ? 'OmniVoice' : 'Voicebox'} (modo ${destino.modo}${Number.isFinite(seg) ? `, ${seg.toFixed(1)} s` : ''})`;
     if (destino.fallback) linea += ` — no se usó OmniVoice: ${destino.motivoProveedor}`;
-    if (destino.desdeCache) linea += ' · voz desde la caché (Voicebox no respondió)';
+    if (destino.sinAbrir) linea += ' · voz desde la caché (no hizo falta abrir Voicebox)';
+    else if (destino.desdeCache) linea += ' · voz desde la caché (Voicebox no respondió)';
     // BE-114 — La preferencia de voz_por_perfil, cumplida o no, nunca en silencio.
     const pref = destino.preferencia;
     const nombreProv = (p) => (p === 'omnivoice' ? 'OmniVoice' : 'Voicebox');

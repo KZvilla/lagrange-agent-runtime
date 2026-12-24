@@ -79,13 +79,14 @@ async function main() {
   fs.writeFileSync(path.join(base, 'venv', 'Scripts', 'python.exe'), '');
   fs.mkdirSync(path.join(base, 'models', 'OmniVoice'), { recursive: true });
   fs.writeFileSync(path.join(base, 'models', 'OmniVoice', 'config.json'), '{}');
+  fs.mkdirSync(path.join(dir, 'voicebox', 'generations'), { recursive: true }); // una carpeta de Voicebox propia, no la de esta PC
   fs.mkdirSync(path.join(cwd, '.claude'), { recursive: true });
   fs.mkdirSync(path.join(home, '.claude'), { recursive: true });
   // Sin keeper ni autoarranque: los dos servers falsos "ya corren".
   fs.writeFileSync(path.join(cwd, '.claude', 'antigravity.json'), JSON.stringify({ voicebox_autostart: false, omnivoice_port: omni.port }));
 
-  const previo = { HOME: process.env.HOME, USERPROFILE: process.env.USERPROFILE, LAGRANGE_VOICEBOX_DIR: process.env.LAGRANGE_VOICEBOX_DIR, OMNIVOICE_DIR: process.env.OMNIVOICE_DIR };
-  Object.assign(process.env, { HOME: home, USERPROFILE: home, LAGRANGE_VOICEBOX_DIR: path.join(home, 'vb'), OMNIVOICE_DIR: base });
+  const previo = { HOME: process.env.HOME, USERPROFILE: process.env.USERPROFILE, LAGRANGE_VOICEBOX_DIR: process.env.LAGRANGE_VOICEBOX_DIR, OMNIVOICE_DIR: process.env.OMNIVOICE_DIR, VOICEBOX_DIR: process.env.VOICEBOX_DIR };
+  Object.assign(process.env, { HOME: home, USERPROFILE: home, LAGRANGE_VOICEBOX_DIR: path.join(home, 'vb'), OMNIVOICE_DIR: base, VOICEBOX_DIR: path.join(dir, 'voicebox') });
   const server = startServer({ cwd });
   const say = async (args) => {
     const res = await server.callTool('say', { send_telegram: false, local_playback: false, voicebox_url: `http://127.0.0.1:${vbox.port}`, ...args }, 60000);
@@ -119,10 +120,17 @@ async function main() {
       const muerto = await puertoLibre();
       r = await say({ text: 'Voicebox caído.', voice: 'Alya', voicebox_url: `http://127.0.0.1:${muerto}` });
       check('Voicebox caído + caché → OmniVoice igual', !r.error && omniGenerados.length === 2, r.texto);
-      check('y lo dice', /voz desde la caché/.test(r.texto || ''), r.texto);
+      check('y lo dice', /voz desde la caché \(Voicebox no respondió\)/.test(r.texto || ''), r.texto);
+
+      // BE-215 — Con la base de Voicebox a la vista y sin cambios desde la última lectura.
+      const db = path.join(dir, 'voicebox', 'voicebox.db');
+      fs.writeFileSync(db, 'x');
+      fs.utimesSync(db, new Date(1000), new Date(1000));
+      r = await say({ text: 'Voicebox cerrado, sin cambios.', voice: 'Alya', voicebox_url: `http://127.0.0.1:${muerto}` });
+      check('con la caché al día, dice que no hizo falta abrirlo', !r.error && omniGenerados.length === 3 && /no hizo falta abrir Voicebox/.test(r.texto || ''), r.texto);
 
       r = await say({ text: 'Voicebox caído y diferido.', voice: 'Alya', voicebox_url: `http://127.0.0.1:${muerto}`, modo: 'diferido' });
-      check('Voicebox caído y diferido → OmniVoice del mismo perfil', !r.error && omniGenerados.length === 3, r.texto);
+      check('Voicebox caído y diferido → OmniVoice del mismo perfil', !r.error && omniGenerados.length === 4 && /Voicebox no respondió/.test(r.texto || ''), r.texto);
     });
   } finally {
     await server.stop();

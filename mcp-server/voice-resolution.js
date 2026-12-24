@@ -167,6 +167,7 @@ function preferidoPorPerfil(porPerfil, profile) {
  * preferencia viaja en `preferencia: { proveedor, cumplida, motivo }` para que
  * la salida diga si se honró.
  */
+// BE-215 — `primera`: salió el primer proveedor que correspondía, sin descartar otro antes.
 function resolveAudioCandidate(audio, snapshot, { partial = false, mode = 'inmediato', porPerfil = null } = {}) {
   const profiles = snapshot.profiles || [];
   const profile = findProfile(profiles, audio.profile, partial);
@@ -183,7 +184,7 @@ function resolveAudioCandidate(audio, snapshot, { partial = false, mode = 'inmed
     const result = provider === 'omnivoice' ? omniRoute(profile, snapshot) : voiceboxRoute(audio, profile, snapshot);
     if (result.ok) {
       const preferencia = preferido ? { proveedor: preferido, cumplida: provider === preferido, motivo: reasons[0] || null } : null;
-      return { ...result, profile, ...(preferencia ? { preferencia } : {}) };
+      return { ...result, profile, primera: !reasons.length, ...(preferencia ? { preferencia } : {}) };
     }
     reasons.push(result.reason);
   }
@@ -224,7 +225,7 @@ function resolveVoice({ args = {}, config = {}, snapshot = {} } = {}) {
     };
     const r = resolveAudioCandidate(candidate, snapshot, { partial: true, mode: args.modo, porPerfil });
     if (!r.ok) return { status: 'text-only', language: lang || language(r.profile && r.profile.language), identity, profile: r.profile || null, requested_profile: explicitVoice, reason: r.reason, reasons: r.reasons || [r.reason] };
-    return { status: 'audio', language: lang || language(r.profile.language) || 'es', identity, audio: r.audio, profile: r.profile, fallback: false, reasons: [], ...(r.preferencia ? { preferencia: r.preferencia } : {}) };
+    return { status: 'audio', language: lang || language(r.profile.language) || 'es', identity, audio: r.audio, profile: r.profile, fallback: false, primera: r.primera, reasons: [], ...(r.preferencia ? { preferencia: r.preferencia } : {}) };
   }
 
   if (!setup || setup.status !== 'configured' || !lang || !setup.defaults || !setup.defaults[lang]) {
@@ -241,7 +242,7 @@ function resolveVoice({ args = {}, config = {}, snapshot = {} } = {}) {
       language: lang
     };
     const r = resolveAudioCandidate(candidate, snapshot, { mode: args.modo });
-    if (r.ok) return { status: 'audio', language: lang, identity, audio: r.audio, profile: r.profile, fallback: i > 0, reasons: rejected };
+    if (r.ok) return { status: 'audio', language: lang, identity, audio: r.audio, profile: r.profile, fallback: i > 0, primera: i === 0 && r.primera, reasons: rejected };
     rejected.push(r.reason);
   }
   return { status: 'text-only', language: lang, identity, reason: rejected[0] || 'provider_unavailable', reasons: rejected };

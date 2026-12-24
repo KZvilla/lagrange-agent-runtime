@@ -80,6 +80,8 @@ a light mode (16 steps instead of 32, about twice as fast) while that lasts; fas
 A voice sample is encoded once and kept on disk (`muestras` in the OmniVoice folder); if it does not fit in free VRAM (about 300 MB per second of sample, so
 common on 4 GB cards) it is encoded on the CPU, which adds some seconds to the first narration.
 Voicebox stays the source of truth for voices and samples; a cache lets OmniVoice keep narrating if Voicebox is down.
+When Voicebox is closed and its database has not changed since the last full read, an OmniVoice narration uses that cache
+and does not start Voicebox at all.
 
 If no declared provider can be reached, the content is preserved as text with stable reasons such as
 `sample_missing`, `model_not_downloaded`, `provider_unavailable` or `setup_required`.

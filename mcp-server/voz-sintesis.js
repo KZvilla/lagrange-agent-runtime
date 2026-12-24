@@ -96,18 +96,23 @@ function ejecutableVoicebox(config, { env = process.env, platform = process.plat
  * declarada en `voice_setup` → para una voz explícita, la preferencia de
  * `voz_por_perfil` (BE-114: primero ese, después el otro, mismo perfil) → modo
  * (inmediato → OmniVoice, diferido → Voicebox). Si Voicebox no levanta pero la
- * voz sale por OmniVoice, perfiles y muestra vienen de la caché de voces.
+ * voz sale por OmniVoice, perfiles y muestra vienen de la caché de voces. Con
+ * la caché al día, ni se intenta levantarlo (`resolverSinVoicebox`).
  */
 async function buildVoiceSnapshot(args, config, { allowStart = false } = {}) {
   const voiceboxUrl = resolveVoiceboxUrl(args, config);
   let health = await vb.salud(voiceboxUrl);
   let profiles = null;
   let desdeCache = false;
+  let leida = null; // BE-215: cuándo empezó una lectura entera de Voicebox; null si algo no se pudo leer
+  const leerPerfiles = async () => {
+    const desde = new Date().toISOString();
+    profiles = await getVoiceboxProfiles(voiceboxUrl);
+    om.guardarCacheVoces({ perfiles: profiles });
+    leida = desde;
+  };
   if (health.ok) {
-    try {
-      profiles = await getVoiceboxProfiles(voiceboxUrl);
-      om.guardarCacheVoces({ perfiles: profiles });
-    } catch {}
+    try { await leerPerfiles(); } catch {}
   }
   if (!profiles) {
     const cache = om.leerCacheVoces();
@@ -123,8 +128,7 @@ async function buildVoiceSnapshot(args, config, { allowStart = false } = {}) {
     if (started.ok) {
       health = started;
       try {
-        profiles = await getVoiceboxProfiles(voiceboxUrl);
-        om.guardarCacheVoces({ perfiles: profiles });
+        await leerPerfiles();
         desdeCache = false;
       } catch {}
     }
@@ -135,10 +139,12 @@ async function buildVoiceSnapshot(args, config, { allowStart = false } = {}) {
     try { models = await vb.estadoModelos(voiceboxUrl); } catch {}
   }
   const samples = {};
+  const muestras = {};
   for (const profile of profiles) {
     try {
-      const sample = await om.muestraDePerfil(health.ok ? voiceboxUrl : null, profile);
+      const sample = await om.muestraDePerfil(health.ok ? voiceboxUrl : null, profile, { alFallar: () => { leida = null; } });
       if (sample) {
+        muestras[profile.id] = { audioPath: sample.audioPath, refText: sample.refText };
         samples[String(profile.id || profile.name).toLowerCase()] = {
           sample_exists: fs.existsSync(sample.audioPath),
           sample_path_token: sample.audioPath,
@@ -146,8 +152,9 @@ async function buildVoiceSnapshot(args, config, { allowStart = false } = {}) {
           sample
         };
       }
-    } catch {}
+    } catch { leida = null; }
   }
+  if (leida) om.guardarCacheVoces({ completa: { desde: leida, muestras } });
   const omniInstalled = om.omniInstalado({ config });
   const omniUrl = om.urlOmni(config);
   const omniHealth = omniInstalled ? await vb.salud(omniUrl, 1500) : { ok: false };
@@ -209,6 +216,24 @@ function textOnlyTarget(decision, built, modo) {
   };
 }
 
+/**
+ * BE-215 — La voz por OmniVoice sin abrir Voicebox, que en una notebook tardaba un minuto. Vale con la caché al día y si
+ * abrirlo daría lo mismo: OmniVoice era lo primero que correspondía y la voz pedida coincide entera (una parte del nombre
+ * podría ser de otra). `{ built, arranque }`; sin `built` se sigue como siempre. `arranque` es el de OmniVoice, si se
+ * intentó, para no esperarlo dos veces.
+ */
+async function resolverSinVoicebox(args, config, modo) {
+  if (!vb.esUrlLocal(resolveVoiceboxUrl(args, config)) || !om.cacheVocesAlDia()) return {};
+  const built = await buildVoiceSnapshot(args, config, { allowStart: false });
+  if (built.health.ok) return built.desdeCache || !built.snapshot.profiles.length ? {} : { built };
+  const d = vr.resolveVoice({ args: { ...args, modo }, config, snapshot: built.snapshot });
+  const pedida = args.profile || args.voice;
+  const entera = !pedida || Boolean(vr.findProfile(built.snapshot.profiles, pedida));
+  if (d.status !== 'audio' || d.audio.provider !== 'omnivoice' || !d.primera || !entera) return {};
+  const arranque = await om.ensureOmniVoice(built.omniUrl, { config });
+  return arranque.ok ? { built: { ...built, sinAbrir: true }, arranque } : { arranque };
+}
+
 async function prepareNarrationTarget(args, config, opciones = {}) {
   const modo = args.modo === 'diferido' || args.modo === 'inmediato' ? args.modo : (opciones.modoPorDefecto || 'inmediato');
   const explicitVoice = Boolean(args.voice || args.profile);
@@ -223,7 +248,8 @@ async function prepareNarrationTarget(args, config, opciones = {}) {
     return textOnlyTarget(vr.resolveVoice({ args: { ...args, modo }, config, snapshot: { souls: await almasDisponibles() } }), built, modo);
   }
 
-  const built = await buildVoiceSnapshot(args, config, { allowStart: true });
+  const previa = await resolverSinVoicebox(args, config, modo);
+  const built = previa.built || await buildVoiceSnapshot(args, config, { allowStart: true });
   let decision = vr.resolveVoice({ args: { ...args, modo }, config, snapshot: built.snapshot });
   if (decision.status !== 'audio') return textOnlyTarget(decision, built, modo);
 
@@ -235,7 +261,7 @@ async function prepareNarrationTarget(args, config, opciones = {}) {
   if (proveedor === 'omnivoice') {
     const entry = built.snapshot.samples[String(perfil.id || perfil.name).toLowerCase()];
     muestra = entry && entry.sample;
-    const started = await om.ensureOmniVoice(built.omniUrl, { config });
+    const started = previa.arranque || await om.ensureOmniVoice(built.omniUrl, { config });
     // BE-114 — Para una voz explícita sin proveedor pedido, el orden era una
     // preferencia: si OmniVoice no arranca, la misma voz por Voicebox. Una ruta
     // de voice_setup o un proveedor pedido siguen siendo estrictos (FEAT-049).
@@ -300,6 +326,7 @@ async function prepareNarrationTarget(args, config, opciones = {}) {
     muestra,
     omniUrl,
     desdeCache: built.desdeCache,
+    sinAbrir: Boolean(built.sinAbrir),
     classTemperature: config.omnivoiceClassTemperature,
     avisoMuestra: proveedor === 'omnivoice' ? om.avisoMuestraLarga(muestra, perfil) : null
   };
