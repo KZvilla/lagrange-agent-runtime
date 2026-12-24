@@ -18,7 +18,7 @@ class Prompt:
     cargadas = 0
 
     def __init__(self, texto):
-        self.texto = texto
+        self.texto = self.ref_text = texto
         self.ref_audio_tokens = types.SimpleNamespace(shape=(8, 390))  # 15,6 s a 25 por segundo
 
     def save(self, ruta):
@@ -42,6 +42,13 @@ class Modelo:
 
     def __init__(self):
         self.audio_tokenizer = types.SimpleNamespace(config=types.SimpleNamespace(frame_rate=25))
+        self.duration_estimator = types.SimpleNamespace(estimate_duration=self.estimar)
+
+    def estimar(self, texto, ref_text, cuadros):
+        if estado.get("estimador_roto"):
+            raise ValueError("sin estimador")
+        estado["estimo_con"] = [texto, ref_text, cuadros]
+        return estado["audio_s"] * 25
 
     @classmethod
     def from_pretrained(cls, *_, **__):
@@ -54,18 +61,29 @@ class Modelo:
             raise ValueError("muestra rota")
         return Prompt(ref_text)
 
-    def generate(self, num_step, **_):
+    def generate(self, num_step, class_temperature, **_):
+        if estado.get("genera_roto"):
+            raise RuntimeError("sin memoria")
         pasos.append(num_step)
+        temperaturas.append(class_temperature)
         estado["ahora"] += estado["tarda"] * num_step / 32
         return [range(int(estado["audio_s"] * 24000))]
 
 
 pasos = []
+temperaturas = []
+
+
+def escribir(*_):
+    if estado.get("disco_roto"):
+        raise OSError("disco lleno")
+
+
 sys.modules["torch"] = types.SimpleNamespace(
     float16="f16", float32="f32",
     cuda=types.SimpleNamespace(is_available=lambda: False, empty_cache=lambda: None))
 sys.modules["omnivoice"] = types.SimpleNamespace(OmniVoice=Modelo, VoiceClonePrompt=Prompt)
-sys.modules["soundfile"] = types.SimpleNamespace(write=lambda *_: None)
+sys.modules["soundfile"] = types.SimpleNamespace(write=escribir)
 import importlib.metadata  # noqa: E402
 importlib.metadata.version = lambda _: estado["version"]
 sys.path.insert(0, sys.argv[1])
@@ -85,7 +103,15 @@ salida["descartadas"] = [sv.razon_de(1, 32, 15, 0), sv.razon_de(1, 32, None, 5),
                          sv.razon_de(float("nan"), 32, 15, 5), sv.razon_de(float("inf"), 32, 15, 5), sv.razon_de(1, 32, 15, float("inf"))]
 salida["banda"] = [sv.es_lenta(False, 0.8), sv.es_lenta(True, 0.8), sv.es_lenta(False, 0.86), sv.es_lenta(True, 0.69),
                    sv.es_lenta(True, None), sv.es_lenta(False, None)]
-salida["pasos_para"] = [sv.pasos_para(m, l) for m in (None, "siempre", "nunca", "cualquiera", 3) for l in (False, True)]
+salida["es_liviano"] = [sv.es_liviano(m, l) for m in (None, "siempre", "nunca", "cualquiera", 3) for l in (False, True)]
+
+# BE-216: costo, muestra, audio propio, audio de la anterior
+C = 0.0162
+salida["entran"] = [sv.pasos_que_entran(C, 15.5, propia, previa) for propia, previa in
+                    ((23.4, 13.4), (8.4, 25), (13.4, 21.4), (22, 16.8), (21.4, 23), (20.9, 8.4), (30, 60), (30.1, 60))]
+salida["no_entran"] = [sv.pasos_que_entran(*x) for x in (
+    (None, 15.5, 10, 25), (C, None, 10, 25), (C, 15.5, None, 25), (C, 15.5, 10, None), (0, 15.5, 10, 25), (C, 15.5, 0, 25),
+    (C, 15.5, 10, 0), (C, 15.5, 10, float("inf")), (float("nan"), 15.5, 10, 25), (C, 15.5, 10, -1))]
 
 # --- el motor
 ref = os.path.join(os.environ["OMNIVOICE_DIR"], "ref.wav")
@@ -116,7 +142,60 @@ modo("siempre")
 salida["siempre"] = [genera(m, 9), m.estado_modelos()["liviano"]]
 modo("nunca")
 salida["nunca"] = [genera(m, 17), genera(m, 17), m.estado_modelos()["liviano"]]
-salida["pasos_al_modelo"] = pasos
+salida["pasos_al_modelo"] = list(pasos)
+
+# --- BE-216: los pasos segun la parte anterior, y la temperatura del modo
+
+
+def parte(m, audio_s, costo=0.0162, temperatura=None):
+    """Una parte de `audio_s` en una placa que cuesta `costo`: [pasos, temperatura] que recibio el modelo."""
+    estado["audio_s"] = audio_s
+    estado["tarda"] = 32 * costo * (15.6 + audio_s)
+    r = m.generar("hola", ref, "hola", temperatura)
+    assert [r["pasos"], r["temperatura"]] == [pasos[-1], temperaturas[-1]]
+    return [pasos[-1], temperaturas[-1]]
+
+
+modo(None)
+m = sv.Motor("x")
+salida["lectura"] = [parte(m, a) for a in (16.8, 22, 25, 8.4, 20.9)]
+salida["estimo_con"] = estado["estimo_con"]
+m.previa = (m.previa[0] - 31, 25)
+salida["previa_vieja"] = parte(m, 13)
+estado["estimador_roto"] = True
+salida["sin_estimar"] = parte(m, 13)
+estado["estimador_roto"] = False
+fallas = []
+for falla in ("genera_roto", "disco_roto"):
+    antes = (m.previa, m.costo, m.lenta)
+    estado[falla] = True
+    try:
+        parte(m, 5)
+        fallas.append("no fallo")
+    except (RuntimeError, OSError):
+        fallas.append(antes == (m.previa, m.costo, m.lenta))
+    estado[falla] = False
+salida["fallas"] = fallas
+m.descargar("prueba")
+salida["tras_descargar"] = parte(m, 13)
+salida["pedida"] = [parte(m, 13, temperatura=0.4)]
+rapida = sv.Motor("x")
+salida["rapida"] = [parte(rapida, a, 0.0092) for a in (16.8, 22, 8.4, 20.9)]
+salida["pedida"] += [parte(rapida, 13, 0.0092, 0.0)]
+modo("siempre")
+salida["siempre_216"] = [parte(rapida, 25, 0.0092), parte(rapida, 8, 0.0092)]
+modo("nunca")
+salida["nunca_216"] = [parte(m, 25), parte(m, 13)]
+
+
+def ajuste(valor):
+    with open(config, "w", encoding="utf-8") as f:
+        json.dump({"omnivoice_class_temperature": valor}, f)
+    return [parte(m, 13)[1], parte(rapida, 13, 0.0092)[1], parte(m, 13, temperatura=0.4)[1]]
+
+
+salida["ajuste"] = [ajuste(0.5), ajuste(0), ajuste("0.5")]
+estado["audio_s"] = 16.0
 
 # --- la muestra en disco
 modo(None)

@@ -75,8 +75,10 @@ keeper never stops a Voicebox the desktop app started. The statusline shows VRAM
 CC-BY-NC. It has its own server, frees its model when idle, and keeps one TTS model resident across both engines.
 `voz_por_perfil` is a provider preference for an explicit voice; an explicit `provider`/`motor`/`engine` wins.
 On a GPU that generates slower than it speaks, long readings had gaps. The server measures every part and switches to
-a light mode (16 steps instead of 32, about twice as fast) while that lasts; fast GPUs never enter it. Set
-`omnivoice_liviano` to `siempre` or `nunca` to force it, or `auto` for the default (global scope only).
+a light mode while that lasts: each part gets as many steps, from 16 to the usual 32, as fit while the previous part plays,
+and the sampling temperature drops from 0.7 to 0, because 0.7 with few steps garbled long sentences. Fast GPUs never enter it.
+Set `omnivoice_liviano` to `siempre` (always 16 steps) or `nunca` to force it, or `auto` for the default (global scope only).
+`omnivoice_class_temperature` overrides the temperature in both modes.
 A voice sample is encoded once and kept on disk (`muestras` in the OmniVoice folder); if it does not fit in free VRAM (about 300 MB per second of sample, so
 common on 4 GB cards) it is encoded on the CPU, which adds some seconds to the first narration.
 Voicebox stays the source of truth for voices and samples; a cache lets OmniVoice keep narrating if Voicebox is down.
