@@ -53,6 +53,19 @@ anything else points to the general bot. What the Soul says on its own (`say`, `
 *notify Telegram*) goes out through its bot. A misconfigured bot is left out with the reason in the banner, log and
 `telegram_bridge_status`; the general bot and the rest keep working.
 
+## Headings and tables
+
+Since 4.26.0, the reply to a job (`/plan`, `/run`, `/resume`, free text and the *Ejecutar cambios* button) that contains a
+heading or a table arrives as one rich message, with the plan's buttons in it. Everything else looks as before: chats with
+Souls, notices, `/diff`, `/logs` and what agents send.
+
+- Lagrange escapes the whole text and writes the tags itself, so tags in a reply are shown as text. Lists stay as text with
+  their indentation, and an image link stays as text: nothing is downloaded.
+- Only `http` and `https` links are tappable. Telegram does not look for mentions, commands or phone numbers in it.
+- If Telegram rejects the message (over 32,768 characters, 500 blocks or 20 columns) or the network fails, the reply goes out
+  in chunks as before. After a network cut it can arrive twice, which beats losing it.
+- An old Telegram app may not show these messages. Turn them off with `telegram_enriquecido: false` (see [[Configuration]]).
+
 ## Live replies, menu and buttons
 
 Since 4.23.1:

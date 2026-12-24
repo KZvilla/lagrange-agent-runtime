@@ -141,6 +141,7 @@ with a warning:
 | `historial_motores` | on | Global only (since 4.13.1, FEAT-259). Every automatic run of `audit`, `review` and `plan` is saved under `.lagrange/historial/<id>.md` in the project, for Lagrange Terminal and for `request_id`. `false` turns it off |
 | `almas_traspaso` | on | Global only (since 3.1.0). When a Soul's chat thread closes, the Soul leaves itself a note for the next one — see [[Souls]]. `false` turns it off |
 | `almas_en_vivo` | on | Global only (since 4.23.1). A private Telegram chat with a Soul shows the reply as a live draft with a stop button, and OpenCode Go streams for it. Since 4.24.0, Lagrange Terminal 0.88.0 or later can ask for it too, and it is in its settings. `false` goes back to one reply at the end and the status message |
+| `telegram_enriquecido` | on | Global only (since 4.26.0). Replies to jobs in Telegram (`/plan`, `/run`, `/resume`, free text and *Ejecutar cambios*) that contain a heading or a table arrive as one message with real headings and tables. `false` goes back to plain chunks; no restart needed. Edit the file: `set_config` and Lagrange Terminal do not have it yet |
 
 The Reference has the full list in the
 [`set_config` row](https://github.com/KZvilla/lagrange-agent-runtime/blob/main/REFERENCE.md#mcp-tools-reference) and a complete
