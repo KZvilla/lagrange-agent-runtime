@@ -17,7 +17,7 @@ import { crearTaller } from './imagenes/taller.js';
 import { crearAntigravity } from './imagenes/antigravity.js';
 import { crearRemoto } from './imagenes/remotos.js';
 import { sinRutas } from './imagenes/sanear-texto.js';
-import { replyWithSmartChunks, formatExecutionMeta, sendSafeChunk, formatElapsed, finalProgressLabel, escapeHtml, markdownToTelegramHtml } from './formatter.js';
+import { replyWithSmartChunks, formatExecutionMeta, formatApiMeta, sendSafeChunk, formatElapsed, finalProgressLabel, escapeHtml, markdownToTelegramHtml } from './formatter.js';
 import { redactSecrets } from './policy.js';
 import { crearVigia, crearServicios } from './vigia-servicios.js';
 import { startLogRotation } from './logrotate.js';
@@ -50,9 +50,13 @@ import {
   botPrincipal,
   botIdDeToken,
   migrarChats,
-  registrarPlan,
+  registrarTrabajo,
+  getTrabajo,
   getPlan,
-  esHiloDePlan
+  esHiloDePlan,
+  getProyecto,
+  setProyecto,
+  claveDeChat
 } from './state.js';
 import { leerBots, botParaSalida, chatPorDefecto, describirBot } from './bots.js';
 import { crearRegistro as crearRegistroMensajes } from './mensajes.js';
@@ -62,6 +66,9 @@ import * as registroTareas from './tareas.js';
 import { crearAcumuladorParcial, MARCADORES_ALMA } from './parcial.js';
 import { crearBorrador, nuevoIdDeBorrador, colaDelTexto } from './borrador.js';
 import { htmlEnriquecido } from './enriquecido.js';
+// FEAT-272 — En qué proyecto y con qué motor corren las tareas.
+import { listarProyectos, resolverProyecto, esRepo, ID_FIJO } from './proyectos.js';
+import { motorDeTrabajo, conContexto, correrPorApi, listaDeTocados, nombreDeMotor, esIdPropio } from './trabajos.js';
 import { publicarMenu } from './menu.js';
 import {
   getKnownWorkspaces,
@@ -145,9 +152,9 @@ const cooldownRefrescosBot = new Map();
 const registrarUsoBot = (llamada) => usoBot().registrarLlamada(llamada);
 // El freno de cuota (opt-in) lee `motores.<id>.freno_cuota_5h` de la config.
 // Perezoso: si no se puede leer, sin freno.
-function configDelFreno() {
+function configDelFreno(cwd = resolveWorkspace()) {
   try {
-    return requireCjs('../mcp-server/lib/config.js').loadConfig(resolveWorkspace());
+    return requireCjs('../mcp-server/lib/config.js').loadConfig(cwd);
   } catch (err) {
     console.error(`[motores] Sin configuración para el freno de cuota: ${redactSecrets(err.message)}`);
     return null;
@@ -645,7 +652,7 @@ function cargarVozSintesis() {
 const sintetizarConVoz = (opciones) => cargarVozSintesis().sintetizar(opciones);
 const prepararConVoz = (opciones) => cargarVozSintesis().preparar(opciones);
 
-const ejecutoresPorDefecto = Object.freeze({ runAgyTask, charlar: almasCharla.charlar, cerrarHilo: almasCierre.correr, sintetizar: sintetizarConVoz, prepararVoz: prepararConVoz });
+const ejecutoresPorDefecto = Object.freeze({ runAgyTask, correrPorApi, charlar: almasCharla.charlar, cerrarHilo: almasCierre.correr, sintetizar: sintetizarConVoz, prepararVoz: prepararConVoz });
 let ejecutores = ejecutoresPorDefecto;
 
 /** Solo para los tests. `resetRuntimeState()` siempre vuelve a los reales. */
@@ -1473,9 +1480,8 @@ async function processTaskQueue(carril) {
       return;
     }
 
-    const result = await ejecutores.runAgyTask({
+    const comunes = {
       prompt,
-      mode,
       conversationId,
       onSpawn: (cancel) => { estado.cancelar = cancel; },
       // FEAT-034 — La última herramienta activa, para la próxima edición del
@@ -1484,7 +1490,18 @@ async function processTaskQueue(carril) {
         actividad = recortarActividad(texto);
         registrarActividad(task, texto);
       }
-    });
+    };
+    // FEAT-272 — El motor y el proyecto se decidieron al encolar. Con el rol en agy, el camino de siempre.
+    const { proyecto, destino } = task;
+    let result = destino.api
+      ? await ejecutores.correrPorApi({
+        ...comunes, destino, pedido: task.pedido, cwd: proyecto.ruta, config: configDelFreno(proyecto.ruta), denyPaths: loadPolicy(proyecto.ruta).denyPaths,
+        registrarUso: registrarUsoBot, redactar: redactSecrets
+      })
+      : null;
+    if (!result || result.aAgy) result = await ejecutores.runAgyTask({ ...comunes, mode, conversationId: destino.api ? null : conversationId, cwd: proyecto.ruta });
+    const motor = nombreDeMotor(result.api?.motor);
+    const tocados = listaDeTocados(result.api);
 
     clearInterval(typingInterval);
     typingInterval = null;
@@ -1504,24 +1521,37 @@ async function processTaskQueue(carril) {
     if (result.cancelled) {
       // El aviso ya lo dio /cancel; aquí solo se cierra el ciclo.
       console.log('[task] Tarea cancelada por el usuario.');
+      // FEAT-272 — Lo que alcanzó a escribir quedó escrito: /cancel no lo deshace.
+      if (tocados) await responderTrabajo(ctx, `🛑 La tarea se cortó, pero ya había escrito en \`${proyecto.nombre}\`.\n\n${tocados}\n\nMirá los cambios con /diff.`);
     } else if (result.success) {
       if (result.conversationId) {
         setConversationId(ref, result.conversationId);
       }
 
       // BE-079 — `conversationId` es el de la tarea al encolarla: con él, el turno retomó un hilo.
-      const meta = formatExecutionMeta(result.data, result.durationSeconds, result.conversationId, mode, result.sessionSeconds, { hiloRetomado: Boolean(conversationId) });
+      const meta = result.api
+        ? formatApiMeta(result.api, { motor, proyecto: proyecto.nombre, durationSeconds: result.durationSeconds, plan: mode === 'plan' })
+        : formatExecutionMeta(result.data, result.durationSeconds, result.conversationId, mode, result.sessionSeconds, { hiloRetomado: Boolean(conversationId), proyecto: proyecto.nombre });
+      // FEAT-272 — Qué escribió, y lo que este motor no hace.
+      const escrito = result.api && mode !== 'plan'
+        ? `\n\n${tocados ? `${tocados}\n\nMirá los cambios con /diff. ` : 'No escribió ningún archivo. '}${motor} no corre comandos ni pruebas.`
+        : '';
       // El texto lo produce un modelo con acceso al disco: si en algún momento
       // llega a leer el `.env` y lo cita, esto evita que el token acabe tanto en
       // el chat como en `daemon.log`. Barato, y no altera texto legítimo.
-      const fullResponse = redactSecrets(result.responseText) + meta;
+      const fullResponse = redactSecrets(result.responseText) + escrito + meta;
 
       // Si fue un /plan, ofrecer botón interactivo para ejecutarlo.
       // BE-072 — Solo un plan completo: el botón pasa este texto a un hilo que
       // escribe, y ni el relleno de una respuesta vacía ni un plan cortado por
       // tiempo son algo que el usuario haya podido aprobar.
       const planUtil = mode === 'plan' && result.conversationId && !result.sinRespuesta && !result.parcial;
-      if (planUtil) registrarPlan(result.conversationId, { texto: redactSecrets(result.responseText) });
+      if (planUtil || mode !== 'plan') {
+        registrarTrabajo(result.conversationId, {
+          tipo: mode === 'plan' ? 'plan' : 'run', texto: redactSecrets(result.responseText) + (tocados ? `\n\n${tocados}` : ''), pedido: redactSecrets(task.pedido),
+          chat: claveDeChat(ref), proyecto: proyecto.id === ID_FIJO ? null : proyecto.id, ruta: proyecto.ruta, motor: result.api?.motor || 'antigravity'
+        });
+      }
       if (mode === 'plan' && result.conversationId && !planUtil) {
         const motivo = result.parcial ? 'quedó cortado por tiempo' : 'vino vacío';
         await responderTrabajo(ctx, `${fullResponse}\n\n_El plan ${motivo}: no se ofrece para ejecutar. Pedilo de nuevo o ajustalo respondiendo._`);
@@ -1539,11 +1569,13 @@ async function processTaskQueue(carril) {
         await responderTrabajo(ctx, fullResponse);
       }
     } else {
-      let errMsg = `❌ *Error al ejecutar la tarea en Antigravity:*\n\n${redactSecrets(result.error)}`;
+      let errMsg = `❌ *Error al ejecutar la tarea en ${motor}:*\n\n${redactSecrets(result.error)}`;
+      if (tocados) errMsg += `\n\nLo que ya había escrito en \`${proyecto.nombre}\` queda escrito.\n\n${tocados}\n\nMirá los cambios con /diff.`;
       if (result.conversationId) {
         errMsg += `\n\n*ID de conversación activa:* \`${result.conversationId}\``;
       }
-      await notifyChat(ref, errMsg, { parse_mode: 'Markdown' });
+      // FEAT-272 — Con el formato de `formatter.js`: el Markdown de Telegram se comía los guiones bajos (`agy_modo`).
+      await replyWithSmartChunks(ctxSintetico(ref), errMsg);
     }
   } catch (err) {
     await borrador?.cerrar();
@@ -2086,7 +2118,7 @@ export function estadoDeCarriles() {
  * Función pura y exportada para poder afirmarlo sin lanzar `agy` ni hablar con
  * Telegram.
  */
-export function avisoDeDespacho({ habiaTareaEnCurso, posEnCola, mode, cierresDelante = 0 }) {
+export function avisoDeDespacho({ habiaTareaEnCurso, posEnCola, mode, cierresDelante = 0, motor = 'Antigravity' }) {
   // FEAT-237 D6a — Un cierre de hilo que va adelante no es «otra charla»: no cuenta para la posición.
   const delante = Math.max(0, posEnCola - 1 + (habiaTareaEnCurso ? 1 : 0) - (mode === 'alma' ? cierresDelante : 0));
   if (mode === 'alma' && cierresDelante > 0 && delante === 0) return '💬 Pensando... (primero se cierra un hilo anterior)';
@@ -2095,11 +2127,11 @@ export function avisoDeDespacho({ habiaTareaEnCurso, posEnCola, mode, cierresDel
     if (mode === 'alma') return '💬 Pensando...';
     return mode === 'plan'
       ? '🧠 Generando plan arquitectónico...'
-      : '⚙️ Ejecutando tarea con Antigravity...';
+      : `⚙️ Ejecutando tarea con ${motor}...`;
   }
   const posicion = posEnCola + (habiaTareaEnCurso ? 1 : 0);
   if (mode === 'alma') return `⏳ Hay otra charla en curso. La tuya queda en la posición #${delante + 1}.`;
-  return `⏳ Antigravity está ocupado con otra tarea. Tu solicitud queda en la posición #${posicion}.`;
+  return `⏳ Hay otra tarea en curso. La tuya queda en la posición #${posicion}.`;
 }
 
 /**
@@ -2126,7 +2158,29 @@ export function recortarActividad(texto) {
 }
 
 /**
- * Encola o despacha una tarea hacia Antigravity
+ * FEAT-272 S1 — El proyecto de un chat: el de su sesión de trabajo si tiene una (la tarea que se sigue, o lo último que se
+ * ejecutó), y si no el elegido con /proyecto. Es el que usan las tareas y `/diff`, así miran lo mismo.
+ */
+function proyectoDelChat(ref, previo = getTrabajo(getConversationId(ref))) {
+  return previo ? resolverProyecto(previo.proyecto, { ruta: previo.ruta }) : resolverProyecto(getProyecto(ref));
+}
+
+/** FEAT-272 S1 — Un plan que se puede ejecutar desde este chat: vigente y nacido acá. El botón lo puede fabricar un cliente. */
+const planDelChat = (convId, ref) => {
+  const plan = getPlan(convId);
+  return plan && plan.chat === claveDeChat(ref) ? plan : null;
+};
+
+/** FEAT-272 S2 — Dónde va a escribir una tarea: proyecto, rama y si hay cambios sin commitear. `null` si no es un repo. */
+function avisoDeEscritura(proyecto) {
+  const foto = requireCjs('../mcp-server/lib/cambios-en-repo.js').fotoDelRepo(proyecto.ruta);
+  if (!foto) return null;
+  const n = foto.entradas.size;
+  return `📁 ${proyecto.nombre} · rama ${foto.rama || '(suelta)'} · ${n ? `⚠️ ${n} archivo(s) con cambios sin commitear` : 'sin cambios pendientes'}. Escribe directo en esa carpeta.`;
+}
+
+/**
+ * Encola una tarea, en el motor y el proyecto que correspondan
  */
 async function dispatchTask(ctx, prompt, mode = 'accept-edits', forceConvId = null, { freshSession = false } = {}) {
   // `prompt` se reasigna abajo (BE-072) cuando se ejecuta un plan.
@@ -2151,12 +2205,48 @@ async function dispatchTask(ctx, prompt, mode = 'accept-edits', forceConvId = nu
     return;
   }
 
+  // FEAT-272 — Solo «Ejecutar cambios» fuerza un id, y tiene que ser un plan vigente de este chat.
+  if (forceConvId !== null && !planDelChat(forceConvId, ref)) {
+    await ctx.reply('Ese plan es anterior a esta versión o ya venció: pedilo de nuevo con /plan.');
+    return;
+  }
+  const previo = activeConvId ? getTrabajo(activeConvId) : null;
+  const proyecto = proyectoDelChat(ref, previo);
+  if (!proyecto.ok) {
+    await sendSafeChunk(ctx, `⚠️ ${proyecto.motivo}`);
+    return;
+  }
+  const destino = motorDeTrabajo(mode, configDelFreno(proyecto.ruta));
+  if (destino.error) {
+    await sendSafeChunk(ctx, `⚠️ No se corrió nada: ${destino.error}`);
+    return;
+  }
+  // Sin git no hay forma de ver ni de deshacer lo que escribe, ni de armar la copia que lee.
+  if (destino.api && !esRepo(proyecto.ruta)) {
+    await sendSafeChunk(ctx, `📁 \`${proyecto.nombre}\` no es un repositorio de git, y ${nombreDeMotor(destino.motor)} necesita uno. Elegí un proyecto con /proyecto.`);
+    return;
+  }
+
+  const pedido = previo?.tipo === 'plan' ? (previo.pedido || prompt) : prompt;
   // BE-072 — El plan solo es de lectura si su hilo nació con `lagrange-plan`:
   // en un hilo retomado agy ignora `--agent`. Un plan sobre la sesión de un
   // /run (o de un plan ya ejecutado) abre su propio hilo; esa sesión sigue
   // disponible con /resume… hasta que el plan la reemplace como sesión del chat.
   let avisoPlan = null;
-  if (mode === 'plan' && activeConvId && !esHiloDePlan(activeConvId)) {
+  // FEAT-272 S3 — Un motor de API no retoma hilos, y agy no conoce los ids propios: se sigue con el pedido y el resultado
+  // de la tarea anterior. El id propio se conserva mientras la tarea sea de la misma clase (así el botón de un plan
+  // ajustado ejecuta el último).
+  if (activeConvId && (destino.api || esIdPropio(activeConvId))) {
+    if (!previo) avisoPlan = '🆕 Empieza una sesión nueva: lo anterior ya no está guardado o es de otro motor.';
+    else {
+      prompt = conContexto(prompt, previo, mode);
+      if (previo.motor && previo.motor !== destino.motor && forceConvId === null) {
+        avisoPlan = `🔁 La tarea anterior corrió en ${nombreDeMotor(previo.motor)}. Sigue en ${nombreDeMotor(destino.motor)}, en una sesión nueva con ese contexto.`;
+      }
+    }
+    const sigue = destino.api && esIdPropio(activeConvId) && previo && previo.tipo === (mode === 'plan' ? 'plan' : 'run');
+    if (!sigue) activeConvId = null;
+  } else if (mode === 'plan' && activeConvId && !esHiloDePlan(activeConvId)) {
     activeConvId = null;
     avisoPlan = '🔒 El plan abre una sesión nueva de solo lectura: la de trabajo anterior no se retoma en modo plan.';
   }
@@ -2165,26 +2255,25 @@ async function dispatchTask(ctx, prompt, mode = 'accept-edits', forceConvId = nu
   // fijo). Ejecutar sobre él —el botón, o /resume con el plan como sesión—
   // abre un hilo nuevo con el texto aprobado como material.
   if (mode !== 'plan' && activeConvId && esHiloDePlan(activeConvId)) {
-    const plan = getPlan(activeConvId);
-    prompt = `${prompt}\n\nEste es el plan, aprobado por el usuario:\n\n<plan>\n${plan.texto}\n</plan>`;
+    prompt = conContexto(prompt, previo, mode);
     activeConvId = null;
-  } else if (mode !== 'plan' && forceConvId !== null && !esHiloDePlan(forceConvId)) {
-    // Solo `exec_plan` fuerza un id, y ese id tiene que ser un plan vigente.
-    await ctx.reply('Ese plan es anterior a esta versión o ya venció: pedilo de nuevo con /plan.');
-    return;
   }
 
-  const task = { ctx, chatId, ref, prompt, mode, conversationId: activeConvId, statusMessageId: null };
+  const task = { ctx, chatId, ref, prompt, pedido, mode, conversationId: activeConvId, statusMessageId: null, proyecto, destino };
 
   const habiaTareaEnCurso = carriles.principal.enCurso !== null;
   const posEnCola = encolar(task);
 
   // El mensaje inicial es el que luego se edita con el tiempo transcurrido, así
   // que se guarda su id en la propia tarea.
-  const aviso = avisoDeDespacho({ habiaTareaEnCurso, posEnCola, mode });
+  const aviso = avisoDeDespacho({ habiaTareaEnCurso, posEnCola, mode, motor: nombreDeMotor(destino.motor) });
   // Aparte: el acuse de abajo se va editando con el progreso y lo borraría.
   if (avisoPlan) {
     try { await ctx.reply(avisoPlan); } catch {}
+  }
+  const escritura = mode === 'plan' ? null : avisoDeEscritura(proyecto);
+  if (escritura) {
+    try { await ctx.reply(escritura); } catch {}
   }
 
   try {
@@ -3412,23 +3501,24 @@ export function createBot({
 
   bot.command(['start', 'help'], async (ctx) => {
     const convId = getConversationId(refDe(ctx));
-    const helpText = `🚀 *Antigravity Telegram Bridge*
+    const helpText = `🚀 *Lagrange en Telegram*
 
 Puente móvil autónomo conectado a tu entorno local.
 
 *Comandos disponibles:*
 • \`/plan <instrucción>\` — Genera un plan de acción de solo lectura con botón para aprobarlo.
-• \`/run <instrucción>\` — Abre una sesión nueva y ejecuta, permitiendo edición de código y tests.
+• \`/run <instrucción>\` — Abre una sesión nueva y ejecuta, permitiendo editar archivos. Con agy también corre comandos y tests; los motores de API, no.
 • \`/resume <instrucción>\` — Continúa la sesión de trabajo actual.
+• \`/proyecto\` — Elige en qué proyecto corren las tareas de este chat.
 • \`/claude\` — Inicia o gestiona sesiones de Claude Code (\`/claude stop\`, \`/claude clean\`, \`/claude status\`).
-• \`/status\` — Consulta estado del binario, versión, sesión activa y política de permisos.
+• \`/status\` — Proyecto, motores, sesión activa y política de permisos.
 • \`/queue\` — Muestra la tarea en curso y las encoladas.
-• \`/diff [archivo]\` — Cambios sin commitear del workspace. El contenido sale a Telegram; lo que esté en \`deny_paths\` no.
+• \`/diff [archivo]\` — Cambios sin commitear del proyecto. El contenido sale a Telegram; lo que esté en \`deny_paths\` no.
 • \`/logs [N]\` — Últimas líneas del log del daemon, para ver por qué falló algo. Si el bot está caído, esto tampoco responde.
 • \`/cancel\` — Aborta lo que esté en curso y vacía las colas. \`/cancel alma\` corta solo la charla, sin tocar un /run; \`/cancel imagen\`, solo las imágenes.
 • \`/otra\` — Respondiendo a una imagen de un alma: otra versión.
 • \`/variar\` — Respondiendo a una imagen de un alma: una parecida que parte de esa.
-• \`/reset\` — Reinicia la conversación y olvida el contexto actual.
+• \`/reset\` — Reinicia la conversación y olvida el contexto actual. El proyecto elegido queda.
 • \`/charla [voz] <mensaje>\` — Habla con un alma: responde en personaje y recuerda lo tuyo. Mientras la charla esté fresca (30 min) el texto suelto sigue con ella, y cualquier comando de trabajo vuelve al workspace. Responder a un mensaje suyo también sigue la charla. \`/charla nuevo\` arranca un hilo limpio.
 • \`/alma [voz]\` — Su memoria con ids y lo que sabe de vos. \`/alma olvidar <id>\` borra una entrada. \`/alma aprobar <id>\` o \`/alma descartar <id>\` revisan lo que quedó en cuarentena.
 • \`/pendientes [voz]\` — Sus pendientes y los avisos que agendó, con botones para cerrarlos, aprobarlos o cancelarlos.
@@ -3572,16 +3662,23 @@ _El texto suelto se ejecuta en modo \`plan\` sobre la sesión activa: primero ve
   });
 
   bot.command('status', async (ctx) => {
-    const status = getAgyStatus();
+    // FEAT-272 — Del proyecto y los motores que van a usar las tareas de este chat, no de los de fábrica.
+    const proyecto = proyectoDelChat(refDe(ctx));
+    const cwd = proyecto.ok ? proyecto.ruta : resolveWorkspace();
+    const status = getAgyStatus(cwd);
+    const config = configDelFreno(cwd);
+    const deQue = (mode) => { const d = motorDeTrabajo(mode, config); return { ...d, texto: d.error ? `⚠️ ${d.error}` : `${nombreDeMotor(d.motor)}${d.modelo ? ` · \`${d.modelo}\`` : ''}` }; };
+    const [plan, run] = [deQue('plan'), deQue('accept-edits')];
     // FEAT-210 §4 — La cola de imágenes no es un carril: su propio renglón.
     const lineaImagenes = () => { const e = colaImagenes().estadoDeImagenes(); return `${e.pendientes} pendientes (en curso: ${e.enCurso ? 'Sí' : 'No'})`; };
     const convId = getConversationId(refDe(ctx));
     const lineaCarril = (c) => `${getQueueLength(c)} pendientes (en curso: ${carriles[c].enCurso ? 'Sí' : 'No'})`;
 
-    const msg = `📊 *Estado del Sistema Antigravity*
-• *Binario:* \`${status.binPath}\`
-• *Versión:* \`${status.version}\`
-• *Workspace:* \`${status.workspaceDir}\`
+    const msg = `📊 *Estado de Lagrange ${VERSION_LAGRANGE}*
+• *Proyecto:* ${proyecto.ok ? `\`${proyecto.nombre}\` (\`${proyecto.ruta}\`)` : `⚠️ ${proyecto.motivo}`}
+• *Planes y texto libre:* ${plan.texto}
+• *Ejecuciones:* ${run.texto}
+• *agy:* \`${status.version}\` (\`${status.binPath}\`)
 ${status.extraDirs.length > 0 ? `• *Directorios extra:* \`${status.extraDirs.join(', ')}\`
 ` : ''}
 • *Sesión chat:* ${convId ? `\`${convId}\`` : '_Sin conversación activa_'}
@@ -3591,14 +3688,14 @@ ${status.extraDirs.length > 0 ? `• *Directorios extra:* \`${status.extraDirs.j
 
 🔒 *Controles efectivos* (los impone el sistema)
 • *Chats:* solo conversaciones privadas con usuarios en la whitelist
-• *Aprobación de herramientas:* \`/run\`, \`/resume\` y «Ejecutar cambios» con \`--dangerously-skip-permissions\` (auto-aprobada)
-• *Plan y texto libre:* agente \`${AGENTE_PLAN}\` sin skip: lee el proyecto y la web, no escribe, no corre comandos, las tools MCP se niegan. Escribir requiere pulsar «Ejecutar cambios», que abre una sesión nueva con el plan
+${run.api ? `• *Ejecuciones en ${nombreDeMotor(run.motor)}:* edita solo dentro del proyecto, sin comandos ni red; \`deny_paths\` se aplica de verdad` : '• *Aprobación de herramientas:* `/run`, `/resume` y «Ejecutar cambios» con `--dangerously-skip-permissions` (auto-aprobada)'}
+${plan.api ? `• *Planes en ${nombreDeMotor(plan.motor)}:* leen una copia del proyecto, sin escribir, sin comandos ni red. Escribir requiere pulsar «Ejecutar cambios»` : `• *Plan y texto libre:* agente \`${AGENTE_PLAN}\` sin skip: lee el proyecto y la web, no escribe, no corre comandos, las tools MCP se niegan. Escribir requiere pulsar «Ejecutar cambios», que abre una sesión nueva con el plan`}
 • *Adjuntos salientes:* \`deny_paths\` se aplica de verdad a los archivos que el bridge sube
 • *Secretos:* el token de Telegram no se hereda al proceso de \`agy\`
-• *Workspace:* fija el \`cwd\` de \`agy\`; *no* limita dónde puede escribir
+• *Carpeta de trabajo:* fija el \`cwd\` de \`agy\`; *no* limita dónde puede escribir
 • *Sandbox de terminal:* ${status.enforcement.sandbox ? '`activo` — cada comando pide UAC' : '`inactivo`'} (restringe la terminal, no las rutas)
 
-⚠️ *Guardrails solo sugeridos al modelo* (no exigibles: \`agy\` no expone flags de política por ruta o comando)
+⚠️ *Guardrails solo sugeridos a agy* (no exigibles: \`agy\` no expone flags de política por ruta o comando)
 • *Comandos desaconsejados:* \`${status.denyCommands.join(', ')}\`
 • *Rutas desaconsejadas:* \`${status.denyPaths.join(', ')}\`
 • *Política cargada de:* ${status.configFile ? `\`${status.configFile}\`` : '_valores por defecto_'}`;
@@ -3628,6 +3725,17 @@ ${status.extraDirs.length > 0 ? `• *Directorios extra:* \`${status.extraDirs.j
       return sendSafeChunk(ctx, '⚠️ Por favor indica la tarea a planificar. Ejemplo:\n`/plan Analizar el sistema de login y proponer refactor`');
     }
     await dispatchTask(ctx, prompt, 'plan');
+  });
+
+  // FEAT-272 S1 — En qué proyecto corren las tareas de este chat.
+  bot.command('proyecto', async (ctx) => {
+    const ref = refDe(ctx);
+    const actual = proyectoDelChat(ref);
+    const teclado = new InlineKeyboard();
+    for (const p of listarProyectos().slice(0, 40)) {
+      teclado.text(`${actual.ok && actual.id === p.id ? '✅ ' : '📁 '}${p.nombre}${esRepo(p.ruta) ? '' : ' (sin git)'}`, `proy:${p.id}`).row();
+    }
+    await sendSafeChunk(ctx, `${actual.ok ? `📁 *Proyecto de este chat:* \`${actual.nombre}\`` : `⚠️ ${actual.motivo}`}\n\nAhí corren las tareas y mira \`/diff\`. Elegí otro, y la sesión de trabajo empieza de nuevo. Aparecen los repositorios que ofrece \`/claude\`.`, { reply_markup: teclado });
   });
 
   // `/run` abre sesión nueva y `/resume` continúa la activa. Antes eran
@@ -3739,14 +3847,17 @@ ${status.extraDirs.length > 0 ? `• *Directorios extra:* \`${status.extraDirs.j
   // workspace donde escribe /run. Los controles de ruta viven en lectura.js.
   bot.command('diff', async (ctx) => {
     const arg = (ctx.match || '').trim();
-    const cwd = resolveWorkspace();
+    // FEAT-272 — El mismo proyecto que las tareas de este chat, con sus rutas prohibidas.
+    const proyecto = proyectoDelChat(refDe(ctx));
+    if (!proyecto.ok) return sendSafeChunk(ctx, `⚠️ ${proyecto.motivo}`);
+    const cwd = proyecto.ruta;
     try {
       let resultado;
       if (!arg) {
         resultado = resumenDeCambios({ cwd });
       } else {
         const ruta = resolverRutaEnWorkspace(arg, cwd);
-        resultado = ruta.ok ? diffDeArchivo({ cwd, ...ruta }) : { aviso: `⚠️ ${ruta.motivo}` };
+        resultado = ruta.ok ? diffDeArchivo({ cwd, ...ruta, denyPatterns: loadPolicy(cwd).denyPaths }) : { aviso: `⚠️ ${ruta.motivo}` };
       }
       await replyWithSmartChunks(ctx, componerRespuesta(resultado), {}, PROTEGIDO);
     } catch (err) {
@@ -3848,6 +3959,21 @@ ${status.extraDirs.length > 0 ? `• *Directorios extra:* \`${status.extraDirs.j
       return;
     }
 
+    // FEAT-272 S1 — El id se busca de nuevo en la lista: el botón lo puede fabricar un cliente, o haber quedado viejo.
+    if (data.startsWith('proy:')) {
+      const elegido = listarProyectos().find((p) => p.id === data.slice('proy:'.length));
+      if (!elegido) return void await ctx.answerCallbackQuery({ text: 'Ese proyecto ya no está en la lista. Usá /proyecto de nuevo.' });
+      const ref = refDe(ctx);
+      setProyecto(ref, elegido.id === ID_FIJO ? null : elegido.id);
+      // La sesión de trabajo es de su proyecto: no se sigue en otro.
+      clearConversationId(ref);
+      limpiarModoCharla(ref);
+      await ctx.answerCallbackQuery({ text: `Proyecto: ${elegido.nombre}`.slice(0, 190) });
+      try { await ctx.editMessageReplyMarkup({ reply_markup: undefined }); } catch {}
+      await sendSafeChunk(ctx, `📁 Las tareas y \`/diff\` de este chat usan \`${elegido.nombre}\`. La próxima empieza una sesión nueva.`);
+      return;
+    }
+
     if (data.startsWith('exec_plan:')) {
       const convId = data.slice('exec_plan:'.length).trim();
 
@@ -3871,8 +3997,17 @@ ${status.extraDirs.length > 0 ? `• *Directorios extra:* \`${status.extraDirs.j
       // BE-072 — Solo un plan registrado: su texto es lo que se ejecuta, en un
       // hilo nuevo. Un botón de antes de BE-072 apunta a un hilo que nació con
       // escritura; retomarlo sería ejecutar sin haber planificado en lectura.
-      if (!esHiloDePlan(convId)) {
+      // FEAT-272 — Y de este chat: el plan lleva guardado en qué proyecto se ejecuta.
+      if (!planDelChat(convId, refDe(ctx))) {
         await ctx.answerCallbackQuery({ text: 'Ese plan es anterior a esta versión o ya venció: pedilo de nuevo con /plan.' });
+        return;
+      }
+
+      // FEAT-272 — También antes del «Aprobado»: el proyecto del plan se vuelve a buscar en la lista.
+      const suyo = proyectoDelChat(refDe(ctx), getPlan(convId));
+      if (!suyo.ok) {
+        await ctx.answerCallbackQuery({ text: 'El proyecto de ese plan ya no está disponible.' });
+        await sendSafeChunk(ctx, `⚠️ ${suyo.motivo}`);
         return;
       }
 

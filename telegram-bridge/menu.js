@@ -19,6 +19,7 @@ const DEL_GENERAL = Object.freeze([
   ['plan', 'Planear una tarea, sin tocar archivos'],
   ['run', 'Ejecutar una tarea que puede editar archivos'],
   ['resume', 'Seguir la sesión de trabajo actual'],
+  ['proyecto', 'Elegir en qué proyecto corren las tareas'],
   ['claude', 'Abrir o manejar sesiones de Claude Code'],
   ['status', 'Versión, sesión activa y permisos'],
   ['queue', 'Lo que está en curso y en cola'],
