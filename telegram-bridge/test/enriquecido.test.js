@@ -56,6 +56,7 @@ assert.strictEqual(cuerpo('````md\n```\nx\n```\n````'), '<pre><code class="langu
 assert.strictEqual(cuerpo('~~~\nx\n~~~'), '<pre>x</pre>');
 assert.strictEqual(cuerpo('1. a\n   ```sh\n   ls\n     -l\n   ```'), '<p>1. a</p>\n<pre><code class="language-sh">ls\n  -l</code></pre>', 'adentro de una lista, sin la sangría de la lista');
 assert.strictEqual(cuerpo('```a"><b\nx\n```'), '<pre><code class="language-a&quot;&gt;&lt;b">x</code></pre>', 'el lenguaje no sale del atributo');
+assert.strictEqual(cuerpo('```js title="a"\nx\n```'), '<pre><code class="language-js title=&quot;a&quot;">x</code></pre>', 'lo que sigue al lenguaje no se pierde');
 assert.strictEqual(cuerpo('``a `b` c`` y ```d``` y `sin par'), '<p><code>a `b` c</code> y <code>d</code> y `sin par</p>');
 console.log('✔ Test 269s4d: el código sale tal cual');
 
@@ -75,6 +76,7 @@ console.log('✔ Test 269s4e: tablas con su alineación, y las rotas no pierden 
 assert.strictEqual(cuerpo('<b>x</b> <script> a & b &nbsp; <img src="http://x.y/z.png">'), `<p>&lt;b&gt;x&lt;/b&gt; &lt;script&gt; a &amp; b &amp;nbsp; &lt;img src="<a href="http://x.y/z.png">http://x.y/z.png</a>"&gt;</p>`);
 assert.strictEqual(cuerpo('cuesta $5 y $10, C:\\vs_work\\mi_archivo_x y foo_bar'), '<p>cuesta $5 y $10, C:\\vs_work\\mi_archivo_x y foo_bar</p>');
 assert.strictEqual(cuerpo('![foto](https://x.y/a_b.png) y ![](z.png)'), '<p>![foto](https://x.y/a_b.png) y ![](z.png)</p>', 'una imagen queda como texto');
+assert.strictEqual(cuerpo('![`foto`](x.png) y ![x](y `z` w)'), '<p>![<code>foto</code>](x.png) y ![x](y <code>z</code> w)</p>', 'el código dentro de una imagen no se pierde');
 assert.strictEqual(cuerpo('\u00000\u0000 y `a`'), '<p>0 y <code>a</code></p>', 'un centinela del texto no se confunde con los propios');
 assert.strictEqual(cuerpo('@alguien /comando +5491100000000'), '<p>@alguien /comando +5491100000000</p>');
 for (const [md, html] of [
@@ -110,8 +112,10 @@ console.log('✔ Test 269s4f: todo se escapa, ninguna imagen se baja y solo se m
 const USUARIO = 555000111;
 const chat = tg(USUARIO);
 let rechazo = null;
+const logFile = path.join(os.homedir(), 'daemon-269s4.log');
+fs.writeFileSync(logFile, '# Un título en el log\n\n| a | b |\n|---|---|\n| 1 | 2 |\n');
 function botDePrueba() {
-  const bot = botMod.createBot({ token: FAKE_TOKEN, allowedUserIds: new Set([String(USUARIO)]) });
+  const bot = botMod.createBot({ token: FAKE_TOKEN, allowedUserIds: new Set([String(USUARIO)]), logFile });
   const llamadas = [];
   bot.api.config.use(async (prev, method, payload) => {
     llamadas.push({ method, payload });
@@ -216,7 +220,21 @@ try {
   assert.deepStrictEqual([r.ricos.length, r.comunes.length], [1, 0], 'prendido otra vez');
   console.log('✔ Test 269s4j: `telegram_enriquecido` se apaga y se prende sin reiniciar');
 
-  // Lo que no cambia: un alma que contesta con un título.
+  // Lo que no cambia: `/logs`, `/diff`, el aviso de una tarea que falló y un alma que contesta con un título.
+  {
+    const antes = llamadas.length;
+    await bot.handleUpdate(mensaje('/logs 10'));
+    await bot.handleUpdate(mensaje('/diff'));
+    proxima = { success: false, error: PLAN };
+    await bot.handleUpdate(mensaje('/run falla'));
+    const enviados = () => llamadas.slice(antes).filter((c) => c.method === 'sendMessage').map((c) => c.payload);
+    const tope = Date.now() + 4000;
+    while (!enviados().some((p) => p.text.includes('Error al ejecutar')) && Date.now() < tope) await new Promise((x) => setTimeout(x, 5));
+    assert(enviados().some((p) => p.protect_content && p.text.includes('Un título en el log')), '/logs, protegido y como siempre');
+    assert(enviados().filter((p) => p.protect_content).length >= 2, '/diff también');
+    assert(enviados().some((p) => p.text.includes('Error al ejecutar') && p.text.includes('## Plan')), 'el aviso del error, como siempre');
+    assert(!llamadas.slice(antes).some((c) => c.method === 'sendRichMessage'), 'ninguno sale enriquecido');
+  }
   const semilla = (await import('../../mcp-server/almas/semilla.js')).default;
   semilla.sembrar('alya', { name: 'Alya', personality: 'Tsundere', language: 'es' });
   botMod.usarEjecutoresDePrueba({ charlar: async () => ({ ok: true, clave: 'alya', respuesta: PLAN, aplicadas: [], rechazadas: [] }) });
@@ -226,7 +244,7 @@ try {
   while (!llamadas.slice(desde).some((c) => c.method === 'sendMessage' && c.payload.text.includes('## Plan')) && Date.now() < limite) await new Promise((x) => setTimeout(x, 5));
   assert(llamadas.slice(desde).some((c) => c.method === 'sendMessage' && c.payload.text.includes('## Plan')), 'la charla sale como siempre');
   assert(!llamadas.slice(desde).some((c) => c.method === 'sendRichMessage'), 'sin mensaje enriquecido');
-  console.log('✔ Test 269s4k: las charlas con las almas no cambian');
+  console.log('✔ Test 269s4k: `/logs`, `/diff`, los avisos y las charlas con las almas no cambian');
 } finally {
   if (previo) fs.writeFileSync(archivo, previo); else fs.rmSync(archivo, { force: true });
   botMod.resetRuntimeState();

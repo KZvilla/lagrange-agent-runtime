@@ -38,6 +38,8 @@ function cortarUrl(url) {
 function enLinea(texto) {
   const piezas = [];
   const apartar = (html) => `\u0000${piezas.push(html) - 1}\u0000`;
+  // Una pieza puede traer otra adentro: una imagen con código en su texto.
+  const reponer = (html) => html.replace(/\u0000(\d+)\u0000/g, (_, i) => reponer(piezas[Number(i)]));
   const enlace = (url) => `<a href="${atributo(url)}">`;
   // Un rótulo que ya es una dirección no se vuelve a marcar: quedaría un enlace dentro de otro.
   const sinMarcar = (rotulo) => rotulo.replace(/https?:\/\/[^\s\u0000]+/gi, (url) => apartar(escapeHtml(url)));
@@ -50,11 +52,10 @@ function enLinea(texto) {
       const url = cortarUrl(entera);
       return /^https?:\/\/./i.test(url) ? apartar(`${enlace(url)}${escapeHtml(url)}</a>`) + entera.slice(url.length) : entera;
     });
-  return emphasisToHtml(escapeHtml(marcado))
+  return reponer(emphasisToHtml(escapeHtml(marcado))
     .replace(/\t/g, '    ')
     // Telegram junta los espacios seguidos: los de adelante y los dobles se conservan.
-    .replace(/^ +| {2,}/gm, (e) => ESPACIO.repeat(e.length))
-    .replace(/\u0000(\d+)\u0000/g, (_, i) => piezas[Number(i)])
+    .replace(/^ +| {2,}/gm, (e) => ESPACIO.repeat(e.length)))
     .replace(/\n/g, '<br>');
 }
 
@@ -122,7 +123,7 @@ function codigoDesde(lineas, i) {
     fin += 1;
   }
   const codigo = escapeHtml(cuerpo.join('\n').replace(/\u0000/g, ''));
-  const lenguaje = info.trim().split(/\s+/)[0];
+  const lenguaje = info.trim(); // entero, como en `formatter.js`: si no era un lenguaje, tampoco se pierde
   const html = lenguaje ? `<pre><code class="language-${atributo(lenguaje)}">${codigo}</code></pre>` : `<pre>${codigo}</pre>`;
   return { html, fin: fin + 1 };
 }
