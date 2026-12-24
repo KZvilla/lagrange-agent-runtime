@@ -31,7 +31,7 @@ export function escapeHtml(text) {
  * Un marcador sin pareja se queda como texto literal: no hay forma de que
  * genere HTML inválido, que es todo el objetivo del cambio.
  */
-function emphasisToHtml(escaped) {
+export function emphasisToHtml(escaped) {
   return escaped
     .replace(/\*\*\*(?=\S)([\s\S]*?\S)\*\*\*/g, '<b><i>$1</i></b>')
     .replace(/\*\*(?=\S)([\s\S]*?\S)\*\*/g, '<b>$1</b>')

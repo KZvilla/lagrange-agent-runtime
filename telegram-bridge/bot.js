@@ -61,6 +61,7 @@ import { enqueueTask, dequeueTask, getQueueLength, getQueueSnapshot, clearQueue,
 import * as registroTareas from './tareas.js';
 import { crearAcumuladorParcial, MARCADORES_ALMA } from './parcial.js';
 import { crearBorrador, nuevoIdDeBorrador, colaDelTexto } from './borrador.js';
+import { htmlEnriquecido } from './enriquecido.js';
 import { publicarMenu } from './menu.js';
 import {
   getKnownWorkspaces,
@@ -753,6 +754,25 @@ async function notifyChat(ref, text, extra = {}) {
     console.error(`[NOTIFY ERROR] chat ${chatId}: ${redactSecrets(err.message)}`);
     return null;
   }
+}
+
+/**
+ * FEAT-269 S4 — La respuesta de un trabajo (`/plan`, `/run`, `/resume`, el texto suelto y «Ejecutar cambios»). Con un
+ * título o una tabla va en un solo mensaje enriquecido; si no trae, si está apagado o si no se pudo, en trozos como
+ * siempre. Después de un corte de red puede llegar repetida: es preferible a perderla. La web no tiene
+ * `replyWithRichMessage`.
+ */
+async function responderTrabajo(ctx, texto, extra = {}) {
+  try {
+    const html = typeof ctx.replyWithRichMessage === 'function' ? htmlEnriquecido(texto) : null;
+    if (html && configDelFreno()?.telegramEnriquecido !== false) {
+      // Sin buscar menciones, comandos ni teléfonos en el texto: los enlaces ya vienen marcados.
+      return [await ctx.replyWithRichMessage({ html, skip_entity_detection: true }, extra)];
+    }
+  } catch (err) {
+    console.error(`[enriquecido] No salió como mensaje enriquecido (${redactSecrets(err.message)}). Va en trozos.`);
+  }
+  return replyWithSmartChunks(ctx, texto, extra);
 }
 
 // ==============================================================================
@@ -1504,7 +1524,7 @@ async function processTaskQueue(carril) {
       if (planUtil) registrarPlan(result.conversationId, { texto: redactSecrets(result.responseText) });
       if (mode === 'plan' && result.conversationId && !planUtil) {
         const motivo = result.parcial ? 'quedó cortado por tiempo' : 'vino vacío';
-        await replyWithSmartChunks(ctx, `${fullResponse}\n\n_El plan ${motivo}: no se ofrece para ejecutar. Pedilo de nuevo o ajustalo respondiendo._`);
+        await responderTrabajo(ctx, `${fullResponse}\n\n_El plan ${motivo}: no se ofrece para ejecutar. Pedilo de nuevo o ajustalo respondiendo._`);
       } else if (planUtil) {
         const keyboard = new InlineKeyboard()
           .text('✅ Ejecutar cambios', `exec_plan:${result.conversationId}`).success()
@@ -1514,9 +1534,9 @@ async function processTaskQueue(carril) {
         // arriba deja este plan como sesión del chat, y el texto suelto va en
         // modo plan sobre ella. Solo faltaba decirlo.
         const ayudaAjuste = '\n\n_¿Quieres ajustarlo? Responde con los cambios: sigue sobre este mismo plan._';
-        await replyWithSmartChunks(ctx, fullResponse + ayudaAjuste, { reply_markup: keyboard });
+        await responderTrabajo(ctx, fullResponse + ayudaAjuste, { reply_markup: keyboard });
       } else {
-        await replyWithSmartChunks(ctx, fullResponse);
+        await responderTrabajo(ctx, fullResponse);
       }
     } else {
       let errMsg = `❌ *Error al ejecutar la tarea en Antigravity:*\n\n${redactSecrets(result.error)}`;
