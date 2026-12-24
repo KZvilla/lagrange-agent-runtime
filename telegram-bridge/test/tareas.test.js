@@ -913,7 +913,7 @@ console.log('✔ Test 101 [FEAT-055]: escuchar la respuesta de una tarea');
     const antes = pedidos.length;
     const conAlma = await preparar({ clave: 'alya' });
     assert.strictEqual(conAlma.status, 200, conAlma.texto);
-    assert.deepStrictEqual(conAlma.json(), { ok: true, perfil: 'Alya', proveedor: 'voicebox', precargado: false });
+    assert.deepStrictEqual(conAlma.json(), { ok: true, perfil: 'Alya', proveedor: 'voicebox', precargado: false, liberaMin: null });
     assert.strictEqual(pedidos.at(-1).voz, 'Alya', 'la clave se traduce a la voz del alma');
     const sinClave = await preparar({});
     assert(sinClave.status === 200 && pedidos.at(-1).voz === null, 'sin clave, la voz de siempre');
@@ -921,6 +921,9 @@ console.log('✔ Test 101 [FEAT-055]: escuchar la respuesta de una tarea');
     assert.strictEqual((await preparar({ clave: 'nadie' })).status, 404, 'alma inexistente');
     assert.strictEqual((await preparar({}, { origin: 'http://evil.example' })).status, 403, 'origen ajeno');
     assert.strictEqual(pedidos.length, antes + 2, 'solo las dos válidas prepararon');
+    respuesta = { ok: true, perfil: 'Alya', proveedor: 'omnivoice', precargado: true, liberaMin: 10 };
+    assert.strictEqual((await preparar({ clave: 'alya' })).json().liberaMin, 10, 'FEAT-271: hasta cuándo queda lista');
+    respuesta = null;
     assert.strictEqual((await api.pedir('GET', '/api/v2/voz/preparar')).status, 405, 'GET no');
   } finally {
     if (api) await api.cerrar();

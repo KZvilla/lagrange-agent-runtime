@@ -47,6 +47,8 @@ const INTERVALO_TOQUE_MS = 10000;
 const MARGEN_VRAM = 1.2;
 // BE-212, BE-214 — Cuánto se espera la carga de OmniVoice, al hablar y en «Preparar voz»: en frío, una notebook tardó 137 s.
 const PLAZO_CARGA_OMNI_MS = 180000;
+// FEAT-271 — Y la muestra, aparte: en la CPU de la notebook llegó a 75 s la primera vez.
+const PLAZO_MUESTRA_OMNI_MS = 90000;
 const ESTADO_FRESCO_MS = 30000;
 // Una generación que figura «en curso» hace más que esto se considera colgada
 // y no cuenta como uso presente: si no, una tarea muerta en Voicebox dejaba al
@@ -793,6 +795,29 @@ async function cargarOmniServidor(url, { timeout = PLAZO_CARGA_OMNI_MS } = {}) {
   return d;
 }
 
+/**
+ * FEAT-271 — Pide que la muestra de la voz quede lista, con el modelo ya cargado. Nunca lanza: si no se pudo (un servidor
+ * viejo contesta 404), `/generate` la procesa como siempre e informa su error.
+ */
+async function prepararMuestraOmni(url, muestra, { timeout = PLAZO_MUESTRA_OMNI_MS } = {}) {
+  if (!muestra || !muestra.audioPath) return false;
+  try {
+    const r = await pedir(`${url}/models/omnivoice/muestra`, { method: 'POST', timeout, body: { ref_audio: muestra.audioPath, ref_text: muestra.refText || null } });
+    return r.status >= 200 && r.status < 300 && JSON.parse(r.body).lista === true;
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * FEAT-271 — Los minutos sin uso tras los que se descarga `modelo`; null si está fijado. Con la configuración global: es la
+ * que leen el servidor de OmniVoice y el keeper.
+ */
+function minutosHastaDescargar(modelo, env = process.env) {
+  const pin = leerPin(env);
+  return pin && pin.model === modelo ? null : leerConfigVoicebox(null, env).voiceboxIdleUnloadMinutes;
+}
+
 async function descargarOmniServidor(url) {
   const r = await pedir(`${url}/models/omnivoice/unload`, { method: 'POST', timeout: 15000, body: {} });
   if (r.status < 200 || r.status >= 300) throw new Error(`unload de omnivoice devolvió HTTP ${r.status}`);
@@ -982,6 +1007,9 @@ module.exports = {
   historialReciente,
   MODELO_OMNI,
   PLAZO_CARGA_OMNI_MS,
+  PLAZO_MUESTRA_OMNI_MS,
+  prepararMuestraOmni,
+  minutosHastaDescargar,
   SIZE_MB_OMNI,
   estadoModelosTolerante,
   estadoOmniServidor,

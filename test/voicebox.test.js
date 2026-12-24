@@ -485,6 +485,32 @@ async function main() {
     await server.stop();
   }
 
+  // FEAT-271 — Con su propio home: escribe la configuración global de verdad.
+  const casa = tmp();
+  fs.mkdirSync(path.join(casa, '.claude'));
+  const global = path.join(casa, '.claude', 'antigravity.json');
+  const otro = startServer({ cwd: casa, env: { HOME: casa, USERPROFILE: casa } });
+  try {
+    await otro.initialize();
+    await group('set_config omnivoice_liviano (FEAT-271)', async () => {
+      const poner = async (valor, scope) => (await otro.callTool('set_config', { omnivoice_liviano: valor, ...(scope ? { scope, cwd: casa } : {}) })).result;
+      const guardado = () => (fs.existsSync(global) ? JSON.parse(fs.readFileSync(global, 'utf8')) : {});
+      for (const v of ['siempre', 'nunca']) {
+        const r = await poner(v);
+        check(`${v} se guarda`, !r.isError && guardado().omnivoice_liviano === v, JSON.stringify(r));
+      }
+      const malo = await poner('x');
+      check('uno que no existe: error, sin tocar lo guardado', malo.isError === true && guardado().omnivoice_liviano === 'nunca', JSON.stringify(malo));
+      const proyecto = await poner('siempre', 'project');
+      check('por proyecto: error', proyecto.isError === true && /global/.test(proyecto.content[0].text) && guardado().omnivoice_liviano === 'nunca', JSON.stringify(proyecto));
+      const auto = await poner('auto');
+      check('auto borra la clave', !auto.isError && !('omnivoice_liviano' in guardado()), JSON.stringify(guardado()));
+    });
+  } finally {
+    await otro.stop();
+    removeFixture(casa);
+  }
+
   process.exit(report() ? 0 : 1);
 }
 

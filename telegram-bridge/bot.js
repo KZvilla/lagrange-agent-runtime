@@ -1997,7 +1997,7 @@ export async function prepararVoz({ voz = null } = {}, { limiteMs = LIMITE_SINTE
         return { ok: false, codigo: r?.motivo === 'carga' ? 502 : 503, error: mensajeDeVoz(r) };
       }
       console.log(`[web] voz lista${r.perfil ? ` (${r.perfil})` : ''} en ${segundos} s.`);
-      return { ok: true, perfil: r.perfil || null, proveedor: r.proveedor || null, precargado: Boolean(r.precargado) };
+      return { ok: true, perfil: r.perfil || null, proveedor: r.proveedor || null, precargado: Boolean(r.precargado), liberaMin: Number.isFinite(r.liberaMin) ? r.liberaMin : null };
     } catch (err) {
       console.warn(`[web] preparar voz: ${redactSecrets(err?.stack || err?.message || String(err))}`);
       return { ok: false, codigo: 503, error: `No se pudo preparar la voz: ${redactSecrets(err.message)}` };

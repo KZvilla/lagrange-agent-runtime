@@ -398,6 +398,12 @@ function aplicarSaveConfig(existing, updates, { scope, homeDir, targetFile }) {
   for (const clave of CLAVES_VOICEBOX_CONFIG) {
     if (updates[clave] !== undefined) existing[clave] = updates[clave];
   }
+  // FEAT-271 — Solo global: el servidor de voz es uno para todos los proyectos. `auto` es no tener la clave.
+  if (updates.omnivoice_liviano !== undefined) {
+    if (scope === 'project') throw new Error('`omnivoice_liviano` solo se guarda con scope "global".');
+    if (updates.omnivoice_liviano === 'auto') delete existing.omnivoice_liviano;
+    else existing.omnivoice_liviano = updates.omnivoice_liviano;
+  }
   if (updates.permissions !== undefined) {
     existing.permissions = {
       ...(existing.permissions || {}),
@@ -1459,6 +1465,11 @@ const TOOLS = [
         omnivoice_class_temperature: {
           type: 'number',
           description: 'Sampling temperature for OmniVoice: 0 is deterministic and flat. Default 0.7, chosen by ear.'
+        },
+        omnivoice_liviano: {
+          type: 'string',
+          enum: ['auto', 'siempre', 'nunca'],
+          description: 'OmniVoice light mode: 16 steps instead of 32, about twice as fast. "auto" (default) uses it only while the GPU generates slower than it speaks; "siempre" always; "nunca" never. Global scope only.'
         },
         voz_por_perfil: {
           type: 'object',
@@ -3673,6 +3684,12 @@ async function handleToolCall(name, args, contexto = {}) {
           return { isError: true, content: [{ type: 'text', text: 'fallback_agy_roles inválido: tiene que ser un objeto { rol: destino | null } o null.' }] };
         }
         updates.fallback_agy_roles = args.fallback_agy_roles;
+      }
+      if (args.omnivoice_liviano !== undefined) {
+        if (!['auto', 'siempre', 'nunca'].includes(args.omnivoice_liviano)) {
+          return { isError: true, content: [{ type: 'text', text: `omnivoice_liviano inválido: "${args.omnivoice_liviano}" (auto | siempre | nunca).` }] };
+        }
+        updates.omnivoice_liviano = args.omnivoice_liviano;
       }
       // voicebox_url/voicebox_port: saveConfig ya los aceptaba, pero nadie se
       // los pasaba — la tool los ignoraba en silencio.

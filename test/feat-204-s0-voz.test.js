@@ -157,6 +157,34 @@ async function main() {
     check('el guardián lee el 999 escrito a mano', cfg.voiceboxIdleShutdownMinutes === 999);
   });
 
+  await group('núcleo: el modo liviano de OmniVoice (FEAT-271)', () => {
+    const home = homeNuevo({ voicebox_idle_unload_minutes: 5 });
+    const ver = () => ajustes.leerAjustes({ homeDir: home, almas: ALMAS });
+    const g = (voz) => ajustes.guardarAjustes({ voz: { versionSeccion: ver().versiones.voz, ...voz } }, { homeDir: home, almas: ALMAS });
+    check('sin la clave: null, automático', ver().voz.omnivoice_liviano === null);
+    const antes = ver().versiones.voz;
+    check('se guarda y cambia la versión', g({ omnivoice_liviano: 'nunca' }).ok && leer(home).omnivoice_liviano === 'nunca' && ver().versiones.voz !== antes);
+    check('guardar otra cosa de la voz no la pierde', g({ voicebox_idle_unload_minutes: 7 }).ok && leer(home).omnivoice_liviano === 'nunca');
+    for (const malo of ['auto', 'x', true, 1]) {
+      const r = g({ omnivoice_liviano: malo });
+      check(`${JSON.stringify(malo)}: 400`, r.codigo === 400 && r.campo === 'voz.omnivoice_liviano', JSON.stringify(r));
+    }
+    check('null vuelve a automático', g({ omnivoice_liviano: null }).ok && !('omnivoice_liviano' in leer(home)));
+    escribir(home, { omnivoice_liviano: 'tal vez' });
+    check('uno a mano que no vale: aviso', ver().avisos.voz.some((a) => a.includes('omnivoice_liviano')));
+  });
+
+  await group('minutos hasta descargar la voz (FEAT-271)', () => {
+    const vb = require(path.join(MCP, 'voicebox-server.js'));
+    const home = homeNuevo({ voicebox_idle_unload_minutes: 4 });
+    const env = { HOME: home, USERPROFILE: home, LAGRANGE_VOICEBOX_DIR: path.join(home, 'estado') };
+    fs.mkdirSync(env.LAGRANGE_VOICEBOX_DIR);
+    check('los de la configuración global', vb.minutosHastaDescargar('omnivoice', env) === 4);
+    fs.writeFileSync(path.join(env.LAGRANGE_VOICEBOX_DIR, 'pin.json'), JSON.stringify({ model: 'omnivoice' }));
+    check('fijado: null', vb.minutosHastaDescargar('omnivoice', env) === null);
+    check('fijado otro modelo: los de siempre', vb.minutosHastaDescargar('qwen-tts-1.7B', env) === 4);
+  });
+
   await group('núcleo: hash y 409 de la sección voz', () => {
     const home = homeNuevo({ voice_setup: SETUP });
     const antes = ajustes.leerAjustes({ homeDir: home, almas: ALMAS }).versiones;
@@ -329,6 +357,7 @@ async function main() {
     check('identidades: una fila por cuenta, solo el nombre', p.identidades.length === 2 && p.identidades[0].identidad.nombre === 'Spica' && p.identidades[1].identidad === null && !('secreto' in p.identidades[0].identidad));
     check('voice_setup: sin claves de más ni el identity.soul envenenado', !/\.\.\/|C:\/x|C:\/secreto/.test(JSON.stringify(p.voz.voice_setup)) && !('extra' in p.voz.voice_setup) && !('en' in p.voz.voice_setup.defaults), JSON.stringify(p.voz.voice_setup));
     check('voz_por_perfil y voz_por_alma: solo las entradas válidas', JSON.stringify(p.voz.voz_por_perfil) === '{"Marie":"voicebox"}' && JSON.stringify(p.voz.voz_por_alma) === '{"alya":"Marie"}');
+    check('FEAT-271: el modo liviano viaja, null si no está o no vale', p.voz.omnivoice_liviano === null && v2.ajustesV2({ ...vista, voz: { omnivoice_liviano: 'siempre' } }).voz.omnivoice_liviano === 'siempre' && v2.ajustesV2({ ...vista, voz: { omnivoice_liviano: 'x' } }).voz.omnivoice_liviano === null);
     check('los tiempos', p.voz.voicebox_idle_unload_minutes === 10 && p.voz.voicebox_idle_shutdown_minutes === null);
     const pis = v2.ajustesV2({ ...vista, pisadoPorProyecto: [{ ruta: 'C:/proyecto/.claude/antigravity.json', claves: ['voice_setup', 'voicebox_idle_unload_minutes'] }] });
     check('S2: proyectoFija, dos booleanos y sin la ruta', JSON.stringify(pis.proyectoFija) === '{"voicebox_idle_unload_minutes":true,"voicebox_idle_shutdown_minutes":false}' && !/proyecto/.test(JSON.stringify(pis.proyectoFija)) && !('pisadoPorProyecto' in pis), JSON.stringify(pis.proyectoFija));
@@ -392,6 +421,8 @@ async function main() {
     const viejo = await llamar('POST', '/api/v2/ajustes', { voz: { versionSeccion: v.versiones.voz, voicebox_idle_unload_minutes: 3 } });
     check('409 de voz con el estado proyectado', viejo.codigo === 409 && viejo.estado && viejo.estado.voz.voz_por_alma.alya === 'Marie' && !/configDir/.test(JSON.stringify(viejo)));
     const negativo = await llamar('POST', '/api/v2/ajustes', { voz: { versionSeccion: v2.versiones.voz, voicebox_idle_unload_minutes: -1 } });
+    const liviano = await llamar('POST', '/api/v2/ajustes', { voz: { versionSeccion: v2.versiones.voz, omnivoice_liviano: 'siempre' } });
+    check('FEAT-271: POST voz.omnivoice_liviano', liviano.ok === true && liviano.voz.omnivoice_liviano === 'siempre' && leer(home).omnivoice_liviano === 'siempre', JSON.stringify(liviano).slice(0, 300));
     check('-1: 400 con campo', negativo.codigo === 400 && negativo.campo === 'voz.voicebox_idle_unload_minutes', JSON.stringify(negativo));
 
     const perf = await llamar('GET', '/api/v2/voz/perfiles');

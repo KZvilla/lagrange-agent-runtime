@@ -487,12 +487,14 @@ async function conUnReintento(intento, asegurar, nombre) {
  * /generate no alcanzaban para las dos cosas. Un 404 es un servidor anterior a
  * FEAT-056 que siguió vivo: /generate carga solo, como antes.
  */
-async function cargarAntesDeGenerar(cargarOmni, omniUrl) {
+async function cargarAntesDeGenerar({ cargarOmni, prepararMuestra, omniUrl, muestra }) {
   try {
     await cargarOmni(omniUrl, { timeout: vb.PLAZO_CARGA_OMNI_MS });
   } catch (err) {
     if (!err || err.status !== 404) throw err;
+    return;
   }
+  await prepararMuestra(omniUrl, muestra); // FEAT-271: con su propio plazo, y sin cortar si no se pudo
 }
 
 /**
@@ -515,6 +517,7 @@ async function generarAudio({
 }) {
   const {
     cargarOmni = vb.cargarOmniServidor,
+    prepararMuestra = vb.prepararMuestraOmni,
     sintetizarOmni = om.sintetizarOmni,
     ensureOmniVoice = om.ensureOmniVoice,
     generarVoicebox = sendVoiceboxGenerate,
@@ -528,7 +531,7 @@ async function generarAudio({
     try {
       const r = await conUnReintento(
         async () => {
-          await cargarAntesDeGenerar(cargarOmni, omniUrl);
+          await cargarAntesDeGenerar({ cargarOmni, prepararMuestra, omniUrl, muestra });
           return sintetizarOmni(omniUrl, {
             texto: spokenText,
             refAudio: muestra.audioPath,
@@ -656,7 +659,9 @@ async function preparar({
   config = null,
   prepararDestino = prepareNarrationTarget,
   cargarOmni = vb.cargarOmniServidor,
-  cargarQwen = vb.cargarQwen
+  prepararMuestra = vb.prepararMuestraOmni,
+  cargarQwen = vb.cargarQwen,
+  minutosHastaDescargar = vb.minutosHastaDescargar
 } = {}) {
   let destino;
   try {
@@ -672,6 +677,7 @@ async function preparar({
   try {
     if (destino.proveedor === 'omnivoice') {
       await cargarOmni(destino.omniUrl);
+      await prepararMuestra(destino.omniUrl, destino.muestra);
       precargado = true;
     } else if (destino.motor && destino.motor.engine === 'qwen') {
       await cargarQwen(destino.voiceboxUrl, destino.motor.modelSize);
@@ -680,12 +686,15 @@ async function preparar({
   } catch (err) {
     return { ok: false, motivo: 'carga', detalle: err.message };
   }
-  vb.tocarUso(vb.ttsModelName(destino.motor.engine, destino.motor.modelSize));
+  const modelo = vb.ttsModelName(destino.motor.engine, destino.motor.modelSize);
+  vb.tocarUso(modelo);
   return {
     ok: true,
     perfil: destino.profile ? destino.profile.name : null,
     proveedor: destino.proveedor,
-    precargado
+    precargado,
+    // FEAT-271 — Para que la terminal sepa hasta cuándo decir «voz lista», sin preguntar.
+    liberaMin: precargado ? minutosHastaDescargar(modelo) : null
   };
 }
 
