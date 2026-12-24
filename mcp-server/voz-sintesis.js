@@ -225,7 +225,7 @@ function textOnlyTarget(decision, built, modo) {
 async function resolverSinVoicebox(args, config, modo) {
   if (!vb.esUrlLocal(resolveVoiceboxUrl(args, config)) || !om.cacheVocesAlDia()) return {};
   const built = await buildVoiceSnapshot(args, config, { allowStart: false });
-  if (built.health.ok) return built.desdeCache || !built.snapshot.profiles.length ? {} : { built };
+  if (built.health.ok) return { built };
   const d = vr.resolveVoice({ args: { ...args, modo }, config, snapshot: built.snapshot });
   const pedida = args.profile || args.voice;
   const entera = !pedida || Boolean(vr.findProfile(built.snapshot.profiles, pedida));
