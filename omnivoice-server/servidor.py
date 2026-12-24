@@ -16,10 +16,12 @@ sin uso y se apaga tras `voicebox_idle_shutdown_minutes` sin modelo ni uso,
 salvo que pin.json fije `omnivoice`.
 
 Endpoints: GET /health, GET /models/status, POST /generate (sincrono),
-POST /models/omnivoice/unload, POST /shutdown.
+POST /models/omnivoice/{load,muestra,unload}, POST /shutdown.
 """
 import argparse
+import hashlib
 import json
+import math
 import os
 import threading
 import time
@@ -47,6 +49,14 @@ SR = 24000
 # (medido con 8 y 15,5 s), ademas del modelo ya cargado.
 MUESTRA_MB_POR_S = 320
 MUESTRA_MARGEN_MB = 300
+# FEAT-271 - OmniVoice recomienda 32 pasos, y 16 para ir mas rapido. Con 12 se
+# rompia el final de las frases: no bajar de 16.
+PASOS = 32
+PASOS_LIVIANO = 16
+PARTE_TIPICA_S = 16
+RAZON_ENTRA = 0.85
+RAZON_SALE = 0.70
+MUESTRAS_EN_DISCO = 32
 
 
 def log(msg):
@@ -85,7 +95,41 @@ def config_inactividad():
         "unload_s": minutos("voicebox_idle_unload_minutes", 10) * 60,
         "shutdown_s": minutos("voicebox_idle_shutdown_minutes", 30) * 60,
         "class_temperature": float(temp) if isinstance(temp, (int, float)) else 0.7,
+        "liviano": cfg.get("omnivoice_liviano"),
     }
+
+
+def razon_de(segundos, pasos, muestra_s, audio_s):
+    """FEAT-271 - Cuanto tardaria una parte tipica con todos los pasos, por segundo de audio.
+
+    Generar cuesta pasos x (muestra + audio), asi que se puede comparar entre
+    partes de distinto largo y entre los dos modos. None si falta un dato.
+    """
+    try:
+        if not all(math.isfinite(x) and x > 0 for x in (segundos, pasos, muestra_s, audio_s)):
+            return None
+        costo = segundos / (pasos * (muestra_s + audio_s))
+        return PASOS * costo * (muestra_s + PARTE_TIPICA_S) / PARTE_TIPICA_S
+    except TypeError:
+        return None
+
+
+def es_lenta(lenta, razon):
+    """Con dos umbrales: cerca del limite no va y viene en cada parte."""
+    if razon is None:
+        return lenta
+    if razon > RAZON_ENTRA:
+        return True
+    return False if razon < RAZON_SALE else lenta
+
+
+def pasos_para(modo, lenta):
+    """`modo`: "siempre", "nunca" o cualquier otra cosa, que es automatico."""
+    if modo == "siempre":
+        return PASOS_LIVIANO
+    if modo == "nunca":
+        return PASOS
+    return PASOS_LIVIANO if lenta else PASOS
 
 
 def pin_es_omnivoice():
@@ -102,6 +146,28 @@ def muestra_en_cpu(segundos, libre_mb):
     if segundos is None or libre_mb is None:
         return True
     return segundos * MUESTRA_MB_POR_S + MUESTRA_MARGEN_MB > libre_mb
+
+
+def huella_de(ruta):
+    """Tamano y fecha: alcanza para saber si un archivo cambio. None si no esta."""
+    try:
+        e = os.stat(ruta)
+        return [e.st_size, e.st_mtime_ns]
+    except OSError:
+        return None
+
+
+def borrar(ruta):
+    try:
+        os.remove(ruta)
+    except OSError:
+        pass
+
+
+def podar_muestras(carpeta):
+    rutas = [e.path for e in os.scandir(carpeta) if e.is_file() and e.name.endswith(".pt")]
+    for ruta in sorted(rutas, key=os.path.getmtime, reverse=True)[MUESTRAS_EN_DISCO:]:
+        borrar(ruta)
 
 
 def segundos_de(ruta):
@@ -129,9 +195,11 @@ class Motor:
         self.modelo = None
         self.variante = None
         self.cargando = False                 # BE-214: ya ocupa la placa y todavia no hay modelo
+        self.preparando = False               # FEAT-271: una muestra en curso no es inactividad
         self.prompts = OrderedDict()          # LRU de VoiceClonePrompt por voz
         self.generando = False
         self.generando_desde = None
+        self.lenta = False                    # FEAT-271: lo ultimo medido; sobrevive a descargar el modelo
         self.ultimo_uso = time.time()
 
     def _cargar(self):
@@ -182,6 +250,25 @@ class Motor:
         finally:
             self.lock.release()
 
+    def preparar_muestra(self, ref_audio, ref_text):
+        """FEAT-271 - Deja lista la muestra con el modelo ya cargado, antes de /generate y fuera de su plazo.
+
+        Si se esta generando no espera: /generate la busca igual, en memoria o en el disco.
+        """
+        while not self.lock.acquire(timeout=0.5):
+            if self.generando:
+                return {"lista": False}
+        try:
+            if self.modelo is None:
+                return {"lista": False}
+            self.preparando = True
+            self._prompt(ref_audio, ref_text)
+            return {"lista": True}
+        finally:
+            self.ultimo_uso = time.time()
+            self.preparando = False
+            self.lock.release()
+
     def descargar(self, motivo):
         with self.lock:
             if self.modelo is None:
@@ -202,11 +289,60 @@ class Motor:
         if clave in self.prompts:
             self.prompts.move_to_end(clave)
             return self.prompts[clave]
-        p = clave if FAKE else self._procesar_muestra(ref_audio, ref_text)
+        p = clave if FAKE else self._muestra_en_disco(ref_audio, ref_text)
         self.prompts[clave] = p
         while len(self.prompts) > 8:
             self.prompts.popitem(last=False)
         return p
+
+    def _muestra_en_disco(self, ref_audio, ref_text):
+        """FEAT-271 - Procesada una vez, queda en el disco. Si el disco falla, se procesa como siempre."""
+        ruta = self._ruta_de_muestra(ref_audio, ref_text)
+        if ruta and os.path.isfile(ruta):
+            try:
+                from omnivoice import VoiceClonePrompt
+                return VoiceClonePrompt.load(ruta)
+            except Exception as err:  # noqa: BLE001 - rota o de otra version: se rehace
+                log(f"La muestra guardada no sirve y se procesa de nuevo: {err}")
+                borrar(ruta)
+        p = self._procesar_muestra(ref_audio, ref_text)
+        if ruta:
+            tmp = f"{ruta}.{os.getpid()}.tmp"
+            try:
+                os.makedirs(os.path.dirname(ruta), exist_ok=True)
+                p.save(tmp)
+                os.replace(tmp, ruta)
+                podar_muestras(os.path.dirname(ruta))
+            except Exception as err:  # noqa: BLE001 - guardarla es una mejora, no una condicion
+                log(f"No se pudo guardar la muestra: {err}")
+                borrar(tmp)
+        return p
+
+    def _ruta_de_muestra(self, ref_audio, ref_text):
+        try:
+            import importlib.metadata
+            try:
+                version = importlib.metadata.version("omnivoice")
+            except importlib.metadata.PackageNotFoundError:
+                version = "?"
+            datos = [os.path.abspath(ref_audio), huella_de(ref_audio), ref_text or "", version,
+                     huella_de(os.path.join(self.models_dir, "audio_tokenizer", "model.safetensors"))]
+            nombre = hashlib.sha256(json.dumps(datos).encode("utf-8")).hexdigest()
+            return os.path.join(BASE, "muestras", f"{nombre}.pt")
+        except Exception as err:  # noqa: BLE001 - sin clave no hay cache, pero hay voz
+            log(f"No se pudo identificar la muestra: {err}")
+            return None
+
+    def _medir(self, segundos, pasos, prompt, audio_s, modo):
+        try:
+            muestra_s = prompt.ref_audio_tokens.shape[-1] / self.modelo.audio_tokenizer.config.frame_rate
+        except (AttributeError, TypeError, ZeroDivisionError):
+            return
+        razon = razon_de(segundos, pasos, muestra_s, audio_s)
+        antes, self.lenta = self.lenta, es_lenta(self.lenta, razon)
+        if pasos_para(modo, antes) != pasos_para(modo, self.lenta):
+            log(f"Modo liviano {'prendido' if self.lenta else 'apagado'}: a calidad normal, "
+                f"generar lleva {razon:.2f} s por segundo de audio.")
 
     def _procesar_muestra(self, ref_audio, ref_text):
         def procesar():
@@ -247,6 +383,8 @@ class Motor:
             try:
                 if self.modelo is None:
                     self._cargar()
+                modo = config_inactividad()["liviano"]
+                pasos = pasos_para(modo, self.lenta)
                 gen_id = str(uuid.uuid4())
                 destino = os.path.join(BASE, "generations", f"{gen_id}.wav")
                 if FAKE:
@@ -261,17 +399,20 @@ class Motor:
                 else:
                     import soundfile as sf
                     prompt = self._prompt(ref_audio, ref_text)
-                    audio = self.modelo.generate(text=texto, voice_clone_prompt=prompt,
+                    t1 = time.perf_counter()
+                    audio = self.modelo.generate(text=texto, voice_clone_prompt=prompt, num_step=pasos,
                                                  class_temperature=class_temperature)[0]
-                    sf.write(destino, audio, SR)
+                    tardo = time.perf_counter() - t1
                     duracion = len(audio) / SR
+                    self._medir(tardo, pasos, prompt, duracion, modo)
+                    sf.write(destino, audio, SR)
                 return {"id": gen_id, "audio_path": destino, "duration": round(duracion, 2),
-                        "seconds": round(time.time() - t0, 2)}
+                        "seconds": round(time.time() - t0, 2), "pasos": pasos}
             finally:
                 # En un finally: un hilo que falla nunca deja `generando` colgado.
+                self.ultimo_uso = time.time()
                 self.generando = False
                 self.generando_desde = None
-                self.ultimo_uso = time.time()
 
     def estado_modelos(self):
         return {
@@ -280,6 +421,7 @@ class Motor:
             "cargando": self.cargando,
             "generando": self.generando,
             "generando_desde": self.generando_desde,
+            "liviano": pasos_para(config_inactividad()["liviano"], self.lenta) == PASOS_LIVIANO,
         }
 
 
@@ -346,6 +488,17 @@ class Handler(BaseHTTPRequestHandler):
                 log(f"/models/omnivoice/load falló: {err}")
                 return self._json(500, {"detail": str(err)})
             return self._json(200, hecho)
+        if self.path == "/models/omnivoice/muestra":
+            datos = self._cuerpo() or {}
+            ref = datos.get("ref_audio")
+            if not ref or not os.path.isfile(ref):
+                return self._json(400, {"detail": f"la muestra no existe: {ref}"})
+            try:
+                hecho = self.motor.preparar_muestra(ref, datos.get("ref_text"))
+            except Exception as err:  # noqa: BLE001 — se informa al cliente, no se cae el server
+                log(f"/models/omnivoice/muestra falló: {err}")
+                return self._json(500, {"detail": str(err)})
+            return self._json(200, hecho)
         if self.path == "/models/omnivoice/unload":
             return self._json(200, {"unloaded": self.motor.descargar("pedido")})
         if self.path == "/tocar":
@@ -390,13 +543,15 @@ def vigilar(motor, puerto):
     while True:
         time.sleep(CICLO_S)
         cfg = config_inactividad()
-        inactivo = time.time() - motor.ultimo_uso
         fijado = pin_es_omnivoice()
         if motor.cargando:
             continue  # BE-214: apagarse o descargar a mitad de una carga la perdia
-        if motor.modelo is not None and not motor.generando and not fijado and inactivo > cfg["unload_s"]:
+        # FEAT-271: primero si esta ocupado y despues la hora: al terminar se anota el uso antes de quedar libre.
+        ocupado = motor.generando or motor.preparando
+        inactivo = time.time() - motor.ultimo_uso
+        if motor.modelo is not None and not ocupado and not fijado and inactivo > cfg["unload_s"]:
             motor.descargar(f"sin uso hace {int(inactivo)} s")
-        if (motor.modelo is None and not motor.generando and not fijado
+        if (motor.modelo is None and not ocupado and not fijado
                 and cfg["shutdown_s"] > 0 and inactivo > cfg["shutdown_s"]):
             apagar(f"sin uso hace {int(inactivo)} s")
             return

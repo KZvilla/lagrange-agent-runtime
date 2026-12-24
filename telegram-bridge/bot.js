@@ -1749,8 +1749,9 @@ function soltarCerrojo() {
   sintesisEnCurso = false;
   sintesisDe = null;
 }
-// FEAT-270 — Cargar el modelo (hasta 180 s, BE-212) más generar (90 s), con aire: con 120 se cortaba la primera lectura.
-export const LIMITE_SINTESIS_MS = 300 * 1000;
+// FEAT-270, FEAT-271 — Cargar el modelo (hasta 180 s, BE-212), la muestra (90 s) y generar (90 s), con aire: con 120 se
+// cortaba la primera lectura. La terminal espera 10 s más (`TIEMPO_VOZ` en Desktop).
+export const LIMITE_SINTESIS_MS = 380 * 1000;
 // FEAT-211 — Cada cuánto reintenta la respuesta en voz de Telegram si el cerrojo lo tiene un fragmento.
 export const REINTENTO_TELEGRAM_MS = 250;
 const CODIGO_POR_MOTIVO_DE_VOZ = Object.freeze({ texto_vacio: 400, generacion: 502, sin_archivo: 502 });
@@ -1997,7 +1998,7 @@ export async function prepararVoz({ voz = null } = {}, { limiteMs = LIMITE_SINTE
         return { ok: false, codigo: r?.motivo === 'carga' ? 502 : 503, error: mensajeDeVoz(r) };
       }
       console.log(`[web] voz lista${r.perfil ? ` (${r.perfil})` : ''} en ${segundos} s.`);
-      return { ok: true, perfil: r.perfil || null, proveedor: r.proveedor || null, precargado: Boolean(r.precargado) };
+      return { ok: true, perfil: r.perfil || null, proveedor: r.proveedor || null, precargado: Boolean(r.precargado), liberaMin: Number.isFinite(r.liberaMin) ? r.liberaMin : null };
     } catch (err) {
       console.warn(`[web] preparar voz: ${redactSecrets(err?.stack || err?.message || String(err))}`);
       return { ok: false, codigo: 503, error: `No se pudo preparar la voz: ${redactSecrets(err.message)}` };

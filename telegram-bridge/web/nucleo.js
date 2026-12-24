@@ -695,7 +695,7 @@ export function crearNucleoWeb({
       }
       const r = await bot.prepararVoz({ voz });
       if (!r.ok) return error(r.codigo, r.error);
-      return { ok: true, perfil: r.perfil, proveedor: r.proveedor, precargado: r.precargado };
+      return { ok: true, perfil: r.perfil, proveedor: r.proveedor, precargado: r.precargado, liberaMin: r.liberaMin ?? null };
     },
 
     // ---------------------------------------------------------------- FEAT-075

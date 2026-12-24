@@ -146,12 +146,18 @@ async function main() {
     check('pide la voz pedida en modo inmediato y sin fijar', pedidos[0].voice === 'Alya' && pedidos[0].modo === 'inmediato' && !('keep_model' in pedidos[0]));
 
     const cargas = [];
+    const muestras = [];
+    const modelos = [];
     const omni = await voz.preparar({
       config: {},
-      prepararDestino: async () => destinoAudio({ proveedor: 'omnivoice', omniUrl: 'http://127.0.0.1:2', motor: { engine: 'omnivoice', modelSize: null } }),
+      prepararDestino: async () => destinoAudio({ proveedor: 'omnivoice', omniUrl: 'http://127.0.0.1:2', muestra: { audioPath: 'm.wav', refText: 'a' }, motor: { engine: 'omnivoice', modelSize: null } }),
       cargarOmni: async (url, opts) => { cargas.push(['omni', url, opts]); },
+      prepararMuestra: async (url, m) => { muestras.push([url, m, cargas.length]); return false; },
+      minutosHastaDescargar: (modelo) => { modelos.push(modelo); return 10; },
       cargarQwen: async () => { cargas.push(['qwen']); }
     });
+    check('FEAT-271: después de cargar deja lista la muestra, y si no se puede sigue', omni.ok && JSON.stringify(muestras) === JSON.stringify([['http://127.0.0.1:2', { audioPath: 'm.wav', refText: 'a' }, 1]]), JSON.stringify(muestras));
+    check('FEAT-271: dice en cuántos minutos se descarga', omni.liberaMin === 10 && modelos.join() === 'omnivoice', JSON.stringify({ omni, modelos }));
     check('OmniVoice: carga sus pesos', omni.ok && omni.precargado && omni.proveedor === 'omnivoice' && omni.perfil === 'Alya');
     check('en su servidor, y solo ahí', cargas.length === 1 && cargas[0][0] === 'omni' && cargas[0][1] === 'http://127.0.0.1:2');
     check('sin un plazo menor que el de fábrica (BE-214)', cargas[0][2] === undefined || cargas[0][2].timeout >= 180000, JSON.stringify(cargas[0][2]));
@@ -170,7 +176,7 @@ async function main() {
       cargarOmni: async () => { cargas.push(['omni']); },
       cargarQwen: async () => { cargas.push(['qwen']); }
     });
-    check('otro motor: sin precarga, pero ok', otro.ok && otro.precargado === false && cargas.length === 2);
+    check('otro motor: sin precarga, pero ok', otro.ok && otro.precargado === false && otro.liberaMin === null && cargas.length === 2);
 
     const falla = await voz.preparar({
       config: {},
@@ -230,6 +236,7 @@ async function main() {
     // BE-212 — Con el disco frío, cargar el modelo tardó 80 s: va aparte de los 90 s de /generate.
     const conCarga = async (fallas, extra = {}) => {
       const pasos = [];
+      const muestras = [];
       const g2 = guion([]);
       const cargarOmni = async (url, opts) => {
         pasos.push(['carga', url, opts && opts.timeout]);
@@ -237,13 +244,15 @@ async function main() {
         if (f) throw f;
         return { loaded: true };
       };
+      const prepararMuestra = async (url, m) => { muestras.push([url, m, pasos.length]); return false; };
       const sintetizarOmni = async (...a) => { pasos.push(['generar']); return g2.generar(...a); };
-      const r2 = await voz.generarAudio({ ...omni, ...extra, deps: { cargarOmni, sintetizarOmni, ensureOmniVoice: g2.asegurar(), generarVoicebox: g2.generar } });
-      return { r: r2, pasos, orden: pasos.map(p => p[0]).join(','), asegurar: g2.llamadas.asegurar };
+      const r2 = await voz.generarAudio({ ...omni, ...extra, deps: { cargarOmni, prepararMuestra, sintetizarOmni, ensureOmniVoice: g2.asegurar(), generarVoicebox: g2.generar } });
+      return { r: r2, pasos, muestras, orden: pasos.map(p => p[0]).join(','), asegurar: g2.llamadas.asegurar };
     };
     const conStatus = (status, msg) => Object.assign(new Error(msg), { status });
     let c = await conCarga([]);
     check('BE-212: carga primero, con 180 s, y después genera', c.r.ok && c.orden === 'carga,generar' && c.pasos[0][1] === omni.omniUrl && c.pasos[0][2] === 180000, JSON.stringify(c));
+    check('FEAT-271: la muestra va entre las dos, y que no quede lista no corta', c.r.ok && c.muestras.length === 1 && c.muestras[0][1].audioPath === 'm.wav' && c.muestras[0][2] === 1, JSON.stringify(c.muestras));
     c = await conCarga([errorDe('ECONNREFUSED')]);
     check('BE-212: ECONNREFUSED en la carga → relanza y repite las dos', c.r.ok && c.orden === 'carga,carga,generar' && c.asegurar === 1, JSON.stringify(c));
     c = await conCarga([errorDe('ECONNREFUSED'), errorDe('ECONNREFUSED', 'otra vez')]);
@@ -253,11 +262,12 @@ async function main() {
     c = await conCarga([errorDe(null, 'timeout de 180000 ms')]);
     check('BE-212: un timeout en la carga no genera ni reintenta', !c.r.ok && c.orden === 'carga' && c.asegurar === 0, JSON.stringify(c));
     c = await conCarga([conStatus(404, 'HTTP 404')]);
+    check('FEAT-271: a un servidor viejo ni se le pide la muestra', c.muestras.length === 0);
     check('BE-212: 404 (servidor viejo) → genera igual', c.r.ok && c.pasos.at(-1)[0] === 'generar', JSON.stringify(c));
     c = await conCarga([errorDe('ECONNREFUSED'), conStatus(404, 'HTTP 404')]);
     check('BE-212: 404 en el segundo intento → también', c.r.ok && c.pasos.at(-1)[0] === 'generar', JSON.stringify(c));
     c = await conCarga([], { proveedor: 'voicebox' });
-    check('BE-212: por Voicebox no se carga OmniVoice', c.r.ok && !c.orden.includes('carga'), JSON.stringify(c));
+    check('BE-212: por Voicebox no se carga OmniVoice', c.r.ok && !c.muestras.length && !c.orden.includes('carga'), JSON.stringify(c));
     // Sin dependencias falsas: las funciones de verdad contra un servidor HTTP.
     const rutas = [];
     const srv = require('http').createServer((req, res) => {
@@ -271,7 +281,7 @@ async function main() {
     await new Promise((ok) => srv.listen(0, '127.0.0.1', ok));
     try {
       r = await voz.generarAudio({ ...omni, omniUrl: `http://127.0.0.1:${srv.address().port}` });
-      check('BE-212: de verdad, pide la carga y después el audio', r.ok && r.speakRes.id === 'real' && rutas.join(',') === 'POST /models/omnivoice/load,POST /generate', JSON.stringify({ r, rutas }));
+      check('BE-212 y FEAT-271: de verdad, pide la carga, la muestra y después el audio', r.ok && r.speakRes.id === 'real' && rutas.join(',') === 'POST /models/omnivoice/load,POST /models/omnivoice/muestra,POST /generate', JSON.stringify({ r, rutas }));
     } finally { srv.close(); }
 
     g = guion([errorDe('ECONNREFUSED')]);

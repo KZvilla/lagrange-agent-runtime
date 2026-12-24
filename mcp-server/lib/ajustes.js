@@ -49,7 +49,9 @@ const MAX_PERFIL = 128;
 const CONTROLES = /[\u0000-\u001f\u007f-\u009f]/;
 // FEAT-204 — Los dos tiempos del guardián de Voicebox, editables desde la pestaña Voz.
 const TIEMPOS_VOICEBOX = Object.freeze(['voicebox_idle_unload_minutes', 'voicebox_idle_shutdown_minutes']);
-const CLAVES_VOZ = Object.freeze(['voice_setup', 'voz_por_perfil', 'voz_por_alma', ...TIEMPOS_VOICEBOX]);
+// FEAT-271 — El modo liviano de OmniVoice: null (sin la clave) es automático.
+const MODOS_LIVIANO = Object.freeze(['siempre', 'nunca']);
+const CLAVES_VOZ = Object.freeze(['voice_setup', 'voz_por_perfil', 'voz_por_alma', ...TIEMPOS_VOICEBOX, 'omnivoice_liviano']);
 const tiempoValido = (v) => Number.isInteger(v) && v >= 0;
 
 /** Colores del statusline para la vista previa del navegador (aprox. de los ANSI). */
@@ -162,6 +164,7 @@ function leerAjustes({ homeDir = configMotores.homeDeConfig(), almas = null } = 
   for (const k of TIEMPOS_VOICEBOX) {
     if (s.voz[k] !== null && !tiempoValido(s.voz[k])) avisos.voz.push(`${k} = ${JSON.stringify(s.voz[k])} no es un entero no negativo; arreglalo a mano o reemplazalo desde acá`);
   }
+  if (s.voz.omnivoice_liviano !== null && !MODOS_LIVIANO.includes(s.voz.omnivoice_liviano)) avisos.voz.push(`omnivoice_liviano = ${JSON.stringify(s.voz.omnivoice_liviano)} se ignora (rige automático)`);
 
   const r = roles.validarRoles(s.motores.roles === null ? undefined : s.motores.roles);
   if (!r.ok) avisos.motores.push(`motores.roles no valida (${r.motivo}); arreglala a mano`);
@@ -386,6 +389,11 @@ function aplicarVoz(datos, pedido, { almas = [] } = {}) {
     if (!tiempoValido(pedido[k])) throw new ErrorAjuste(`${k} tiene que ser un número entero de minutos, 0 o más`, `voz.${k}`);
     salida[k] = pedido[k];
   }
+  if (pedido.omnivoice_liviano !== undefined) {
+    if (pedido.omnivoice_liviano === null) delete salida.omnivoice_liviano;
+    else if (MODOS_LIVIANO.includes(pedido.omnivoice_liviano)) salida.omnivoice_liviano = pedido.omnivoice_liviano;
+    else throw new ErrorAjuste(`omnivoice_liviano tiene que ser ${MODOS_LIVIANO.join(' o ')}, o null (automático)`, 'voz.omnivoice_liviano');
+  }
   return salida;
 }
 
@@ -602,5 +610,5 @@ const textoDe = (v, tope) => (typeof v === 'string' ? v.slice(0, tope) : null);
 module.exports = {
   SECCIONES, ROLES_BASE, COLORES_CSS, canonico, versionesDe, leerAjustes, guardarAjustes,
   validarVozPorPerfil, validarVozPorAlma, leerVozPorAlma, aplicarIdentidad, perfilesAjustes, limitesDeAjustes,
-  TIEMPOS_VOICEBOX, CLAVES_VOZ, migrarImagenes, apagarWebAlmas
+  TIEMPOS_VOICEBOX, MODOS_LIVIANO, CLAVES_VOZ, migrarImagenes, apagarWebAlmas
 };

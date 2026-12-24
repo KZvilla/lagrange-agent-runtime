@@ -37,7 +37,7 @@ const CLAVES_GENERAL = Object.freeze(['model', 'effort', 'timeout_minutes', 'bac
 const apagables = () => requireCjs('../../../mcp-server/almas/herramientas.js').APAGABLES;
 const CLAVES_MOTORES = Object.freeze(['fallback_agy']);
 // FEAT-204
-const CLAVES_VOZ = Object.freeze(['voice_setup', 'voz_por_perfil', 'voz_por_alma', 'voicebox_idle_unload_minutes', 'voicebox_idle_shutdown_minutes']);
+const CLAVES_VOZ = Object.freeze(['voice_setup', 'voz_por_perfil', 'voz_por_alma', 'voicebox_idle_unload_minutes', 'voicebox_idle_shutdown_minutes', 'omnivoice_liviano']);
 const PROVEEDORES = Object.freeze(['omnivoice', 'voicebox']);
 const IDIOMAS = Object.freeze(['es', 'en']);
 const RE_ALMA = /^[a-z0-9][a-z0-9-]{0,63}$/;
@@ -223,7 +223,9 @@ function vozV2(voz, avisos) {
     voz_por_perfil: mapaDePerfiles(o.voz_por_perfil, (x) => (PROVEEDORES.includes(x) ? x : null)),
     voz_por_alma: vozPorAlmaV2(o.voz_por_alma),
     voicebox_idle_unload_minutes: numero(o.voicebox_idle_unload_minutes),
-    voicebox_idle_shutdown_minutes: numero(o.voicebox_idle_shutdown_minutes)
+    voicebox_idle_shutdown_minutes: numero(o.voicebox_idle_shutdown_minutes),
+    // FEAT-271 — null es automático. La terminal oculta la fila si el campo no viene (un daemon anterior).
+    omnivoice_liviano: o.omnivoice_liviano === 'siempre' || o.omnivoice_liviano === 'nunca' ? o.omnivoice_liviano : null
   };
 }
 

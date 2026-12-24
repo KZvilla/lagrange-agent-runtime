@@ -197,7 +197,8 @@ async function main() {
     // BE-211 — Placa de 4 GB: procesar la muestra pide ~300 MB por segundo de audio.
     await group('servidor.py: la muestra va a la CPU si no entra en la placa (BE-211)', () => {
       const correr = (extra = {}) => {
-        const env = { ...process.env, PYTHONDONTWRITEBYTECODE: '1', ...extra };
+        // FEAT-271 — Con su carpeta: la muestra procesada se guarda ahí, nunca en la instalación real.
+        const env = { ...process.env, PYTHONDONTWRITEBYTECODE: '1', OMNIVOICE_DIR: tmp(), ...extra };
         delete env.OMNIVOICE_FAKE;
         if (!('USE_HUB_KERNELS' in extra)) delete env.USE_HUB_KERNELS;
         const r = spawnSync('python', [path.join(__dirname, 'fixtures', 'omnivoice_muestra.py'), path.join(REPO_ROOT, 'omnivoice-server')], { encoding: 'utf8', env });
@@ -222,6 +223,40 @@ async function main() {
       check('con memoria de sobra no se mueve', igual(r.sobra.procesadas, ['cuda:0']) && !r.sobra.viajes.length, JSON.stringify(r.sobra));
       check('la segunda vez sale de la caché', r.cache.procesadas.length === 1, JSON.stringify(r.cache));
       check('con el modelo en la CPU no se toca nada', r.cpu.procesadas.length === 1 && !r.cpu.viajes.length, JSON.stringify(r.cpu));
+    });
+
+    await group('servidor.py: el modo liviano y la muestra en disco (FEAT-271)', () => {
+      const casa = tmp();
+      fs.mkdirSync(path.join(casa, '.claude'));
+      const env = { ...process.env, PYTHONDONTWRITEBYTECODE: '1', OMNIVOICE_DIR: tmp(), HOME: casa, USERPROFILE: casa };
+      delete env.OMNIVOICE_FAKE;
+      const salio = spawnSync('python', [path.join(__dirname, 'fixtures', 'omnivoice_liviano.py'), path.join(REPO_ROOT, 'omnivoice-server')], { encoding: 'utf8', env });
+      const linea = (salio.stdout || '').split(/\r?\n/).find(l => l.startsWith('RESULTADO '));
+      if (!linea) throw new Error(`el script de prueba no terminó: ${salio.stderr || salio.error}`);
+      const r = JSON.parse(linea.slice(10));
+      const ve = (nombre, a, b) => check(nombre, JSON.stringify(a) === JSON.stringify(b), JSON.stringify(a));
+      const z = r.razones;
+      check('Silent entra y Performance sale, con partes largas, cortas y a 16 pasos', [z.silent_largo, z.silent_corto, z.silent_16].every(x => x > 0.85) && [z.perf_largo, z.perf_corto, z.perf_16].every(x => x < 0.7), JSON.stringify(z));
+      ve('una medición sin datos o que no es un número se descarta', r.descartadas, [null, null, null, null, null, null]);
+      ve('entre los dos umbrales, y sin medición, no cambia', r.banda, [false, true, true, false, true, false]);
+      ve('siempre y nunca mandan; lo que no se conoce es automático', r.pasos_para, [32, 16, 16, 16, 32, 32, 32, 16, 32, 16]);
+      ve('la primera a 32; lenta, la segunda a 16, también tras descargar el modelo; al acelerar vuelve a 32', r.motor, [32, true, 16, 16, 16, false, 32]);
+      check('el registro dice cuándo cambia, y solo entonces', r.registro.length === 2 && /prendido/.test(r.registro[0]) && /apagado/.test(r.registro[1]), JSON.stringify(r.registro));
+      ve('siempre: 16 en una placa rápida', r.siempre, [16, true]);
+      ve('nunca: 32 en una lenta', r.nunca, [32, 32, false]);
+      ve('es lo que recibe el modelo', r.pasos_al_modelo, [32, 16, 16, 16, 32, 16, 32, 32]);
+      // [veces que procesó, veces que la leyó del disco, quedó lista]
+      const d = r.disco;
+      ve('otro servidor la lee del disco', d.segunda, [0, 1, true]);
+      ve('otro texto de referencia: se procesa', [d.otro_texto, d.otro_texto_de_nuevo], [[1, 0, true], [0, 1, true]]);
+      ve('cambia la fecha de la muestra o la versión de omnivoice: se procesa', [d.otra_fecha, d.otra_version], [[1, 0, true], [1, 0, true]]);
+      ve('una guardada que no se puede leer se rehace', [d.rota, d.rota_rehecha], [[1, 0, true], [0, 1, true]]);
+      ve('si no se puede guardar, queda lista igual y sin temporales', [d.sin_guardar, d.temporales], [[1, 0, true], []]);
+      ve('quedan las 32 más nuevas y no toca otros archivos', [d.quedan, d.ajeno, d.ultima_queda], [32, true, [0, 1, true]]);
+      ve('sin el modelo cargado no hace nada', r.sin_modelo, { lista: false });
+      check('una muestra rota da su error y suelta el cerrojo', r.rota === 'muestra rota' && r.libre_despues === true, JSON.stringify(r));
+      ve('una muestra que tarda más que el plazo de inactividad no descarga el modelo; después, sí', r.inactividad, [true, [false], true]);
+      ve('durante una generación no espera', r.generando, [{ lista: false }, true]);
     });
 
     dir = tmp();
@@ -314,6 +349,14 @@ async function main() {
           const s = await om.sintetizarOmni(srv.url, { texto: 'hola', refAudio: muestra });
           check('/generate escribe un wav', s.audioPath && fs.existsSync(s.audioPath) && Math.abs(om.duracionWav(s.audioPath) - 0.5) < 0.05, JSON.stringify(s));
           const eo = await vb.estadoOmniServidor(srv.url);
+          const crudo = JSON.parse((await vb.pedir(`${srv.url}/generate`, { method: 'POST', body: { text: 'x', ref_audio: muestra } })).body);
+          check('/generate dice con cuántos pasos (FEAT-271)', crudo.pasos === 32, JSON.stringify(crudo));
+          const estadoCrudo = async () => JSON.parse((await vb.pedir(`${srv.url}/models/status`)).body);
+          const antes = (await estadoCrudo()).liviano;
+          fs.writeFileSync(path.join(srv.home, '.claude', 'antigravity.json'), JSON.stringify({ omnivoice_liviano: 'siempre', voicebox_idle_unload_minutes: 10, voicebox_idle_shutdown_minutes: 0 }));
+          check('y el estado dice si el próximo sale liviano, con el ajuste al día', antes === false && (await estadoCrudo()).liviano === true);
+          check('la muestra queda lista por su pedido', await vb.prepararMuestraOmni(srv.url, { audioPath: muestra, refText: 'a' }) === true);
+          check('una que no existe: false, sin lanzar', await vb.prepararMuestraOmni(srv.url, { audioPath: path.join(dir, 'no.wav') }) === false);
           check('modelo cargado y sin generación en curso', eo.models[0].loaded && eo.generando === false && eo.generando_desde === null);
           check('escribe su estado para la statusline', fs.existsSync(path.join(srv.estado, 'omnivoice-estado.json')));
           const r400 = await vb.pedir(`${srv.url}/generate`, { method: 'POST', body: { text: 'x', ref_audio: path.join(dir, 'no.wav') } });
