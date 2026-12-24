@@ -56,6 +56,12 @@ PASOS_LIVIANO = 16
 PARTE_TIPICA_S = 16
 RAZON_ENTRA = 0.85
 RAZON_SALE = 0.70
+# BE-216 - A 16 pasos y con 0,7 de temperatura, las partes largas salian con otras voces y palabras inventadas.
+MARGEN_PARTE = 0.85
+SEGUIDA_S = 30          # la terminal pide la parte siguiente cuando empieza a sonar la anterior
+CORTE_INTERNO_S = 30    # audio_chunk_threshold de OmniVoice: de ahi en mas corta el texto por dentro
+TEMPERATURA = 0.7
+TEMPERATURA_LIVIANO = 0.0
 MUESTRAS_EN_DISCO = 32
 
 
@@ -90,28 +96,47 @@ def config_inactividad():
         v = cfg.get(clave, defecto)
         return float(v) if isinstance(v, (int, float)) else float(defecto)
 
-    temp = cfg.get("omnivoice_class_temperature", 0.7)
+    temp = cfg.get("omnivoice_class_temperature")
     return {
         "unload_s": minutos("voicebox_idle_unload_minutes", 10) * 60,
         "shutdown_s": minutos("voicebox_idle_shutdown_minutes", 30) * 60,
-        "class_temperature": float(temp) if isinstance(temp, (int, float)) else 0.7,
+        "class_temperature": float(temp) if isinstance(temp, (int, float)) else None,
         "liviano": cfg.get("omnivoice_liviano"),
     }
+
+
+def son_medidas(*valores):
+    try:
+        return all(math.isfinite(x) and x > 0 for x in valores)
+    except TypeError:
+        return False
+
+
+def costo_de(segundos, pasos, muestra_s, audio_s):
+    """Generar cuesta pasos x (muestra + audio): esto es lo que sale cada uno. None si falta un dato."""
+    if not son_medidas(segundos, pasos, muestra_s, audio_s):
+        return None
+    return segundos / (pasos * (muestra_s + audio_s))
 
 
 def razon_de(segundos, pasos, muestra_s, audio_s):
     """FEAT-271 - Cuanto tardaria una parte tipica con todos los pasos, por segundo de audio.
 
-    Generar cuesta pasos x (muestra + audio), asi que se puede comparar entre
-    partes de distinto largo y entre los dos modos. None si falta un dato.
+    Se puede comparar entre partes de distinto largo y entre los dos modos.
+    None si falta un dato.
     """
-    try:
-        if not all(math.isfinite(x) and x > 0 for x in (segundos, pasos, muestra_s, audio_s)):
-            return None
-        costo = segundos / (pasos * (muestra_s + audio_s))
-        return PASOS * costo * (muestra_s + PARTE_TIPICA_S) / PARTE_TIPICA_S
-    except TypeError:
+    costo = costo_de(segundos, pasos, muestra_s, audio_s)
+    if costo is None:
         return None
+    return PASOS * costo * (muestra_s + PARTE_TIPICA_S) / PARTE_TIPICA_S
+
+
+def pasos_que_entran(costo, muestra_s, audio_s, disponible_s):
+    """BE-216 - Los pasos que se terminan mientras suena la parte anterior, que dura `disponible_s`."""
+    if not son_medidas(costo, muestra_s, audio_s, disponible_s) or audio_s > CORTE_INTERNO_S:
+        return PASOS_LIVIANO
+    entran = int(MARGEN_PARTE * disponible_s / (costo * (muestra_s + audio_s)))
+    return max(PASOS_LIVIANO, min(PASOS, entran))
 
 
 def es_lenta(lenta, razon):
@@ -123,13 +148,11 @@ def es_lenta(lenta, razon):
     return False if razon < RAZON_SALE else lenta
 
 
-def pasos_para(modo, lenta):
+def es_liviano(modo, lenta):
     """`modo`: "siempre", "nunca" o cualquier otra cosa, que es automatico."""
-    if modo == "siempre":
-        return PASOS_LIVIANO
-    if modo == "nunca":
-        return PASOS
-    return PASOS_LIVIANO if lenta else PASOS
+    if modo in ("siempre", "nunca"):
+        return modo == "siempre"
+    return lenta
 
 
 def pin_es_omnivoice():
@@ -200,6 +223,8 @@ class Motor:
         self.generando = False
         self.generando_desde = None
         self.lenta = False                    # FEAT-271: lo ultimo medido; sobrevive a descargar el modelo
+        self.costo = None                     # BE-216: el de la ultima parte
+        self.previa = None                    # BE-216: (cuando termino, segundos de audio) de la ultima parte
         self.ultimo_uso = time.time()
 
     def _cargar(self):
@@ -333,14 +358,34 @@ class Motor:
             log(f"No se pudo identificar la muestra: {err}")
             return None
 
-    def _medir(self, segundos, pasos, prompt, audio_s, modo):
+    def _segundos_de_muestra(self, prompt):
         try:
-            muestra_s = prompt.ref_audio_tokens.shape[-1] / self.modelo.audio_tokenizer.config.frame_rate
+            return prompt.ref_audio_tokens.shape[-1] / self.modelo.audio_tokenizer.config.frame_rate
         except (AttributeError, TypeError, ZeroDivisionError):
-            return
+            return None
+
+    def _pasos(self, modo, texto, prompt):
+        if not es_liviano(modo, self.lenta):
+            return PASOS
+        # Sin una parte recien hecha es el comienzo de una lectura: mas pasos solo la atrasarian.
+        if modo == "siempre" or not self.previa or time.time() - self.previa[0] > SEGUIDA_S:
+            return PASOS_LIVIANO
+        try:
+            cuadros = prompt.ref_audio_tokens.shape[-1]
+            estimado = self.modelo.duration_estimator.estimate_duration(texto, prompt.ref_text, cuadros)
+            audio_s = estimado / self.modelo.audio_tokenizer.config.frame_rate
+        except Exception as err:  # noqa: BLE001 - sin la estimacion hay voz igual, con los pasos de siempre
+            log(f"No se pudo estimar cuanto dura la parte: {err}")
+            return PASOS_LIVIANO
+        return pasos_que_entran(self.costo, self._segundos_de_muestra(prompt), audio_s, self.previa[1])
+
+    def _medir(self, segundos, pasos, prompt, audio_s, modo):
+        muestra_s = self._segundos_de_muestra(prompt)
+        self.costo = costo_de(segundos, pasos, muestra_s, audio_s)
+        self.previa = (time.time(), audio_s)
         razon = razon_de(segundos, pasos, muestra_s, audio_s)
         antes, self.lenta = self.lenta, es_lenta(self.lenta, razon)
-        if pasos_para(modo, antes) != pasos_para(modo, self.lenta):
+        if es_liviano(modo, antes) != es_liviano(modo, self.lenta):
             log(f"Modo liviano {'prendido' if self.lenta else 'apagado'}: a calidad normal, "
                 f"generar lleva {razon:.2f} s por segundo de audio.")
 
@@ -374,7 +419,8 @@ class Motor:
             log(f"El tokenizador se queda en la CPU: {err}")
             tokenizador.to("cpu")
 
-    def generar(self, texto, ref_audio, ref_text, class_temperature):
+    def generar(self, texto, ref_audio, ref_text, class_temperature=None):
+        """`class_temperature`: None usa la del ajuste, y sin ajuste la del modo (BE-216)."""
         os.makedirs(os.path.join(BASE, "generations"), exist_ok=True)
         with self.lock:
             self.generando = True
@@ -383,8 +429,13 @@ class Motor:
             try:
                 if self.modelo is None:
                     self._cargar()
-                modo = config_inactividad()["liviano"]
-                pasos = pasos_para(modo, self.lenta)
+                cfg = config_inactividad()
+                modo = cfg["liviano"]
+                liviano = es_liviano(modo, self.lenta)
+                temperatura = class_temperature if class_temperature is not None else cfg["class_temperature"]
+                if temperatura is None:
+                    temperatura = TEMPERATURA_LIVIANO if liviano else TEMPERATURA
+                pasos = PASOS_LIVIANO if liviano else PASOS
                 gen_id = str(uuid.uuid4())
                 destino = os.path.join(BASE, "generations", f"{gen_id}.wav")
                 if FAKE:
@@ -399,15 +450,16 @@ class Motor:
                 else:
                     import soundfile as sf
                     prompt = self._prompt(ref_audio, ref_text)
+                    pasos = self._pasos(modo, texto, prompt)
                     t1 = time.perf_counter()
                     audio = self.modelo.generate(text=texto, voice_clone_prompt=prompt, num_step=pasos,
-                                                 class_temperature=class_temperature)[0]
+                                                 class_temperature=temperatura)[0]
                     tardo = time.perf_counter() - t1
                     duracion = len(audio) / SR
-                    self._medir(tardo, pasos, prompt, duracion, modo)
                     sf.write(destino, audio, SR)
+                    self._medir(tardo, pasos, prompt, duracion, modo)
                 return {"id": gen_id, "audio_path": destino, "duration": round(duracion, 2),
-                        "seconds": round(time.time() - t0, 2), "pasos": pasos}
+                        "seconds": round(time.time() - t0, 2), "pasos": pasos, "temperatura": temperatura}
             finally:
                 # En un finally: un hilo que falla nunca deja `generando` colgado.
                 self.ultimo_uso = time.time()
@@ -421,7 +473,7 @@ class Motor:
             "cargando": self.cargando,
             "generando": self.generando,
             "generando_desde": self.generando_desde,
-            "liviano": pasos_para(config_inactividad()["liviano"], self.lenta) == PASOS_LIVIANO,
+            "liviano": es_liviano(config_inactividad()["liviano"], self.lenta),
         }
 
 
@@ -473,10 +525,9 @@ class Handler(BaseHTTPRequestHandler):
             if not ref or not os.path.isfile(ref):
                 return self._json(400, {"detail": f"la muestra no existe: {ref}"})
             temp = datos.get("class_temperature")
-            if not isinstance(temp, (int, float)):
-                temp = config_inactividad()["class_temperature"]
+            temp = float(temp) if isinstance(temp, (int, float)) else None
             try:
-                hecho = self.motor.generar(str(datos["text"]), ref, datos.get("ref_text"), float(temp))
+                hecho = self.motor.generar(str(datos["text"]), ref, datos.get("ref_text"), temp)
             except Exception as err:  # noqa: BLE001 — se informa al cliente, no se cae el server
                 log(f"/generate falló: {err}")
                 return self._json(500, {"detail": str(err)})

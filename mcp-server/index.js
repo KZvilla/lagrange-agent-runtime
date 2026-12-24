@@ -1464,12 +1464,12 @@ const TOOLS = [
         },
         omnivoice_class_temperature: {
           type: 'number',
-          description: 'Sampling temperature for OmniVoice: 0 is deterministic and flat. Default 0.7, chosen by ear.'
+          description: 'Sampling temperature for OmniVoice. Unset (default): 0.7, or 0 in light mode, where 0.7 garbles long sentences. A value here applies to both modes.'
         },
         omnivoice_liviano: {
           type: 'string',
           enum: ['auto', 'siempre', 'nunca'],
-          description: 'OmniVoice light mode: 16 steps instead of 32, about twice as fast. "auto" (default) uses it only while the GPU generates slower than it speaks; "siempre" always; "nunca" never. Global scope only.'
+          description: 'OmniVoice light mode: fewer steps than the usual 32. "auto" (default) uses it only while the GPU generates slower than it speaks, with as many steps (16 to 32) as fit while the previous part plays; "siempre" always, with 16; "nunca" never. Global scope only.'
         },
         voz_por_perfil: {
           type: 'object',

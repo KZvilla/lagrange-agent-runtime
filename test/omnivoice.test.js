@@ -132,6 +132,7 @@ async function main() {
       check('no instalado → error que dice cómo instalar', !noInst.ok && /omnivoice:install/.test(noInst.error));
 
       let recibido = null;
+      const vbConfig = require('../mcp-server/voicebox-server.js');
       const omni = await servidorJson({
         'POST /models/omnivoice/load': () => [500, { detail: "No module named 'triton'" }],
         'POST /generate': (b) => { recibido = b; return b.ref_audio === 'falta' ? [400, { detail: 'la muestra no existe: falta' }] : [200, { id: 'o1', audio_path: 'C:\\o1.wav', duration: 1.5, seconds: 0.4 }]; }
@@ -140,6 +141,13 @@ async function main() {
         const s = await om.sintetizarOmni(omni.url, { texto: 'hola', refAudio: 'C:\\m.wav', refText: 'ref', classTemperature: 0.7 });
         check('sintetizarOmni devuelve la ruta del wav', s.audioPath === 'C:\\o1.wav' && s.segundos === 0.4);
         check('manda muestra, texto de referencia y temperatura', recibido.ref_audio === 'C:\\m.wav' && recibido.ref_text === 'ref' && recibido.class_temperature === 0.7);
+        // BE-216 — Lo que sale de la configuración: sin el ajuste, la elige el servidor según su modo.
+        const conAjuste = async (parsed) => {
+          await om.sintetizarOmni(omni.url, { texto: 'hola', refAudio: 'C:\\m.wav', classTemperature: vbConfig.aplicarClavesVoicebox({ ...vbConfig.CONFIG_POR_DEFECTO }, parsed).omnivoiceClassTemperature });
+          return recibido.class_temperature;
+        };
+        check('sin el ajuste, el pedido no lleva temperatura', await conAjuste({}) === undefined && !('class_temperature' in recibido), JSON.stringify(recibido));
+        check('con el ajuste, sí, también si es 0', await conAjuste({ omnivoice_class_temperature: 0.5 }) === 0.5 && await conAjuste({ omnivoice_class_temperature: 0 }) === 0);
         let error = null;
         try { await om.sintetizarOmni(omni.url, { texto: 'x', refAudio: 'falta' }); } catch (err) { error = err.message; }
         check('un 400 del server llega como error con su detalle', /la muestra no existe/.test(error || ''), error);
@@ -239,12 +247,24 @@ async function main() {
       check('Silent entra y Performance sale, con partes largas, cortas y a 16 pasos', [z.silent_largo, z.silent_corto, z.silent_16].every(x => x > 0.85) && [z.perf_largo, z.perf_corto, z.perf_16].every(x => x < 0.7), JSON.stringify(z));
       ve('una medición sin datos o que no es un número se descarta', r.descartadas, [null, null, null, null, null, null]);
       ve('entre los dos umbrales, y sin medición, no cambia', r.banda, [false, true, true, false, true, false]);
-      ve('siempre y nunca mandan; lo que no se conoce es automático', r.pasos_para, [32, 16, 16, 16, 32, 32, 32, 16, 32, 16]);
-      ve('la primera a 32; lenta, la segunda a 16, también tras descargar el modelo; al acelerar vuelve a 32', r.motor, [32, true, 16, 16, 16, false, 32]);
+      ve('siempre y nunca mandan; lo que no se conoce es automático', r.es_liviano, [false, true, true, true, false, false, false, true, false, true]);
+      ve('BE-216: los pasos que entran mientras suena la anterior, entre 16 y 32; con más de 30 s propios, 16', r.entran, [18, 32, 32, 23, 32, 16, 32, 16]);
+      ve('BE-216: sin un dato, o con uno que no sirve, 16', r.no_entran, Array(10).fill(16));
+      ve('la primera a 32; lenta, la segunda con los que entran, también tras descargar el modelo; al acelerar vuelve a 32', r.motor, [32, true, 25, 25, 25, false, 32]);
       check('el registro dice cuándo cambia, y solo entonces', r.registro.length === 2 && /prendido/.test(r.registro[0]) && /apagado/.test(r.registro[1]), JSON.stringify(r.registro));
       ve('siempre: 16 en una placa rápida', r.siempre, [16, true]);
       ve('nunca: 32 en una lenta', r.nunca, [32, 32, false]);
-      ve('es lo que recibe el modelo', r.pasos_al_modelo, [32, 16, 16, 16, 32, 16, 32, 32]);
+      ve('es lo que recibe el modelo', r.pasos_al_modelo, [32, 25, 25, 25, 32, 16, 32, 32]);
+      ve('BE-216: una lectura lenta: la primera como siempre, el resto según la anterior y con temperatura 0', r.lectura, [[32, 0.7], [23, 0], [28, 0], [32, 0], [16, 0]]);
+      ve('estima con el texto, el de la muestra y sus cuadros', r.estimo_con, ['hola', 'hola', 390]);
+      ve('la anterior es de otra lectura, o no se puede estimar: 16', [r.previa_vieja, r.sin_estimar], [[16, 0], [16, 0]]);
+      ve('si falla al generar o al escribir, lo medido no cambia', r.fallas, [true, true]);
+      check('descargar el modelo no lo olvida', r.tras_descargar[0] > 16 && r.tras_descargar[1] === 0, JSON.stringify(r.tras_descargar));
+      ve('una placa rápida: 32 y 0,7 en todas', r.rapida, Array(4).fill([32, 0.7]));
+      ve('la temperatura del pedido manda en los dos modos, también 0', r.pedida.map(x => x[1]), [0.4, 0]);
+      ve('siempre: 16 y 0; nunca: 32 y 0,7', [r.siempre_216, r.nunca_216], [[[16, 0], [16, 0]], [[32, 0.7], [32, 0.7]]]);
+      // [lenta, rápida, con la del pedido]
+      ve('la del ajuste manda en los dos modos, y la del pedido sobre ella; una que no es número se ignora', r.ajuste, [[0.5, 0.5, 0.4], [0, 0, 0.4], [0, 0.7, 0.4]]);
       // [veces que procesó, veces que la leyó del disco, quedó lista]
       const d = r.disco;
       ve('otro servidor la lee del disco', d.segunda, [0, 1, true]);
@@ -351,6 +371,7 @@ async function main() {
           const eo = await vb.estadoOmniServidor(srv.url);
           const crudo = JSON.parse((await vb.pedir(`${srv.url}/generate`, { method: 'POST', body: { text: 'x', ref_audio: muestra } })).body);
           check('/generate dice con cuántos pasos (FEAT-271)', crudo.pasos === 32, JSON.stringify(crudo));
+          check('sin temperatura en el pedido usa la del modo, y la dice (BE-216)', crudo.temperatura === 0.7, JSON.stringify(crudo));
           const estadoCrudo = async () => JSON.parse((await vb.pedir(`${srv.url}/models/status`)).body);
           const antes = (await estadoCrudo()).liviano;
           fs.writeFileSync(path.join(srv.home, '.claude', 'antigravity.json'), JSON.stringify({ omnivoice_liviano: 'siempre', voicebox_idle_unload_minutes: 10, voicebox_idle_shutdown_minutes: 0 }));

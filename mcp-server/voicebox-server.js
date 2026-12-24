@@ -74,7 +74,8 @@ const CONFIG_POR_DEFECTO = {
   // OmniVoice (segundo proveedor, plan de OmniVoice).
   omnivoicePort: 17494,
   omnivoiceDir: null,
-  omnivoiceClassTemperature: 0.7,
+  // BE-216: sin el ajuste no se manda, y el servidor usa la de su modo.
+  omnivoiceClassTemperature: null,
   vozPorPerfil: {},
   voiceSetup: null
 };
