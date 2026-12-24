@@ -255,7 +255,7 @@ async function main() {
       ve('quedan las 32 más nuevas y no toca otros archivos', [d.quedan, d.ajeno, d.ultima_queda], [32, true, [0, 1, true]]);
       ve('sin el modelo cargado no hace nada', r.sin_modelo, { lista: false });
       check('una muestra rota da su error y suelta el cerrojo', r.rota === 'muestra rota' && r.libre_despues === true, JSON.stringify(r));
-      ve('una muestra que tarda más que el plazo de inactividad no descarga el modelo; después, sí', r.inactividad, [true, true, true]);
+      ve('una muestra que tarda más que el plazo de inactividad no descarga el modelo; después, sí', r.inactividad, [true, [false], true]);
       ve('durante una generación no espera', r.generando, [{ lista: false }, true]);
     });
 

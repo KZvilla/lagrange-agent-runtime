@@ -49,7 +49,7 @@ class Modelo:
 
     def create_voice_clone_prompt(self, ref_audio, ref_text):
         Prompt.procesadas += 1
-        reloj_real.sleep(estado.get("muestra_s", 0))
+        estado.get("al_procesar", lambda: None)()
         if ref_text == "rota":
             raise ValueError("muestra rota")
         return Prompt(ref_text)
@@ -176,13 +176,20 @@ with open(config, "w", encoding="utf-8") as f:
 sv.CICLO_S = 0.05
 n = sv.Motor("x")
 n._cargar()
-estado["muestra_s"] = 1.5
-threading.Thread(target=sv.vigilar, args=(n, 0), daemon=True).start()
+descargas = []  # en cada pedido de descarga, si habia una muestra en curso
+descargar = n.descargar
+n.descargar = lambda motivo: (descargas.append(n.preparando), descargar(motivo))
+
+
+def vigilada():
+    threading.Thread(target=sv.vigilar, args=(n, 0), daemon=True).start()
+    reloj_real.sleep(1.5)
+
+
+estado["al_procesar"] = vigilada
 lista = n.preparar_muestra(ref, "larga")["lista"]
-reloj_real.sleep(0.2)
-sigue = n.modelo is not None
 limite = reloj_real.time() + 10
 while n.modelo is not None and reloj_real.time() < limite:
     reloj_real.sleep(0.05)
-salida["inactividad"] = [lista, sigue, n.modelo is None]
+salida["inactividad"] = [lista, descargas, n.modelo is None]
 print("RESULTADO " + json.dumps(salida))

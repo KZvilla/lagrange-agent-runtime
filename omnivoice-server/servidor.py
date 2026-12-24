@@ -410,9 +410,9 @@ class Motor:
                         "seconds": round(time.time() - t0, 2), "pasos": pasos}
             finally:
                 # En un finally: un hilo que falla nunca deja `generando` colgado.
+                self.ultimo_uso = time.time()
                 self.generando = False
                 self.generando_desde = None
-                self.ultimo_uso = time.time()
 
     def estado_modelos(self):
         return {
@@ -543,13 +543,15 @@ def vigilar(motor, puerto):
     while True:
         time.sleep(CICLO_S)
         cfg = config_inactividad()
-        inactivo = time.time() - motor.ultimo_uso
         fijado = pin_es_omnivoice()
-        if motor.cargando or motor.preparando:
-            continue  # BE-214: apagarse o descargar a mitad de una carga la perdia; FEAT-271: y la muestra
-        if motor.modelo is not None and not motor.generando and not fijado and inactivo > cfg["unload_s"]:
+        if motor.cargando:
+            continue  # BE-214: apagarse o descargar a mitad de una carga la perdia
+        # FEAT-271: primero si esta ocupado y despues la hora: al terminar se anota el uso antes de quedar libre.
+        ocupado = motor.generando or motor.preparando
+        inactivo = time.time() - motor.ultimo_uso
+        if motor.modelo is not None and not ocupado and not fijado and inactivo > cfg["unload_s"]:
             motor.descargar(f"sin uso hace {int(inactivo)} s")
-        if (motor.modelo is None and not motor.generando and not fijado
+        if (motor.modelo is None and not ocupado and not fijado
                 and cfg["shutdown_s"] > 0 and inactivo > cfg["shutdown_s"]):
             apagar(f"sin uso hace {int(inactivo)} s")
             return
