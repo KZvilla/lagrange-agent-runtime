@@ -106,11 +106,10 @@ def razon_de(segundos, pasos, muestra_s, audio_s):
     partes de distinto largo y entre los dos modos. None si falta un dato.
     """
     try:
-        if not (segundos > 0 and pasos > 0 and muestra_s > 0 and audio_s > 0):
+        if not all(math.isfinite(x) and x > 0 for x in (segundos, pasos, muestra_s, audio_s)):
             return None
         costo = segundos / (pasos * (muestra_s + audio_s))
-        razon = PASOS * costo * (muestra_s + PARTE_TIPICA_S) / PARTE_TIPICA_S
-        return razon if math.isfinite(razon) else None
+        return PASOS * costo * (muestra_s + PARTE_TIPICA_S) / PARTE_TIPICA_S
     except TypeError:
         return None
 
@@ -196,6 +195,7 @@ class Motor:
         self.modelo = None
         self.variante = None
         self.cargando = False                 # BE-214: ya ocupa la placa y todavia no hay modelo
+        self.preparando = False               # FEAT-271: una muestra en curso no es inactividad
         self.prompts = OrderedDict()          # LRU de VoiceClonePrompt por voz
         self.generando = False
         self.generando_desde = None
@@ -261,10 +261,12 @@ class Motor:
         try:
             if self.modelo is None:
                 return {"lista": False}
+            self.preparando = True
             self._prompt(ref_audio, ref_text)
             return {"lista": True}
         finally:
             self.ultimo_uso = time.time()
+            self.preparando = False
             self.lock.release()
 
     def descargar(self, motivo):
@@ -543,8 +545,8 @@ def vigilar(motor, puerto):
         cfg = config_inactividad()
         inactivo = time.time() - motor.ultimo_uso
         fijado = pin_es_omnivoice()
-        if motor.cargando:
-            continue  # BE-214: apagarse o descargar a mitad de una carga la perdia
+        if motor.cargando or motor.preparando:
+            continue  # BE-214: apagarse o descargar a mitad de una carga la perdia; FEAT-271: y la muestra
         if motor.modelo is not None and not motor.generando and not fijado and inactivo > cfg["unload_s"]:
             motor.descargar(f"sin uso hace {int(inactivo)} s")
         if (motor.modelo is None and not motor.generando and not fijado

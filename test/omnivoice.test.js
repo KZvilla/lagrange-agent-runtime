@@ -237,7 +237,7 @@ async function main() {
       const ve = (nombre, a, b) => check(nombre, JSON.stringify(a) === JSON.stringify(b), JSON.stringify(a));
       const z = r.razones;
       check('Silent entra y Performance sale, con partes largas, cortas y a 16 pasos', [z.silent_largo, z.silent_corto, z.silent_16].every(x => x > 0.85) && [z.perf_largo, z.perf_corto, z.perf_16].every(x => x < 0.7), JSON.stringify(z));
-      ve('una medición sin datos o que no es un número se descarta', r.descartadas, [null, null, null, null, null]);
+      ve('una medición sin datos o que no es un número se descarta', r.descartadas, [null, null, null, null, null, null]);
       ve('entre los dos umbrales, y sin medición, no cambia', r.banda, [false, true, true, false, true, false]);
       ve('siempre y nunca mandan; lo que no se conoce es automático', r.pasos_para, [32, 16, 16, 16, 32, 32, 32, 16, 32, 16]);
       ve('la primera a 32; lenta, la segunda a 16, también tras descargar el modelo; al acelerar vuelve a 32', r.motor, [32, true, 16, 16, 16, false, 32]);
@@ -255,6 +255,7 @@ async function main() {
       ve('quedan las 32 más nuevas y no toca otros archivos', [d.quedan, d.ajeno, d.ultima_queda], [32, true, [0, 1, true]]);
       ve('sin el modelo cargado no hace nada', r.sin_modelo, { lista: false });
       check('una muestra rota da su error y suelta el cerrojo', r.rota === 'muestra rota' && r.libre_despues === true, JSON.stringify(r));
+      ve('una muestra que tarda más que el plazo de inactividad no descarga el modelo; después, sí', r.inactividad, [true, true, true]);
       ve('durante una generación no espera', r.generando, [{ lista: false }, true]);
     });
 

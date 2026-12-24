@@ -6,6 +6,7 @@ JSON con lo que paso; las afirmaciones estan en test/omnivoice.test.js.
 import json
 import os
 import sys
+import threading
 import time as reloj_real
 import types
 
@@ -48,6 +49,7 @@ class Modelo:
 
     def create_voice_clone_prompt(self, ref_audio, ref_text):
         Prompt.procesadas += 1
+        reloj_real.sleep(estado.get("muestra_s", 0))
         if ref_text == "rota":
             raise ValueError("muestra rota")
         return Prompt(ref_text)
@@ -80,7 +82,7 @@ medidas = {"silent_largo": (17.39, 32, 15.5, 16.6), "silent_corto": (11.61, 32, 
            "perf_largo": (9.51, 32, 15.5, 16.6), "perf_corto": (6.52, 32, 15.5, 6.9), "perf_16": (4.85, 16, 15.5, 16.6)}
 salida["razones"] = {k: sv.razon_de(*v) for k, v in medidas.items()}
 salida["descartadas"] = [sv.razon_de(1, 32, 15, 0), sv.razon_de(1, 32, None, 5), sv.razon_de(0, 32, 15, 5),
-                         sv.razon_de(float("nan"), 32, 15, 5), sv.razon_de(float("inf"), 32, 15, 5)]
+                         sv.razon_de(float("nan"), 32, 15, 5), sv.razon_de(float("inf"), 32, 15, 5), sv.razon_de(1, 32, 15, float("inf"))]
 salida["banda"] = [sv.es_lenta(False, 0.8), sv.es_lenta(True, 0.8), sv.es_lenta(False, 0.86), sv.es_lenta(True, 0.69),
                    sv.es_lenta(True, None), sv.es_lenta(False, None)]
 salida["pasos_para"] = [sv.pasos_para(m, l) for m in (None, "siempre", "nunca", "cualquiera", 3) for l in (False, True)]
@@ -167,4 +169,20 @@ salida["libre_despues"] = n.lock.acquire(blocking=False)
 n.generando = True
 t0 = reloj_real.time()
 salida["generando"] = [n.preparar_muestra(ref, "hola"), reloj_real.time() - t0 < 3]
+
+# --- una muestra mas larga que el plazo de inactividad: el modelo sigue cargado, y despues si se descarga
+with open(config, "w", encoding="utf-8") as f:
+    json.dump({"voicebox_idle_unload_minutes": 0.01, "voicebox_idle_shutdown_minutes": 0}, f)  # 0,6 s
+sv.CICLO_S = 0.05
+n = sv.Motor("x")
+n._cargar()
+estado["muestra_s"] = 1.5
+threading.Thread(target=sv.vigilar, args=(n, 0), daemon=True).start()
+lista = n.preparar_muestra(ref, "larga")["lista"]
+reloj_real.sleep(0.2)
+sigue = n.modelo is not None
+limite = reloj_real.time() + 10
+while n.modelo is not None and reloj_real.time() < limite:
+    reloj_real.sleep(0.05)
+salida["inactividad"] = [lista, sigue, n.modelo is None]
 print("RESULTADO " + json.dumps(salida))

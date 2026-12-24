@@ -61,11 +61,11 @@ async function main() {
     check('y en el contrato', JSON.stringify(contrato).includes('"enVivo":{"type":"boolean"'));
   });
 
-  await group('El plazo de la voz cubre cargar y generar', async () => {
+  await group('El plazo de la voz cubre cargar, la muestra y generar', async () => {
     const bot = await importar('telegram-bridge/bot.js');
-    const carga = require(path.join(RAIZ, 'mcp-server', 'voicebox-server.js')).PLAZO_CARGA_OMNI_MS;
+    const { PLAZO_CARGA_OMNI_MS: carga, PLAZO_MUESTRA_OMNI_MS: muestra } = require(path.join(RAIZ, 'mcp-server', 'voicebox-server.js'));
     const generar = require(path.join(RAIZ, 'mcp-server', 'omnivoice.js')).TIMEOUT_GENERAR_MS;
-    check('300 s, más que la carga y la generación juntas', bot.LIMITE_SINTESIS_MS === 300000 && carga === 180000 && bot.LIMITE_SINTESIS_MS > carga + generar, `${carga} + ${generar}`);
+    check('380 s, más que las tres juntas', bot.LIMITE_SINTESIS_MS === 380000 && carga === 180000 && muestra === 90000 && bot.LIMITE_SINTESIS_MS > carga + muestra + generar, `${carga} + ${muestra} + ${generar}`);
   });
 
   process.exit(report() ? 0 : 1);
