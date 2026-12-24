@@ -149,11 +149,12 @@ async function main() {
     const omni = await voz.preparar({
       config: {},
       prepararDestino: async () => destinoAudio({ proveedor: 'omnivoice', omniUrl: 'http://127.0.0.1:2', motor: { engine: 'omnivoice', modelSize: null } }),
-      cargarOmni: async (url) => { cargas.push(['omni', url]); },
+      cargarOmni: async (url, opts) => { cargas.push(['omni', url, opts]); },
       cargarQwen: async () => { cargas.push(['qwen']); }
     });
     check('OmniVoice: carga sus pesos', omni.ok && omni.precargado && omni.proveedor === 'omnivoice' && omni.perfil === 'Alya');
     check('en su servidor, y solo ahí', cargas.length === 1 && cargas[0][0] === 'omni' && cargas[0][1] === 'http://127.0.0.1:2');
+    check('sin un plazo menor que el de fábrica (BE-214)', cargas[0][2] === undefined || cargas[0][2].timeout >= 180000, JSON.stringify(cargas[0][2]));
 
     const qwen = await voz.preparar({
       config: {},

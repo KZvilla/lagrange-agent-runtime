@@ -55,7 +55,7 @@ async function describirEstadoVoicebox(voiceboxUrl, config, { vb, om }) {
     } else {
       const eo = await vb.estadoOmniServidor(urlO);
       const cargado = eo.models.some(m => m.loaded);
-      out += `- **OmniVoice**: \`${urlO}\` · ${ho.info.variant || '?'} · ${cargado ? 'modelo cargado' : 'sin modelo cargado'}${eo.generando ? ' · generando' : ''}\n`;
+      out += `- **OmniVoice**: \`${urlO}\` · ${ho.info.variant || '?'} · ${cargado ? 'modelo cargado' : eo.cargando ? 'cargando el modelo' : 'sin modelo cargado'}${eo.generando ? ' · generando' : ''}\n`;
     }
   } else {
     out += '- **OmniVoice**: no instalado (`npm run omnivoice:install`)\n';
@@ -72,6 +72,7 @@ function formatearActivacion(r, action, deVoz) {
   if (r.descargados.length) out += `\n- Descargados antes: ${r.descargados.map(n => `\`${n}\``).join(', ')}`;
   if (r.postergados.length) out += `\n- Siguen cargados (en uso hace <30 s, se descargan por inactividad): ${r.postergados.map(n => `\`${n}\``).join(', ')}`;
   if (r.guarda === 'ok') out += '\n- Guarda de VRAM: hay espacio.';
+  else if (r.guarda === 'cargando') out += '\n- Guarda de VRAM: omitida (OmniVoice ya se está cargando).';
   else if (r.guarda === 'omitida') out += '\n- Guarda de VRAM: omitida (sin nvidia-smi o sin tamaño del modelo).';
   return out;
 }

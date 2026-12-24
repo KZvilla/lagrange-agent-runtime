@@ -147,6 +147,13 @@ async function main() {
     check('acción desconocida es error', rara.isError === true && /Acción desconocida: `volar`/.test(rara.content[0].text), rara.content[0].text);
   });
 
+  await group('BE-214: voice_model mientras OmniVoice carga', async () => {
+    const vb = fakeVb({ estadoOmniServidor: async () => ({ models: [{ loaded: false }], cargando: true, generando: false }), aplicarModeloActivo: async () => ({ ok: true, objetivo: 'omnivoice', descargados: [], postergados: [], guarda: 'cargando' }) });
+    const om = fakeOm({ omniInstalado: () => true, ensureOmniVoice: async () => ({ ok: true }) });
+    const r = await manejarGestionVoz('voice_model', { action: 'activate', engine: 'omnivoice', voice: 'Alya' }, deps({ vb, om }));
+    check('activate dice por qué no midió la VRAM', /omitida \(OmniVoice ya se está cargando\)/.test(r.content[0].text), r.content[0].text);
+  });
+
   await group('BE-173: voice_model unload', async () => {
     const vb = fakeVb({ estadoOmniServidor: async () => ({ models: [{ loaded: true }], generando: false }) });
     const om = fakeOm({ omniInstalado: () => true, estadoOmniServidor: async () => ({ models: [{ loaded: true }], generando: false }) });

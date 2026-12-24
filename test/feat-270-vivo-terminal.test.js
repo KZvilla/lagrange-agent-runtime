@@ -63,9 +63,9 @@ async function main() {
 
   await group('El plazo de la voz cubre cargar y generar', async () => {
     const bot = await importar('telegram-bridge/bot.js');
-    const carga = Number(/PLAZO_CARGA_OMNI_MS = (\d+)/.exec(leer('mcp-server/voz-sintesis.js'))[1]);
+    const carga = require(path.join(RAIZ, 'mcp-server', 'voicebox-server.js')).PLAZO_CARGA_OMNI_MS;
     const generar = require(path.join(RAIZ, 'mcp-server', 'omnivoice.js')).TIMEOUT_GENERAR_MS;
-    check('300 s, más que la carga y la generación juntas', bot.LIMITE_SINTESIS_MS === 300000 && bot.LIMITE_SINTESIS_MS > carga + generar, `${carga} + ${generar}`);
+    check('300 s, más que la carga y la generación juntas', bot.LIMITE_SINTESIS_MS === 300000 && carga === 180000 && bot.LIMITE_SINTESIS_MS > carga + generar, `${carga} + ${generar}`);
   });
 
   process.exit(report() ? 0 : 1);

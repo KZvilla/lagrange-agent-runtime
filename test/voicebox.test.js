@@ -323,11 +323,11 @@ async function main() {
       const iso = (ms) => new Date(ms).toISOString().replace('Z', '');
       let vbDescargados = [];
       let omniDescargas = 0;
-      const deps = ({ vbModelos = [], omniModelos = [], generando = false, generandoDesde = null, libreMb = 20000, ahora = Date.now() }) => ({
+      const deps = ({ vbModelos = [], omniModelos = [], cargando = false, generando = false, generandoDesde = null, libreMb = 20000, ahora = Date.now() }) => ({
         env,
         ahora: () => ahora,
         estadoModelos: async () => vbModelos,
-        estadoOmni: async () => ({ models: omniModelos, generando, generando_desde: generandoDesde }),
+        estadoOmni: async () => ({ models: omniModelos, cargando, generando, generando_desde: generandoDesde }),
         descargarModelo: async (_u, n) => { vbDescargados.push(n); },
         descargarOmni: async () => { omniDescargas++; },
         cargarQwen: async () => {},
@@ -355,6 +355,16 @@ async function main() {
       r = await vb.aplicarModeloActivo(urls, { proveedor: 'omnivoice', engine: 'omnivoice' }, deps({ omniModelos: [omni(false)], libreMb: 100 }));
       check('guarda de VRAM con el tamaño de OmniVoice', !r.ok && /VRAM insuficiente para omnivoice/.test(r.error), r.error);
 
+      // BE-214 — A medio cargar ya ocupa la placa y no figura `loaded`: la guarda se contaba a sí misma.
+      r = await vb.aplicarModeloActivo(urls, { proveedor: 'omnivoice', engine: 'omnivoice' }, deps({ omniModelos: [omni(false)], cargando: true, libreMb: 100 }));
+      check('OmniVoice cargándose → no se mide su propio lugar', r.ok && r.guarda === 'cargando', JSON.stringify(r));
+      r = await vb.aplicarModeloActivo(urls, { engine: 'qwen', modelSize: '1.7B' }, deps({ vbModelos: [qwen(false)], omniModelos: [omni(false)], cargando: true, libreMb: 6000 }));
+      check('y otro modelo, sin lugar para los dos, espera', !r.ok && /OmniVoice se está cargando/.test(r.error), JSON.stringify(r));
+      r = await vb.aplicarModeloActivo(urls, { engine: 'qwen', modelSize: '1.7B' }, deps({ vbModelos: [qwen(false)], omniModelos: [omni(false)], cargando: true, libreMb: 20000 }));
+      const poco = await vb.aplicarModeloActivo(urls, { engine: 'qwen', modelSize: '1.7B' }, deps({ vbModelos: [qwen(false)], omniModelos: [omni(false)], cargando: true, libreMb: 100 }));
+      check('si no entra ni solo, el motivo es la VRAM', !poco.ok && /VRAM insuficiente para qwen/.test(poco.error), poco.error);
+      check('con lugar para los dos, sigue', r.ok && r.guarda === 'ok', JSON.stringify(r));
+
       const sinVb = { ...deps({ omniModelos: [omni(false)] }), estadoModelos: async () => { throw new Error('no debía consultar Voicebox'); } };
       r = await vb.aplicarModeloActivo({ voicebox: null, omnivoice: 'http://omni' }, { proveedor: 'omnivoice', engine: 'omnivoice' }, sinVb);
       check('Voicebox caído: el coordinador sigue con OmniVoice', r.ok, JSON.stringify(r));
@@ -366,7 +376,7 @@ async function main() {
 
       check('estadoModelosTolerante con Voicebox caído → []', JSON.stringify(await vb.estadoModelosTolerante('http://127.0.0.1:1')) === '[]');
       const eo = await vb.estadoOmniServidor('http://127.0.0.1:1');
-      check('estadoOmniServidor con OmniVoice caído → sin modelos', eo.models.length === 0 && eo.generando === false);
+      check('estadoOmniServidor con OmniVoice caído → sin modelos', eo.models.length === 0 && eo.generando === false && eo.cargando === false);
     });
 
     await group('el keeper de Voicebox ignora a OmniVoice (v0.23.0)', () => {
