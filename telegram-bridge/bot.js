@@ -1399,7 +1399,7 @@ async function atenderMesa(ctx, { clave, permitidos }) {
     return true;
   }
 
-  const nombre = (de) => (de.id === ctx.me.id ? 'Vos' : de.is_bot ? `${de.first_name} (@${de.username})` : 'El usuario');
+  const nombre = (de) => (de.id === ctx.me.id ? 'Vos' : de.is_bot ? `Otra alma, ${de.first_name} (@${de.username})` : 'El usuario');
   const citado = respondidoDe(ctx);
   if (citado?.text && (citado.from?.id === ctx.me.id || reglasDeMesa.quienEscribe(citado, mesa, { permitidos }) !== 'ajeno')) {
     reglasDeMesa.anotarVisto(ref, { id: citado.message_id, quien: nombre(citado.from), texto: reglasDeMesa.sinLlamado(citado.text) });
@@ -1432,7 +1432,9 @@ async function correrMesa(task, estado) {
   const api = salidaPara(ref);
   const usuario = ctx.me.username;
   let cancelado = false;
-  estado.cancelar = () => { cancelado = true; return true; };
+  // Lo que haya que soltar para que un corte libere el carril en el acto: la llamada al motor, o la espera entre dos bots.
+  let soltar = () => {};
+  estado.cancelar = () => { cancelado = true; try { soltar(); } catch {} return true; };
   const sePuede = async () => {
     if (cancelado || !api) return false;
     const son = await reglasDeMesa.quienesSon(api, ref);
@@ -1458,11 +1460,12 @@ async function correrMesa(task, estado) {
       registrarUso: registrarUsoBot,
       contextoMotor: contextoMotorBot(),
       opciones: {
-        onSpawn: (cancel) => { estado.cancelar = () => { cancelado = true; try { cancel(); } catch {} return true; }; },
+        onSpawn: (cancel) => { soltar = cancel; },
         cancelado: () => cancelado
       }
     });
-    if (r?.ok && task.deBot) await new Promise((listo) => setTimeout(listo, reglasDeMesa.faltaParaOtroBot(ref)));
+    const falta = r?.ok && task.deBot && !cancelado ? reglasDeMesa.faltaParaOtroBot(ref) : 0;
+    if (falta) await new Promise((listo) => { const t = setTimeout(listo, falta); soltar = () => { clearTimeout(t); listo(); }; });
   } finally {
     clearInterval(reloj);
   }

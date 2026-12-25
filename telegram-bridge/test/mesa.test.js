@@ -48,8 +48,8 @@ const usuarioDe = (c) => ({ id: PERSONAS[c].id, is_bot: true, first_name: PERSON
 const chatDelGrupo = { id: GRUPO, type: 'supergroup', title: 'Mesa' };
 const buscar = (id) => mensajes.find((m) => m.message_id === id);
 
+/** `enViaje` se suma al publicar: un mensaje que todavía no salió también cuenta. */
 async function entregar(m, a) {
-  enViaje += 1;
   try { await bots[a].handleUpdate({ update_id: ++update, message: m }); } finally { enViaje -= 1; }
 }
 /** Un mensaje entra al grupo: queda anotado y le llega a quien Telegram se lo entregaría. */
@@ -59,6 +59,7 @@ function publicar(de, texto, { responde = null, mas = {} } = {}) {
   const m = { message_id: ++siguiente, date: Math.floor(Date.now() / 1000), chat: chatDelGrupo, from: autor, text: texto, ...(cita ? { reply_to_message: { ...cita, reply_to_message: undefined } } : {}), ...mas };
   mensajes.push(m);
   const llega = enElGrupo.filter((c) => c !== de && (!autor.is_bot || cita?.from.id === PERSONAS[c].id || new RegExp(`/\\w+@${PERSONAS[c].usuario}(?!\\w)`, 'i').test(texto || '')));
+  enViaje += llega.length;
   for (const c of llega) setImmediate(() => entregar(m, c));
   return m;
 }
@@ -253,7 +254,8 @@ console.log('✔ Test 275b: solo la mesa abierta, solo el usuario y las nombrada
   assert.deepStrictEqual(turnos.map((t) => t.clave), ['rem', 'ram', 'rem', 'ram', 'rem', 'ram', 'rem'], 'una al usuario y tres cada una');
   assert.strictEqual(deBots()[0].text, '/charla@RamBot ¿Qué decís, @RamBot?');
   assert.strictEqual(turnos[1].mensajes.at(-1).texto, '¿Qué decís, @RamBot?', 'a la otra le llega sin el comando');
-  assert(turnos[1].mensajes.at(-1).quien.includes('Rem') && turnos[1].deBot);
+  assert.strictEqual(turnos[1].mensajes.at(-1).quien, 'Otra alma, Rem (@RemBot)', 'dicho como de otra alma, se llame como se llame');
+  assert(turnos[1].deBot);
   assert(!deBots().slice(1).some((m) => m.text.startsWith('/')), 'para contestarse no hace falta el comando');
 
   // El usuario le habla a una sola: vuelve a cero ella; la otra sigue frenada.
@@ -353,6 +355,38 @@ console.log('✔ Test 275c: se contestan y paran, con dos y tres almas, tras un 
   await digo('/charla@RamBot hola');
   alContar = null;
   assert(!mensajes.some((m) => m.text === 'tarde'));
+
+  // Levantar la mesa mientras se cuenta el grupo sale limpio: ni respuesta ni error.
+  const errores = [];
+  const errorDe = console.error;
+  console.error = (...a) => errores.push(a.join(' '));
+  for (const cual of [1, 2]) {
+    if (!state.getMesa(refDe('ram'))) await digo('/mesa@RamBot si @RemBot');
+    let van = 0;
+    contesta = () => 'tarde';
+    alContar = () => { van += 1; if (van === cual) state.cerrarMesa(refDe('ram')); };
+    await digo('/charla@RamBot hola');
+    alContar = null;
+    assert(van === cual && !mensajes.some((m) => m.text === 'tarde'), `al contar por ${cual}.ª vez`);
+  }
+  console.error = errorDe;
+  assert.deepStrictEqual(errores, [], 'sin errores en el log');
+
+  // La espera entre dos respuestas a bots se corta con /cancel, y el carril queda libre en el acto.
+  await digo('/mesa@RamBot si @RemBot');
+  contesta = () => 'primera';
+  await digo('/charla@RamBot hola');
+  const deRam = deBots().at(-1).message_id;
+  reglas.reiniciarMesas({ esperaMs: 4000 });
+  reglas.contesteAUnBot(refDe('ram'));
+  contesta = () => 'tarde';
+  publicar('rem', 'che', { responde: deRam }); await dormir(60);
+  assert(botMod.carrilOcupado('alma'), 'está esperando');
+  const t0 = Date.now();
+  botMod.cancelarCarriles(['alma']);
+  await quieto('la espera se corta');
+  assert(Date.now() - t0 < 1000 && !mensajes.some((m) => m.text === 'tarde'), `liberó en ${Date.now() - t0} ms`);
+  reglas.reiniciarMesas({ esperaMs: 0 });
 
   // Una respuesta larga sale en un solo mensaje, y un secreto no sale.
   await digo('/mesa@RemBot si @RamBot');

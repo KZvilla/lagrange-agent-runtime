@@ -107,7 +107,11 @@ export const esViejo = (mensaje, ahora = Date.now()) => !Number.isFinite(mensaje
  * pero un corte de red no la levanta.
  */
 export async function quienesSon(api, ref) {
+  if (!getMesa(ref)) return 'cerrada';
+  let son;
+  try { son = await api.getChatMemberCount(ref.chat); } catch { return 'no-se-sabe'; }
+  // Recién ahora: mientras Telegram contestaba la pudieron levantar.
   const mesa = getMesa(ref);
   if (!mesa) return 'cerrada';
-  try { return (await api.getChatMemberCount(ref.chat)) === cuantosSon(mesa.nombradas) ? 'los-mismos' : 'cambio'; } catch { return 'no-se-sabe'; }
+  return son === cuantosSon(mesa.nombradas) ? 'los-mismos' : 'cambio';
 }
