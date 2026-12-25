@@ -53,9 +53,14 @@ const REACCIONABLES_MAX = 300;
 // el tope es chico: un botón «Ejecutar cambios» de hace más de una semana, o de
 // más de diez planes atrás, pide rehacer el plan.
 const PLAN_RETENCION_MS = 7 * 24 * 3600 * 1000;
+// FEAT-274 — 10 por tema (el chat principal cuenta como uno) y 20 entre todos: el archivo se lee entero en cada escritura.
 const PLANES_MAX = 10;
+const PLANES_MAX_EN_TOTAL = 20;
 const PLAN_TEXTO_MAX = 32 * 1024;
 const PEDIDO_MAX = 8 * 1024;
+// FEAT-274 — Un tema sin mensajes por este tiempo se olvida. Su uso se anota como mucho una vez por día.
+const TEMA_RETENCION_MS = 90 * 24 * 3600 * 1000;
+const TEMA_ANOTAR_CADA_MS = 24 * 3600 * 1000;
 // Los asks resueltos o expirados se purgan pasado este tiempo.
 const ASK_RETENTION_HOURS = 24;
 // Plazo de gracia que se añade al vencimiento declarado de un ask antes de
@@ -106,14 +111,21 @@ const PREFIJO_CHAT_WEB = 'web:';
  * `<bot>:<chat>` para uno de Telegram (`{ bot, chat }`). Un número suelto, o
  * cualquier otra cosa, lanza: es lo que impide que una llamada vieja siga
  * usando la clave de antes sin que nadie lo note.
+ *
+ * FEAT-274 — Con `tema`, `<bot>:<chat>#<tema>`; sin él, la de siempre. El `#` la distingue de `<bot>:<chat>:<mensaje>`.
  */
 export function claveDeChat(ref) {
   if (typeof ref === 'string' && ref.startsWith(PREFIJO_CHAT_WEB)) return ref;
   if (ref && typeof ref === 'object' && /^\d+$/.test(String(ref.bot ?? '')) && /^-?\d+$/.test(String(ref.chat ?? ''))) {
-    return `${ref.bot}:${ref.chat}`;
+    if (ref.tema === undefined || ref.tema === null) return `${ref.bot}:${ref.chat}`;
+    if (/^[1-9]\d*$/.test(String(ref.tema))) return `${ref.bot}:${ref.chat}#${ref.tema}`;
   }
-  throw new TypeError(`Referencia de chat inválida (${typeof ref === 'object' ? JSON.stringify(ref) : String(ref)}): se espera 'web:…' o { bot, chat }.`);
+  throw new TypeError(`Referencia de chat inválida (${typeof ref === 'object' ? JSON.stringify(ref) : String(ref)}): se espera 'web:…' o { bot, chat, tema? }.`);
 }
+
+/** FEAT-274 — La referencia del chat principal al que pertenece un tema. */
+const principalDe = (ref) => (ref && typeof ref === 'object' ? { bot: ref.bot, chat: ref.chat } : ref);
+const RE_CLAVE_DE_TEMA = /#\d+$/;
 
 /**
  * BE-051 — Pasa los chats con clave de número (de antes de BE-051) a
@@ -206,6 +218,7 @@ function mutateState(mutator) {
     purgeStaleAsks(state);
     purgeReaccionables(state);
     purgePlanes(state);
+    purgeTemas(state);
     const result = mutator(state);
     if (result !== false) {
       writeStateToDisk(state);
@@ -420,9 +433,14 @@ export function setConversationId(ref, conversationId, meta = {}) {
   });
 }
 
-/** FEAT-272 — El id del proyecto elegido en un chat, o null si rige `WORKSPACE_DIR`. */
+/**
+ * FEAT-272 — El id del proyecto elegido en un chat, o null si rige `WORKSPACE_DIR`. FEAT-274 — Un tema usa el del chat
+ * principal hasta que se elige uno en él. Haber elegido ahí el de por defecto (`null`) también cuenta.
+ */
 export function getProyecto(ref) {
-  const chat = loadState().chats[claveDeChat(ref)];
+  const { chats } = loadState();
+  const propio = chats[claveDeChat(ref)];
+  const chat = ref?.tema && !(propio && Object.hasOwn(propio, 'proyecto')) ? chats[claveDeChat(principalDe(ref))] : propio;
   return (chat && chat.proyecto) || null;
 }
 
@@ -431,6 +449,34 @@ export function setProyecto(ref, id) {
   mutateState((state) => {
     state.chats[clave] = { ...(state.chats[clave] || {}), proyecto: id || null, updatedAt: new Date().toISOString() };
   });
+}
+
+// ==============================================================================
+// FEAT-274 — Temas
+// ==============================================================================
+
+const usoDeTema = (chat) => Math.max(...[chat?.visto, chat?.updatedAt].map((f) => Date.parse(f || '')).filter(Number.isFinite));
+
+/** Anota que un tema se usó, para no olvidarlo. Escribe como mucho una vez por día. */
+export function anotarUsoDeTema(ref, ahora = Date.now()) {
+  if (!ref?.tema) return false;
+  const clave = claveDeChat(ref);
+  if (ahora - usoDeTema(loadState().chats[clave]) < TEMA_ANOTAR_CADA_MS) return false;
+  mutateState((state) => { state.chats[clave] = { ...(state.chats[clave] || {}), visto: new Date(ahora).toISOString() }; });
+  return true;
+}
+
+/** ¿El chat de esta referencia tiene algún tema? */
+export function hayTemas(ref) {
+  const prefijo = `${claveDeChat(principalDe(ref))}#`;
+  return Object.keys(loadState().chats).some((k) => k.startsWith(prefijo));
+}
+
+/** Olvida los temas sin uso. El chat principal y los de la terminal no se tocan nunca. */
+function purgeTemas(state, ahora = Date.now()) {
+  for (const [clave, chat] of Object.entries(state.chats)) {
+    if (!clave.startsWith(PREFIJO_CHAT_WEB) && RE_CLAVE_DE_TEMA.test(clave) && ahora - usoDeTema(chat) > TEMA_RETENCION_MS) delete state.chats[clave];
+  }
 }
 
 /**
@@ -456,10 +502,12 @@ export function clearConversationId(ref) {
  * principal, que es el único que las pudo escribir. Otro bot nunca las ve.
  * Se van solas con la retención; quitar esta lectura es deuda para cuando no
  * quede plugin instalado anterior a BE-051.
+ *
+ * FEAT-274 — Sin el tema: el número de un mensaje es único en el chat, y una reacción no dice de qué tema es.
  */
 function clavesDeReaccionable(messageId, ref, principal = botPrincipal()) {
   const id = String(messageId);
-  const claves = [`${claveDeChat(ref)}:${id}`];
+  const claves = [`${claveDeChat(principalDe(ref))}:${id}`];
   if (typeof ref === 'object' && principal && String(ref.bot) === principal) {
     claves.push(`${ref.chat}:${id}`, id);
   }
@@ -475,6 +523,7 @@ export function registrarReaccionable(messageId, { alma, superficie = 'telegram'
       superficie,
       modalidad,
       extracto: String(extracto || '').replace(/\s+/g, ' ').trim().slice(0, 300),
+      ...(ref?.tema ? { tema: ref.tema } : {}),
       ts: new Date().toISOString(),
       respondido: false
     };
@@ -609,6 +658,17 @@ export function descartarPlan(ref, conversationId) {
   return { descartado, eraSesion };
 }
 
+/** FEAT-274 — El tema de un plan ya no está y el plan salió por el chat principal: sus botones tienen que andar ahí. */
+export function pasarPlanAlPrincipal(ref, conversationId) {
+  const clave = claveDeChat(ref);
+  return mutateState((state) => {
+    const p = (state.planes || {})[String(conversationId)];
+    if (!p || p.chat !== clave) return false;
+    p.chat = claveDeChat(principalDe(ref));
+    return true;
+  });
+}
+
 export function esHiloDePlan(conversationId) {
   return getPlan(conversationId) !== null;
 }
@@ -620,8 +680,16 @@ function purgePlanes(state, ahora = Date.now()) {
     .map(([id, p]) => [id, p, Date.parse((p && p.ts) || '')])
     .filter(([, , t]) => Number.isFinite(t) && t >= corte)
     .sort((a, b) => b[2] - a[2])
-    // El tope es por clase: una tanda de /run no se lleva los planes que todavía tienen su botón.
-    .filter(((cuantos) => ([, p]) => { const c = p.tipo || 'plan'; cuantos[c] = (cuantos[c] || 0) + 1; return cuantos[c] <= PLANES_MAX; })({}))
+    // El tope es por clase: una tanda de /run no se lleva los planes que todavía tienen su botón. FEAT-274 — Y por tema: lo
+    // que no es de uno (también lo guardado sin chat) cuenta junto, como antes.
+    .filter(((cuantos) => ([, p]) => {
+      const clase = p.tipo || 'plan';
+      const suyo = `${clase} ${RE_CLAVE_DE_TEMA.test(p.chat || '') ? p.chat : 'principal'}`;
+      if ((cuantos[suyo] || 0) >= PLANES_MAX || (cuantos[clase] || 0) >= PLANES_MAX_EN_TOTAL) return false;
+      cuantos[suyo] = (cuantos[suyo] || 0) + 1;
+      cuantos[clase] = (cuantos[clase] || 0) + 1;
+      return true;
+    })({}))
     .reverse();
 
   if (vigentes.length !== Object.keys(mapa).length) {
