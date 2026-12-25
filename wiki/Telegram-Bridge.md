@@ -59,7 +59,7 @@ Since 4.27.0, `/plan`, `/run`, `/resume`, free text and *Ejecutar cambios* follo
 
 - **Project.** `/proyecto` shows buttons with `WORKSPACE_DIR` and the git repositories `/claude` offers: the ones Claude Code
   trusts and those in `sesiones_claude.directorios`, minus `deny_paths` and whatever `ALLOWED_WORKSPACES` leaves out. The
-  choice is per chat, `/diff` uses it too, and it starts a new session. Without one, `WORKSPACE_DIR` rules as before. A path
+  choice is per chat (or per topic), `/diff` uses it too, and it starts a new session. Without one, `WORKSPACE_DIR` rules as before. A path
   never travels from Telegram, only an id that is looked up again each time.
 - **Engine.** `/plan` and free text use the `plan` role, `/run`, `/resume` and *Ejecutar cambios* the `run` role (see
   [[Configuration]]). With the role on `agy`, or none, everything runs as before, and `agy_modo: "manual"` still stops it.
@@ -67,7 +67,7 @@ Since 4.27.0, `/plan`, `/run`, `/resume`, free text and *Ejecutar cambios* follo
   no shell: it cannot run commands or tests. `deny_paths` is enforced, and the project must be a git repository. Before
   writing, the bot says the project, the branch and how many files have uncommitted changes; afterwards, which files it wrote.
 - **Following a job.** These engines keep no conversation, so the bot sends the earlier request and its result along with
-  yours. It remembers 10 plans and 10 runs for 7 days; `/reset` starts over and keeps the project.
+  yours. It remembers 10 plans and 10 runs for 7 days (see [Topics](#topics) for the limits with topics); `/reset` starts over and keeps the project.
 - **Every `/plan` is a new plan** (since 4.27.2; before, a second `/plan` adjusted the first one). To adjust a plan, reply to
   its message. Free text without a command adjusts the plan the chat is following: the last one you made or adjusted, until
   `/reset`, `/proyecto` or *Descartar*. Each plan keeps its own buttons.
@@ -106,7 +106,25 @@ Since 4.23.1:
 - **Protected output.** `/diff` and `/logs` cannot be forwarded or saved from Telegram.
 
 In the @BotFather app, **Restrict bot usage** adds a second lock on top of `ALLOWED_USER_IDS`: Telegram itself turns other
-users away. Leave **Threaded Mode** off: live replies do not need it, and the daemon does not tell topics apart yet.
+users away.
+
+## Topics
+
+Since 4.28.0, each topic of your private chat with a bot is a separate thread. Turn it on per bot in the @BotFather app
+(**Threaded Mode**, with **Disallow users to create threads** off) and create topics from Telegram.
+
+- **What a topic keeps to itself:** the work session, the plans and their buttons, the project, `/diff`, `/status`, `/reset`
+  and whether you are talking to a Soul. Progress, errors, drafts, images and voice come back to the topic they belong to.
+- **Project.** A new topic uses the project of the main chat until you choose one in it with `/proyecto`.
+- **What is shared:** the queues, so a job waits for the one in another topic and the notice says so, and `/cancel`, which cuts
+  everything. A Soul is the same in every topic, with one conversation and one memory.
+- **What stays in the main chat:** anything that does not answer a message of yours, such as reminders, `telegram_ask`,
+  notifications and Claude Code sessions started elsewhere.
+- **A deleted topic, or the mode turned off:** whatever was on its way arrives once in the main chat, with a line that says so,
+  and a plan's buttons work there.
+- It remembers 10 plans and 10 runs per topic, up to 20 of each in total. A topic with no messages for 90 days is forgotten.
+
+Without topics nothing changes. Upgrade the daemon before turning the mode on: earlier versions mix all topics into one.
 
 ## Daemon from a clone
 
@@ -141,7 +159,7 @@ Code:
 | `/claude` | List trusted workspaces and launch a detached `claude --remote-control` session with inline buttons |
 | `/claude <project> [account]` | Launch in that project with that account |
 | `/claude status` / `stop` / `clean` | List, stop or clean remote sessions |
-| `/proyecto` | Choose the project this chat's jobs run in (since 4.27.0) |
+| `/proyecto` | Choose the project this chat's jobs, or this topic's, run in (since 4.27.0) |
 | `/plan <task>` | Start a new read-only plan, with buttons to run or discard it, on the engine of the `plan` role |
 | `/run <task>` | Start a new job that can edit files, on the engine of the `run` role |
 | `/resume <task>` | Continue the last job |

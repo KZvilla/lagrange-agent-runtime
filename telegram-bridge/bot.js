@@ -57,8 +57,12 @@ import {
   esHiloDePlan,
   getProyecto,
   setProyecto,
-  claveDeChat
+  claveDeChat,
+  anotarUsoDeTema,
+  hayTemas,
+  pasarPlanAlPrincipal
 } from './state.js';
+import { temaDe, conTema, alTema, respondidoDe, esAvisoDeTema, respaldoDeTema, refDelEnvio } from './temas.js';
 import { leerBots, botParaSalida, chatPorDefecto, describirBot } from './bots.js';
 import { crearRegistro as crearRegistroMensajes } from './mensajes.js';
 import { arrancarEnlaceLocal, resumirRed } from './enlace-local.js';
@@ -740,7 +744,8 @@ export function resetRuntimeState() {
  * nunca. Es la vía de reporte de errores: si el fallo original fue justamente el
  * `ctx`, usar `ctx.reply` para avisar lo enmascara y tumba el proceso.
  */
-async function notifyChat(ref, text, extra = {}) {
+async function notifyChat(ref, text, extraDelMensaje = {}) {
+  const extra = { ...alTema(ref), ...extraDelMensaje };
   const salida = salidaPara(ref);
   const chatId = chatDeRef(ref);
   if (!salida) {
@@ -952,7 +957,7 @@ function abrirBorrador(ctx, task) {
     enviar: (texto, signal) => api.sendMessageDraft(
       Number(task.chatId), draftId,
       texto ? markdownToTelegramHtml(`${PREFIJO_ALMA} *${task.voz}:*\n\n${colaDelTexto(texto)}`) : '',
-      { ...(texto ? { parse_mode: 'HTML' } : {}), ...(task.tareaId ? { can_stop: true } : {}) },
+      { ...alTema(task.ref), ...(texto ? { parse_mode: 'HTML' } : {}), ...(task.tareaId ? { can_stop: true } : {}) },
       AbortSignal.any([signal, AbortSignal.timeout(ESPERA_BORRADOR_MS)])
     ),
     alFallar: async (err) => {
@@ -1126,7 +1131,7 @@ const RE_PIE_IMAGEN = /^🖼️ (?:\d{1,2}|#\d{1,9})( · [a-zó]+)?$/u;
  * `{ perdida: true }` si es una imagen del bot que no se sabe cuál es. `clave`: la del bot de un alma, que solo conoce las suyas.
  */
 export function imagenRespondida(ctx, { clave = null, leerConfig = leerConfigImagenes } = {}) {
-  const resp = ctx.message?.reply_to_message;
+  const resp = respondidoDe(ctx);
   if (!resp) return null;
   let config = null;
   try { config = leerConfig(); } catch {}
@@ -1140,7 +1145,7 @@ export function imagenRespondida(ctx, { clave = null, leerConfig = leerConfigIma
   }
   const esFoto = (Array.isArray(resp.photo) && resp.photo.length) || resp.document;
   const suyo = resp.from && (ctx.me?.id === undefined || resp.from.id === ctx.me.id);
-  return suyo && esFoto && RE_PIE_IMAGEN.test(String(resp.caption || '').trim()) ? { perdida: true } : null;
+  return suyo && esFoto && RE_PIE_IMAGEN.test(String(resp.caption || '').trim().split('\n')[0]) ? { perdida: true } : null;
 }
 
 /**
@@ -1154,18 +1159,18 @@ export function crearEnvioImagen(ref, chatId, { tareaId = null, clave = null, de
   return async ({ ok, n, num = null, ruta, mensaje, tareaId: deLaCola = null, idEnvio = null, caso = null }) => {
     const api = apiInyectada || salidaPara(ref);
     if (!api || typeof api.sendPhoto !== 'function') return;
-    if (!ok) return void await api.sendMessage(chatId, `🖼️ No pude hacer la imagen: ${mensaje}`);
+    if (!ok) return void await api.sendMessage(chatId, `🖼️ No pude hacer la imagen: ${mensaje}`, alTema(ref));
     let enviado = null;
     try {
-      enviado = await api.sendPhoto(chatId, new InputFile(ruta), { caption: pieDeImagen(n, caso, num) });
+      enviado = await api.sendPhoto(chatId, new InputFile(ruta), { ...alTema(ref), caption: pieDeImagen(n, caso, num) });
     } catch (err) {
       console.warn(`[imagenes] sendPhoto falló, pruebo como documento: ${sinRutas(redactSecrets(err?.message || String(err)))}`);
       try {
-        enviado = await api.sendDocument(chatId, new InputFile(ruta), { caption: pieDeImagen(n, caso, num) });
+        enviado = await api.sendDocument(chatId, new InputFile(ruta), { ...alTema(ref), caption: pieDeImagen(n, caso, num) });
       } catch (err2) {
         console.warn(`[imagenes] sendDocument también falló: ${sinRutas(redactSecrets(err2?.message || String(err2)))}`);
         try {
-          await api.sendMessage(chatId, '🖼️ La imagen está hecha y guardada, pero no pude mandarla por Telegram.');
+          await api.sendMessage(chatId, '🖼️ La imagen está hecha y guardada, pero no pude mandarla por Telegram.', alTema(ref));
         } catch (err3) {
           console.warn(`[imagenes] tampoco pude avisarlo: ${sinRutas(redactSecrets(err3?.message || String(err3)))}`);
         }
@@ -1369,7 +1374,7 @@ async function processTaskQueue(carril) {
 
   try {
     // Con el borrador a la vista, «escribiendo» no suma nada.
-    const escribiendo = () => { if (!borrador?.vivo) salida?.sendChatAction(chatId, 'typing').catch(() => {}); };
+    const escribiendo = () => { if (!borrador?.vivo) salida?.sendChatAction(chatId, 'typing', alTema(ref)).catch(() => {}); };
     escribiendo();
     typingInterval = setInterval(escribiendo, 4500);
 
@@ -1567,7 +1572,8 @@ async function processTaskQueue(carril) {
         // arriba deja este plan como sesión del chat, y el texto suelto va en
         // modo plan sobre ella. BE-219 — Un `/plan` posterior es otro plan: para volver a este, se le responde.
         const ayudaAjuste = '\n\n_Para ajustarlo, respondé a este mensaje con los cambios. /plan empieza otro._';
-        await responderTrabajo(ctx, fullResponse + ayudaAjuste, { reply_markup: keyboard });
+        const enviados = await responderTrabajo(ctx, fullResponse + ayudaAjuste, { reply_markup: keyboard });
+        if (enviados.at(-1)?.fueraDelTema) pasarPlanAlPrincipal(ref, result.conversationId);
       } else {
         await responderTrabajo(ctx, fullResponse);
       }
@@ -1767,7 +1773,7 @@ function chatDelDueno() {
  */
 /**
  * BE-051 — Referencia de chat para `state.js`: la cadena de un chat web, o
- * `{ bot, chat }` para uno de Telegram. `ctx.me` lo completa grammY al iniciar
+ * `{ bot, chat }` para uno de Telegram, con `tema` si es de un tema (FEAT-274). `ctx.me` lo completa grammY al iniciar
  * el bot; el respaldo al bot principal cubre los contextos armados a mano (el
  * de los avisos, los de los tests), que no lo traen. Con un solo bot es el mismo
  * valor.
@@ -1775,10 +1781,11 @@ function chatDelDueno() {
 export function refDe(ctx) {
   const chat = ctx.chat.id;
   if (esChatWeb(chat)) return chat;
-  return { bot: String(ctx.me?.id ?? botPrincipal()), chat };
+  const tema = temaDe(ctx);
+  return { bot: String(ctx.me?.id ?? botPrincipal()), chat, ...(tema ? { tema } : {}) };
 }
 
-function ctxSintetico(ref) {
+export function ctxSintetico(ref) {
   if (typeof ref === 'string') return crearCtxWeb(canalWeb, ref);
   // FEAT-091 — `me` lleva el bot, así `refDe` da la misma referencia y la
   // respuesta sale por ese bot.
@@ -1786,6 +1793,7 @@ function ctxSintetico(ref) {
     chat: { id: ref.chat, type: 'private' },
     from: { id: ref.chat, is_bot: false, first_name: 'daemon' },
     me: { id: Number(ref.bot), is_bot: true },
+    ...(ref.tema ? { temaFijo: ref.tema } : {}),
     reply: (text, extra = {}) => notifyChat(ref, text, extra)
   };
 }
@@ -2026,7 +2034,7 @@ export async function responderConVoz(ctx, task, turno, extra = {}, { limiteMs =
         superficie: 'telegram',
         modalidad: 'voz',
         extracto: turno.respuesta
-      }, refDe(ctx));
+      }, refDelEnvio(refDe(ctx), enviado));
     }
     return { ok: true };
   } finally {
@@ -2121,7 +2129,7 @@ export function estadoDeCarriles() {
  * Función pura y exportada para poder afirmarlo sin lanzar `agy` ni hablar con
  * Telegram.
  */
-export function avisoDeDespacho({ habiaTareaEnCurso, posEnCola, mode, cierresDelante = 0, motor = 'Antigravity', proyecto = null }) {
+export function avisoDeDespacho({ habiaTareaEnCurso, posEnCola, mode, cierresDelante = 0, motor = 'Antigravity', proyecto = null, donde = null }) {
   // FEAT-237 D6a — Un cierre de hilo que va adelante no es «otra charla»: no cuenta para la posición.
   const delante = Math.max(0, posEnCola - 1 + (habiaTareaEnCurso ? 1 : 0) - (mode === 'alma' ? cierresDelante : 0));
   if (mode === 'alma' && cierresDelante > 0 && delante === 0) return '💬 Pensando... (primero se cierra un hilo anterior)';
@@ -2133,8 +2141,16 @@ export function avisoDeDespacho({ habiaTareaEnCurso, posEnCola, mode, cierresDel
       : `⚙️ Ejecutando tarea con ${motor}${proyecto ? ` en ${proyecto}` : ''}...`;
   }
   const posicion = posEnCola + (habiaTareaEnCurso ? 1 : 0);
-  if (mode === 'alma') return `⏳ Hay otra charla en curso. La tuya queda en la posición #${delante + 1}.`;
-  return `⏳ Hay otra tarea en curso. La tuya queda en la posición #${posicion}.`;
+  if (mode === 'alma') return `⏳ Hay otra charla en curso${donde ? `, ${donde}` : ''}. La tuya queda en la posición #${delante + 1}.`;
+  return `⏳ Hay otra tarea en curso${donde ? `, ${donde}` : ''}. La tuya queda en la posición #${posicion}.`;
+}
+
+/** FEAT-274 — Dónde está lo que se espera, si no es en este mismo tema: la cola es una sola para todos. */
+function dondeEstaLoOtro(carril, ref) {
+  const otra = carriles[carril].enCurso?.ref;
+  if (!otra || typeof otra !== 'object' || typeof ref !== 'object' || claveDeChat(otra) === claveDeChat(ref)) return null;
+  if (ref.tema) return 'fuera de este tema';
+  return otra.tema ? 'en otro tema' : null;
 }
 
 /**
@@ -2174,9 +2190,15 @@ const planDelChat = (convId, ref) => {
   return plan && plan.chat === claveDeChat(ref) ? plan : null;
 };
 
+/**
+ * FEAT-274 — ¿Es un botón de un mensaje que Telegram ya no muestra (sin fecha), en un chat con temas? No se sabe de cuál es, y
+ * tomarlo como del chat principal cambiaría otra cosa.
+ */
+const botonSinTema = (ctx) => !ctx.callbackQuery?.message?.date && hayTemas(refDe(ctx));
+
 /** BE-219 — El plan vigente de este chat al que responde un mensaje, por el botón de ese plan; o null. */
 function planRespondido(ctx) {
-  const teclas = (ctx.message?.reply_to_message?.reply_markup?.inline_keyboard || []).flat();
+  const teclas = (respondidoDe(ctx)?.reply_markup?.inline_keyboard || []).flat();
   const id = teclas.map((b) => b.callback_data || '').find((d) => d.startsWith('exec_plan:'))?.slice('exec_plan:'.length);
   return id && planDelChat(id, refDe(ctx)) ? id : null;
 }
@@ -2277,7 +2299,7 @@ async function dispatchTask(ctx, prompt, mode = 'accept-edits', forceConvId = nu
 
   // El mensaje inicial es el que luego se edita con el tiempo transcurrido, así
   // que se guarda su id en la propia tarea.
-  const aviso = avisoDeDespacho({ habiaTareaEnCurso, posEnCola, mode, motor: nombreDeMotor(destino.motor), proyecto: proyecto.nombre });
+  const aviso = avisoDeDespacho({ habiaTareaEnCurso, posEnCola, mode, motor: nombreDeMotor(destino.motor), proyecto: proyecto.nombre, donde: dondeEstaLoOtro('principal', ref) });
   // Aparte: el acuse de abajo se va editando con el progreso y lo borraría.
   if (avisoPlan) {
     try { await ctx.reply(avisoPlan); } catch {}
@@ -2504,7 +2526,7 @@ export async function dispatchCharla(ctx, { clave, voz, texto, diario = null, im
   // FEAT-244 (R1 F11) — Un aviso no abre el modo charla ni manda «Pensando…»: nadie escribió.
   if (task.origen !== 'aviso') {
     setModoCharla(ref, clave);
-    const aviso = avisoDeDespacho({ habiaTareaEnCurso, posEnCola, mode: 'alma', cierresDelante });
+    const aviso = avisoDeDespacho({ habiaTareaEnCurso, posEnCola, mode: 'alma', cierresDelante, donde: dondeEstaLoOtro(carril, ref) });
     // FEAT-269 — En vivo y sin nada delante, el borrador dice lo mismo que «Pensando…»: el aviso queda guardado por si falla.
     task.enBorrador = vaEnBorrador(ctx, task);
     try {
@@ -2630,7 +2652,7 @@ async function responderCharla(ctx, task, turno) {
       superficie: 'telegram',
       modalidad: 'texto',
       extracto: turno.respuesta
-    }, refDe(ctx));
+    }, refDelEnvio(refDe(ctx), msg));
   }
   // BE-020 — Voz sobre voz. Sin await: el texto ya llegó y la cola no espera a
   // la GPU (OmniVoice en frío tarda ~60 s).
@@ -3416,7 +3438,7 @@ export const comandoOtra = (ctx) => otraOVariar(ctx, 'otra');
 export const comandoVariar = (ctx) => otraOVariar(ctx, 'variar');
 
 async function otraOVariar(ctx, que) {
-  const resp = ctx.message?.reply_to_message;
+  const resp = respondidoDe(ctx);
   if (!resp) return ctx.reply(`Respondé con /${que} a una imagen que mandé.`);
   const ref = refDe(ctx);
   const donde = imagenDelMensaje(ref?.bot, ctx.chat.id, resp.message_id);
@@ -3470,6 +3492,8 @@ export function createBot({
   bot.api.config.use((prev, method, payload, signal) => (method === 'sendMessageDraft' ? prev(method, payload, signal) : reintentar(prev, method, payload, signal)));
   // FEAT-263 — Después de autoRetry, así envuelve todo: ve el resultado final de cada getUpdates, no cada reintento.
   bot.api.config.use(vigiaServicios.observarPolling(nombre));
+  // FEAT-274 — Un tema borrado, o el modo apagado: lo que era de ahí sale por el chat principal.
+  bot.api.config.use(respaldoDeTema);
 
   // --------------------------------------------------------------------------
   // Middleware de acceso: whitelist de usuario Y chat estrictamente privado.
@@ -3499,6 +3523,10 @@ export function createBot({
       return; // Silent drop para grupos, supergrupos y canales
     }
 
+    // FEAT-274 — Crear o renombrar un tema llega como un mensaje que nadie escribió.
+    if (esAvisoDeTema(ctx.message)) return;
+    if (temaDe(ctx)) anotarUsoDeTema(refDe(ctx));
+
     await next();
   });
 
@@ -3520,7 +3548,7 @@ Puente móvil autónomo conectado a tu entorno local.
 • \`/plan <instrucción>\` — Empieza un plan nuevo, de solo lectura, con botones para ejecutarlo o descartarlo. Para ajustar uno, respondé a su mensaje.
 • \`/run <instrucción>\` — Abre una sesión nueva y ejecuta, permitiendo editar archivos. Con agy también corre comandos y tests; los motores de API, no.
 • \`/resume <instrucción>\` — Continúa la sesión de trabajo actual.
-• \`/proyecto\` — Elige en qué proyecto corren las tareas de este chat.
+• \`/proyecto\` — Elige en qué proyecto corren las tareas de este chat, o de este tema.
 • \`/claude\` — Inicia o gestiona sesiones de Claude Code (\`/claude stop\`, \`/claude clean\`, \`/claude status\`).
 • \`/status\` — Proyecto, motores, sesión activa y política de permisos.
 • \`/queue\` — Muestra la tarea en curso y las encoladas.
@@ -3536,7 +3564,9 @@ Puente móvil autónomo conectado a tu entorno local.
 
 *Sesión activa:* ${convId ? `\`${convId}\`` : '_Ninguna (el próximo mensaje abrirá una nueva)_'}
 
-_El texto suelto se ejecuta en modo \`plan\` sobre la sesión activa (el último plan o la última tarea): primero verás qué se haría y decides con el botón «Ejecutar cambios». Para escribir directamente sin ese paso, usa \`/run\`._`;
+_El texto suelto se ejecuta en modo \`plan\` sobre la sesión activa (el último plan o la última tarea): primero verás qué se haría y decides con el botón «Ejecutar cambios». Para escribir directamente sin ese paso, usa \`/run\`._
+
+_Con los temas prendidos en BotFather («Threaded Mode»), cada tema lleva su conversación, sus planes y su proyecto. Las colas son una sola: \`/cancel\` corta lo de todos._`;
 
     await sendSafeChunk(ctx, helpText);
   });
@@ -3747,7 +3777,7 @@ ${plan.error ? '• *Planes:* no corren hasta corregir lo de arriba' : plan.api 
     for (const p of listarProyectos().slice(0, 40)) {
       teclado.text(`${actual.ok && actual.id === p.id ? '✅ ' : '📁 '}${p.nombre}${esRepo(p.ruta) ? '' : ' (sin git)'}`, `proy:${p.id}`).row();
     }
-    await sendSafeChunk(ctx, `${actual.ok ? `📁 *Proyecto de este chat:* \`${actual.nombre}\`` : `⚠️ ${actual.motivo}`}\n\nAhí corren las tareas y mira \`/diff\`. Elegí otro, y la sesión de trabajo empieza de nuevo. Aparecen los repositorios que ofrece \`/claude\`.`, { reply_markup: teclado });
+    await sendSafeChunk(ctx, `${actual.ok ? `📁 *Proyecto de este ${ref.tema ? 'tema' : 'chat'}:* \`${actual.nombre}\`` : `⚠️ ${actual.motivo}`}\n\nAhí corren las tareas y mira \`/diff\`. Elegí otro, y la sesión de trabajo empieza de nuevo. Aparecen los repositorios que ofrece \`/claude\`.`, { reply_markup: teclado });
   });
 
   // `/run` abre sesión nueva y `/resume` continúa la activa. Antes eran
@@ -3971,6 +4001,10 @@ ${plan.error ? '• *Planes:* no corren hasta corregir lo de arriba' : plan.api 
       return;
     }
 
+    if (/^(proy:|exec_plan:|drop_plan:|cancel_plan$)/.test(data) && botonSinTema(ctx)) {
+      return void await ctx.answerCallbackQuery({ text: data.startsWith('proy:') ? 'No sé de qué tema es este botón: mandá /proyecto de nuevo ahí.' : 'No sé de qué tema es este botón. Respondé a ese plan con lo que quieras y te lo mando con botones nuevos.' });
+    }
+
     // FEAT-272 S1 — El id se busca de nuevo en la lista: el botón lo puede fabricar un cliente, o haber quedado viejo.
     if (data.startsWith('proy:')) {
       const elegido = listarProyectos().find((p) => p.id === data.slice('proy:'.length));
@@ -3982,7 +4016,7 @@ ${plan.error ? '• *Planes:* no corren hasta corregir lo de arriba' : plan.api 
       limpiarModoCharla(ref);
       await ctx.answerCallbackQuery({ text: `Proyecto: ${elegido.nombre}`.slice(0, 190) });
       try { await ctx.editMessageReplyMarkup({ reply_markup: undefined }); } catch {}
-      await sendSafeChunk(ctx, `📁 Las tareas y \`/diff\` de este chat usan \`${elegido.nombre}\`. La próxima empieza una sesión nueva.`);
+      await sendSafeChunk(ctx, `📁 Las tareas y \`/diff\` de este ${ref.tema ? 'tema' : 'chat'} usan \`${elegido.nombre}\`. La próxima empieza una sesión nueva.`);
       return;
     }
 
@@ -4203,7 +4237,8 @@ ${plan.error ? '• *Planes:* no corren hasta corregir lo de arriba' : plan.api 
 
     marcarReaccionAdmitida(chatId, instante);
     const reaccion = agregados.join(' ');
-    await dispatchCharla(ctx, {
+    // FEAT-274 — La reacción no dice de qué tema es: lo sabe lo que se guardó del mensaje.
+    await dispatchCharla(conTema(ctx, reaccionable.tema), {
       clave: alma.clave,
       voz: alma.voz,
       texto: armarPromptDeReaccion(agregados, reaccionable.extracto),
@@ -4222,7 +4257,7 @@ ${plan.error ? '• *Planes:* no corren hasta corregir lo de arriba' : plan.api 
     // FEAT-043 — Responder a un mensaje de un alma sigue esa charla, sin comando.
     // Solo se queda con lo suyo: un reply al plan (FEAT-027) o a cualquier otra
     // salida del bot sigue yendo al workspace, como siempre.
-    const respondido = ctx.message.reply_to_message;
+    const respondido = respondidoDe(ctx);
     if (respondido) {
       // FEAT-213 — Responder con texto a una imagen del bot la manda a su alma, con el archivo original de base.
       const r = imagenRespondida(ctx);
@@ -4346,7 +4381,7 @@ ${plan.error ? '• *Planes:* no corren hasta corregir lo de arriba' : plan.api 
     // FEAT-172 — Una imagen en respuesta a un mensaje de un alma es para esa
     // alma. La charla fresca NO captura fotos: una captura a mitad de
     // una charla se guarda, y en un pie no hay `/run` para escapar.
-    const respondido = ctx.message.reply_to_message;
+    const respondido = respondidoDe(ctx);
     if (respondido && esImagenDelMensaje(ctx.message)) {
       const destino = almaDeMensajeRespondido(respondido, ctx.me?.id, refDe(ctx));
       if (destino && destino.desconocida) return ctx.reply(`Ya no tengo un alma llamada «${destino.desconocida}». Mirá cuáles hay con /alma.`);
@@ -4620,14 +4655,14 @@ function ajustesWeb() {
 
 /**
  * FEAT-201 F3 — Solo los chats de Telegram (clave `<bot>:<chat>` de BE-051), para `GET /api/v2/telegram/chats`: sin
- * los web (la terminal). `bot` es el nombre del bot, o su id si no se encuentra. El chatId
+ * los web (la terminal). FEAT-274 — Un tema es una fila más. `bot` es el nombre del bot, o su id si no se encuentra. El chatId
  * no sale de acá.
  */
 export function chatsTelegram() {
   const nombres = new Map(leerBots(process.env).bots.map((b) => [b.botId, b.nombre]));
   const chats = [];
   for (const [clave, c] of Object.entries(loadState().chats || {})) {
-    const m = /^(\d+):-?\d+$/.exec(clave);
+    const m = /^(\d+):-?\d+(?:#\d+)?$/.exec(clave);
     if (!m || esChatWeb(clave) || !c || !c.lastConversationId) continue;
     chats.push({ bot: nombres.get(m[1]) ?? m[1], conversationId: c.lastConversationId, actualizado: c.updatedAt ?? null });
   }
