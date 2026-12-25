@@ -43,6 +43,7 @@ let siguiente = 100;
 let update = 1;
 let enViaje = 0;
 let contarFalla = false;
+let alContar = null;
 const usuarioDe = (c) => ({ id: PERSONAS[c].id, is_bot: true, first_name: PERSONAS[c].nombre, username: PERSONAS[c].usuario });
 const chatDelGrupo = { id: GRUPO, type: 'supergroup', title: 'Mesa' };
 const buscar = (id) => mensajes.find((m) => m.message_id === id);
@@ -66,6 +67,7 @@ function crear(clave) {
   const bot = botMod.createBot({ token: `${p.id}:AAFakeTokenForTestingOnly_DoNotUse`, allowedUserIds: new Set([String(YO)]), nombre: clave, vinculo: clave === 'general' ? { tipo: 'servidor', ref: null } : { tipo: 'alma', ref: clave } });
   bot.api.config.use(async (_prev, method, payload) => {
     llamadas.push({ bot: clave, method, payload });
+    if (method === 'getChatMemberCount') await alContar?.();
     if (method === 'getChatMemberCount') return contarFalla ? { ok: false, error_code: 500, description: 'x' } : { ok: true, result: miembros };
     if (method !== 'sendMessage') return { ok: true, result: true };
     return { ok: true, result: publicar(clave, payload.text.replace(/<[^>]+>/g, ''), { responde: payload.reply_parameters?.message_id }) };
@@ -124,6 +126,8 @@ const deBots = () => mensajes.filter((m) => m.from.is_bot);
   assert.strictEqual(ll('Sí, @RamBot. ¿Y @AlisaBot?', { aQuien: 'RamBot' }), '/charla@AlisaBot Sí, @RamBot. ¿Y @AlisaBot?');
   assert.strictEqual(ll('Hablale a @OtroBot'), 'Hablale a @OtroBot', 'una que no está en la mesa no se llama');
   assert.strictEqual(queue.carrilDe({ kind: 'mesa' }), 'alma');
+  const de = (m) => reglas.quienEscribe(m, { nombradas: ['rambot'] }, { permitidos: new Set(['1']) });
+  assert.deepStrictEqual([{ from: { id: 1 } }, { from: { id: 1 }, sender_chat: { id: 9 } }, { from: { id: 2 } }, { from: { id: 3, is_bot: true, username: 'RAMbot' } }, { from: { id: 1, is_bot: true, username: 'x' } }, {}].map(de), ['usuario', 'ajeno', 'ajeno', 'alma', 'ajeno', 'ajeno']);
 }
 console.log('✔ Test 275a: el comando, el llamado y el carril');
 
@@ -343,6 +347,12 @@ console.log('✔ Test 275c: se contestan y paran, con dos y tres almas, tras un 
     assert(!mensajes.some((m) => m.text === 'tarde'), `${corte}: no se manda`);
   }
   assert(!state.getMesa(refDe('rem')) && state.getMesa(refDe('ram')), 'cada una levanta la suya');
+
+  // Un corte justo mientras se cuenta el grupo, antes de mandar, también vale.
+  contesta = () => { alContar = () => { botMod.cancelarCarriles(['alma']); }; return 'tarde'; };
+  await digo('/charla@RamBot hola');
+  alContar = null;
+  assert(!mensajes.some((m) => m.text === 'tarde'));
 
   // Una respuesta larga sale en un solo mensaje, y un secreto no sale.
   await digo('/mesa@RemBot si @RamBot');

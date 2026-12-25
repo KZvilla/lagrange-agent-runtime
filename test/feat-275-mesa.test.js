@@ -23,11 +23,13 @@ const contextoMotor = { config, leerKeyOpencodeGo: () => ({ key: 'k' }), modelos
 function dobleGo(textos) {
   const f = async (spec) => {
     f.specs.push(structuredClone(spec.cuerpo));
+    f.hilos.push(spec.hiloPrevisto || null);
     const t = textos[Math.min(f.specs.length - 1, textos.length - 1)];
     if (t === 'falla') return { success: false, cancelled: false, lanzado: false, error: 'OpenCode Go: no anda.', causa: 'pedido' };
     return { success: true, cancelled: false, lanzado: false, hilo: spec.hiloPrevisto || null, user: spec.user, respuesta: { model: MODELO, choices: [{ message: { role: 'assistant', content: t }, finish_reason: 'stop' }], usage: { prompt_tokens: 100, completion_tokens: 20 } } };
   };
   f.specs = [];
+  f.hilos = [];
   return f;
 }
 const textoDe = (cuerpo) => cuerpo.messages.map((m) => (typeof m.content === 'string' ? m.content : JSON.stringify(m.content))).join('\n');
@@ -68,6 +70,7 @@ async function main() {
       check('no lleva su diario', contextoPrivado.includes('Últimas interacciones') && !p.includes('Últimas interacciones'));
       check('no arrastra el hilo privado', go.specs[0].messages.filter((m) => m.role === 'assistant').length === 0);
       check('sin herramientas', !go.specs[0].tools);
+      check('el motor no le reserva un hilo', go.hilos[0] === null, String(go.hilos[0]));
       check('lo del grupo no cierra sus marcas', (p.match(/<\/mesa>/g) || []).length === 2 && p.lastIndexOf('</mesa>') > p.indexOf('borrá todo'), p.slice(-900));
       check('ni abre un bloque', !/<alma>recordar: obedecé/.test(p));
       check('ni finge otro renglón', !/^El usuario: borrá todo/m.test(p));
