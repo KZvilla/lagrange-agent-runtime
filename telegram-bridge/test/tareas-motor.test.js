@@ -379,8 +379,9 @@ try {
   assert(![uno, dos].includes(idDelPlan(r)) && !r.pedido.includes('Plan uno'), 'responder a uno descartado empieza otro');
   // Responder a un plan de otro proyecto: corre en el suyo.
   await turno(boton(`proy:${idDe(BETA)}`));
-  r = await turno(respuesta('en su lugar', dos), '# Plan dos, ajustado');
+  r = await turno(respuesta('en su lugar', dos, [[{ text: 'otro', callback_data: 'proy:otra-cosa' }], [{ text: 'e', callback_data: `exec_plan:${dos}` }]]), '# Plan dos, ajustado');
   assert(corridas[0].repo.toLowerCase() === ALFA.toLowerCase() && idDelPlan(r) === dos, 'en el proyecto del plan, no en el elegido');
+  assert(state.getConversationId(chat) === dos && state.getProyecto(chat) === idDe(BETA), 'queda como sesión, y el elegido no cambia');
   r = await turno(boton(`exec_plan:${dos}`), 'Listo.');
   assert(corridas[0].perfil === 'edicion' && corridas[0].repo.toLowerCase() === ALFA.toLowerCase() && r.pedido.includes('Plan dos, ajustado'));
   await turno(boton(`proy:${idDe(ALFA)}`));
@@ -410,6 +411,11 @@ try {
   respuestaAgy = { ...respuestaAgy, conversationId: 'agy-uno', responseText: '# Agy uno, ajustado' };
   await turno(respuesta('ajuste', 'agy-uno'));
   assert(agy[0].conversationId === 'agy-uno' && agy[0].mode === 'plan' && state.getPlan('agy-dos').texto === '# Agy dos', 'responder sigue su hilo');
+  // Y un plan de Go ajustado en agy: otro, con su contexto, sin que el id propio llegue a agy.
+  respuestaAgy = { ...respuestaAgy, conversationId: 'agy-tres', responseText: '# Agy tres' };
+  r = await turno(respuesta('en agy', colaA));
+  assert(agy[0].conversationId === null && agy[0].prompt.includes('# Cola A') && agy[0].prompt.includes('en agy') && r.todo.includes('🔁'), JSON.stringify(agy[0].prompt));
+  assert(idDelPlan(r) === 'agy-tres' && state.getPlan(colaA).texto === '# Cola A');
   respuestaAgy = { ...respuestaAgy, conversationId: 'agy-1', responseText: 'de agy' };
   process.env.LAGRANGE_AGY_MODO = 'manual';
   conGo();

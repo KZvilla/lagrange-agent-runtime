@@ -1566,7 +1566,7 @@ async function processTaskQueue(carril) {
         // FEAT-027 — Ajustar un plan ya se puede: el `setConversationId` de
         // arriba deja este plan como sesión del chat, y el texto suelto va en
         // modo plan sobre ella. BE-219 — Un `/plan` posterior es otro plan: para volver a este, se le responde.
-        const ayudaAjuste = '\n\n_Para ajustarlo, respondé a este mensaje, o escribí los cambios sin comando si es el último. /plan empieza otro._';
+        const ayudaAjuste = '\n\n_Para ajustarlo, respondé a este mensaje con los cambios. /plan empieza otro._';
         await responderTrabajo(ctx, fullResponse + ayudaAjuste, { reply_markup: keyboard });
       } else {
         await responderTrabajo(ctx, fullResponse);
