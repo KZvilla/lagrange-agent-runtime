@@ -202,7 +202,7 @@ const emoji = (valor) => ({ type: 'emoji', emoji: valor });
           message_id: 8899, date: 0,
           chat: { id: Number(USUARIO_OK), type: 'private' },
           from: { id: Number(BOT_ID_PRUEBA), is_bot: true, first_name: 'test' },
-          text: ['🧠 Plan', '', '_¿Quieres ajustarlo? Responde con los cambios_'].join(String.fromCharCode(10))
+          text: ['🧠 Plan', '', '_Para ajustarlo, respondé a este mensaje_'].join(String.fromCharCode(10))
         }
       }
     });

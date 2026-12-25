@@ -1557,7 +1557,7 @@ async function processTaskQueue(carril) {
       }
       if (mode === 'plan' && result.conversationId && !planUtil) {
         const motivo = result.parcial ? 'quedó cortado por tiempo' : 'vino vacío';
-        await responderTrabajo(ctx, `${fullResponse}\n\n_El plan ${motivo}: no se ofrece para ejecutar. Pedilo de nuevo o ajustalo respondiendo._`);
+        await responderTrabajo(ctx, `${fullResponse}\n\n_El plan ${motivo}: no se guardó ni se ofrece para ejecutar. Pedilo de nuevo._`);
       } else if (planUtil) {
         const keyboard = new InlineKeyboard()
           .text('✅ Ejecutar cambios', `exec_plan:${result.conversationId}`).success()
@@ -1565,8 +1565,8 @@ async function processTaskQueue(carril) {
 
         // FEAT-027 — Ajustar un plan ya se puede: el `setConversationId` de
         // arriba deja este plan como sesión del chat, y el texto suelto va en
-        // modo plan sobre ella. Solo faltaba decirlo.
-        const ayudaAjuste = '\n\n_¿Quieres ajustarlo? Responde con los cambios: sigue sobre este mismo plan._';
+        // modo plan sobre ella. BE-219 — Un `/plan` posterior es otro plan: para volver a este, se le responde.
+        const ayudaAjuste = '\n\n_Para ajustarlo, respondé a este mensaje, o escribí los cambios sin comando si es el último. /plan empieza otro._';
         await responderTrabajo(ctx, fullResponse + ayudaAjuste, { reply_markup: keyboard });
       } else {
         await responderTrabajo(ctx, fullResponse);
@@ -2174,6 +2174,13 @@ const planDelChat = (convId, ref) => {
   return plan && plan.chat === claveDeChat(ref) ? plan : null;
 };
 
+/** BE-219 — El plan vigente de este chat al que responde un mensaje, por el botón de ese plan; o null. */
+function planRespondido(ctx) {
+  const teclas = (ctx.message?.reply_to_message?.reply_markup?.inline_keyboard || []).flat();
+  const id = teclas.map((b) => b.callback_data || '').find((d) => d.startsWith('exec_plan:'))?.slice('exec_plan:'.length);
+  return id && planDelChat(id, refDe(ctx)) ? id : null;
+}
+
 /** FEAT-272 S2 — Dónde va a escribir una tarea: proyecto, rama y si hay cambios sin commitear. `null` si no es un repo. */
 function avisoDeEscritura(proyecto) {
   const foto = requireCjs('../mcp-server/lib/cambios-en-repo.js').fotoDelRepo(proyecto.ruta);
@@ -2183,17 +2190,18 @@ function avisoDeEscritura(proyecto) {
 }
 
 /**
- * Encola una tarea, en el motor y el proyecto que correspondan
+ * Encola una tarea, en el motor y el proyecto que correspondan. `freshSession`: sin la sesión del chat. `seguirPlan`
+ * (BE-219): sigue ese plan en vez de la sesión; el id ya pasó por `planDelChat`.
  */
-async function dispatchTask(ctx, prompt, mode = 'accept-edits', forceConvId = null, { freshSession = false } = {}) {
+async function dispatchTask(ctx, prompt, mode = 'accept-edits', forceConvId = null, { freshSession = false, seguirPlan = null } = {}) {
   // `prompt` se reasigna abajo (BE-072) cuando se ejecuta un plan.
   const chatId = ctx.chat.id;
   const ref = refDe(ctx);
   limpiarModoCharla(ref);
-  let activeConvId = forceConvId !== null ? forceConvId : getConversationId(ref);
+  let activeConvId = forceConvId !== null ? forceConvId : (seguirPlan || getConversationId(ref));
 
   if (freshSession && forceConvId === null) {
-    // `/run` arranca en limpio: se olvida la sesión previa del chat para que el
+    // `/run` y `/plan` (BE-219) arrancan en limpio: se olvida la sesión previa del chat para que el
     // executor no pase --conversation y agy abra una nueva.
     clearConversationId(ref);
     activeConvId = null;
@@ -3509,7 +3517,7 @@ export function createBot({
 Puente móvil autónomo conectado a tu entorno local.
 
 *Comandos disponibles:*
-• \`/plan <instrucción>\` — Genera un plan de acción de solo lectura con botón para aprobarlo.
+• \`/plan <instrucción>\` — Empieza un plan nuevo, de solo lectura, con botones para ejecutarlo o descartarlo. Para ajustar uno, respondé a su mensaje.
 • \`/run <instrucción>\` — Abre una sesión nueva y ejecuta, permitiendo editar archivos. Con agy también corre comandos y tests; los motores de API, no.
 • \`/resume <instrucción>\` — Continúa la sesión de trabajo actual.
 • \`/proyecto\` — Elige en qué proyecto corren las tareas de este chat.
@@ -3528,7 +3536,7 @@ Puente móvil autónomo conectado a tu entorno local.
 
 *Sesión activa:* ${convId ? `\`${convId}\`` : '_Ninguna (el próximo mensaje abrirá una nueva)_'}
 
-_El texto suelto se ejecuta en modo \`plan\` sobre la sesión activa: primero verás qué se haría y decides con el botón «Ejecutar cambios». Para escribir directamente sin ese paso, usa \`/run\`._`;
+_El texto suelto se ejecuta en modo \`plan\` sobre la sesión activa (el último plan o la última tarea): primero verás qué se haría y decides con el botón «Ejecutar cambios». Para escribir directamente sin ese paso, usa \`/run\`._`;
 
     await sendSafeChunk(ctx, helpText);
   });
@@ -3727,7 +3735,8 @@ ${plan.error ? '• *Planes:* no corren hasta corregir lo de arriba' : plan.api 
     if (!prompt) {
       return sendSafeChunk(ctx, '⚠️ Por favor indica la tarea a planificar. Ejemplo:\n`/plan Analizar el sistema de login y proponer refactor`');
     }
-    await dispatchTask(ctx, prompt, 'plan');
+    // BE-219 — Cada `/plan` es uno: seguir el anterior los hacía el mismo, y descartar uno se llevaba al otro.
+    await dispatchTask(ctx, prompt, 'plan', null, { freshSession: true });
   });
 
   // FEAT-272 S1 — En qué proyecto corren las tareas de este chat.
@@ -4262,7 +4271,8 @@ ${plan.error ? '• *Planes:* no corren hasta corregir lo de arriba' : plan.api 
     // accidental en el historial no debe modificar el repositorio. El paso a
     // escritura es siempre explícito, vía el botón «Ejecutar cambios» del plan
     // o vía /run.
-    await dispatchTask(ctx, text, 'plan');
+    // BE-219 — Responder a un plan ajusta ese, aunque no sea el último.
+    await dispatchTask(ctx, text, 'plan', null, { seguirPlan: planRespondido(ctx) });
   });
 
   // Tipos de mensaje sin soporte. Van DESPUÉS de `message:text` para no

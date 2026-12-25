@@ -342,6 +342,81 @@ try {
   console.log('✔ Test 217a [BE-217]: descartar un plan lo olvida, y lo próximo empieza de cero');
 
   // -------------------------------------------------------------------------
+  // BE-219 — Cada /plan es un plan
+  // -------------------------------------------------------------------------
+  /** Un texto en respuesta al mensaje de un plan, con sus botones. */
+  const respuesta = (text, id, teclado = [[{ text: 'e', callback_data: `exec_plan:${id}` }, { text: 'd', callback_data: `drop_plan:${id}` }]], de = USUARIO) => {
+    const u = mensaje(text, de);
+    u.message.reply_to_message = { message_id: 4, date: 0, chat: { id: de, type: 'private' }, from: { id: Number(BOT_ID_PRUEBA), is_bot: true, first_name: 'b' }, text: 'Plan', ...(teclado ? { reply_markup: { inline_keyboard: teclado } } : {}) };
+    return u;
+  };
+  await turno(boton(`proy:${idDe(ALFA)}`));
+  await turno(mensaje('/run tarea previa'), 'resultado previo');
+  r = await turno(mensaje('/plan crear uno.txt'), '# Plan uno');
+  assert(!r.pedido.includes('tarea previa') && !r.pedido.includes('resultado previo') && r.pedido.includes('crear uno.txt'), `después de un /run, sin su contexto: ${r.pedido}`);
+  assert(r.todo.includes('respondé a este mensaje') && r.todo.includes('/plan empieza otro'), r.todo);
+  const uno = idDelPlan(r);
+  r = await turno(mensaje('/plan crear dos.md'), '# Plan dos');
+  const dos = idDelPlan(r);
+  assert(uno !== dos && !r.pedido.includes('uno.txt') && !r.pedido.includes('Plan uno') && !r.pedido.includes('Ya hay un plan'), r.pedido);
+  // Responder al primero lo ajusta a él; el segundo no cambia.
+  r = await turno(respuesta('con tilde', uno), '# Plan uno, ajustado');
+  assert(r.pedido.includes('crear uno.txt') && r.pedido.includes('# Plan uno') && r.pedido.includes('con tilde') && !r.pedido.includes('dos.md') && !r.pedido.includes('Plan dos'), r.pedido);
+  assert(idDelPlan(r) === uno && corridas[0].perfil === 'lectura' && state.getPlan(uno).texto.includes('ajustado') && state.getPlan(dos).texto === '# Plan dos');
+  assert.strictEqual(state.getConversationId(chat), uno, 'y queda como lo que sigue el chat');
+  r = await turno(mensaje('y más corto'), '# Plan uno, corto');
+  assert(idDelPlan(r) === uno && r.pedido.includes('Plan uno, ajustado'), 'el texto suelto sigue ese');
+  // Una respuesta que no nombra un plan vigente de este chat es texto suelto: sigue la sesión.
+  state.registrarPlan('plan-ajeno', { texto: 'AJENO', chat: 'otro:chat' });
+  for (const [id, teclado] of [['plan-ajeno'], ['api-inventado'], [enCurso], [dos, null], [dos, []], [dos, [[{ text: 'web', url: 'https://x' }]]]]) {
+    r = await turno(respuesta('algo', id, teclado), '# Plan uno, otra vez');
+    assert(idDelPlan(r) === uno && !r.pedido.includes('AJENO') && !r.pedido.includes('Plan dos'), `sigue la sesión: ${id}`);
+  }
+  // Descartar uno deja el otro entero y ejecutable.
+  r = await turno(boton(`drop_plan:${uno}`));
+  assert(r.todo.includes('empieza de cero') && state.getPlan(uno) === null && state.getPlan(dos).texto === '# Plan dos');
+  r = await turno(respuesta('algo', uno), '# Otro');
+  assert(![uno, dos].includes(idDelPlan(r)) && !r.pedido.includes('Plan uno'), 'responder a uno descartado empieza otro');
+  // Responder a un plan de otro proyecto: corre en el suyo.
+  await turno(boton(`proy:${idDe(BETA)}`));
+  r = await turno(respuesta('en su lugar', dos), '# Plan dos, ajustado');
+  assert(corridas[0].repo.toLowerCase() === ALFA.toLowerCase() && idDelPlan(r) === dos, 'en el proyecto del plan, no en el elegido');
+  r = await turno(boton(`exec_plan:${dos}`), 'Listo.');
+  assert(corridas[0].perfil === 'edicion' && corridas[0].repo.toLowerCase() === ALFA.toLowerCase() && r.pedido.includes('Plan dos, ajustado'));
+  await turno(boton(`proy:${idDe(ALFA)}`));
+  // Dos pedidos en la cola: dos planes, y descartar el último deja el primero.
+  const desdeCola = llamadas.length;
+  guion = ['# Cola A', '# Cola B'];
+  pedidos = [];
+  await Promise.all([bot.handleUpdate(mensaje('/plan cola a')), bot.handleUpdate(mensaje('/plan cola b'))]);
+  await quieto();
+  const [colaA, colaB] = [...JSON.stringify(llamadas.slice(desdeCola)).matchAll(/exec_plan:([\w-]+)/g)].map((m) => m[1]);
+  assert(colaA && colaB && colaA !== colaB && state.getPlan(colaA).pedido.includes('cola a') && state.getPlan(colaB).pedido.includes('cola b'));
+  await turno(boton(`drop_plan:${colaB}`));
+  assert(state.getPlan(colaA).texto === '# Cola A' && state.getPlan(colaB) === null);
+  // Cambiar de motor: un plan de agy ajustado en Go es otro, con su contexto, y el de agy queda entero.
+  state.registrarPlan('hilo-agy', { texto: '# De agy', pedido: 'pedido de agy', chat: state.getPlan(colaA).chat, proyecto: idDe(ALFA), ruta: ALFA, motor: 'antigravity' });
+  r = await turno(respuesta('sumale b', 'hilo-agy'), '# En Go');
+  assert(r.pedido.includes('# De agy') && r.pedido.includes('pedido de agy') && r.pedido.includes('sumale b') && r.todo.includes('🔁'), r.pedido);
+  assert(trabajos.esIdPropio(idDelPlan(r)) && state.getPlan('hilo-agy').texto === '# De agy');
+  // Con el rol en agy: /plan abre un hilo, y responder a su plan sigue ese hilo.
+  configurar({ motores: { roles: { plan: { motor: 'antigravity' }, run: { motor: 'antigravity' } } } });
+  delete process.env.LAGRANGE_AGY_MODO;
+  respuestaAgy = { ...respuestaAgy, conversationId: 'agy-uno', responseText: '# Agy uno' };
+  await turno(mensaje('/plan en agy'));
+  respuestaAgy = { ...respuestaAgy, conversationId: 'agy-dos', responseText: '# Agy dos' };
+  await turno(mensaje('/plan en agy, otro'));
+  assert.strictEqual(agy[0].conversationId, null, 'el segundo no sigue el hilo del primero');
+  respuestaAgy = { ...respuestaAgy, conversationId: 'agy-uno', responseText: '# Agy uno, ajustado' };
+  await turno(respuesta('ajuste', 'agy-uno'));
+  assert(agy[0].conversationId === 'agy-uno' && agy[0].mode === 'plan' && state.getPlan('agy-dos').texto === '# Agy dos', 'responder sigue su hilo');
+  respuestaAgy = { ...respuestaAgy, conversationId: 'agy-1', responseText: 'de agy' };
+  process.env.LAGRANGE_AGY_MODO = 'manual';
+  conGo();
+  await turno(mensaje('/reset'));
+  console.log('✔ Test 219a [BE-219]: cada /plan es uno, y responder a un plan ajusta ese');
+
+  // -------------------------------------------------------------------------
   // Cancelar, errores y respaldo
   // -------------------------------------------------------------------------
   trabar = (op) => new Promise((ok) => op.signal.addEventListener('abort', () => ok({ success: false, cancelled: true })));

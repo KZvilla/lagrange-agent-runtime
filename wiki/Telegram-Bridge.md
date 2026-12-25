@@ -68,6 +68,8 @@ Since 4.27.0, `/plan`, `/run`, `/resume`, free text and *Ejecutar cambios* follo
   writing, the bot says the project, the branch and how many files have uncommitted changes; afterwards, which files it wrote.
 - **Following a job.** These engines keep no conversation, so the bot sends the earlier request and its result along with
   yours. It remembers 10 plans and 10 runs for 7 days; `/reset` starts over and keeps the project.
+- **Every `/plan` is a new plan** (since 4.27.2; before, a second `/plan` adjusted the first one). To adjust a plan, reply to
+  its message, or write the changes without a command to adjust the last one. Each plan keeps its own buttons.
 - **Discarding a plan** (*Descartar*) forgets it, so your next request starts from scratch, in the same project (since 4.27.1;
   before, the next request reached the engine as a change to the discarded plan). Discarding an old plan leaves alone whatever
   the chat is following now.
@@ -139,7 +141,7 @@ Code:
 | `/claude <project> [account]` | Launch in that project with that account |
 | `/claude status` / `stop` / `clean` | List, stop or clean remote sessions |
 | `/proyecto` | Choose the project this chat's jobs run in (since 4.27.0) |
-| `/plan <task>` | Generate a read-only plan with an approve button, on the engine of the `plan` role |
+| `/plan <task>` | Start a new read-only plan, with buttons to run or discard it, on the engine of the `plan` role |
 | `/run <task>` | Start a new job that can edit files, on the engine of the `run` role |
 | `/resume <task>` | Continue the last job |
 | `/status` | Project, engines, agy version and permissions |
