@@ -200,6 +200,10 @@
             "botDeAlma": {
               "type": "boolean",
               "description": "FEAT-276 — true si el bot de Telegram de un alma se maneja sin reiniciar: GET, POST y DELETE …/sujetos/<alma>/bot y el evento bot.cambio."
+            },
+            "desbloqueoAPedido": {
+              "type": "boolean",
+              "description": "FEAT-277 — true si POST /api/v2/secretos:desbloquear le pide a KeePassXC que muestre su ventana. El daemon nunca la abre por su cuenta."
             }
           }
         },
@@ -2063,7 +2067,7 @@
           }
         },
         "servicios": {
-          "description": "FEAT-263 — Los servicios caídos: solo lo que falla (vacío si nada; hasta 20, cortado en el daemon). telegram: un bot sin getUpdates bueno hace 2 min o más (motivo, desde en ms). cuarentena: entradas que esperan en un alma (cantidad). version: una copia de Lagrange (una cuenta o daemon) detrás de la mayor (version, esperada).",
+          "description": "FEAT-263 — Los servicios caídos: solo lo que falla (vacío si nada; hasta 20, cortado en el daemon). telegram: un bot sin getUpdates bueno hace 2 min o más (motivo, desde en ms). keepassxc: un alma cuyo bot espera su token (codigo, motivo, desde en ms). cuarentena: entradas que esperan en un alma (cantidad). version: una copia de Lagrange (una cuenta o daemon) detrás de la mayor (version, esperada).",
           "type": "array",
           "items": {
             "type": "object",
@@ -2077,6 +2081,7 @@
                 "type": "string",
                 "enum": [
                   "telegram",
+                  "keepassxc",
                   "cuarentena",
                   "version"
                 ]
@@ -2084,6 +2089,16 @@
               "nombre": {
                 "type": "string",
                 "maxLength": 64
+              },
+              "codigo": {
+                "type": "string",
+                "enum": [
+                  "bloqueada",
+                  "sin-keepassxc",
+                  "timeout",
+                  "sin-respuesta"
+                ],
+                "description": "FEAT-277 — Solo en keepassxc."
               },
               "motivo": {
                 "type": "string",
@@ -3393,6 +3408,17 @@
           "type": "string",
           "nullable": true,
           "maxLength": 300
+        },
+        "codigo": {
+          "type": "string",
+          "nullable": true,
+          "enum": [
+            "bloqueada",
+            "sin-keepassxc",
+            "timeout",
+            "sin-respuesta"
+          ],
+          "description": "FEAT-277 — Por qué espera su token (estado esperando-keepassxc). bloqueada: se puede pedir la ventana con secretos:desbloquear."
         }
       }
     },
@@ -3419,6 +3445,30 @@
           "nullable": true,
           "maxLength": 64,
           "description": "Solo en DELETE: la entrada de KeePassXC, que no se borra."
+        }
+      }
+    },
+    "respuestaDesbloqueo": {
+      "type": "object",
+      "description": "FEAT-277 — Lo que contesta POST /api/v2/secretos:desbloquear. pedido: KeePassXC muestra su ventana, y no se espera al usuario. abierta: no hacía falta.",
+      "required": [
+        "ok",
+        "desbloqueo"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "ok": {
+          "type": "boolean",
+          "enum": [
+            true
+          ]
+        },
+        "desbloqueo": {
+          "type": "string",
+          "enum": [
+            "pedido",
+            "abierta"
+          ]
         }
       }
     }

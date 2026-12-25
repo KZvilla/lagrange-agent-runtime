@@ -215,19 +215,18 @@ const ESPERAS_MS = Object.freeze([5000, 10000, 20000, 40000, 60000]);
 const dormir = (ms) => new Promise((ok) => setTimeout(ok, ms));
 
 /**
- * D7 — `resolverArranque` con espera: si KeePassXC está bloqueado, le pide que
- * muestre el desbloqueo una vez y espera su aviso (`database-unlocked`); si no
+ * D7 — `resolverArranque` con espera: si KeePassXC está bloqueado, espera su
+ * aviso (`database-unlocked`) sin abrir ninguna ventana (FEAT-277); si no
  * está abierto, reintenta con espera creciente. Vuelve con `{ resueltas, fallidas }`
  * cuando no queda nada por resolver o cuando un fallo no se arregla esperando.
  * `alEsperar({ codigo, motivo })` se llama al empezar cada espera (el daemon lo
  * escribe en el log; F2 lo deja en `arranque.json`).
  *
- * FEAT-276 — `signal` corta la espera (vuelve con `cortada: true`), y `pedirDesbloqueo()` dice si esta vuelta le
- * pide a KeePassXC que muestre el desbloqueo: con el daemon ya andando, la ventana no puede volver a cada rato.
+ * FEAT-276 — `signal` corta la espera (vuelve con `cortada: true`).
  */
 async function resolverArranqueEsperando(env = process.env, {
   cliente = keepassxc, alEsperar = () => {}, esperar = dormir, desbloqueoMs = 10 * 60 * 1000,
-  cuales = () => true, signal = null, pedirDesbloqueo = () => true
+  cuales = () => true, signal = null
 } = {}) {
   const resueltas = [];
   const cortada = () => Boolean(signal && signal.aborted);
@@ -244,7 +243,7 @@ async function resolverArranqueEsperando(env = process.env, {
     try { alEsperar({ codigo: primero.codigo, motivo: primero.motivo }); } catch {}
     if (primero.codigo === 'bloqueada') {
       try {
-        if (await cliente.esperarDesbloqueo({ env, timeoutMs: desbloqueoMs, pedir: pedirDesbloqueo() !== false, signal })) continue;
+        if (await cliente.esperarDesbloqueo({ env, timeoutMs: desbloqueoMs, signal })) continue;
       } catch {}
     }
     if (!cortada()) await oCorte(esperar(ESPERAS_MS[Math.min(intento, ESPERAS_MS.length - 1)]));
