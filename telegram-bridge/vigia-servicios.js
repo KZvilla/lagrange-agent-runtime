@@ -89,6 +89,8 @@ export function crearVigia({ ahora = Date.now } = {}) {
   /** `arrancarBotExtra`: el arranque no pudo (401, 409, red) o pudo. */
   function arranqueFallido(nombre, motivo) { fallo(de(nombre), corto(redactSecrets(motivo), TOPE_MOTIVO) || 'error'); }
   function arranqueBueno(nombre) { bien(de(nombre)); }
+  /** FEAT-276 — Un bot que se quitó: sin esto, uno que estaba caído lo seguiría estando hasta reiniciar. */
+  function olvidar(nombre) { bots.delete(corto(nombre, TOPE_NOMBRE) || 'general'); }
 
   /** Los bots caídos: `{ nombre, motivo, desde }`. */
   function caidos(t = ahora()) {
@@ -100,7 +102,7 @@ export function crearVigia({ ahora = Date.now } = {}) {
     return out;
   }
 
-  return { observarPolling, arranqueFallido, arranqueBueno, caidos, _bots: bots };
+  return { observarPolling, arranqueFallido, arranqueBueno, olvidar, caidos, _bots: bots };
 }
 
 /** Lo que vale `fn()` por `ms`; un fallo también se guarda (no se reintenta en cada `salud`). */

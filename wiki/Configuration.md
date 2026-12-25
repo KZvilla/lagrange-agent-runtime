@@ -201,10 +201,11 @@ browser-integration protocol. The browser extension is not needed. Use a separat
      you want one).
   3. `node scripts/secretos.mjs probar`: yes or no for each secret, never the value.
   4. Restart the daemon.
-- **When it is read:** the Telegram tokens and the memory token once, when the daemon starts. If the database is
+- **When it is read:** the general bot's token and the memory token once, when the daemon starts. If the database is
   locked, the daemon asks KeePassXC to show the unlock window and waits; if KeePassXC is closed, it retries. With
-  no association or no entry, it stops and says which variable and why. The engine keys are read on each request
-  and cached in memory for 5 minutes; a failed read is not cached.
+  no association or no entry, it stops and says which variable and why. The Souls' bots do not hold it back (since
+  4.30.0): each one joins when its token can be read, and the unlock window is asked for once. The engine keys are
+  read on each request and cached in memory for 5 minutes; a failed read is not cached.
 - **Dialogs you may miss:** KeePassXC's dialogs make no sound and do not take focus. When a key request waits more
   than 2 seconds, the daemon tells you on Telegram.
 - **Status:** `telegram_bridge_status` marks the tokens kept in KeePassXC and lists any it could not read as

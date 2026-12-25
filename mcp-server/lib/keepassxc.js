@@ -343,10 +343,12 @@ async function leerSecreto(entrada, { env = process.env, asociacion = leerAsocia
  * `database-unlocked` con la conexión abierta. Resuelve `true` al desbloquear,
  * `false` si pasa `timeoutMs` o si KeePassXC cierra la conexión (se cerró o se
  * reinició: el que llama vuelve a su espera creciente). No reintenta con diálogos en bucle.
+ * FEAT-276 — Con `pedir: false` espera sin mostrar el desbloqueo; `signal` corta la espera (`false`).
  */
-async function esperarDesbloqueo({ env = process.env, asociacion = leerAsociacion(env), timeoutMs = 10 * 60 * 1000 } = {}) {
+async function esperarDesbloqueo({ env = process.env, asociacion = leerAsociacion(env), timeoutMs = 10 * 60 * 1000, pedir = true, signal = null } = {}) {
   let avisar;
   const desbloqueada = new Promise((resolve) => { avisar = resolve; });
+  const cortar = () => avisar(false);
   const sesion = await abrirSesion({
     env,
     alAviso: (accion) => { if (accion === 'database-unlocked') avisar(true); },
@@ -354,8 +356,9 @@ async function esperarDesbloqueo({ env = process.env, asociacion = leerAsociacio
   });
   let reloj;
   try {
+    if (signal) { if (signal.aborted) return false; signal.addEventListener('abort', cortar, { once: true }); }
     try {
-      await probarAsociacion(sesion, asociacion, { desbloquear: true });
+      await probarAsociacion(sesion, asociacion, { desbloquear: pedir });
       return true; // ya estaba desbloqueada
     } catch (err) {
       if (!(err instanceof ErrorKeepassxc) || err.codigo !== 'bloqueada') throw err;
@@ -364,6 +367,7 @@ async function esperarDesbloqueo({ env = process.env, asociacion = leerAsociacio
     return await Promise.race([desbloqueada, vencida]);
   } finally {
     clearTimeout(reloj);
+    if (signal) signal.removeEventListener('abort', cortar);
     sesion.cerrar();
   }
 }

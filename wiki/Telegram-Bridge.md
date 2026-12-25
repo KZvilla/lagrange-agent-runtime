@@ -53,6 +53,27 @@ anything else points to the general bot. What the Soul says on its own (`say`, `
 *notify Telegram*) goes out through its bot. A misconfigured bot is left out with the reason in the banner, log and
 `telegram_bridge_status`; the general bot and the rest keep working.
 
+### From the Soul's Panel
+
+Since 4.30.0 the daemon can add, change and remove a Soul's bot without a restart, and Lagrange Desktop shows it in the Soul's
+Panel (*Ajustes*). Paste the token from @BotFather there, or name an entry you already have in KeePassXC.
+
+- **The token goes to KeePassXC**, never to the `.env` in plain text: the `.env` gets `keepassxc:telegram-<name>`. An entry with
+  another value is not overwritten; the new one gets a number. Without an association with KeePassXC it is refused (see
+  [[Configuration]]). A literal token you wrote by hand keeps working.
+- **Before saving**, the token is checked with Telegram, and a bot that is already the general one or another Soul's is refused.
+  If any step fails, nothing changes and the previous bot keeps running.
+- **Removing it** deletes that bot's lines from the `.env`, stops it and closes its tables. The KeePassXC entry and the bot in
+  @BotFather stay: delete those yourself. The Soul, its memory and its chats are not touched. A turn in progress still gets its answer.
+- **Only that bot's lines and `TELEGRAM_BOTS` change** in the `.env`; comments, order and line endings stay.
+- **Who can write to it** is not chosen there: `ALLOWED_USER_IDS`, or `TELEGRAM_BOT_<NAME>_USUARIOS` if you set it.
+
+The routes are `GET`, `POST` and `DELETE /api/v2/sujetos/<soul>/bot`. No answer, event or log line carries the token.
+
+A Soul's bot never holds the daemon back. If its token is in KeePassXC and the database is locked or closed, the daemon starts
+anyway, what the Soul says goes out through the general bot, and the Soul's bot joins when the token can be read. A missing entry
+leaves out only that bot. Before 4.30.0 either one stopped the whole daemon.
+
 ## The Soul table
 
 Since 4.29.0, a private group with you and up to three Souls' bots can be a *table* (`/mesa`): you talk to them there, and they

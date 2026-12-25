@@ -16,7 +16,7 @@
 
 import { botIdDeToken } from './state.js';
 
-const FORMA_NOMBRE = /^[a-z0-9][a-z0-9-]{0,19}$/;
+export const FORMA_NOMBRE = /^[a-z0-9][a-z0-9-]{0,19}$/;
 // La clave de un alma: sin `:` ni espacios.
 const FORMA_VINCULO = /^(servidor|alma|nodo|agente):([a-z0-9][a-z0-9_-]{0,63})$/;
 

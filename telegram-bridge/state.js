@@ -725,6 +725,16 @@ export function cerrarMesa(ref) {
   return mutateState((state) => { if (!state.mesas[clave]) return false; delete state.mesas[clave]; return true; }) === true;
 }
 
+/** FEAT-276 — Levanta todas las mesas de un bot que se quitó. Devuelve cuántas había. */
+export function cerrarMesasDe(botId) {
+  const prefijo = `${botId}:`;
+  return mutateState((state) => {
+    const suyas = Object.keys(state.mesas || {}).filter((clave) => clave.startsWith(prefijo));
+    for (const clave of suyas) delete state.mesas[clave];
+    return suyas.length || false;
+  }) || 0;
+}
+
 /** Le habló el usuario: puede volver a contestarles a los otros bots. */
 export function reiniciarVueltas(ref) {
   const clave = claveDeChat(principalDe(ref));

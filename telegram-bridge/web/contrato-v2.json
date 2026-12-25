@@ -196,6 +196,10 @@
             "instalacionDescargas": {
               "type": "boolean",
               "description": "FEAT-266 S3 — true si POST /api/v2/instalacion/descargas {id} baja un elemento que falta (de a uno, cola de 10, 409 si ya está), DELETE …/descargas/<id> lo cancela y el progreso llega por el tema instalacion (evento instalacion.descarga)."
+            },
+            "botDeAlma": {
+              "type": "boolean",
+              "description": "FEAT-276 — true si el bot de Telegram de un alma se maneja sin reiniciar: GET, POST y DELETE …/sujetos/<alma>/bot y el evento bot.cambio."
             }
           }
         },
@@ -2154,7 +2158,8 @@
             "claude.sesion.enlace",
             "claude.sesion.baja",
             "resync",
-            "instalacion.descarga"
+            "instalacion.descarga",
+            "bot.cambio"
           ]
         },
         "ts": {
@@ -3326,6 +3331,96 @@
           "nullable": true
         }
       }
+    },
+    "botDeAlma": {
+      "type": "object",
+      "description": "FEAT-276 — El bot de Telegram de un alma. Nunca trae el token. fallo: por qué no salió el último intento, aunque el bot de antes siga andando.",
+      "required": [
+        "estado",
+        "usuario",
+        "origen",
+        "motivo",
+        "paso",
+        "fallo"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "estado": {
+          "type": "string",
+          "enum": [
+            "sin-bot",
+            "configurando",
+            "conectando",
+            "conectado",
+            "esperando-keepassxc",
+            "caido",
+            "mal-configurado"
+          ]
+        },
+        "usuario": {
+          "type": "string",
+          "nullable": true,
+          "maxLength": 64,
+          "description": "El @ del bot, sin la arroba. Se conoce al conectar."
+        },
+        "origen": {
+          "type": "string",
+          "nullable": true,
+          "enum": [
+            "keepassxc",
+            "literal"
+          ]
+        },
+        "motivo": {
+          "type": "string",
+          "nullable": true,
+          "maxLength": 300
+        },
+        "paso": {
+          "type": "string",
+          "nullable": true,
+          "enum": [
+            "leyendo",
+            "verificando",
+            "guardando",
+            "confirmando",
+            "escribiendo",
+            "arrancando"
+          ],
+          "description": "Solo con estado configurando. confirmando: KeePassXC espera al usuario."
+        },
+        "fallo": {
+          "type": "string",
+          "nullable": true,
+          "maxLength": 300
+        }
+      }
+    },
+    "respuestaBotDeAlma": {
+      "type": "object",
+      "description": "FEAT-276 — Lo que contestan GET, POST (202) y DELETE …/sujetos/<alma>/bot.",
+      "required": [
+        "ok",
+        "bot"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "ok": {
+          "type": "boolean",
+          "enum": [
+            true
+          ]
+        },
+        "bot": {
+          "$ref": "#/agregados/botDeAlma"
+        },
+        "queda": {
+          "type": "string",
+          "nullable": true,
+          "maxLength": 64,
+          "description": "Solo en DELETE: la entrada de KeePassXC, que no se borra."
+        }
+      }
     }
   },
   "eventos": {
@@ -3825,6 +3920,23 @@
     },
     "instalacion.descarga": {
       "$ref": "#/agregados/descargaInstalacion"
+    },
+    "bot.cambio": {
+      "type": "object",
+      "required": [
+        "sujeto",
+        "bot"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "sujeto": {
+          "type": "string",
+          "maxLength": 64
+        },
+        "bot": {
+          "$ref": "#/agregados/botDeAlma"
+        }
+      }
     }
   }
 }
