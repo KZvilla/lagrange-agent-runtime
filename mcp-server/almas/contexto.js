@@ -163,8 +163,10 @@ function seccionProfunda(lineas) {
  * FEAT-228 — `traspaso` (`{ texto, creado }`) es la nota que el alma dejó al cerrar su hilo anterior. Llega por
  * parámetro: solo la pasa `charlar` cuando nace un hilo de usuario (nunca la consolidación ni lo aislado). Va después
  * de lo profundo y antes del diario, y el techo la recorta al final.
+ *
+ * FEAT-275 — `sinCharla`: sin el diario ni los avisos de memoria llena. Es para la mesa, donde leen otros y nada se guarda.
  */
-function componerContexto(clave, { conMemoria = false, profundos = [], traspaso = null, ahora = Date.now() } = {}, env = process.env) {
+function componerContexto(clave, { conMemoria = false, profundos = [], traspaso = null, sinCharla = false, ahora = Date.now() } = {}, env = process.env) {
   const id = identidad(clave, env);
   if (!id) return null;
   if (!conMemoria) return id.texto;
@@ -172,8 +174,8 @@ function componerContexto(clave, { conMemoria = false, profundos = [], traspaso 
   const memoria = recuerdos.leer(rutasDe(clave, env).memoria, 'm');
   const usuario = recuerdos.leer(rutaUsuario(env), 'u');
 
-  const bitacora = seccionDiario(clave, env, ahora);
-  const avisos = [
+  const bitacora = sinCharla ? null : seccionDiario(clave, env, ahora);
+  const avisos = sinCharla ? [] : [
     avisoDeTope(recuerdos.usado(memoria), recuerdos.TOPE_MEMORIA),
     avisoDeTope(recuerdos.usado(usuario), recuerdos.TOPE_USUARIO)
   ].filter(Boolean);

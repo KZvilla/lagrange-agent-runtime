@@ -35,7 +35,8 @@ const colas = { principal: [], alma: [] };
 export function carrilDe(task) {
   // FEAT-237 D6a — El cierre del hilo viejo de un alma va a su carril: nada escribe la memoria en paralelo.
   if (task && task.kind === 'cierre-alma') return 'alma';
-  if (task && task.kind === 'alma') return 'alma';
+  // FEAT-275 — La mesa también: un alma no habla en dos lados a la vez, y no espera detrás de un /run.
+  if (task && (task.kind === 'alma' || task.kind === 'mesa')) return 'alma';
   return 'principal';
 }
 

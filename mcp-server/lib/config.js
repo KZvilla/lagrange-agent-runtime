@@ -371,6 +371,8 @@ function loadConfig(cwd = process.cwd()) {
     almasEnVivo: true,
     // FEAT-269 S4 — Títulos y tablas en las respuestas de los trabajos por Telegram. Prendido; solo global.
     telegramEnriquecido: true,
+    // FEAT-275 — Cuántas veces seguidas un alma le contesta a otra en la mesa, sin que hable el usuario. 0: nunca; solo global.
+    telegramMesaVueltas: 3,
     // FEAT-259 — Las corridas automáticas de audit, review y plan van al historial del proyecto. Prendido; solo global.
     historialMotores: true,
     // FEAT-261 — Dentro de un pane de Lagrange Terminal, le avisa lo que corre más de 3 s. Prendido; solo global.
@@ -442,6 +444,7 @@ function loadConfig(cwd = process.cwd()) {
       aplicarTraspaso(config, parsed);
       aplicarBooleanoDeAlmas(config, parsed, 'almas_en_vivo', 'almasEnVivo'); // FEAT-269
       aplicarBooleanoDeAlmas(config, parsed, 'telegram_enriquecido', 'telegramEnriquecido'); // FEAT-269 S4: mismo patrón
+      aplicarVueltasDeMesa(config, parsed); // FEAT-275
       aplicarBooleanoDeAlmas(config, parsed, 'almas_avisos_repetidos', 'almasAvisosRepetidos');
       aplicarBooleanoDeAlmas(config, parsed, 'almas_avisos_tarea', 'almasAvisosTarea');
       aplicarBooleanoDeAlmas(config, parsed, 'almas_avisos_encargan', 'almasAvisosEncargan');
@@ -480,6 +483,7 @@ function loadConfig(cwd = process.cwd()) {
       aplicarTraspaso(config, parsed, { global: false });
       aplicarBooleanoDeAlmas(config, parsed, 'almas_en_vivo', 'almasEnVivo', { global: false }); // FEAT-269
       aplicarBooleanoDeAlmas(config, parsed, 'telegram_enriquecido', 'telegramEnriquecido', { global: false });
+      aplicarVueltasDeMesa(config, parsed, { global: false });
       aplicarBooleanoDeAlmas(config, parsed, 'almas_avisos_repetidos', 'almasAvisosRepetidos', { global: false });
       aplicarBooleanoDeAlmas(config, parsed, 'almas_avisos_tarea', 'almasAvisosTarea', { global: false });
       aplicarBooleanoDeAlmas(config, parsed, 'almas_avisos_encargan', 'almasAvisosEncargan', { global: false });
@@ -557,6 +561,16 @@ function aplicarBooleanoDeAlmas(config, parsed, clave, campo, { global = true } 
   }
   if (typeof parsed[clave] === 'boolean') config[campo] = parsed[clave];
   else config.avisos.push(`${clave} = ${JSON.stringify(parsed[clave])} se ignora: tiene que ser booleano`);
+}
+
+/** FEAT-275 — `telegram_mesa_vueltas`: un entero de 0 a 6, solo de la configuración global. */
+function aplicarVueltasDeMesa(config, parsed, { global = true } = {}) {
+  const clave = 'telegram_mesa_vueltas';
+  if (!Object.prototype.hasOwnProperty.call(parsed, clave)) return;
+  const v = parsed[clave];
+  if (!global) config.avisos.push(`${clave} solo se lee de la configuración global (~/.claude/antigravity.json); la del proyecto se ignora`);
+  else if (Number.isInteger(v) && v >= 0 && v <= 6) config.telegramMesaVueltas = v;
+  else config.avisos.push(`${clave} = ${JSON.stringify(v)} se ignora: tiene que ser un entero de 0 a 6`);
 }
 
 /**

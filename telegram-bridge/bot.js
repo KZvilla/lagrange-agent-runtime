@@ -17,7 +17,7 @@ import { crearTaller } from './imagenes/taller.js';
 import { crearAntigravity } from './imagenes/antigravity.js';
 import { crearRemoto } from './imagenes/remotos.js';
 import { sinRutas } from './imagenes/sanear-texto.js';
-import { replyWithSmartChunks, formatExecutionMeta, formatApiMeta, sendSafeChunk, formatElapsed, finalProgressLabel, escapeHtml, markdownToTelegramHtml } from './formatter.js';
+import { replyWithSmartChunks, formatExecutionMeta, formatApiMeta, sendSafeChunk, formatElapsed, finalProgressLabel, escapeHtml, markdownToTelegramHtml, splitMessage } from './formatter.js';
 import { redactSecrets } from './policy.js';
 import { crearVigia, crearServicios } from './vigia-servicios.js';
 import { startLogRotation } from './logrotate.js';
@@ -60,8 +60,14 @@ import {
   claveDeChat,
   anotarUsoDeTema,
   hayTemas,
-  pasarPlanAlPrincipal
+  pasarPlanAlPrincipal,
+  getMesa,
+  abrirMesa,
+  cerrarMesa,
+  reiniciarVueltas,
+  tomarVuelta
 } from './state.js';
+import * as reglasDeMesa from './mesa.js';
 import { temaDe, conTema, alTema, respondidoDe, esAvisoDeTema, respaldoDeTema, refDelEnvio } from './temas.js';
 import { leerBots, botParaSalida, chatPorDefecto, describirBot } from './bots.js';
 import { crearRegistro as crearRegistroMensajes } from './mensajes.js';
@@ -132,6 +138,7 @@ const almasHiloLocal = requireCjs('../mcp-server/almas/hilo-local.js');
 const almasCharla = requireCjs('../mcp-server/almas/charla.js');
 // FEAT-237 D6a — El cierre del hilo viejo, después del primer turno del nuevo.
 const almasCierre = requireCjs('../mcp-server/almas/cierre.js');
+const almasMesa = requireCjs('../mcp-server/almas/mesa.js');
 const almasArchivo = requireCjs('../mcp-server/almas/archivo.js');
 // FEAT-237 D7 — Lo que un alma quiso guardar en un hilo contaminado, hasta que el usuario lo revise.
 const almasCuarentenaMod = requireCjs('../mcp-server/almas/cuarentena.js');
@@ -657,7 +664,7 @@ function cargarVozSintesis() {
 const sintetizarConVoz = (opciones) => cargarVozSintesis().sintetizar(opciones);
 const prepararConVoz = (opciones) => cargarVozSintesis().preparar(opciones);
 
-const ejecutoresPorDefecto = Object.freeze({ runAgyTask, correrPorApi, charlar: almasCharla.charlar, cerrarHilo: almasCierre.correr, sintetizar: sintetizarConVoz, prepararVoz: prepararConVoz });
+const ejecutoresPorDefecto = Object.freeze({ runAgyTask, correrPorApi, charlar: almasCharla.charlar, cerrarHilo: almasCierre.correr, conversarEnMesa: almasMesa.conversar, sintetizar: sintetizarConVoz, prepararVoz: prepararConVoz });
 let ejecutores = ejecutoresPorDefecto;
 
 /** Solo para los tests. `resetRuntimeState()` siempre vuelve a los reales. */
@@ -1313,6 +1320,167 @@ async function correrCierreDeAlma(task, estado) {
   if (r?.aplicadas?.length) avisarMemoriaCambio(task.clave);
 }
 
+// ==============================================================================
+// FEAT-275 — La mesa
+// ==============================================================================
+
+const TOPE_EN_LA_MESA = 3500;
+const listar = (nombres) => (nombres.length > 1 ? `${nombres.slice(0, -1).join(', ')} y ${nombres.at(-1)}` : nombres[0]);
+
+/** Cierra la mesa porque cambió quién está en el grupo. El aviso no lleva nada de lo que se habló. */
+async function levantarMesa(ref, usuario) {
+  if (!cerrarMesa(ref)) return;
+  reglasDeMesa.olvidarVisto(ref);
+  console.warn(`[mesa] ${usuario}: cambió quién está en el grupo. La mesa se levanta.`);
+  await notifyChat(ref, `🪑 Levanto la mesa: cambió quién está en el grupo. Para abrirla de nuevo: /mesa@${usuario} si @LaOtra`);
+}
+
+/** `/mesa@SuBot si @Otra`, `no`, o sin nada para ver cómo está. Solo del usuario. */
+async function comandoMesa(ctx, ref, { accion, nombradas }) {
+  const yo = ctx.me.username;
+  const conArroba = (lista) => lista.map((u) => `@${u}`);
+  if (accion === 'no') {
+    reglasDeMesa.olvidarVisto(ref);
+    return ctx.reply(cerrarMesa(ref) ? '🪑 Mesa levantada. En este grupo ya no contesto.' : 'No había ninguna mesa abierta.');
+  }
+  if (accion === 'estado') {
+    const mesa = getMesa(ref);
+    if (!mesa) return ctx.reply(`No hay una mesa abierta conmigo. Se abre nombrando a las otras almas del grupo: /mesa@${yo} si @LaOtra`);
+    return ctx.reply(`🪑 Mesa abierta${mesa.nombradas.length ? ` con ${listar(conArroba(mesa.nombradas))}` : ', solo con vos'}. Para levantarla: /mesa@${yo} no`);
+  }
+  if (nombradas.length > reglasDeMesa.TOPE_NOMBRADAS) return ctx.reply(`Entran hasta ${reglasDeMesa.TOPE_NOMBRADAS + 1} almas en una mesa, contándome a mí.`);
+  let son = null;
+  try { son = await ctx.api.getChatMemberCount(ref.chat); } catch (err) { console.warn(`[mesa] No se pudo contar el grupo: ${redactSecrets(err?.message || String(err))}`); }
+  if (son === null) return ctx.reply('Telegram no me dice cuántos somos en el grupo, y sin eso no abro la mesa. Probá de nuevo.');
+  const esperados = reglasDeMesa.cuantosSon(nombradas);
+  if (son !== esperados) {
+    return ctx.reply(`No abro la mesa: somos ${son} en el grupo y con ${listar(['vos', 'yo', ...conArroba(nombradas)])} seríamos ${esperados}. Nombrá a todas las que están, o sacá a quien sobra.`);
+  }
+  abrirMesa(ref, nombradas);
+  reglasDeMesa.olvidarVisto(ref);
+  const vueltas = vueltasDeMesa();
+  return ctx.reply([
+    `🪑 Mesa abierta: ${listar(['vos', 'yo', ...conArroba(nombradas)])}.`,
+    `Respondé a un mensaje mío o escribí /charla@${yo} y lo que quieras decirme.`,
+    ...(nombradas.length ? [vueltas ? `A otra alma le contesto hasta ${vueltas} ${vueltas > 1 ? 'veces seguidas' : 'vez'}; después espero a que me hables vos.` : 'A las otras almas no les contesto: solo a vos.'] : []),
+    'De lo que se hable acá no guardo nada.'
+  ].join('\n'));
+}
+
+const vueltasDeMesa = () => { const v = configDelFreno()?.telegramMesaVueltas; return Number.isInteger(v) ? v : 3; };
+
+/**
+ * Lo que llega de un grupo al bot de un alma. Devuelve `true` si ya se ocupó: con `false`, el mensaje sigue al control de
+ * acceso de siempre, que lo descarta. Va antes de ese control porque el aviso de que entró alguien viene de quien entró, y lo
+ * que dice otra alma viene de un bot: ninguno está en la lista de usuarios.
+ */
+async function atenderMesa(ctx, { clave, permitidos }) {
+  const m = ctx.message;
+  if (!['group', 'supergroup'].includes(ctx.chat?.type)) return false;
+  const ref = { bot: String(ctx.me.id), chat: ctx.chat.id };
+  const mesa = getMesa(ref);
+  if (m.new_chat_members?.length) {
+    if (!mesa) return false;
+    await levantarMesa(ref, ctx.me.username);
+    return true;
+  }
+  if (typeof m.text !== 'string') return false;
+  const quien = reglasDeMesa.quienEscribe(m, mesa || { nombradas: [] }, { permitidos });
+  const comando = quien === 'usuario' ? reglasDeMesa.comandoMesa(m.text, ctx.me.username) : null;
+  if (comando) {
+    await comandoMesa(ctx, ref, comando);
+    return true;
+  }
+  if (!mesa) return false;
+  if (quien === 'ajeno') {
+    // Un bot que nadie nombró se descarta como siempre. Una persona de más, aunque el aviso de que entró no haya llegado, la levanta.
+    if (m.from?.is_bot && !m.sender_chat) return false;
+    await levantarMesa(ref, ctx.me.username);
+    return true;
+  }
+
+  const nombre = (de) => (de.id === ctx.me.id ? 'Vos' : de.is_bot ? `${de.first_name} (@${de.username})` : 'El usuario');
+  const citado = respondidoDe(ctx);
+  if (citado?.text && (citado.from?.id === ctx.me.id || reglasDeMesa.quienEscribe(citado, mesa, { permitidos }) !== 'ajeno')) {
+    reglasDeMesa.anotarVisto(ref, { id: citado.message_id, quien: nombre(citado.from), texto: reglasDeMesa.sinLlamado(citado.text) });
+  }
+  const dicho = reglasDeMesa.loQueLeDicen(ctx);
+  if (!dicho) {
+    if (!m.text.trim().startsWith('/')) reglasDeMesa.anotarVisto(ref, { id: m.message_id, quien: nombre(m.from), texto: m.text });
+    return true;
+  }
+  const deBot = quien === 'alma';
+  if (deBot && reglasDeMesa.esViejo(m)) return true;
+  reglasDeMesa.anotarVisto(ref, { id: m.message_id, quien: nombre(m.from), texto: dicho });
+  // Se anota antes de correr el turno: si el daemon se reinicia en el medio, esta vuelta ya contó.
+  if (!deBot) reiniciarVueltas(ref);
+  else if (!tomarVuelta(ref, { tope: vueltasDeMesa() })) {
+    console.log(`[mesa] ${ctx.me.username} llegó al tope de respuestas a otras almas: espera al usuario.`);
+    return true;
+  }
+  enqueueTask({ kind: 'mesa', mode: 'mesa', prompt: '', ctx, chatId: ref.chat, ref, clave, deBot, aQuien: deBot ? m.from.username : null, mensajeId: m.message_id, mensajes: reglasDeMesa.loVisto(ref) });
+  runQueue('alma');
+  return true;
+}
+
+/**
+ * La tarea `mesa`: el alma contesta una vez en el grupo. No pasa por el registro de tareas. `/cancel` y `/cancel alma` la
+ * cortan. Quién está en el grupo se mira al empezar y otra vez justo antes de mandar.
+ */
+async function correrMesa(task, estado) {
+  const { ref, ctx, clave } = task;
+  const api = salidaPara(ref);
+  const usuario = ctx.me.username;
+  let cancelado = false;
+  estado.cancelar = () => { cancelado = true; return true; };
+  const sePuede = async () => {
+    if (cancelado || !api) return false;
+    const son = await reglasDeMesa.quienesSon(api, ref);
+    if (son === 'cambio') await levantarMesa(ref, usuario);
+    if (son === 'no-se-sabe') console.warn(`[mesa] ${usuario}: Telegram no dijo cuántos son en el grupo. No se contesta.`);
+    return son === 'los-mismos' && !cancelado;
+  };
+  if (!(await sePuede())) return;
+  const mesa = getMesa(ref);
+  const escribiendo = () => { api.sendChatAction(ref.chat, 'typing').catch(() => {}); };
+  escribiendo();
+  const reloj = setInterval(escribiendo, 4500);
+  let r;
+  try {
+    r = await ejecutores.conversarEnMesa({
+      clave, mensajes: task.mensajes, otras: mesa.nombradas, deBot: task.deBot, agyBin: AGY_BIN,
+      ejecutar: (cliArgs, op) => (cancelado
+        ? Promise.resolve({ success: false, cancelled: true, data: null, error: 'Mesa cancelada antes de lanzar agy.' })
+        : runAgyArgs(cliArgs, op)),
+      ejecutarClaude: ejecutarClaudeCancelable(() => cancelado, 'Mesa'),
+      ejecutarDeepseek: ejecutarDeepseekCancelable(() => cancelado, 'Mesa'),
+      ejecutarOpencodeGo: ejecutarOpencodeGoCancelable(() => cancelado, 'Mesa'),
+      registrarUso: registrarUsoBot,
+      contextoMotor: contextoMotorBot(),
+      opciones: {
+        onSpawn: (cancel) => { estado.cancelar = () => { cancelado = true; try { cancel(); } catch {} return true; }; },
+        cancelado: () => cancelado
+      }
+    });
+    if (r?.ok && task.deBot) await new Promise((listo) => setTimeout(listo, reglasDeMesa.faltaParaOtroBot(ref)));
+  } finally {
+    clearInterval(reloj);
+  }
+  if (r?.cancelled || !(await sePuede())) return;
+  const extra = { reply_parameters: { message_id: task.mensajeId, allow_sending_without_reply: true } };
+  if (!r?.ok) {
+    console.warn(`[mesa] ${usuario} no pudo contestar: ${redactSecrets(r?.motivo || 'sin motivo')}`);
+    // A otra alma no se le cuenta: lo contestaría.
+    if (!task.deBot) await ctx.reply(`⚠️ No pude contestar: ${redactSecrets(r?.motivo || 'sin motivo')}`.slice(0, 1000), extra);
+    return;
+  }
+  const respuesta = redactSecrets(r.respuesta);
+  const trozos = splitMessage(respuesta, TOPE_EN_LA_MESA);
+  const enviado = await sendSafeChunk(ctx, reglasDeMesa.conLlamado(`${trozos[0]}${trozos.length > 1 ? '…' : ''}`, { nombradas: mesa.nombradas, aQuien: task.aQuien }), extra);
+  if (task.deBot) reglasDeMesa.contesteAUnBot(ref);
+  reglasDeMesa.anotarVisto(ref, { id: enviado?.message_id, quien: 'Vos', texto: respuesta });
+}
+
 /**
  * Procesa la cola de un carril, una tarea a la vez. Los dos carriles corren en
  * paralelo; todo lo de abajo es local a la tarea salvo `carriles[carril]`.
@@ -1325,12 +1493,13 @@ async function processTaskQueue(carril) {
 
   // FEAT-237 D6a — El cierre del hilo viejo de un alma, en una rama temprana: antes de `refDe(ctx)`, de marcar la tarea y
   // de los intervalos de «escribiendo».
-  if (task.kind === 'cierre-alma') {
+  // FEAT-275 — La mesa va por la misma rama: tampoco tiene registro ni mensaje de progreso.
+  if (task.kind === 'cierre-alma' || task.kind === 'mesa') {
     estado.enCurso = task;
     try {
-      await correrCierreDeAlma(task, estado);
+      await (task.kind === 'mesa' ? correrMesa : correrCierreDeAlma)(task, estado);
     } catch (err) {
-      console.error(`[almas] El cierre del hilo de ${task.clave} falló: ${redactSecrets(err?.message || String(err))}`);
+      console.error(`[almas] ${task.kind === 'mesa' ? 'La respuesta en la mesa' : 'El cierre del hilo'} de ${task.clave} falló: ${redactSecrets(err?.message || String(err))}`);
     } finally {
       estado.cancelar = null;
       estado.enCurso = null;
@@ -3349,6 +3518,8 @@ function instalarPerfilDeAlma(bot, clave, { recibirAdjunto = null } = {}) {
           '• `/otra`: respondiendo a una imagen mía, hago otra versión',
           '• `/variar`: respondiendo a una imagen mía, hago una parecida que parte de esa',
           '',
+          `En un grupo solo tuyo y de tus almas, \`/mesa@${ctx.me.username} si @LaOtra\` nos junta a conversar.`,
+          '',
           'Para trabajar (planes, archivos), usá el bot general.'
         ].join('\n'));
       }
@@ -3511,6 +3682,9 @@ export function createBot({
   bot.use(async (ctx, next) => {
     // FEAT-269 — «Frenar» no trae usuario: tiene su propio control y no sigue a ningún otro handler.
     if (ctx.update.stopped_message_generation) return void frenarBorrador(ctx.update.stopped_message_generation, { botId, permitidos: allowedUserIds });
+
+    // FEAT-275 — De un grupo, solo un mensaje de una mesa abierta con el bot de un alma. El general no tiene mesa.
+    if (vinculo?.tipo === 'alma' && ctx.message && await atenderMesa(ctx, { clave: vinculo.ref, permitidos: allowedUserIds })) return;
 
     const userId = ctx.from?.id;
     if (!userId || !allowedUserIds.has(String(userId))) {
@@ -3863,6 +4037,7 @@ ${plan.error ? '• *Planes:* no corren hasta corregir lo de arriba' : plan.api 
     const que = (t) => {
       if (t.kind === 'alma') return `charla con \`${t.voz}\``;
       if (t.kind === 'cierre-alma') return 'cierre del hilo anterior de un alma';
+      if (t.kind === 'mesa') return 'una respuesta en la mesa';
       return `modo \`${t.mode}\``;
     };
     const lineas = [];
