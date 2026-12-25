@@ -192,13 +192,14 @@ async function resolver(valor, {
  * D6 — Al empezar `main()` del daemon: reemplaza en `env` las referencias de los
  * tokens de Telegram y de `LAGRANGE_MEMORY_TOKEN`. No toca las keys de motores.
  * Devuelve `{ resueltas: [variable], fallidas: [{ variable, motivo, codigo }] }`.
+ * `cuales(variable)` elige cuáles (FEAT-276: los tokens de los bots de las almas van aparte).
  */
-async function resolverArranque(env = process.env, { cliente = keepassxc } = {}) {
+async function resolverArranque(env = process.env, { cliente = keepassxc, cuales = () => true } = {}) {
   const resueltas = [];
   const fallidas = [];
   for (const [nombre, valor] of Object.entries(env)) {
     if (!esReferencia(valor) || !esCredencial(nombre)) continue;
-    if (KEYS_DE_MOTORES.includes(nombre.toUpperCase())) continue;
+    if (KEYS_DE_MOTORES.includes(nombre.toUpperCase()) || !cuales(nombre)) continue;
     const r = await resolver(valor, { variable: nombre, cliente, usarCache: false, env });
     if (r.valor) { env[nombre] = r.valor; resueltas.push(nombre); }
     else fallidas.push({ variable: nombre, motivo: r.motivo, codigo: r.codigo });
@@ -220,13 +221,21 @@ const dormir = (ms) => new Promise((ok) => setTimeout(ok, ms));
  * cuando no queda nada por resolver o cuando un fallo no se arregla esperando.
  * `alEsperar({ codigo, motivo })` se llama al empezar cada espera (el daemon lo
  * escribe en el log; F2 lo deja en `arranque.json`).
+ *
+ * FEAT-276 — `signal` corta la espera (vuelve con `cortada: true`), y `pedirDesbloqueo()` dice si esta vuelta le
+ * pide a KeePassXC que muestre el desbloqueo: con el daemon ya andando, la ventana no puede volver a cada rato.
  */
 async function resolverArranqueEsperando(env = process.env, {
-  cliente = keepassxc, alEsperar = () => {}, esperar = dormir, desbloqueoMs = 10 * 60 * 1000
+  cliente = keepassxc, alEsperar = () => {}, esperar = dormir, desbloqueoMs = 10 * 60 * 1000,
+  cuales = () => true, signal = null, pedirDesbloqueo = () => true
 } = {}) {
   const resueltas = [];
+  const cortada = () => Boolean(signal && signal.aborted);
+  const alCortar = signal ? new Promise((ok) => { if (signal.aborted) ok(); else signal.addEventListener('abort', () => ok(), { once: true }); }) : null;
+  const oCorte = (p) => (alCortar ? Promise.race([p, alCortar]) : p);
   for (let intento = 0; ; intento++) {
-    const r = await resolverArranque(env, { cliente });
+    const r = await resolverArranque(env, { cliente, cuales });
+    if (cortada()) return { resueltas, fallidas: [], cortada: true };
     resueltas.push(...r.resueltas);
     if (!r.fallidas.length) return { resueltas, fallidas: [] };
     const definitivo = r.fallidas.find((f) => !ESPERABLES.includes(f.codigo));
@@ -235,10 +244,11 @@ async function resolverArranqueEsperando(env = process.env, {
     try { alEsperar({ codigo: primero.codigo, motivo: primero.motivo }); } catch {}
     if (primero.codigo === 'bloqueada') {
       try {
-        if (await cliente.esperarDesbloqueo({ env, timeoutMs: desbloqueoMs })) continue;
+        if (await cliente.esperarDesbloqueo({ env, timeoutMs: desbloqueoMs, pedir: pedirDesbloqueo() !== false, signal })) continue;
       } catch {}
     }
-    await esperar(ESPERAS_MS[Math.min(intento, ESPERAS_MS.length - 1)]);
+    if (!cortada()) await oCorte(esperar(ESPERAS_MS[Math.min(intento, ESPERAS_MS.length - 1)]));
+    if (cortada()) return { resueltas, fallidas: [], cortada: true };
   }
 }
 
@@ -248,6 +258,12 @@ function ultimaResolucion(variable) {
 }
 
 const RE_TOKEN_TELEGRAM = /^TELEGRAM_BOT(_[A-Z0-9_]+)?_TOKEN$/i;
+
+/** FEAT-276 — ¿Es el token de un bot de alma? El del bot general no: ese es obligatorio. */
+function esTokenDeBotExtra(variable) {
+  const v = String(variable).toUpperCase();
+  return v !== 'TELEGRAM_BOT_TOKEN' && RE_TOKEN_TELEGRAM.test(v);
+}
 
 /**
  * D9 — Para un proceso que no es el daemon (`notify.js`, `bridge-status`): una copia
@@ -291,6 +307,6 @@ function _reiniciar() {
 module.exports = {
   PREFIJO, CACHE_MS, KEYS_DE_MOTORES,
   esReferencia, entradaDe, esCredencial, configurarAviso, resolver, alResolver,
-  configurarComoDaemon, dominioDe, leerDelIntermediario, RE_TOKEN_TELEGRAM, resolverArranque, resolverArranqueEsperando,
+  configurarComoDaemon, dominioDe, leerDelIntermediario, RE_TOKEN_TELEGRAM, esTokenDeBotExtra, resolverArranque, resolverArranqueEsperando,
   ultimaResolucion, estadoDeVariable, resolverTokensDeBots, _reiniciar
 };

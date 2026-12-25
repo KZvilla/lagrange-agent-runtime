@@ -65,11 +65,13 @@ import {
   abrirMesa,
   cerrarMesa,
   reiniciarVueltas,
+  cerrarMesasDe,
   tomarVuelta
 } from './state.js';
 import * as reglasDeMesa from './mesa.js';
 import { temaDe, conTema, alTema, respondidoDe, esAvisoDeTema, respaldoDeTema, refDelEnvio } from './temas.js';
 import { leerBots, botParaSalida, chatPorDefecto, describirBot } from './bots.js';
+import { crearGestorDeBots } from './bots-almas.js';
 import { crearRegistro as crearRegistroMensajes } from './mensajes.js';
 import { arrancarEnlaceLocal, resumirRed } from './enlace-local.js';
 import { enqueueTask, dequeueTask, getQueueLength, getQueueSnapshot, clearQueue, quitarDeCola, carrilDe, CARRILES, fotosEnCola, encolarAlFrente, hayEnCola } from './queue.js';
@@ -101,6 +103,7 @@ import { crearAlmacenEventos } from './web/v2/almacen-eventos.js';
 import { crearProductoresV2 } from './web/v2/productores.js';
 import { rutasLecturaV2, crearProductoresLectura } from './web/v2/lecturas.js';
 import { rutasInstalacionV2 } from './web/v2/instalacion.js';
+import { rutasBotsV2 } from './web/v2/bots.js';
 import { rutasMutacionV2 } from './web/v2/mutaciones.js';
 import { crearIdempotencia, ARCHIVO_IDEMPOTENCIA } from './web/v2/idempotencia.js';
 import { crearIntermediario, intermediarioEncendido, ttlDesde, ARCHIVO_SECRETOS } from './web/v2/secretos.js';
@@ -685,14 +688,39 @@ export function carrilOcupado(carril) {
 // necesitan `notifyChat` y el consumidor de la cola, que operan fuera de
 // cualquier `Context` vivo. `caido` lleva el motivo si el polling de un bot
 // extra no arrancó.
+// FEAT-276 — `retirado`: se quitó o se cambió su token. No recibe nada ni se elige para avisos, pero queda en el mapa: un
+// turno en curso contesta por acá (`salidaPara`). Lo reemplaza el mismo bot si vuelve, o el próximo arranque.
 const bots = new Map();
+
+// FEAT-276 — Los valores exactos de todo secreto que este proceso resolvió, y los tokens de sus bots: lo que
+// `redactSecrets` no reconoce por la forma. Del proceso, no de la API v2: los del arranque se resuelven antes que ella.
+const valoresARedactar = new Set();
+function altaDeRedaccion(valor) {
+  const v = String(valor ?? '').trim();
+  if (v.length >= 8) valoresARedactar.add(v);
+  // De un token, también su parte secreta suelta.
+  const secreto = /^\d+:(\S{8,})$/.exec(v)?.[1];
+  if (secreto) valoresARedactar.add(secreto);
+}
+secretosKeepass.alResolver(altaDeRedaccion);
+function tapar(texto) {
+  let out = redactSecrets(texto);
+  for (const v of valoresARedactar) if (out.includes(v)) out = out.split(v).join('[REDACTED]');
+  return out;
+}
+/** Solo para los tests. */
+export const taparParaTests = (texto) => tapar(texto);
 
 // FEAT-263 — Lo que contestan los getUpdates de cada bot (sin llamadas propias), para los servicios caídos de la API v2.
 export const vigiaServicios = crearVigia();
 
 /** Los bots del `.env` con su estado en este proceso, para `botParaSalida`. */
 function listaDeBots() {
-  return leerBots(process.env).bots.map((b) => ({ ...b, caido: bots.get(b.botId)?.caido ?? null }));
+  return leerBots(process.env).bots.map((b) => {
+    const entrada = bots.get(b.botId);
+    // Uno que todavía no está en este proceso no puede mandar nada: el aviso va por el general.
+    return { ...b, caido: entrada && !entrada.retirado ? entrada.caido : 'sin arrancar' };
+  });
 }
 
 // FEAT-052 — La salida del chat de la terminal (`web/canal.js`). Nula mientras
@@ -3656,7 +3684,9 @@ export function createBot({
   // FEAT-091 — Cada bot entra al mapa con su id; los demás no se pisan. Un
   // token que se repite (los tests) reemplaza al anterior, como antes `botRef`.
   const botId = botIdDeToken(token);
-  if (botId) bots.set(botId, { bot, nombre, vinculo, caido: null });
+  const entrada = { bot, nombre, vinculo, caido: null, usuario: null, retirado: false, reintento: null, parada: null };
+  if (botId) bots.set(botId, entrada);
+  altaDeRedaccion(token);
 
   // Respeta `retry_after` de Telegram de forma transparente en cada llamada a la
   // API. Sin esto, un 429 se propaga como error de la tarea y el usuario pierde
@@ -3683,6 +3713,9 @@ export function createBot({
   // al log de seguridad y no dejaría rastro de que ocurrió.
   // --------------------------------------------------------------------------
   bot.use(async (ctx, next) => {
+    // FEAT-276 — Lo que quede del último pedido de un bot que se está quitando.
+    if (entrada.retirado) return;
+
     // FEAT-269 — «Frenar» no trae usuario: tiene su propio control y no sigue a ningún otro handler.
     if (ctx.update.stopped_message_generation) return void frenarBorrador(ctx.update.stopped_message_generation, { botId, permitidos: allowedUserIds });
 
@@ -4588,7 +4621,7 @@ ${plan.error ? '• *Planes:* no corren hasta corregir lo de arriba' : plan.api 
     // vive en err.error.error_code, no en err.error_code. La comprobación
     // anterior era código muerto.
     const inner = err?.error ?? err;
-    console.error('[grammY Error]', redactSecrets(err?.message || inner?.message || String(err)));
+    console.error('[grammY Error]', tapar(err?.message || inner?.message || String(err)));
 
     if (inner?.error_code === 429) {
       const retryAfter = inner.parameters?.retry_after ?? 5;
@@ -4629,26 +4662,103 @@ const REINTENTO_BOT_EXTRA_MS = 5 * 60 * 1000;
  * sigue. El temporizador va en `unref`: el general mantiene vivo el proceso.
  * `bot.start()` llama a `getMe` antes del primer update, así que ningún bot
  * atiende sin `ctx.me`.
+ *
+ * FEAT-276 — Cada arranque es de una entrada del mapa: si se quitó, o la reemplazó otra, lo que quede de este (un
+ * reintento, un aviso de conexión) no hace nada.
  */
-export function arrancarBotExtra(conf, { iniciar = iniciarPolling, reintentoMs = REINTENTO_BOT_EXTRA_MS, vigia = vigiaServicios, menu = menuDe } = {}) {
+export function arrancarBotExtra(conf, { iniciar = iniciarPolling, reintentoMs = REINTENTO_BOT_EXTRA_MS, vigia = vigiaServicios, menu = menuDe, alCambiar = avisarCambioDeBot } = {}) {
+  const entrada = bots.get(conf.botId);
+  const vigente = () => Boolean(entrada) && !entrada.retirado && bots.get(conf.botId) === entrada;
   const intentar = () => {
-    const entrada = bots.get(conf.botId);
-    if (!entrada) return;
+    if (!vigente()) return;
+    entrada.reintento = null;
     iniciar(entrada.bot, (info) => {
+      if (!vigente()) return;
       entrada.caido = null;
+      entrada.usuario = info.username || null;
       try { vigia.arranqueBueno(conf.nombre); } catch { /* auditoría F2: el vigía nunca corta el arranque */ }
       console.log(`✅ Bot ${conf.nombre} conectado como @${info.username}`);
       menu(entrada);
+      alCambiar(entrada);
     }).catch((err) => {
+      if (!vigente()) return;
       const inner = err?.error ?? err;
-      const motivo = redactSecrets(inner?.description || err?.message || String(err));
+      const motivo = tapar(inner?.description || err?.message || String(err));
       entrada.caido = motivo;
       try { vigia.arranqueFallido(conf.nombre, motivo); } catch { /* auditoría F2: ni el reintento */ }
       console.error(`[bots] ${conf.nombre} no arrancó: ${motivo}. Se reintenta en ${Math.round(reintentoMs / 60000)} min.`);
-      setTimeout(intentar, reintentoMs).unref?.();
+      entrada.reintento = setTimeout(intentar, reintentoMs);
+      entrada.reintento.unref?.();
+      alCambiar(entrada);
     });
   };
   intentar();
+}
+
+// ------------------------------------------------------------------------------
+// FEAT-276 — Poner y quitar el bot de un alma sin reiniciar (la lógica, en `bots-almas.js`)
+// ------------------------------------------------------------------------------
+
+// `bot.stop()` guarda el offset con un último pedido a Telegram: sin red, puede tardar mucho.
+const TOPE_PARADA_MS = 30 * 1000;
+
+/**
+ * Para los bots de un alma. Quedan `retirado` en el momento; la promesa termina cuando dejaron de escuchar.
+ * `conservar`: el id del bot que viene después; si es el mismo, sus mesas quedan. Nunca lanza.
+ */
+export function pararBotDeAlma(clave, { conservar = null, vigia = vigiaServicios, topeMs = TOPE_PARADA_MS } = {}) {
+  const paradas = [];
+  for (const [botId, entrada] of bots) {
+    if (entrada.retirado || entrada.vinculo?.tipo !== 'alma' || entrada.vinculo.ref !== clave) continue;
+    entrada.retirado = true;
+    clearTimeout(entrada.reintento);
+    entrada.reintento = null;
+    let reloj;
+    const tope = new Promise((ok) => { reloj = setTimeout(ok, topeMs); });
+    const detener = (async () => { try { await entrada.bot.stop(); } catch { /* sin red: el polling ya se cortó */ } })();
+    entrada.parada = Promise.race([detener, tope]).then(() => {
+      clearTimeout(reloj);
+      try { vigia.olvidar(entrada.nombre); } catch { /* el vigía nunca corta */ }
+      console.log(`[bots] ${entrada.nombre} dejó de escuchar.`);
+    });
+    if (botId !== conservar) {
+      try { cerrarMesasDe(botId); } catch (err) { console.error(`[bots] No se pudieron levantar las mesas de ${entrada.nombre}: ${tapar(err.message)}`); }
+    }
+    paradas.push(entrada.parada);
+  }
+  return Promise.all(paradas);
+}
+
+/** Crea y arranca el bot de un alma con el daemon ya andando. Espera a que el mismo bot termine de parar: dos a la vez dan 409. */
+export async function iniciarBotDeAlma(conf, opciones) {
+  await bots.get(conf.botId)?.parada;
+  createBot({ token: conf.token, allowedUserIds: conf.usuarios, vinculo: conf.vinculo, nombre: conf.nombre });
+  arrancarBotExtra(conf, opciones);
+}
+
+/** El evento `bot.cambio` y la caché del intermediario; nulos mientras la API v2 no esté arriba. */
+let publicarBot = null;
+let olvidarSecretos = null;
+let gestorDeBots = null;
+
+/** El gestor del proceso. `extra` cambia sus piezas: solo para los tests. */
+export function botsDeAlmas(extra = null) {
+  if (!gestorDeBots || extra) {
+    const keepassxc = requireCjs('../mcp-server/lib/keepassxc.js');
+    gestorDeBots = crearGestorDeBots({
+      archivoEnv: () => envSearch.loaded, almas: () => almasDisponibles().map((a) => a.clave), secretos: secretosKeepass, keepassxc,
+      iniciar: iniciarBotDeAlma, parar: pararBotDeAlma,
+      vivo: (botId) => { const e = bots.get(botId); return e && !e.retirado ? { caido: e.caido, usuario: e.usuario } : null; },
+      caidos: () => vigiaServicios.caidos(), tapar: altaDeRedaccion,
+      publicar: (clave, estado) => { if (publicarBot) publicarBot(clave, estado); },
+      olvidarSecretos: () => { if (olvidarSecretos) olvidarSecretos(); }, ...extra
+    });
+  }
+  return gestorDeBots;
+}
+
+function avisarCambioDeBot(entrada) {
+  if (entrada.vinculo?.tipo === 'alma' && gestorDeBots) gestorDeBots.avisar(entrada.vinculo.ref);
 }
 
 // ==============================================================================
@@ -5065,7 +5175,9 @@ export function capacidadesV2({ eventLoop = false, secretos = false, leerConfig 
       // encargo.tarea.
       // FEAT-266 — GET /api/v2/instalacion: el inventario de lo instalado.
       instalacion: true, instalacionDescargas: true,
-      encargosDeCambio: true },
+      encargosDeCambio: true,
+      // FEAT-276 — El bot de Telegram de un alma: GET, POST y DELETE /sujetos/<alma>/bot, y `bot.cambio`.
+      botDeAlma: true },
     limites: { borrador: 8192, texto: registroTareas.TOPE_TEXTO, fotoBytes: TOPE_ARCHIVO_BYTES }
   };
 }
@@ -5103,13 +5215,7 @@ function servirApiV2({ armado, puerto, respaldo = 0, archivoV2 }) {
   const tokenV2 = nuevoTokenV2();
   // FEAT-201 F0 S3 — El almacén de eventos v2 y sus productores. La redacción tapa lo que redactSecrets reconoce y,
   // además, los valores exactos de todo secreto que este proceso resolvió (con o sin el intermediario de F0.8).
-  const valoresARedactar = new Set();
-  const bajaResueltos = secretosKeepass.alResolver((v) => { if (v.length >= 8) valoresARedactar.add(v); });
-  const redactarV2 = (texto) => {
-    let out = redactSecrets(texto);
-    for (const v of valoresARedactar) if (out.includes(v)) out = out.split(v).join('[REDACTED]');
-    return out;
-  };
+  const redactarV2 = tapar;
   const almacenV2 = crearAlmacenEventos({ arranque: INSTANCIA_PROCESO, redactar: redactarV2 });
   // FEAT-213 — Lo que sale de ComfyUI se tapa con lo mismo, y una imagen nueva, borrada o podada se avisa.
   redactarImagenes = redactarV2;
@@ -5128,6 +5234,9 @@ function servirApiV2({ armado, puerto, respaldo = 0, archivoV2 }) {
   // FEAT-252 D5 — Los pasos y las tareas de un cambio que corre, al Taller del encargo.
   const publicarVivo = (tipo, clave, datos) => almacenV2.publicar(`sujeto:${clave}`, tipo, { sujeto: clave, ...datos });
   publicarEncargoVivo = publicarVivo;
+  // FEAT-276 — El bot de un alma, a su panel.
+  const publicarBotV2 = (clave, estado) => almacenV2.publicar(`sujeto:${clave}`, 'bot.cambio', { sujeto: clave, bot: estado });
+  publicarBot = publicarBotV2;
   let avisarComfy = () => {};
   const comfyV2 = comfyuiV2({ alCambiar: () => avisarComfy() });
   // FEAT-201 F0 S5 — La tabla de idempotencia, junto a api-v2.json. Sus extras (tid, idCliente, reintentoDe) viajan
@@ -5159,6 +5268,7 @@ function servirApiV2({ armado, puerto, respaldo = 0, archivoV2 }) {
     env: envDelArchivo, secretos: secretosKeepass, reEntrada: requireCjs('../mcp-server/lib/keepassxc.js').RE_ENTRADA,
     ttlMs: ttlDesde(process.env.LAGRANGE_SECRETOS_CACHE || envDelArchivo().LAGRANGE_SECRETOS_CACHE), avisarBloqueada: avisarSecretoBloqueado
   }) : null;
+  olvidarSecretos = intermediarioV2 ? intermediarioV2.olvidarTodo : null;
   const secretosV2 = intermediarioV2 ? { token: nuevoTokenV2(), leer: intermediarioV2.leer, olvidarTodo: intermediarioV2.olvidarTodo } : null;
   // FEAT-263 — Los servicios caídos viajan en `salud` (cada 5 s con suscriptores, y GET /salud): ningún reloj nuevo.
   // Auditoría F1: las cuentas salen de `motores.cuentas` de la config del workspace, como `configDelFreno`.
@@ -5184,6 +5294,7 @@ function servirApiV2({ armado, puerto, respaldo = 0, archivoV2 }) {
       inventario: () => inventarioLib.armar()
     }),
     ...rutasInstalacionV2({ descargas: descargasV2 }),
+    ...rutasBotsV2({ gestor: () => botsDeAlmas() }),
     ...rutasMutacionV2({
       nucleo: armado.nucleo, cola: { dispatchCharla, reintentarTarea, cancelarTarea },
       ctx: crearCtxWeb(armado.canal, CHAT_WEB_TERMINAL),
@@ -5205,7 +5316,8 @@ function servirApiV2({ armado, puerto, respaldo = 0, archivoV2 }) {
     if (publicarImagenes === publicarCambio) { publicarImagenes = null; redactarImagenes = redactSecrets; }
     if (publicarEncargoVivo === publicarVivo) publicarEncargoVivo = null;
     if (publicarAjustes === publicarAjustesV2) publicarAjustes = null;
-    descargasV2.cerrar(); productoresV2.cerrar(); productoresLecturaV2.cerrar(); recolectorV2.cerrar(); bajaResueltos(); bajaPendientes(); bajaEncargos(); clearInterval(relojBarridoV2);
+    if (publicarBot === publicarBotV2) { publicarBot = null; olvidarSecretos = null; }
+    descargasV2.cerrar(); productoresV2.cerrar(); productoresLecturaV2.cerrar(); recolectorV2.cerrar(); bajaPendientes(); bajaEncargos(); clearInterval(relojBarridoV2);
     if (secretosV2) { intermediarioV2.olvidarTodo(); borrarCredencialV2(archivoSecretosV2); }
   };
   const servidor = crearServidorV2({ v2 });
@@ -5448,7 +5560,12 @@ async function main() {
 
   // FEAT-091 — Los bots extra del `.env`. Uno mal configurado queda afuera con
   // su motivo; el general y los demás siguen.
-  const { bots: configurados, errores: erroresBots } = leerBots(process.env);
+  // FEAT-276 — El token que está en KeePassXC se lee acá, y si no se puede el daemon arranca igual: ese bot entra solo
+  // después, o queda afuera con su motivo. Entre esta línea y la de abajo no puede haber otra espera.
+  await botsDeAlmas().leerAlArrancar();
+  const { bots: configurados, errores } = leerBots(process.env);
+  const sinToken = botsDeAlmas().sinToken();
+  const erroresBots = errores.filter((e) => !sinToken.some((s) => e.startsWith(`Bot ${s.nombre} descartado:`)));
   const extras = configurados.filter((b) => !b.general);
   for (const b of extras) {
     createBot({ token: b.token, allowedUserIds: b.usuarios, vinculo: b.vinculo, nombre: b.nombre });
@@ -5483,6 +5600,7 @@ async function main() {
   console.log(`• PID: ${process.pid}`);
   console.log(`• Usuarios autorizados: ${Array.from(allowedUserIds).join(', ') || 'NINGUNO (Modo Bloqueo)'}`);
   for (const b of configurados) console.log(`• Bot ${describirBot(b)}`);
+  for (const s of sinToken) console.log(`• Bot ${s.nombre}: ${s.espera ? 'espera su token de KeePassXC' : 'afuera, no se pudo leer su token de KeePassXC'}`);
   for (const e of erroresBots) console.warn(`  ⚠️  ${e}`);
   console.log('• Chats admitidos: solo privados (grupos y canales se descartan)');
   // Se informa la ruta porque es lo que comparten el bot y notify.js: si ambos
@@ -5550,6 +5668,8 @@ function escribirArranque(ruta, datos) {
  * base está bloqueada o KeePassXC cerrado; un fallo que esperar no arregla (sin
  * asociación, sin la entrada) termina el proceso con la variable y el motivo,
  * nunca con un valor.
+ *
+ * FEAT-276 — Los tokens de los bots de las almas no: van aparte, sin frenar al daemon (`botsDeAlmas().leerAlArrancar`).
  */
 async function resolverSecretosDeArranque() {
   // D7 — Mientras espera, `arranque.json` (sin valores): el lock todavía no está tomado y
@@ -5565,6 +5685,7 @@ async function resolverSecretosDeArranque() {
   let r;
   try {
     r = await secretosKeepass.resolverArranqueEsperando(process.env, {
+      cuales: (variable) => !secretosKeepass.esTokenDeBotExtra(variable),
       alEsperar: ({ motivo }) => {
         console.warn(`[keepassxc] Esperando KeePassXC: ${motivo}.`);
         try {
