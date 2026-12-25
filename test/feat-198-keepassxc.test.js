@@ -108,7 +108,7 @@ async function main() {
       setTimeout(() => falso.desbloquear(), 150);
       const ok = await kp.esperarDesbloqueo({ env, asociacion: asoc, timeoutMs: 5000 });
       check('llega database-unlocked → true', ok === true);
-      check('pidió el desbloqueo una sola vez (triggerUnlock)', falso.estado.pidieronDesbloqueo === 1, String(falso.estado.pidieronDesbloqueo));
+      check('y no le pidió a KeePassXC que abra su ventana (FEAT-277)', !falso.estado.pidieronDesbloqueo, String(falso.estado.pidieronDesbloqueo));
     });
     await conFalso({ asociaciones: { [asoc.id]: asoc.idKey }, bloqueada: true }, async (falso, env) => {
       const ok = await kp.esperarDesbloqueo({ env, asociacion: asoc, timeoutMs: 200 });

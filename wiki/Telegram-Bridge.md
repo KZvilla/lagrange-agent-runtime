@@ -71,8 +71,9 @@ Panel (*Ajustes*). Paste the token from @BotFather there, or name an entry you a
 The routes are `GET`, `POST` and `DELETE /api/v2/sujetos/<soul>/bot`. No answer, event or log line carries the token.
 
 A Soul's bot never holds the daemon back. If its token is in KeePassXC and the database is locked or closed, the daemon starts
-anyway, what the Soul says goes out through the general bot, and the Soul's bot joins when the token can be read. A missing entry
-leaves out only that bot. Before 4.30.0 either one stopped the whole daemon.
+anyway, what the Soul says goes out through the general bot, and the Soul's bot joins when the token can be read. The daemon never opens the KeePassXC window by itself (since 4.31.0, see
+[[Configuration]]): unlock it yourself, or press *Desbloquear KeePassXC* in Lagrange Desktop. If a bot is still waiting after one
+minute, the general bot says so once; `telegram_aviso_keepassxc: false` turns that off. A missing entry leaves out only that bot. Before 4.30.0 either one stopped the whole daemon.
 
 ## The Soul table
 

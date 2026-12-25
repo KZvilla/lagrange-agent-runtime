@@ -129,7 +129,24 @@ try {
   const capacidades = (await pedir('GET', '/api/v2/')).j;
   assert.strictEqual(capacidades.capacidades.botDeAlma, true);
   assert.deepStrictEqual(esq.validar(contrato, 'capacidades', capacidades), []);
-  assert.strictEqual((await botDe('rem')).estado, 'esperando-keepassxc');
+  const espera = await botDe('rem');
+  assert.deepStrictEqual([espera.estado, espera.codigo], ['esperando-keepassxc', 'bloqueada']);
+  // FEAT-277 — Nadie le pidió a KeePassXC su ventana; quién espera sale en `salud`, y la ventana se abre solo a pedido.
+  assert.strictEqual(capacidades.capacidades.desbloqueoAPedido, true);
+  assert(!keepass.estado.pidieronDesbloqueo, 'el daemon abrió la ventana de KeePassXC por su cuenta');
+  const salud = (await pedir('GET', '/api/v2/salud')).j;
+  const { ok: _ok, ...agregado } = salud;
+  assert.deepStrictEqual(esq.validar(contrato, 'salud', agregado), []);
+  const aviso = salud.servicios.filter((x) => x.tipo === 'keepassxc');
+  assert.deepStrictEqual(aviso.map((x) => [x.nombre, x.codigo]), [['rem', 'bloqueada']]);
+  assert(!JSON.stringify(aviso).includes('telegram-rem'), 'el aviso nombra la entrada');
+  assert.strictEqual((await fetch(`${credencial.url}/api/v2/secretos:desbloquear`, { method: 'POST' })).status, 401);
+  assert(!keepass.estado.pidieronDesbloqueo);
+  const ventana = await pedir('POST', '/api/v2/secretos:desbloquear');
+  assert.deepStrictEqual([ventana.status, ventana.j], [200, { ok: true, desbloqueo: 'pedido' }]);
+  assert.deepStrictEqual(esq.validar(contrato, 'respuestaDesbloqueo', ventana.j), []);
+  assert.strictEqual(keepass.estado.pidieronDesbloqueo, 1);
+  console.log('✔ Test 277a: el daemon no abre la ventana de KeePassXC; lo dice en salud, y se abre solo a pedido');
   assert.strictEqual((await botDe('ram')).estado, 'sin-bot');
   assert.strictEqual((await pedir('GET', '/api/v2/sujetos/nadie/bot')).status, 404);
 
@@ -141,6 +158,9 @@ try {
   keepass.desbloquear();
   await hasta(async () => (await botDe('rem')).estado === 'conectado', `rem al desbloquear\n${log}`);
   assert(log.includes('✅ Bot rem conectado como @bot3_bot'), log);
+  const deMas = await pedir('POST', '/api/v2/secretos:desbloquear');
+  assert.deepStrictEqual([deMas.status, deMas.j.motivo, keepass.estado.pidieronDesbloqueo], [409, 'nada-espera', 1], 'sin nadie que espere, la ventana no se abre');
+  assert.strictEqual((await pedir('GET', '/api/v2/salud')).j.servicios.filter((x) => x.tipo === 'keepassxc').length, 0);
   console.log('✔ Test 276a: con KeePassXC bloqueado el daemon arranca, y el bot del alma entra solo al desbloquear');
 
   // --- S2: poner uno sin reiniciar.
@@ -149,7 +169,7 @@ try {
   assert.deepStrictEqual(esq.validar(contrato, 'respuestaBotDeAlma', puesto.j), [], 'la promesa no viaja en la respuesta');
   assert.strictEqual(puesto.j.bot.estado, 'configurando');
   const listo = await hasta(async () => { const b = await botDe('ram'); return b.estado === 'conectado' && b; }, `ram\n${log}`);
-  assert.deepStrictEqual(listo, { estado: 'conectado', usuario: 'bot2_bot', origen: 'keepassxc', motivo: null, paso: null, fallo: null });
+  assert.deepStrictEqual(listo, { estado: 'conectado', usuario: 'bot2_bot', origen: 'keepassxc', motivo: null, paso: null, fallo: null, codigo: null });
   telegram.escribir('2222222222', '/help');
   await hasta(() => telegram.enviados.some((m) => m.id === '2222222222' && /Ram/.test(m.text)), 'el alma nueva contesta');
   const cambios = eventos.filter((e) => e.tipo === 'bot.cambio' && e.tema === 'sujeto:ram');
@@ -159,7 +179,7 @@ try {
 
   // --- Quitarlo y volver a ponerlo en el momento: ningún 409, un solo sondeo.
   const quitado = await pedir('DELETE', '/api/v2/sujetos/ram/bot');
-  assert.deepStrictEqual(quitado.j, { ok: true, bot: { estado: 'sin-bot', usuario: null, origen: null, motivo: null, paso: null, fallo: null }, queda: 'telegram-ram' });
+  assert.deepStrictEqual(quitado.j, { ok: true, bot: { estado: 'sin-bot', usuario: null, origen: null, motivo: null, paso: null, fallo: null, codigo: null }, queda: 'telegram-ram' });
   assert.strictEqual((await pedir('POST', '/api/v2/sujetos/ram/bot', { entrada: 'telegram-ram' })).status, 202);
   await hasta(async () => (await botDe('ram')).estado === 'conectado', `ram otra vez\n${log}`);
   await hasta(() => telegram.sondeos.has('2222222222'), 'el sondeo nuevo');

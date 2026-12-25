@@ -71,7 +71,7 @@ import {
 import * as reglasDeMesa from './mesa.js';
 import { temaDe, conTema, alTema, respondidoDe, esAvisoDeTema, respaldoDeTema, refDelEnvio } from './temas.js';
 import { leerBots, botParaSalida, chatPorDefecto, describirBot } from './bots.js';
-import { crearGestorDeBots } from './bots-almas.js';
+import { crearGestorDeBots, textoDeEsperas } from './bots-almas.js';
 import { crearRegistro as crearRegistroMensajes } from './mensajes.js';
 import { arrancarEnlaceLocal, resumirRed } from './enlace-local.js';
 import { enqueueTask, dequeueTask, getQueueLength, getQueueSnapshot, clearQueue, quitarDeCola, carrilDe, CARRILES, fotosEnCola, encolarAlFrente, hayEnCola } from './queue.js';
@@ -5177,7 +5177,9 @@ export function capacidadesV2({ eventLoop = false, secretos = false, leerConfig 
       instalacion: true, instalacionDescargas: true,
       encargosDeCambio: true,
       // FEAT-276 — El bot de Telegram de un alma: GET, POST y DELETE /sujetos/<alma>/bot, y `bot.cambio`.
-      botDeAlma: true },
+      botDeAlma: true,
+      // FEAT-277 — POST /api/v2/secretos:desbloquear, el tipo `keepassxc` de `salud.servicios` y `codigo` en el bot de un alma.
+      desbloqueoAPedido: true },
     limites: { borrador: 8192, texto: registroTareas.TOPE_TEXTO, fotoBytes: TOPE_ARCHIVO_BYTES }
   };
 }
@@ -5272,7 +5274,7 @@ function servirApiV2({ armado, puerto, respaldo = 0, archivoV2 }) {
   const secretosV2 = intermediarioV2 ? { token: nuevoTokenV2(), leer: intermediarioV2.leer, olvidarTodo: intermediarioV2.olvidarTodo } : null;
   // FEAT-263 — Los servicios caídos viajan en `salud` (cada 5 s con suscriptores, y GET /salud): ningún reloj nuevo.
   // Auditoría F1: las cuentas salen de `motores.cuentas` de la config del workspace, como `configDelFreno`.
-  const serviciosV2 = crearServicios({ vigia: vigiaServicios, version: VERSION_LAGRANGE, cwd: resolveWorkspace() });
+  const serviciosV2 = crearServicios({ vigia: vigiaServicios, esperas: () => botsDeAlmas().esperando(), version: VERSION_LAGRANGE, cwd: resolveWorkspace() });
   const productoresLecturaV2 = crearProductoresLectura({ servicios: serviciosV2, comfy: comfyV2, almacen: almacenV2, recolector: recolectorV2, nucleo: armado.nucleo, arranque: INSTANCIA_PROCESO, version: VERSION_LAGRANGE, secretos: intermediarioV2 });
   avisarComfy = productoresLecturaV2.publicarComfy;
   // FEAT-266 S3 — Las descargas del inventario: de a una, el token por secretos (avisa a la redacción), el progreso en el
@@ -5656,6 +5658,8 @@ async function main() {
   for (const b of extras) arrancarBotExtra(b);
   // FEAT-198 — Con los bots listos, un pedido de key que espera un diálogo avisa por Telegram.
   secretosKeepass.configurarAviso(avisarEsperaKeepass);
+  // FEAT-277 — Un solo aviso por arranque, y solo si al minuto algún bot sigue esperando.
+  setTimeout(avisarBotsQueEsperan, AVISO_DE_ESPERAS_MS).unref();
 }
 
 /** FEAT-198 D7 — `arranque.json` mientras el daemon espera a KeePassXC. */
@@ -5687,7 +5691,7 @@ async function resolverSecretosDeArranque() {
     r = await secretosKeepass.resolverArranqueEsperando(process.env, {
       cuales: (variable) => !secretosKeepass.esTokenDeBotExtra(variable),
       alEsperar: ({ motivo }) => {
-        console.warn(`[keepassxc] Esperando KeePassXC: ${motivo}.`);
+        console.warn(`[keepassxc] Esperando KeePassXC: ${motivo}. Lagrange no abre su ventana: al desbloquearlo, el daemon sigue solo.`);
         try {
           fs.mkdirSync(path.dirname(archivoArranque), { recursive: true });
           escribirArranque(archivoArranque, { estado: 'esperando-keepassxc', pid: process.pid, desde: new Date().toISOString(), motivo });
@@ -5712,6 +5716,19 @@ async function resolverSecretosDeArranque() {
  * key tarda, se avisa por Telegram. Uno por entrada por minuto.
  */
 const avisosKeepass = new Map();
+const AVISO_DE_ESPERAS_MS = 60_000;
+
+/** FEAT-277 — Los bots de almas que esperan a KeePassXC, por el bot general. `telegram_aviso_keepassxc: false` lo apaga. */
+export function avisarBotsQueEsperan({ esperando = botsDeAlmas().esperando(), config = configDelFreno(), responder = replyWithSmartChunks } = {}) {
+  if (config?.telegramAvisoKeepassxc === false) return false;
+  const texto = textoDeEsperas(esperando, (clave) => almasDisponibles().find((a) => a.clave === clave)?.voz || clave);
+  const bot = texto ? botParaSalida(listaDeBots(), { alma: null }) : null;
+  const chat = bot ? chatPorDefecto(bot) : null;
+  if (!chat) return false;
+  Promise.resolve(responder(ctxSintetico({ bot: bot.botId, chat: Number(chat) }), texto))
+    .catch((err) => console.error(`[keepassxc] No se pudo avisar por Telegram: ${redactSecrets(err?.message || String(err))}`));
+  return true;
+}
 /** FEAT-201 F0.8 — Un pedido al intermediario con la base bloqueada y sin copia en caché (el intermediario ya limita a uno por hora). */
 function avisarSecretoBloqueado(entrada) {
   const bot = botParaSalida(listaDeBots(), { alma: null });

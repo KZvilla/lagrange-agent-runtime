@@ -67,6 +67,23 @@ export class ErrorDeBot extends Error {
   }
 }
 
+const CERRADO = 'KeePassXC no está abierto: abrilo y desbloquealo.';
+/** Lo que se arregla esperando. El mismo conjunto que `ESPERABLES` de `secretos.js`, y el del contrato v2. */
+export const CODIGOS_DE_ESPERA = Object.freeze(['bloqueada', 'sin-keepassxc', 'timeout', 'sin-respuesta']);
+const codigoDeEspera = (e) => (e && CODIGOS_DE_ESPERA.includes(e.codigo) ? e.codigo : null);
+
+/** El aviso por Telegram de los bots que esperan, o `null` si no hay nada que el usuario pueda hacer. `nombres`: cómo se llaman. */
+export function textoDeEsperas(esperando, nombreDe = (clave) => clave) {
+  const l = esperando.filter((x) => x.codigo === 'bloqueada' || x.codigo === 'sin-keepassxc');
+  if (!l.length) return null;
+  // Cada espera se entera por su lado: con una que ya lo vio cerrado, está cerrado.
+  const cerrado = l.some((x) => x.codigo === 'sin-keepassxc');
+  const nombres = l.map((x) => nombreDe(x.nombre));
+  const quienes = nombres.length > 1 ? `${nombres.slice(0, -1).join(', ')} y ${nombres.at(-1)} esperan` : `${nombres[0]} espera`;
+  return `🔐 ${quienes} a KeePassXC, que ${cerrado ? 'no está abierto' : 'está bloqueado'}. Cuando lo ${cerrado ? 'abras y lo desbloquees' : 'desbloquees'}, `
+    + `${nombres.length > 1 ? 'sus bots se conectan solos' : 'su bot se conecta solo'}. Lagrange nunca te pide la contraseña por acá.`;
+}
+
 const deKeepass = (codigo) => (MOTIVOS[codigo] ? codigo : 'keepassxc');
 const listaDe = (crudo) => String(crudo ?? '').split(',').map((s) => s.trim()).filter(Boolean);
 const esReferencia = (v) => /^\s*keepassxc:/i.test(String(v ?? ''));
@@ -208,11 +225,11 @@ export function crearGestorDeBots({
   escribir = escribirAtomico, log = (l) => console.warn(l), ahora = Date.now, topeArranqueMs = TOPE_ARRANQUE_MS
 }) {
   let enCurso = null; // { clave, paso }
-  const esperas = new Map(); // nombre → { control, codigo }: su token está en KeePassXC y todavía no se pudo leer
+  const esperas = new Map(); // nombre → { control, codigo, desde }: su token está en KeePassXC y todavía no se pudo leer
   const fallas = new Map(); // nombre → código: su token no se va a poder leer esperando
   const referencias = new Map(); // nombre → entrada de KeePassXC
   const fallos = new Map(); // clave → { codigo, en }: por qué no salió el último intento
-  let desbloqueoPedido = false;
+  let desbloqueando = false;
   let listo = false;
 
   const error = (codigo, texto, motivo) => ({ codigo, ok: false, error: texto, ...(motivo ? { motivo } : {}) });
@@ -245,6 +262,28 @@ export function crearGestorDeBots({
     env[vVinculo] = `alma:${clave}`;
   }
 
+  // --- Los que esperan a KeePassXC (FEAT-277) ---
+
+  /** `[{ nombre, codigo, motivo, desde }]`, para `salud` y los avisos. `nombre` es la clave del alma. Sin la entrada ni el token. */
+  const esperando = () => [...esperas].filter(([, e]) => codigoDeEspera(e))
+    .map(([nombre, e]) => ({ nombre: claveDe(nombre) ?? nombre, codigo: codigoDeEspera(e), motivo: MOTIVOS[codigoDeEspera(e)], desde: e.desde }));
+
+  /** Muestra la ventana de KeePassXC, a pedido del usuario. Solo si un bot la espera: no sirve para mostrarla porque sí. */
+  async function desbloquear() {
+    if (desbloqueando) return error(409, 'Ya se lo estamos pidiendo a KeePassXC.', 'en-curso');
+    const l = esperando();
+    if (!l.some((x) => x.codigo === 'bloqueada')) {
+      return l.some((x) => x.codigo === 'sin-keepassxc') ? error(409, CERRADO, 'sin-keepassxc') : error(409, 'Ningún bot espera a KeePassXC.', 'nada-espera');
+    }
+    desbloqueando = true;
+    try {
+      return { ok: true, desbloqueo: await keepassxc.mostrarDesbloqueo({ env }) };
+    } catch (err) {
+      const codigo = deKeepass(err?.codigo);
+      return error(409, codigo === 'sin-keepassxc' ? CERRADO : `No se pudo: ${MOTIVOS[codigo]}.`, codigo);
+    } finally { desbloqueando = false; }
+  }
+
   // --- El estado ---
 
   function deBot(nombre) {
@@ -269,9 +308,10 @@ export function crearGestorDeBots({
     const f = fallos.get(clave);
     const r = {
       ...(nombre ? deBot(nombre) : { estado: 'sin-bot', usuario: null, origen: null, motivo: null }),
-      paso: null, fallo: f && ahora() - f.en < FALLO_VIGENTE_MS ? MOTIVOS[f.codigo] : null
+      paso: null, fallo: f && ahora() - f.en < FALLO_VIGENTE_MS ? MOTIVOS[f.codigo] : null,
+      codigo: (nombre && codigoDeEspera(esperas.get(nombre))) || null
     };
-    return enCurso?.clave === clave ? { ...r, estado: 'configurando', motivo: null, paso: enCurso.paso } : r;
+    return enCurso?.clave === clave ? { ...r, estado: 'configurando', motivo: null, codigo: null, paso: enCurso.paso } : r;
   }
 
   const avisar = (clave) => { if (clave) { try { publicar(clave, estado(clave)); } catch {} } };
@@ -397,7 +437,7 @@ export function crearGestorDeBots({
   async function esperar(nombre, alPrimero) {
     const variable = `${prefijoDeBot(nombre)}TOKEN`;
     const clave = claveDe(nombre);
-    const e = { control: new AbortController(), codigo: null };
+    const e = { control: new AbortController(), codigo: null, desde: ahora() };
     esperas.set(nombre, e);
     // Sobre una copia: si mientras tanto se cambia o se quita ese bot, el valor viejo no entra al entorno.
     const copia = { ...env };
@@ -405,12 +445,10 @@ export function crearGestorDeBots({
     try {
       r = await secretos.resolverArranqueEsperando(copia, {
         cliente: keepassxc, cuales: (v) => v === variable, signal: e.control.signal,
-        // La ventana del desbloqueo, una sola vez entre todos los bots.
-        pedirDesbloqueo: () => { const pedir = !desbloqueoPedido; desbloqueoPedido = true; return pedir; },
         alEsperar: ({ codigo }) => {
           if (e.codigo !== codigo && !e.control.signal.aborted) {
             e.codigo = codigo;
-            log(`[bots] ${nombre} espera su token: ${MOTIVOS[deKeepass(codigo)]}.`);
+            log(`[bots] ${nombre} espera su token: ${MOTIVOS[deKeepass(codigo)]}. Lagrange no abre su ventana: después entra solo.`);
             avisar(clave);
           }
           alPrimero();
@@ -458,7 +496,7 @@ export function crearGestorDeBots({
   }
 
   return {
-    estado, poner, quitar, leerAlArrancar, avisar,
+    estado, poner, quitar, leerAlArrancar, avisar, esperando, desbloquear,
     existe: (clave) => almas().includes(clave),
     /** Los que no arrancan todavía: `[{ nombre, espera }]`, para el banner. */
     sinToken: () => [...[...esperas.keys()].map((nombre) => ({ nombre, espera: true })), ...[...fallas.keys()].map((nombre) => ({ nombre, espera: false }))]

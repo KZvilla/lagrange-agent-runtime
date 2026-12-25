@@ -301,13 +301,10 @@ function validarEntrada(entrada) {
 
 const urlDe = (entrada) => `${ESQUEMA}${validarEntrada(entrada)}`;
 
-/** `test-associate` en esta conexión. Con `desbloquear`, pide a KeePassXC que muestre el desbloqueo. */
-async function probarAsociacion(sesion, asociacion, { desbloquear = false } = {}) {
+/** `test-associate` en esta conexión. No abre ninguna ventana: con la base bloqueada, falla con `bloqueada`. */
+async function probarAsociacion(sesion, asociacion) {
   if (!asociacion) throw new ErrorKeepassxc('sin-asociacion');
-  const r = await sesion.pedir(
-    { action: 'test-associate', id: asociacion.id, key: asociacion.idKey },
-    { extra: desbloquear ? { triggerUnlock: 'true' } : {} }
-  );
+  const r = await sesion.pedir({ action: 'test-associate', id: asociacion.id, key: asociacion.idKey });
   if (r.success !== 'true') throw new ErrorKeepassxc('sin-asociacion', { accion: 'test-associate' });
 }
 
@@ -339,13 +336,13 @@ async function leerSecreto(entrada, { env = process.env, asociacion = leerAsocia
 }
 
 /**
- * Espera a que la base se desbloquee: pide el desbloqueo una vez y espera
- * `database-unlocked` con la conexión abierta. Resuelve `true` al desbloquear,
+ * Espera a que el usuario desbloquee la base, sin mostrarle ninguna ventana (FEAT-277): deja la conexión abierta
+ * hasta el aviso `database-unlocked`. Resuelve `true` al desbloquear,
  * `false` si pasa `timeoutMs` o si KeePassXC cierra la conexión (se cerró o se
  * reinició: el que llama vuelve a su espera creciente). No reintenta con diálogos en bucle.
- * FEAT-276 — Con `pedir: false` espera sin mostrar el desbloqueo; `signal` corta la espera (`false`).
+ * FEAT-276 — `signal` corta la espera (`false`).
  */
-async function esperarDesbloqueo({ env = process.env, asociacion = leerAsociacion(env), timeoutMs = 10 * 60 * 1000, pedir = true, signal = null } = {}) {
+async function esperarDesbloqueo({ env = process.env, asociacion = leerAsociacion(env), timeoutMs = 10 * 60 * 1000, signal = null } = {}) {
   let avisar;
   const desbloqueada = new Promise((resolve) => { avisar = resolve; });
   const cortar = () => avisar(false);
@@ -358,7 +355,7 @@ async function esperarDesbloqueo({ env = process.env, asociacion = leerAsociacio
   try {
     if (signal) { if (signal.aborted) return false; signal.addEventListener('abort', cortar, { once: true }); }
     try {
-      await probarAsociacion(sesion, asociacion, { desbloquear: pedir });
+      await probarAsociacion(sesion, asociacion);
       return true; // ya estaba desbloqueada
     } catch (err) {
       if (!(err instanceof ErrorKeepassxc) || err.codigo !== 'bloqueada') throw err;
@@ -420,9 +417,29 @@ async function guardarSecreto(entrada, valor, { env = process.env, asociacion = 
   if (releido !== String(valor)) throw new ErrorKeepassxc('protocolo', { accion: 'set-login', entrada });
 }
 
+/**
+ * FEAT-277 — Le pide a KeePassXC que muestre su ventana de desbloqueo. Es lo único que la abre, y solo se llama cuando
+ * el usuario tocó un botón que lo dice: una ventana que pide la contraseña maestra sin que nadie la haya pedido se
+ * tiene que poder rechazar. No espera al usuario: `pedido`, o `abierta` si no hacía falta. Lanza con los demás códigos.
+ */
+async function mostrarDesbloqueo({ env = process.env, asociacion = leerAsociacion(env) } = {}) {
+  if (!asociacion) throw new ErrorKeepassxc('sin-asociacion');
+  const sesion = await abrirSesion({ env });
+  try {
+    const r = await sesion.pedir({ action: 'test-associate', id: asociacion.id, key: asociacion.idKey }, { extra: { triggerUnlock: 'true' } });
+    if (r.success !== 'true') throw new ErrorKeepassxc('sin-asociacion', { accion: 'test-associate' });
+    return 'abierta';
+  } catch (err) {
+    if (err instanceof ErrorKeepassxc && err.codigo === 'bloqueada') return 'pedido';
+    throw err;
+  } finally {
+    sesion.cerrar();
+  }
+}
+
 module.exports = {
   ESQUEMA, GRUPO, MOTIVOS, TIMEOUT_DIALOGO_MS, TIMEOUT_CORTO_MS, AVISO_ESPERA_MS, RE_ENTRADA,
   ErrorKeepassxc, incrementarNonce, separarJson, rutasDelSocket, rutaAsociacion,
   abrirSesion, leerAsociacion, guardarAsociacion, probarAsociacion,
-  leerSecreto, esperarDesbloqueo, asociar, guardarSecreto
+  leerSecreto, esperarDesbloqueo, mostrarDesbloqueo, asociar, guardarSecreto
 };

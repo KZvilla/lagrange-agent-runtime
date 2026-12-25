@@ -4,6 +4,7 @@
  * - Los bots de Telegram: se mira lo que contestan los `getUpdates` que el long polling de grammy ya hace. Un bot está
  *   caído si lleva 2 min o más con fallos sin un `ok` en el medio, o con un `getUpdates` en vuelo (el long polling
  *   contesta cada 30 s: 2 min es una conexión colgada).
+ * - FEAT-277: los bots de almas que esperan su token porque KeePassXC está bloqueado o cerrado (en memoria).
  * - La cuarentena de las almas: cuántas entradas espera cada alma (archivos locales, caché de 30 s).
  * - Las versiones: las cuentas con el plugin instalado y este daemon; avisa cada copia detrás de la mayor (caché de 60 s).
  *
@@ -148,13 +149,14 @@ export function versionesAtrasadas({ version, cwd = process.cwd(), env = process
 /**
  * La lista de `servicios` de `saludV2`: solo lo que falla. Cada parte va en su `try`: una que lanza no muestra nada.
  */
-export function crearServicios({ vigia, version = null, env = process.env, cwd = process.cwd(), ahora = Date.now,
+export function crearServicios({ vigia, esperas = () => [], version = null, env = process.env, cwd = process.cwd(), ahora = Date.now,
   cuarentena = () => cuarentenaPorAlma(env), versiones = () => versionesAtrasadas({ version, cwd, env }) } = {}) {
   const enCacheCuarentena = conCache(cuarentena, CACHE_CUARENTENA_MS, ahora);
   const enCacheVersiones = conCache(versiones, CACHE_VERSIONES_MS, ahora);
   return function servicios() {
     const out = [];
     try { for (const b of vigia ? vigia.caidos(ahora()) : []) out.push({ tipo: 'telegram', nombre: corto(b.nombre, TOPE_NOMBRE), motivo: corto(b.motivo, TOPE_MOTIVO), desde: Math.trunc(b.desde) }); } catch { /* sigue */ }
+    try { for (const e of esperas() || []) out.push({ tipo: 'keepassxc', nombre: corto(e.nombre, TOPE_NOMBRE), codigo: e.codigo, motivo: corto(e.motivo, TOPE_MOTIVO), desde: Math.trunc(e.desde) }); } catch { /* sigue */ }
     try { for (const v of enCacheVersiones() || []) out.push({ tipo: 'version', nombre: corto(v.nombre, TOPE_NOMBRE), version: corto(v.version, TOPE_NOMBRE), esperada: corto(v.esperada, TOPE_NOMBRE) }); } catch { /* sigue */ }
     try { for (const c of enCacheCuarentena() || []) out.push({ tipo: 'cuarentena', nombre: corto(c.nombre, TOPE_NOMBRE), cantidad: Math.max(0, Math.trunc(c.cantidad) || 0) }); } catch { /* sigue */ }
     return out.slice(0, TOPE_AVISOS);

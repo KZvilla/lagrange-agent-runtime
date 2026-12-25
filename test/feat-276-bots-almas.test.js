@@ -229,9 +229,9 @@ async function main() {
     await e.g.leerAlArrancar();
     check('no espera al usuario', Date.now() - t < 2500 && e.g.sinToken().filter((s) => s.espera).length === 2);
     check('el estado lo dice', e.g.estado('ram').estado === 'esperando-keepassxc' && e.g.estado('ram').motivo === MOTIVOS.bloqueada);
-    await hasta(() => e.keepass.estado.pidieronDesbloqueo >= 1);
+    await hasta(() => e.g.esperando().length > 0);
     await new Promise((r) => setTimeout(r, 100));
-    check('la ventana del desbloqueo se pide una sola vez entre los dos', e.keepass.estado.pidieronDesbloqueo === 1, String(e.keepass.estado.pidieronDesbloqueo));
+    check('y nadie abre la ventana de KeePassXC (FEAT-277)', !e.keepass.estado.pidieronDesbloqueo, String(e.keepass.estado.pidieronDesbloqueo));
     const q = e.g.quitar('rem');
     check('quitar uno que espera corta su espera', q.ok && q.queda === 'telegram-rem' && e.g.sinToken().map((s) => s.nombre).join() === 'ram');
     e.keepass.desbloquear();
@@ -243,7 +243,7 @@ async function main() {
 
   await group('S1 · cambiar el token de uno que espera', () => escenario(async (e) => {
     await e.g.leerAlArrancar();
-    await hasta(() => e.keepass.estado.pidieronDesbloqueo >= 1);
+    await hasta(() => e.g.esperando().length > 0);
     await new Promise((r) => setTimeout(r, 100));
     e.keepass.estado.bloqueada = false; // sin el aviso: la espera sigue abierta
     await e.poner('ram', { token: '4444444444:AAnuevo_de_mentira_para_probar' });
@@ -254,7 +254,7 @@ async function main() {
 
   await group('S1 · el token de un alma que todavía espera no se acepta para otra', () => escenario(async (e) => {
     await e.g.leerAlArrancar();
-    await hasta(() => e.keepass.estado.pidieronDesbloqueo >= 1);
+    await hasta(() => e.g.esperando().length > 0);
     await new Promise((r) => setTimeout(r, 100));
     e.keepass.estado.bloqueada = false; // sin el aviso: la espera sigue abierta
     const antes = e.leer();

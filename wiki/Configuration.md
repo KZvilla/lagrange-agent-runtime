@@ -142,6 +142,7 @@ with a warning:
 | `almas_traspaso` | on | Global only (since 3.1.0). When a Soul's chat thread closes, the Soul leaves itself a note for the next one — see [[Souls]]. `false` turns it off |
 | `almas_en_vivo` | on | Global only (since 4.23.1). A private Telegram chat with a Soul shows the reply as a live draft with a stop button, and OpenCode Go streams for it. Since 4.24.0, Lagrange Terminal 0.88.0 or later can ask for it too, and it is in its settings. `false` goes back to one reply at the end and the status message |
 | `telegram_enriquecido` | on | Global only (since 4.26.0). Replies to jobs in Telegram (`/plan`, `/run`, `/resume`, free text and *Ejecutar cambios*) that contain a heading or a table arrive as one message with real headings and tables. `false` goes back to plain chunks; no restart needed. Edit the file: `set_config` and Lagrange Terminal do not have it yet |
+| `telegram_aviso_keepassxc` | on | Global only (since 4.31.0). When a Soul's bot is still waiting for KeePassXC one minute after the daemon starts, the general bot says so once. `false` turns it off; no restart needed |
 | `telegram_mesa_vueltas` | `3` | Global only (since 4.29.0). In a Soul table (see [[Telegram-Bridge]]), how many times in a row a Soul answers other Souls before it waits for you: 0 to 6. `0` means Souls never answer each other. Edit the file; no restart needed |
 
 The Reference has the full list in the
@@ -202,10 +203,14 @@ browser-integration protocol. The browser extension is not needed. Use a separat
   3. `node scripts/secretos.mjs probar`: yes or no for each secret, never the value.
   4. Restart the daemon.
 - **When it is read:** the general bot's token and the memory token once, when the daemon starts. If the database is
-  locked, the daemon asks KeePassXC to show the unlock window and waits; if KeePassXC is closed, it retries. With
+  locked, the daemon waits until you unlock it; if KeePassXC is closed, it retries. With
   no association or no entry, it stops and says which variable and why. The Souls' bots do not hold it back (since
-  4.30.0): each one joins when its token can be read, and the unlock window is asked for once. The engine keys are
+  4.30.0): each one joins when its token can be read. The engine keys are
   read on each request and cached in memory for 5 minutes; a failed read is not cached.
+- **The unlock window never opens by itself** (since 4.31.0). Lagrange asks KeePassXC to show it only when you press
+  *Desbloquear KeePassXC* in Lagrange Desktop (0.92.0 or later). If a window asks for your master password and you did not
+  press that button or open KeePassXC, it is not Lagrange: reject it. What waits is shown in the terminal's bar, in
+  `telegram_bridge_status` and, after one minute, in a single Telegram message (`telegram_aviso_keepassxc`).
 - **Dialogs you may miss:** KeePassXC's dialogs make no sound and do not take focus. When a key request waits more
   than 2 seconds, the daemon tells you on Telegram.
 - **Status:** `telegram_bridge_status` marks the tokens kept in KeePassXC and lists any it could not read as

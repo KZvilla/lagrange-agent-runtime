@@ -128,7 +128,7 @@ async function main() {
     const iAuto = bot.indexOf('const reintentar = autoRetry(');
     const iVigia = bot.indexOf('bot.api.config.use(vigiaServicios.observarPolling(nombre))');
     check('el vigía va después de autoRetry (lo envuelve)', iAuto > 0 && iVigia > iAuto);
-    check('las cuentas salen de la config del workspace (auditoría F1)', /crearServicios\(\{ vigia: vigiaServicios, version: VERSION_LAGRANGE, cwd: resolveWorkspace\(\) \}\)/.test(bot));
+    check('las cuentas salen de la config del workspace (auditoría F1)', /crearServicios\(\{ vigia: vigiaServicios, esperas: \(\) => botsDeAlmas\(\)\.esperando\(\), version: VERSION_LAGRANGE, cwd: resolveWorkspace\(\) \}\)/.test(bot));
     check('servicios llega a las rutas y a los productores', /crearProductoresLectura\(\{ servicios: serviciosV2,/.test(bot) && /servicios: serviciosV2, redactar: redactarV2/.test(bot));
   });
 

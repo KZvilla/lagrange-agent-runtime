@@ -371,6 +371,8 @@ function loadConfig(cwd = process.cwd()) {
     almasEnVivo: true,
     // FEAT-269 S4 — Títulos y tablas en las respuestas de los trabajos por Telegram. Prendido; solo global.
     telegramEnriquecido: true,
+    // FEAT-277 — El aviso por Telegram de los bots que esperan a KeePassXC. Solo `false` lo apaga.
+    telegramAvisoKeepassxc: true,
     // FEAT-275 — Cuántas veces seguidas un alma le contesta a otra en la mesa, sin que hable el usuario. 0: nunca; solo global.
     telegramMesaVueltas: 3,
     // FEAT-259 — Las corridas automáticas de audit, review y plan van al historial del proyecto. Prendido; solo global.
@@ -444,6 +446,7 @@ function loadConfig(cwd = process.cwd()) {
       aplicarTraspaso(config, parsed);
       aplicarBooleanoDeAlmas(config, parsed, 'almas_en_vivo', 'almasEnVivo'); // FEAT-269
       aplicarBooleanoDeAlmas(config, parsed, 'telegram_enriquecido', 'telegramEnriquecido'); // FEAT-269 S4: mismo patrón
+      aplicarBooleanoDeAlmas(config, parsed, 'telegram_aviso_keepassxc', 'telegramAvisoKeepassxc'); // FEAT-277
       aplicarVueltasDeMesa(config, parsed); // FEAT-275
       aplicarBooleanoDeAlmas(config, parsed, 'almas_avisos_repetidos', 'almasAvisosRepetidos');
       aplicarBooleanoDeAlmas(config, parsed, 'almas_avisos_tarea', 'almasAvisosTarea');
@@ -483,6 +486,7 @@ function loadConfig(cwd = process.cwd()) {
       aplicarTraspaso(config, parsed, { global: false });
       aplicarBooleanoDeAlmas(config, parsed, 'almas_en_vivo', 'almasEnVivo', { global: false }); // FEAT-269
       aplicarBooleanoDeAlmas(config, parsed, 'telegram_enriquecido', 'telegramEnriquecido', { global: false });
+      aplicarBooleanoDeAlmas(config, parsed, 'telegram_aviso_keepassxc', 'telegramAvisoKeepassxc', { global: false });
       aplicarVueltasDeMesa(config, parsed, { global: false });
       aplicarBooleanoDeAlmas(config, parsed, 'almas_avisos_repetidos', 'almasAvisosRepetidos', { global: false });
       aplicarBooleanoDeAlmas(config, parsed, 'almas_avisos_tarea', 'almasAvisosTarea', { global: false });
