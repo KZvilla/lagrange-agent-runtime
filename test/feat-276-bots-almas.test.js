@@ -189,6 +189,7 @@ async function main() {
     }, { archivo: conRem, ...piezas });
     const { ErrorDeBot } = await importar('telegram-bridge/bots-almas.js');
     await caso('Telegram no lo reconoce', 'token-rechazado', { verificar: async () => { throw new ErrorDeBot('token-rechazado'); } });
+    await caso('sin red', 'sin-red', { verificar: async () => { throw new ErrorDeBot('sin-red'); } });
     await caso('un error cualquiera no muestra su mensaje', 'error', { verificar: async (t) => { throw new Error(t); } });
     await caso('KeePassXC bloqueado', 'bloqueada', { falso: { bloqueada: true } });
     await caso('KeePassXC rechaza', 'rechazado', { falso: { rechazar: new Set(['lagrange://telegram-ram']) } });
@@ -250,6 +251,31 @@ async function main() {
     await new Promise((r) => setTimeout(r, 200));
     check('gana el nuevo, y el viejo no lo pisa', e.env.TELEGRAM_BOT_RAM_TOKEN.startsWith('4444444444:') && e.orden.filter((o) => o === 'iniciar ram').length === 1, e.orden.join());
   }, { archivo: conDos, falso: { bloqueada: true, entradas: entradas() } }));
+
+  await group('S1 · el token de un alma que todavía espera no se acepta para otra', () => escenario(async (e) => {
+    await e.g.leerAlArrancar();
+    await hasta(() => e.keepass.estado.pidieronDesbloqueo >= 1);
+    await new Promise((r) => setTimeout(r, 100));
+    e.keepass.estado.bloqueada = false; // sin el aviso: la espera sigue abierta
+    const antes = e.leer();
+    await e.poner('ram', { token: TOKEN2 });
+    check('es el de rem: repetido, y no se guarda nada', e.g.estado('ram').fallo === MOTIVOS.repetido && e.leer() === antes && !e.orden.some((o) => /parar|iniciar/.test(o)), JSON.stringify(e.g.estado('ram')));
+    check('y rem sigue esperando el suyo', e.g.estado('rem').estado === 'esperando-keepassxc');
+    e.g.quitar('ram'); e.g.quitar('rem');
+  }, { archivo: conDos, falso: { bloqueada: true, entradas: entradas() } }));
+
+  await group('S1 · si el que esperaba no arranca, el daemon sigue', () => escenario(async (e) => {
+    let sueltas = 0;
+    const contar = () => { sueltas++; };
+    process.on('unhandledRejection', contar);
+    await e.g.leerAlArrancar();
+    e.keepass.desbloquear();
+    await hasta(() => e.log.some((l) => /no arrancó: entra al reiniciar/.test(l)));
+    await new Promise((r) => setTimeout(r, 100));
+    process.off('unhandledRejection', contar);
+    check('queda en el log, sin una promesa suelta', sueltas === 0 && e.log.filter((l) => /no arrancó: entra al reiniciar/.test(l)).length === 2, JSON.stringify(e.log));
+    check('y sin el secreto', !e.log.join().includes(SECRETO));
+  }, { archivo: conDos, iniciar: async () => { throw new Error(TOKEN); }, falso: { bloqueada: true, entradas: entradas() } }));
 
   await group('S1 · un fallo que esperar no arregla deja afuera solo a ese', () => escenario(async (e) => {
     await e.g.leerAlArrancar();

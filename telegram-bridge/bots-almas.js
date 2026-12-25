@@ -309,6 +309,12 @@ export function crearGestorDeBots({
     tapar(valor);
     paso('verificando');
     const yo = await verificar(valor);
+    // Los que todavía esperan su token no salen en `leerBots`: se leen acá. Si no se puede, el que espera sigue esperando.
+    for (const otro of [...esperas.keys()].filter((n) => claveDe(n) !== clave)) {
+      const r = await secretos.resolver(`${secretos.PREFIJO}${referencias.get(otro)}`, { usarCache: false, env, cliente: keepassxc, alEsperar: () => paso('confirmando') });
+      if (r.valor) tapar(r.valor.trim());
+      if (r.valor && botIdDeToken(r.valor.trim()) === yo.id) throw new ErrorDeBot('repetido');
+    }
     if (leerBots(env).bots.some((b) => b.botId === yo.id && !(b.vinculo.tipo === 'alma' && b.vinculo.ref === clave))) throw new ErrorDeBot('repetido');
 
     const archivo = parseEnv(delArchivo().texto);
@@ -430,6 +436,8 @@ export function crearGestorDeBots({
         }
       }
       avisar(clave);
+    } catch {
+      log(`[bots] ${nombre} no arrancó: entra al reiniciar el daemon.`);
     } finally { alPrimero(); }
   }
 
