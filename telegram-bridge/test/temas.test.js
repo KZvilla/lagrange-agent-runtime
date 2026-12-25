@@ -145,6 +145,7 @@ const limpio = () => { botMod.resetRuntimeState(); usar(); corridas = []; charla
   assert.strictEqual(temas.temaDe({}), null, 'una reacción no dice el tema');
   assert.strictEqual(temas.respondidoDe({ message: { reply_to_message: { message_id: 1, forum_topic_created: {} } } }), null);
   assert.strictEqual(temas.respondidoDe({ message: { reply_to_message: { message_id: 2 } } }).message_id, 2);
+  assert.deepStrictEqual([botMod.refDe(botMod.ctxSintetico(ref(A))), botMod.refDe(botMod.ctxSintetico(ref()))], [ref(A), ref()], 'un contexto armado a mano conserva el tema');
 }
 console.log('✔ Test 274a: la clave, el tema de un pedido y a qué se respondió');
 
@@ -325,6 +326,11 @@ console.log('✔ Test 274c: errores y cola en su tema; los avisos de servicio se
   r = await turno(reaccion(778));
   todoEn(r, null, 'una reacción en el principal');
   assert(!('tema' in leer().reaccionables[`${clave()}:778`]), 'y lo guardado, igual que antes');
+
+  // `/otra` sin responder a nada: el aviso «tema creado» no es una imagen.
+  r = await turno(mensaje('/otra', A));
+  assert(r.todo.includes('Respondé con /otra'), r.todo);
+  todoEn(r, A, '/otra');
 
   // Una imagen, con su error y su documento de respaldo.
   const salio = [];

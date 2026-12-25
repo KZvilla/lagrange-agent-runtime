@@ -1785,7 +1785,7 @@ export function refDe(ctx) {
   return { bot: String(ctx.me?.id ?? botPrincipal()), chat, ...(tema ? { tema } : {}) };
 }
 
-function ctxSintetico(ref) {
+export function ctxSintetico(ref) {
   if (typeof ref === 'string') return crearCtxWeb(canalWeb, ref);
   // FEAT-091 — `me` lleva el bot, así `refDe` da la misma referencia y la
   // respuesta sale por ese bot.
