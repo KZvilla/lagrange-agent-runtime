@@ -179,7 +179,7 @@ const emoji = (valor) => ({ type: 'emoji', emoji: valor });
     await bot.handleUpdate(updateConReply({
       text: 'cambiá el paso 2',
       replyId: 8888,
-      replyText: '🧠 Plan\n\n_¿Quieres ajustarlo? Responde con los cambios: sigue sobre este mismo plan._',
+      replyText: '🧠 Plan\n\n_Para ajustarlo, respondé a este mensaje con los cambios. /plan empieza otro._',
       updateId: 903
     }));
     await esperar(() => trabajos > 0);

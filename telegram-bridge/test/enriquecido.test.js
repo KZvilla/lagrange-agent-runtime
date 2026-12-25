@@ -168,7 +168,7 @@ try {
   const [rico] = r.ricos;
   assert.deepStrictEqual(Object.keys(rico.rich_message).sort(), ['html', 'skip_entity_detection']);
   assert.strictEqual(rico.rich_message.skip_entity_detection, true);
-  assert(rico.rich_message.html.startsWith('<h2>Plan</h2>') && rico.rich_message.html.includes('<table') && rico.rich_message.html.includes('Antigravity CLI') && rico.rich_message.html.includes('¿Quieres ajustarlo?'), rico.rich_message.html);
+  assert(rico.rich_message.html.startsWith('<h2>Plan</h2>') && rico.rich_message.html.includes('<table') && rico.rich_message.html.includes('Antigravity CLI') && rico.rich_message.html.includes('respondé a este mensaje'), rico.rich_message.html);
   assert(JSON.stringify(rico.reply_markup).includes('exec_plan:plan-r') && JSON.stringify(rico.reply_markup).includes('drop_plan:plan-r'), 'con sus botones');
   assert.strictEqual(rico.chat_id, USUARIO);
   assert.strictEqual(state.getPlan('plan-r').texto, PLAN, 'el plan guardado es el texto original');
@@ -182,7 +182,7 @@ try {
     assert.deepStrictEqual([r.ricos.length, r.comunes.length], [1, 0], texto);
   }
   r = await turno(mensaje('/plan cortado'), { responseText: PLAN, parcial: true });
-  assert(r.ricos.length === 1 && !r.ricos[0].reply_markup && r.ricos[0].rich_message.html.includes('no se ofrece para ejecutar'), 'un plan cortado, sin botones');
+  assert(r.ricos.length === 1 && !r.ricos[0].reply_markup && r.ricos[0].rich_message.html.includes('no se guardó ni se ofrece para ejecutar'), 'un plan cortado, sin botones');
 
   // Sin título ni tabla: como siempre.
   r = await turno(mensaje('/plan simple'), { conversationId: 'plan-s', responseText: 'PLAN: tocar a.js' });
