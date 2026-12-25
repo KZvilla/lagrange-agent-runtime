@@ -15,6 +15,12 @@ const DEL_ALMA = Object.freeze([
   ['help', 'Qué puede hacer este bot']
 ]);
 
+// FEAT-275 — En un grupo, un alma solo atiende la mesa.
+const DE_LA_MESA = Object.freeze([
+  ['mesa', 'Abrir la mesa: «/mesa@bot si @LaOtra»; «no» la levanta'],
+  ['charla', 'Hablarle a esta alma en la mesa']
+]);
+
 const DEL_GENERAL = Object.freeze([
   ['plan', 'Planear una tarea, sin tocar archivos'],
   ['run', 'Ejecutar una tarea que puede editar archivos'],
@@ -43,6 +49,7 @@ export function comandosDelMenu(vinculo) {
 export async function publicarMenu(api, vinculo, { avisar = () => {} } = {}) {
   try {
     await api.setMyCommands(comandosDelMenu(vinculo), { scope: { type: 'all_private_chats' } });
+    if (vinculo?.tipo === 'alma') await api.setMyCommands(DE_LA_MESA.map(([command, description]) => ({ command, description })), { scope: { type: 'all_group_chats' } });
     return true;
   } catch (err) {
     try { avisar(err); } catch {}

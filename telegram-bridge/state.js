@@ -73,7 +73,7 @@ const ASK_GRACE_MS = 60 * 1000;
 const LEGACY_ASK_MAX_AGE_MS = 24 * 3600 * 1000;
 
 function emptyState() {
-  return { chats: {}, pendingAsks: {}, claudeSession: null, claudeSessions: {}, reaccionables: {}, planes: {} };
+  return { chats: {}, pendingAsks: {}, claudeSession: null, claudeSessions: {}, reaccionables: {}, planes: {}, mesas: {} };
 }
 
 // ==============================================================================
@@ -258,7 +258,8 @@ function parseState(raw) {
       // Una clave que falte acá se pierde en la primera escritura: parseState
       // arma el estado de cero y writeStateToDisk guarda lo que devuelva.
       reaccionables: parsed.reaccionables || {},
-      planes: parsed.planes || {}
+      planes: parsed.planes || {},
+      mesas: parsed.mesas || {}
     };
   } catch (err) {
     console.error(`[state] Error leyendo state.json: ${err.message}. Reinicializando.`);
@@ -695,6 +696,53 @@ function purgePlanes(state, ahora = Date.now()) {
   if (vigentes.length !== Object.keys(mapa).length) {
     state.planes = Object.fromEntries(vigentes.map(([id, p]) => [id, p]));
   }
+}
+
+// ==============================================================================
+// FEAT-275 — La mesa
+// ==============================================================================
+//
+// `mesas[<bot>:<grupo>]`: `{ nombradas, vueltas, aBots, creada }`. El freno (`vueltas` seguidas a otros bots y las horas de
+// `aBots`) se guarda, así un reinicio en medio de un ida y vuelta no lo vuelve a cero.
+
+const MESA_POR_HORA = 20;
+
+export function getMesa(ref) {
+  return (loadState().mesas || {})[claveDeChat(principalDe(ref))] || null;
+}
+
+export function abrirMesa(ref, nombradas) {
+  const clave = claveDeChat(principalDe(ref));
+  mutateState((state) => {
+    // Volver a abrirla no regala vueltas: lo contestado en la última hora sigue contando.
+    state.mesas[clave] = { nombradas: [...nombradas], vueltas: 0, aBots: state.mesas[clave]?.aBots || [], creada: new Date().toISOString() };
+  });
+}
+
+/** Devuelve si había una. */
+export function cerrarMesa(ref) {
+  const clave = claveDeChat(principalDe(ref));
+  return mutateState((state) => { if (!state.mesas[clave]) return false; delete state.mesas[clave]; return true; }) === true;
+}
+
+/** Le habló el usuario: puede volver a contestarles a los otros bots. */
+export function reiniciarVueltas(ref) {
+  const clave = claveDeChat(principalDe(ref));
+  mutateState((state) => { if (!state.mesas[clave]?.vueltas) return false; state.mesas[clave].vueltas = 0; });
+}
+
+/** Anota que este bot le va a contestar a otro. `false`: llegó al tope de seguidas o al de la hora, y no se anota nada. */
+export function tomarVuelta(ref, { tope, porHora = MESA_POR_HORA, ahora = Date.now() }) {
+  const clave = claveDeChat(principalDe(ref));
+  return mutateState((state) => {
+    const mesa = state.mesas[clave];
+    if (!mesa) return false;
+    const deLaHora = (mesa.aBots || []).filter((t) => ahora - t < 3600 * 1000);
+    if ((mesa.vueltas || 0) >= tope || deLaHora.length >= porHora) return false;
+    mesa.vueltas = (mesa.vueltas || 0) + 1;
+    mesa.aBots = [...deLaHora, ahora];
+    return true;
+  }) === true;
 }
 
 // FEAT-047 — Modo charla: mientras la charla esté fresca, el texto suelto del

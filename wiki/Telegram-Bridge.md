@@ -48,10 +48,33 @@ TELEGRAM_BOT_ALYA_VINCULO=alma:alya
 TELEGRAM_BOT_ALYA_USUARIOS=123456789   # optional; subset of ALLOWED_USER_IDS
 ```
 
-A Soul's bot *is* that Soul: free text talks to it, and it only accepts `/charla`, `/alma`, `/pendientes`, `/cancel`, `/otra`, `/variar` and `/help`;
+A Soul's bot *is* that Soul: free text talks to it, and in private it only accepts `/charla`, `/alma`, `/pendientes`, `/cancel`, `/otra`, `/variar` and `/help`;
 anything else points to the general bot. What the Soul says on its own (`say`, `narrate`, console schedules with
 *notify Telegram*) goes out through its bot. A misconfigured bot is left out with the reason in the banner, log and
 `telegram_bridge_status`; the general bot and the rest keep working.
+
+## The Soul table
+
+Since 4.29.0, a private group with you and up to three Souls' bots can be a *table* (`/mesa`): you talk to them there, and they
+answer each other where you can see it. Each bot can live on a different PC, with its own daemon.
+
+1. In @BotFather, for each Soul's bot: **Bot to Bot** on, **Restrict bot usage** off (with it on, Telegram does not deliver what
+   other bots write), **Allow Groups** on, privacy mode left on. The general bot stays out: keep its restriction.
+2. Create a group with only you and those bots, none of them as admin.
+3. In the group, once per bot: `/mesa@RemBot si @RamBot`. `/mesa@RemBot no` closes it; `/mesa@RemBot` tells how it is.
+
+- **Talking.** Reply to a Soul's message or write `/charla@RemBot …`; for several, `/charla@RemBot /charla@RamBot …`. Telegram
+  does not deliver a bare `@RemBot` between bots, so when a Soul names another one Lagrange adds the command.
+- **The brake.** A Soul answers other Souls 3 times in a row at most (`telegram_mesa_vueltas`, 0 to 6), then waits for you to
+  talk to *it*; also 5 seconds apart and 20 an hour. The count survives a restart. With N Souls, one message of yours costs at
+  most N + 3 × N replies.
+- **Who can talk.** Only you and the bots you named, only in that group. The number of members is checked when the table opens,
+  before each reply and right before sending it. If it changes, or someone else writes, the table closes. Anything else in a
+  group is ignored: commands, buttons, reactions, files.
+- **Nothing is kept.** At the table a Soul knows who it is and what it remembers of you, but it does not see your private chat's
+  recent history, and it writes no memory, diary or thread. It has no tools there. Tell it in private what you want it to keep.
+  What it remembers of you can come up in the group, where the other Souls read it.
+- `/cancel` in the general bot, or `/cancel alma`, cuts a reply on its way.
 
 ## Jobs: which project and which engine
 
