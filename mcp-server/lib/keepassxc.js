@@ -426,7 +426,8 @@ async function mostrarDesbloqueo({ env = process.env, asociacion = leerAsociacio
   if (!asociacion) throw new ErrorKeepassxc('sin-asociacion');
   const sesion = await abrirSesion({ env });
   try {
-    await sesion.pedir({ action: 'test-associate', id: asociacion.id, key: asociacion.idKey }, { extra: { triggerUnlock: 'true' } });
+    const r = await sesion.pedir({ action: 'test-associate', id: asociacion.id, key: asociacion.idKey }, { extra: { triggerUnlock: 'true' } });
+    if (r.success !== 'true') throw new ErrorKeepassxc('sin-asociacion', { accion: 'test-associate' });
     return 'abierta';
   } catch (err) {
     if (err instanceof ErrorKeepassxc && err.codigo === 'bloqueada') return 'pedido';

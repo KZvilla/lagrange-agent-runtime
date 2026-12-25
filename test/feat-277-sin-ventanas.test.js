@@ -115,6 +115,12 @@ async function main() {
     let err = null;
     try { await kp.mostrarDesbloqueo({ env: {}, asociacion: null }); } catch (e) { err = e; }
     check('sin asociación no se conecta', err && err.codigo === 'sin-asociacion');
+    await escenario(async ({ env, keepass }) => {
+      keepass.estado.bloqueada = false;
+      let e = null;
+      try { await kp.mostrarDesbloqueo({ env, asociacion: asociacionDePrueba('ajena') }); } catch (x) { e = x; }
+      check('con una asociación que esta base no conoce, no dice «abierta»', e && e.codigo === 'sin-asociacion');
+    });
   });
 
   await group('Quitar uno que espera', () => escenario(async ({ g, keepass }) => {
@@ -154,6 +160,7 @@ async function main() {
     check('bloqueado', textoDeEsperas([x('ram', 'bloqueada')], nombre) === '🔐 Ram espera a KeePassXC, que está bloqueado. Cuando lo desbloquees, su bot se conecta solo. Lagrange nunca te pide la contraseña por acá.');
     check('cerrado', textoDeEsperas([x('ram', 'sin-keepassxc')], nombre).includes('que no está abierto. Cuando lo abras y lo desbloquees, su bot se conecta solo.'));
     check('tres', textoDeEsperas([x('ram', 'bloqueada'), x('rem', 'bloqueada'), x('rom', 'bloqueada')], nombre).startsWith('🔐 Ram, Rem y Rom esperan a KeePassXC') && textoDeEsperas([x('ram', 'bloqueada'), x('rem', 'bloqueada')], nombre).includes('sus bots se conectan solos'));
+    check('uno lo vio bloqueado y otro ya cerrado: cerrado', textoDeEsperas([x('ram', 'bloqueada'), x('rem', 'sin-keepassxc')], nombre).includes('que no está abierto. Cuando lo abras y lo desbloquees'));
     check('nada que hacer: sin texto', textoDeEsperas([], nombre) === null && textoDeEsperas([x('ram', 'timeout')], nombre) === null);
   });
 

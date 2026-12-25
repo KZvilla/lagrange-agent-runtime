@@ -76,7 +76,8 @@ const codigoDeEspera = (e) => (e && CODIGOS_DE_ESPERA.includes(e.codigo) ? e.cod
 export function textoDeEsperas(esperando, nombreDe = (clave) => clave) {
   const l = esperando.filter((x) => x.codigo === 'bloqueada' || x.codigo === 'sin-keepassxc');
   if (!l.length) return null;
-  const cerrado = !l.some((x) => x.codigo === 'bloqueada');
+  // Cada espera se entera por su lado: con una que ya lo vio cerrado, está cerrado.
+  const cerrado = l.some((x) => x.codigo === 'sin-keepassxc');
   const nombres = l.map((x) => nombreDe(x.nombre));
   const quienes = nombres.length > 1 ? `${nombres.slice(0, -1).join(', ')} y ${nombres.at(-1)} esperan` : `${nombres[0]} espera`;
   return `🔐 ${quienes} a KeePassXC, que ${cerrado ? 'no está abierto' : 'está bloqueado'}. Cuando lo ${cerrado ? 'abras y lo desbloquees' : 'desbloquees'}, `
