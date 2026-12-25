@@ -5,6 +5,7 @@ import assert from 'node:assert';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import { createRequire } from 'node:module';
 import { crearEntorno, FAKE_TOKEN, BOT_ID_PRUEBA, tg } from './harness.js';
 
 crearEntorno();
@@ -220,6 +221,18 @@ try {
   assert.deepStrictEqual([r.ricos.length, r.comunes.length], [1, 0], 'prendido otra vez');
   console.log('✔ Test 269s4j: `telegram_enriquecido` se apaga y se prende sin reiniciar');
 
+  // FEAT-278 — Lo mismo, guardado desde Ajustes.
+  const ajustes = createRequire(import.meta.url)('../../mcp-server/lib/ajustes.js');
+  const guardar = (valor) => ajustes.guardarAjustes({ general: { versionSeccion: ajustes.leerAjustes({ homeDir: os.homedir() }).versiones.general, telegram_enriquecido: valor } }, { homeDir: os.homedir() });
+  assert.strictEqual(guardar(false).ok, true);
+  r = await turno(mensaje('/run apagado desde Ajustes'), { responseText: PLAN });
+  assert.deepStrictEqual([r.ricos.length, r.comunes.length], [0, 1], 'apagado desde Ajustes');
+  assert.strictEqual(guardar(null).ok, true);
+  assert(!('telegram_enriquecido' in JSON.parse(fs.readFileSync(archivo, 'utf8'))), 'prendido no deja la clave');
+  r = await turno(mensaje('/run prendido desde Ajustes'), { responseText: PLAN });
+  assert.deepStrictEqual([r.ricos.length, r.comunes.length], [1, 0], 'prendido desde Ajustes');
+  console.log('✔ Test 278a: apagarlo desde Ajustes cambia la respuesta siguiente, sin reiniciar');
+
   // Lo que no cambia: `/logs`, `/diff`, el aviso de una tarea que falló y un alma que contesta con un título.
   {
     const antes = llamadas.length;
@@ -252,7 +265,6 @@ try {
 
 // El ajuste.
 {
-  const { createRequire } = await import('node:module');
   const { loadConfig } = createRequire(import.meta.url)('../../mcp-server/lib/config.js');
   const proyecto = fs.mkdtempSync(path.join(os.tmpdir(), 'lagrange-269s4-'));
   fs.mkdirSync(path.join(proyecto, '.claude'));
