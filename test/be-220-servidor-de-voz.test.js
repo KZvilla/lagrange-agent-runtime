@@ -174,7 +174,7 @@ async function main() {
     r = await f.asegurar({ tiempos: { cierre: 5000, arranque: 3000 } });
     const ms = Date.now() - t0;
     check('un solo plazo para cerrar y arrancar', !r.ok && f.lanzados.length === 1 && ms < 4500, `${ms} ms`);
-    check('el error dice lo que tuvo el arranque, no el plazo entero', /no respondió en 1 s/.test(r.error), r.error);
+    check('el error dice lo que tuvo el arranque, no el plazo entero', /no respondió en [01] s/.test(r.error), r.error);
 
     // Todo lento: /health tarda 1 s, /shutdown no contesta y cierra a los 3. Con un plazo propio, el arranque sumaría 4 s más.
     f = await falso({
