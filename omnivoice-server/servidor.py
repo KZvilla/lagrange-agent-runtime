@@ -42,6 +42,9 @@ BASE = os.environ.get("OMNIVOICE_DIR") or os.path.join(LOCAL, "lagrange-omnivoic
 ESTADO_DIR = os.environ.get("LAGRANGE_VOICEBOX_DIR") or os.path.join(HOME, ".claude", "lagrange-voicebox")
 CONFIG = os.path.join(HOME, ".claude", "antigravity.json")
 FAKE = os.environ.get("OMNIVOICE_FAKE") == "1"
+# BE-220 - Sube con cada cambio de este archivo: el plugin reemplaza al servidor que diga un numero menor, o ninguno. Lo exige
+# test/be-220-servidor-de-voz.test.js. Node lee esta linea: tiene que seguir siendo `VERSION = <entero>`.
+VERSION = 1
 CICLO_S = float(os.environ.get("OMNIVOICE_CICLO_S") or 10)
 SIZE_MB = 2400
 SR = 24000
@@ -509,7 +512,7 @@ class Handler(BaseHTTPRequestHandler):
 
     def do_GET(self):
         if self.path == "/health":
-            return self._json(200, {"status": "healthy", "backend": "omnivoice",
+            return self._json(200, {"status": "healthy", "backend": "omnivoice", "version": VERSION,
                                     "variant": self.motor.variante or ("fake" if FAKE else None),
                                     "model_loaded": self.motor.modelo is not None})
         if self.path == "/models/status":
@@ -559,6 +562,18 @@ class Handler(BaseHTTPRequestHandler):
             self.motor.ultimo_uso = time.time()
             return self._json(200, {"ok": True, "loaded": self.motor.modelo is not None})
         if self.path == "/shutdown":
+            datos = self._cuerpo()
+            if isinstance(datos, dict) and datos.get("si_libre") is True:
+                # BE-220 - Con el lock tomado nada nuevo empieza antes de cerrar.
+                if not self.motor.lock.acquire(blocking=False):
+                    return self._json(409, {"detail": "ocupado"})
+                try:
+                    self._json(200, {"message": "Shutting down..."})
+                    threading.Thread(target=apagar_libre, args=(self.motor,), daemon=True).start()
+                except Exception:
+                    self.motor.lock.release()
+                    raise
+                return None
             self._json(200, {"message": "Shutting down..."})
             threading.Thread(target=apagar, args=("pedido",), daemon=True).start()
             return None
@@ -588,6 +603,15 @@ def apagar(motivo):
     except OSError:
         pass
     Handler.servidor.shutdown()
+
+
+def apagar_libre(motor):
+    """BE-220 - Llega con el lock del motor tomado. Si no se puede apagar, lo suelta y se sigue sirviendo."""
+    try:
+        apagar("lo reemplaza uno mas nuevo")
+    except Exception:
+        motor.lock.release()
+        raise
 
 
 def vigilar(motor, puerto):
