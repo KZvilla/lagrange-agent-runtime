@@ -30,6 +30,7 @@ const MUESTRA_LARGA_S = 20;
 const TIMEOUT_TOCAR_MS = 2000;
 // BE-220 — El reemplazo de un servidor viejo. Todo sale de ESPERA_ARRANQUE_MS, para no pasar START_LOCK_STALE_MS.
 const TIMEOUT_ESTADO_VIEJO_MS = 1000;
+const TIMEOUT_APAGAR_MS = 2000;
 const ESPERA_CIERRE_MS = 10000;
 const SONDEO_CIERRE_MS = 200;
 const SONDEO_RELEVO_MS = 500;
@@ -75,7 +76,7 @@ const dormir = (ms) => new Promise(r => setTimeout(r, ms));
  */
 function versionServidor(ruta = RUTA_SERVIDOR) {
   try {
-    const m = /^VERSION = (\d+)\s*$/m.exec(fs.readFileSync(ruta, 'utf8'));
+    const m = /^VERSION = (\d+)\s*(#.*)?$/m.exec(fs.readFileSync(ruta, 'utf8'));
     return m ? Number(m[1]) : null;
   } catch {
     return null;
@@ -122,7 +123,7 @@ async function retirarViejo(url, { version, cierreMs }) {
     if (!esViejo(h.info, version)) return elDeAhora;
     if (versionDe(h.info) === 0 && !(await libreSinVersion(url))) return elDeAhora;
     let status = null;
-    try { status = (await vb.pedir(`${url}/shutdown`, { method: 'POST', timeout: TIMEOUT_TOCAR_MS, body: { si_libre: true } })).status; } catch {}
+    try { status = (await vb.pedir(`${url}/shutdown`, { method: 'POST', timeout: TIMEOUT_APAGAR_MS, body: { si_libre: true } })).status; } catch {}
     // Sin respuesta puede estar cerrándose igual: lo dice el puerto.
     if (status !== null && status !== 200) return elDeAhora;
   }
@@ -199,8 +200,7 @@ async function ensureOmniVoice(url, opts = {}) {
     const h2 = renovar ? await esperarRelevo(url, { version, lock: r.lock, totalMs }) : await vb.esperarSalud(url, totalMs);
     return listo(h2.ok ? { ok: true, info: h2.info, started: false } : { ok: false, error: `Otro proceso está levantando OmniVoice y no respondió. Log: ${r.log}` });
   }
-  const plazo = tiempos.arranque ?? ESPERA_ARRANQUE_MS;
-  const limite = Date.now() + plazo;
+  const limite = Date.now() + (tiempos.arranque ?? ESPERA_ARRANQUE_MS);
   try {
     if (renovar) {
       const sigue = await retirarViejo(url, { version, cierreMs: tiempos.cierre ?? ESPERA_CIERRE_MS });
@@ -219,10 +219,12 @@ async function ensureOmniVoice(url, opts = {}) {
     } finally {
       fs.closeSync(fd);
     }
-    const h2 = await vb.esperarSalud(url, limite - Date.now());
+    // Lo que queda del plazo: retirar al viejo ya gastó una parte.
+    const resta = Math.max(0, limite - Date.now());
+    const h2 = await vb.esperarSalud(url, resta);
     return listo(h2.ok
       ? { ok: true, info: h2.info, started: true }
-      : { ok: false, error: `Se lanzó OmniVoice pero no respondió en ${Math.round(plazo / 1000)} s. Revisá ${r.log}.` });
+      : { ok: false, error: `Se lanzó OmniVoice pero no respondió en ${Math.round(resta / 1000)} s. Revisá ${r.log}.` });
   } finally {
     vb.soltarLock(lock);
   }

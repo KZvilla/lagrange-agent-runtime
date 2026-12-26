@@ -29,6 +29,7 @@ function huella(fuente) {
 }
 
 const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'be220-'));
+const PYTHON = ['python', 'python3'].find((p) => { const r = spawnSync(p, ['--version']); return !r.error && r.status === 0; });
 const abiertos = [];
 let n = 0;
 
@@ -58,7 +59,7 @@ function copia(version) {
 }
 
 function lanzar(version, puerto, env, extra = {}) {
-  const hijo = spawn('python', [copia(version), '--port', String(puerto)], { env: { ...env, ...extra }, stdio: 'ignore' });
+  const hijo = spawn(PYTHON, [copia(version), '--port', String(puerto)], { env: { ...env, ...extra }, stdio: 'ignore' });
   hijo.salio = false;
   hijo.on('exit', () => { hijo.salio = true; });
   abiertos.push(hijo);
@@ -113,8 +114,8 @@ async function main() {
     const raro = path.join(dir, 'raro.py');
     fs.writeFileSync(raro, 'VERSION = "uno"\n');
     check('ilegible o ausente → null', om.versionServidor(raro) === null && om.versionServidor(path.join(dir, 'no.py')) === null);
-    fs.writeFileSync(raro, 'X = 1\r\nVERSION = 12\r\n');
-    check('con finales de línea de Windows, también', om.versionServidor(raro) === 12);
+    fs.writeFileSync(raro, 'X = 1\r\nVERSION = 12  # algo\r\n');
+    check('con finales de línea de Windows y un comentario al lado, también', om.versionServidor(raro) === 12);
   });
 
   await group('lo que no se toca', async () => {
@@ -173,6 +174,17 @@ async function main() {
     r = await f.asegurar({ tiempos: { cierre: 5000, arranque: 3000 } });
     const ms = Date.now() - t0;
     check('un solo plazo para cerrar y arrancar', !r.ok && f.lanzados.length === 1 && ms < 4500, `${ms} ms`);
+    check('el error dice lo que tuvo el arranque, no el plazo entero', /no respondió en 1 s/.test(r.error), r.error);
+
+    // Todo lento: /health tarda 1 s, /shutdown no contesta y cierra a los 3. Con un plazo propio, el arranque sumaría 4 s más.
+    f = await falso({
+      'GET /health': (res) => setTimeout(() => SALUD(1)(res), 1000),
+      'POST /shutdown': (res, server) => { setTimeout(() => { server.close(); server.closeAllConnections(); }, 3000); }
+    });
+    const t1 = Date.now();
+    r = await f.asegurar({ tiempos: { cierre: 5000, arranque: 6000 } });
+    const lento = Date.now() - t1;
+    check('con /health y /shutdown lentos, todo entra en el mismo plazo', !r.ok && f.lanzados.length === 1 && lento < 9500, `${lento} ms`);
 
     let salud = 0;
     f = await falso({ 'GET /health': (res) => SALUD(++salud === 1 ? 1 : 5)(res), 'POST /shutdown': LIBRE });
@@ -200,9 +212,9 @@ async function main() {
     await f.cerrar();
   });
 
-  const py = spawnSync('python', ['--version'], { encoding: 'utf8' });
-  if (py.error || py.status !== 0) {
-    await group('con servidor.py', () => { console.log('  (Python no disponible: se omite)'); check('omitido', true); });
+  if (!PYTHON) {
+    // En el CI no se omite callado: es la mitad de la prueba.
+    await group('con servidor.py', () => { console.log('  (Python no disponible: se omite)'); check('Python disponible en el CI', !process.env.CI); });
     return;
   }
 
@@ -250,7 +262,7 @@ async function main() {
     await Promise.all([reemplazo(0), reemplazo(1), queda(2), queda(3)]);
     await Promise.all([ocupado(0), ocupado(1), aLaVez(), siempre()]);
 
-    const p = spawnSync('python', [path.join(__dirname, 'fixtures', 'omnivoice_apagar.py'), path.join(REPO_ROOT, 'omnivoice-server')], { encoding: 'utf8', env: lugar().env, timeout: 30000 });
+    const p = spawnSync(PYTHON, [path.join(__dirname, 'fixtures', 'omnivoice_apagar.py'), path.join(REPO_ROOT, 'omnivoice-server')], { encoding: 'utf8', env: lugar().env, timeout: 30000 });
     let s = {};
     try { s = JSON.parse(p.stdout.trim().split('\n').pop()); } catch {}
     check('preparando una muestra: 409, y la muestra termina', s.preparando === 409 && s.muestra && s.muestra[0] === 200 && s.muestra[1].lista === true, p.stdout + p.stderr);
