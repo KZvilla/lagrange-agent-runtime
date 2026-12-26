@@ -164,8 +164,10 @@ async function main() {
     // inactividad, se apaga antes del /generate. ensureOmniVoice lo toca.
     await group('ensureOmniVoice toca el server (BE-043)', async () => {
       let toques = 0;
+      // BE-220: al día, para que no se lo tome por uno viejo.
+      const AL_DIA = { status: 'healthy', backend: 'omnivoice', version: om.versionServidor() };
       const sano = await servidorJson({
-        'GET /health': () => [200, { status: 'healthy', backend: 'omnivoice' }],
+        'GET /health': () => [200, AL_DIA],
         'POST /tocar': () => { toques++; return [200, { ok: true, loaded: false }]; }
       });
       try {
@@ -173,7 +175,7 @@ async function main() {
         check('sano → ok y toca una vez', r.ok && r.started === false && toques === 1, JSON.stringify({ r, toques }));
       } finally { await new Promise(res => sano.server.close(res)); }
 
-      const viejo = await servidorJson({ 'GET /health': () => [200, { status: 'healthy', backend: 'omnivoice' }] });
+      const viejo = await servidorJson({ 'GET /health': () => [200, AL_DIA] });
       try {
         const r = await om.ensureOmniVoice(viejo.url, { platform: 'win32' });
         check('server viejo sin /tocar (404) → igual ok', r.ok === true, JSON.stringify(r));
@@ -181,7 +183,7 @@ async function main() {
 
       // /tocar que nunca contesta: el toque no puede demorar la narración.
       const colgado = http.createServer((req, res) => {
-        if (req.url === '/health') { res.setHeader('Content-Type', 'application/json'); return res.end(JSON.stringify({ status: 'healthy', backend: 'omnivoice' })); }
+        if (req.url === '/health') { res.setHeader('Content-Type', 'application/json'); return res.end(JSON.stringify(AL_DIA)); }
       });
       await new Promise(res => colgado.listen(0, '127.0.0.1', res));
       try {

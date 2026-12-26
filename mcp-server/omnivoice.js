@@ -15,6 +15,7 @@
 'use strict';
 const fs = require('node:fs');
 const os = require('node:os');
+const net = require('node:net');
 const path = require('node:path');
 const { spawn } = require('node:child_process');
 const vb = require('./voicebox-server.js');
@@ -27,6 +28,11 @@ const ESPERA_ARRANQUE_MS = 60000;
 const MUESTRA_LARGA_S = 20;
 // BE-043 — El toque es opcional: nunca demora mucho una narración.
 const TIMEOUT_TOCAR_MS = 2000;
+// BE-220 — El reemplazo de un servidor viejo. Todo sale de ESPERA_ARRANQUE_MS, para no pasar START_LOCK_STALE_MS.
+const TIMEOUT_ESTADO_VIEJO_MS = 1000;
+const ESPERA_CIERRE_MS = 10000;
+const SONDEO_CIERRE_MS = 200;
+const SONDEO_RELEVO_MS = 500;
 const RUTA_SERVIDOR = path.join(__dirname, '..', 'omnivoice-server', 'servidor.py');
 
 function baseOmni(env = process.env, config = {}) {
@@ -61,8 +67,94 @@ function urlOmni(config = {}) {
   return `http://127.0.0.1:${Number(config.omnivoicePort) || PUERTO_OMNI}`;
 }
 
+const dormir = (ms) => new Promise(r => setTimeout(r, ms));
+
 /**
- * Levanta el servidor de OmniVoice si no responde. Mismo patrón que
+ * BE-220 — El número de `servidor.py`, leído del archivo que se levantaría. No se guarda: el daemon corre desde un
+ * checkout que puede avanzar con él vivo. `null` si no se puede leer: entonces no se reemplaza nada.
+ */
+function versionServidor(ruta = RUTA_SERVIDOR) {
+  try {
+    const m = /^VERSION = (\d+)\s*$/m.exec(fs.readFileSync(ruta, 'utf8'));
+    return m ? Number(m[1]) : null;
+  } catch {
+    return null;
+  }
+}
+
+/** La versión que dice un servidor; 0 si es anterior a BE-220. */
+const versionDe = (info) => (info && Number.isInteger(info.version) ? info.version : 0);
+/** Solo uno más viejo: con «distinto», una sesión vieja y una nueva se lo apagarían por turnos. */
+const esViejo = (info, version) => Number.isInteger(version) && Boolean(info) && info.backend === 'omnivoice' && versionDe(info) < version;
+
+/** Uno anterior a BE-220 no sabe negarse a apagar. Ante cualquier duda, no está libre. */
+async function libreSinVersion(url) {
+  try {
+    const r = await vb.pedir(`${url}/models/status`, { timeout: TIMEOUT_ESTADO_VIEJO_MS });
+    const d = r.status === 200 ? JSON.parse(r.body) : null;
+    return Boolean(d) && d.cargando === false && d.generando === false;
+  } catch {
+    return false;
+  }
+}
+
+/** ¿Alguien escucha? Solo un rechazo dice que no: el proceso que se cierra todavía acepta conexiones. */
+function puertoAbierto(url) {
+  const { hostname, port } = new URL(url);
+  return new Promise((resolve) => {
+    const s = net.connect({ host: hostname, port: Number(port) });
+    const fin = (abierto) => { s.destroy(); resolve(abierto); };
+    s.setTimeout(1000, () => fin(true));
+    s.once('connect', () => fin(true));
+    s.once('error', (err) => fin(err.code !== 'ECONNREFUSED'));
+  });
+}
+
+/**
+ * BE-220 — Apaga el servidor viejo, con el candado de arranque tomado. `null`: el puerto quedó libre y hay que levantar el
+ * nuevo. Si no, lo que `ensureOmniVoice` devuelve: otro ya lo reemplazó, o este sigue porque está ocupado.
+ * No alcanza con que deje de contestar: en Windows dos servidores pueden escuchar en el mismo puerto.
+ */
+async function retirarViejo(url, { version, cierreMs }) {
+  const h = await vb.salud(url);
+  if (h.ok) {
+    const elDeAhora = { ok: true, info: h.info, started: false };
+    if (!esViejo(h.info, version)) return elDeAhora;
+    if (versionDe(h.info) === 0 && !(await libreSinVersion(url))) return elDeAhora;
+    let status = null;
+    try { status = (await vb.pedir(`${url}/shutdown`, { method: 'POST', timeout: TIMEOUT_TOCAR_MS, body: { si_libre: true } })).status; } catch {}
+    // Sin respuesta puede estar cerrándose igual: lo dice el puerto.
+    if (status !== null && status !== 200) return elDeAhora;
+  }
+  const limite = Date.now() + cierreMs;
+  while (await puertoAbierto(url)) {
+    if (Date.now() >= limite) {
+      const h2 = await vb.salud(url);
+      return h2.ok
+        ? { ok: true, info: h2.info, started: false }
+        : { ok: false, error: `El servidor anterior de OmniVoice no terminó de cerrarse en ${Math.round(cierreMs / 1000)} s.` };
+    }
+    await dormir(SONDEO_CIERRE_MS);
+  }
+  return null;
+}
+
+/** BE-220 — Otro proceso tiene el candado y puede estar reemplazando al viejo: hasta que esté el nuevo o lo suelte. */
+async function esperarRelevo(url, { version, lock, totalMs }) {
+  const limite = Date.now() + totalMs;
+  let h;
+  do {
+    h = await vb.salud(url, 2000);
+    if (h.ok && !esViejo(h.info, version)) return h;
+    if (!fs.existsSync(lock)) return vb.salud(url);
+    await dormir(SONDEO_RELEVO_MS);
+  } while (Date.now() < limite);
+  return h;
+}
+
+/**
+ * Levanta el servidor de OmniVoice si no responde, y reemplaza al que
+ * quedó de antes de actualizar el plugin (BE-220). Mismo patrón que
  * ensureVoicebox (lock entre procesos, spawn desacoplado sin heredar el stdio
  * del MCP), pero **sin** --parent-pid: su padre sería el MCP y moriría al
  * cerrar Claude Code, cortando la descarga por inactividad.
@@ -89,20 +181,31 @@ async function ensureOmniVoice(url, opts = {}) {
     if (res.ok) await tocar(url);
     return res;
   };
+  // `version` se puede inyectar (tests); un `null` es «no se pudo leer».
+  const version = 'version' in opts ? opts.version : versionServidor();
   const h = await vb.salud(url);
-  if (h.ok) return listo({ ok: true, info: h.info, started: false });
+  const instalado = () => omniInstalado({ env, config, platform, existe });
+  const renovar = h.ok && esViejo(h.info, version) && instalado();
+  if (h.ok && !renovar) return listo({ ok: true, info: h.info, started: false });
 
-  if (!omniInstalado({ env, config, platform, existe })) {
+  if (!renovar && !instalado()) {
     return { ok: false, error: 'OmniVoice no está instalado (npm run omnivoice:install).' };
   }
   const r = rutasOmni(env, config);
   vb.asegurarDirEstado(env);
   const lock = vb.tomarLock(r.lock, { staleMs: vb.START_LOCK_STALE_MS });
   if (!lock) {
-    const h2 = await vb.esperarSalud(url, tiempos.lockAjeno ?? vb.ESPERA_LOCK_AJENO_MS);
+    const totalMs = tiempos.lockAjeno ?? vb.ESPERA_LOCK_AJENO_MS;
+    const h2 = renovar ? await esperarRelevo(url, { version, lock: r.lock, totalMs }) : await vb.esperarSalud(url, totalMs);
     return listo(h2.ok ? { ok: true, info: h2.info, started: false } : { ok: false, error: `Otro proceso está levantando OmniVoice y no respondió. Log: ${r.log}` });
   }
+  const plazo = tiempos.arranque ?? ESPERA_ARRANQUE_MS;
+  const limite = Date.now() + plazo;
   try {
+    if (renovar) {
+      const sigue = await retirarViejo(url, { version, cierreMs: tiempos.cierre ?? ESPERA_CIERRE_MS });
+      if (sigue) return await listo(sigue);
+    }
     const fd = fs.openSync(r.log, 'a');
     try {
       const puerto = String(new URL(url).port || PUERTO_OMNI);
@@ -116,10 +219,10 @@ async function ensureOmniVoice(url, opts = {}) {
     } finally {
       fs.closeSync(fd);
     }
-    const h2 = await vb.esperarSalud(url, tiempos.arranque ?? ESPERA_ARRANQUE_MS);
+    const h2 = await vb.esperarSalud(url, limite - Date.now());
     return listo(h2.ok
       ? { ok: true, info: h2.info, started: true }
-      : { ok: false, error: `Se lanzó OmniVoice pero no respondió en ${Math.round((tiempos.arranque ?? ESPERA_ARRANQUE_MS) / 1000)} s. Revisá ${r.log}.` });
+      : { ok: false, error: `Se lanzó OmniVoice pero no respondió en ${Math.round(plazo / 1000)} s. Revisá ${r.log}.` });
   } finally {
     vb.soltarLock(lock);
   }
@@ -258,6 +361,7 @@ module.exports = {
   rutasOmni,
   omniInstalado,
   urlOmni,
+  versionServidor,
   ensureOmniVoice,
   tocarOmni,
   sintetizarOmni,
