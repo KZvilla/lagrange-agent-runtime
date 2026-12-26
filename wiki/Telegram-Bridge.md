@@ -135,7 +135,8 @@ Souls, notices, `/diff`, `/logs` and what agents send.
 - Only `http` and `https` links are tappable. Telegram does not look for mentions, commands or phone numbers in it.
 - If Telegram rejects the message (over 32,768 characters, 500 blocks or 20 columns) or the network fails, the reply goes out
   in chunks as before. After a network cut it can arrive twice, which beats losing it.
-- An old Telegram app may not show these messages. Turn them off with `telegram_enriquecido: false` (see [[Configuration]]).
+- An old Telegram app may not show these messages. Turn them off with `telegram_enriquecido: false` (see [[Configuration]])
+  or, with Lagrange Terminal 0.93.0 or later, in its settings: *General → Telegram → Títulos y tablas en Telegram*.
 
 ## Live replies, menu and buttons
 

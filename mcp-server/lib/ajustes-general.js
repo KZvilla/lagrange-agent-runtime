@@ -26,7 +26,7 @@ const ESFUERZOS = ['low', 'medium', 'high'];
 const MOTORES_CON_FRENO = Object.freeze(Object.keys(CAPACIDADES).filter((m) => CAPACIDADES[m].cupo === 'ventanas'));
 // FEAT-191 — `agy_modo`: auto (Lagrange lanza agy) o manual (nunca lo lanza; lo maneja el usuario).
 const MODOS_AGY = ['auto', 'manual'];
-const CLAVES = ['model', 'effort', 'timeout_minutes', 'background_toasts', 'frenos', 'agy_modo', 'agy_auto_recoger', 'almas_traspaso', 'almas_en_vivo', 'almas_web', 'almas_web_tope', 'almas_web_apagada_por', 'almas_herramientas', 'almas_herramientas_fuera', 'almas_avisos_repetidos', 'almas_avisos_tarea', 'almas_avisos_encargan', 'almas_encargos_cambios', 'almas_encargos_revision', 'almas_encargos', 'almas_encargos_carpetas', 'almas_encargos_por_dia', 'almas_encargos_entrega', 'almas_encargos_respaldo', 'go_catalogo_completo', 'go_modelos_que_entrenan', 'go_modelos_traducidos', 'historial_motores', 'aviso_terminal', 'telegram_aviso_keepassxc'];
+const CLAVES = ['model', 'effort', 'timeout_minutes', 'background_toasts', 'frenos', 'agy_modo', 'agy_auto_recoger', 'almas_traspaso', 'almas_en_vivo', 'almas_web', 'almas_web_tope', 'almas_web_apagada_por', 'almas_herramientas', 'almas_herramientas_fuera', 'almas_avisos_repetidos', 'almas_avisos_tarea', 'almas_avisos_encargan', 'almas_encargos_cambios', 'almas_encargos_revision', 'almas_encargos', 'almas_encargos_carpetas', 'almas_encargos_por_dia', 'almas_encargos_entrega', 'almas_encargos_respaldo', 'go_catalogo_completo', 'go_modelos_que_entrenan', 'go_modelos_traducidos', 'historial_motores', 'aviso_terminal', 'telegram_aviso_keepassxc', 'telegram_enriquecido'];
 /**
  * FEAT-247 (D6) — Las dos casillas del catálogo de Go, en Ajustes → General → Motores; viven en `motores.opencode-go` y se
  * escriben con `fusionarMotores`. `null` es el valor de fábrica: «Todos los modelos» prendida, «Modelos que entrenan» apagada.
@@ -71,6 +71,7 @@ function crudoGeneral(datos) {
     almas_traspaso: datos.almas_traspaso ?? null,
     almas_en_vivo: datos.almas_en_vivo ?? null, // FEAT-270
     telegram_aviso_keepassxc: datos.telegram_aviso_keepassxc ?? null, // FEAT-277
+    telegram_enriquecido: datos.telegram_enriquecido ?? null, // FEAT-278
     // FEAT-240 — En la versión: si el runtime apaga la web, un Ajustes abierto antes recibe 409 (R1 F4).
     almas_web: datos.almas_web ?? null,
     almas_web_tope: datos.almas_web_tope ?? null,
@@ -108,7 +109,7 @@ function crudoGeneral(datos) {
 function leerGeneral(datos) {
   const avisos = [];
   const c = crudoGeneral(datos);
-  const general = { model: null, effort: null, timeout_minutes: null, background_toasts: null, agy_modo: null, agy_auto_recoger: null, almas_traspaso: null, almas_en_vivo: null, almas_web: null, almas_web_tope: null, almas_web_apagada_por: null, almas_herramientas: null, almas_herramientas_fuera: [], almas_avisos_repetidos: null, almas_avisos_tarea: null, almas_avisos_encargan: null, almas_encargos_cambios: null, almas_encargos_revision: null, almas_encargos: null, almas_encargos_carpetas: [], almas_encargos_por_dia: null, almas_encargos_entrega: null, almas_encargos_respaldo: null, go_catalogo_completo: null, go_modelos_que_entrenan: null, go_modelos_traducidos: null, historial_motores: null, aviso_terminal: null, telegram_aviso_keepassxc: null, frenos: {} };
+  const general = { model: null, effort: null, timeout_minutes: null, background_toasts: null, agy_modo: null, agy_auto_recoger: null, almas_traspaso: null, almas_en_vivo: null, almas_web: null, almas_web_tope: null, almas_web_apagada_por: null, almas_herramientas: null, almas_herramientas_fuera: [], almas_avisos_repetidos: null, almas_avisos_tarea: null, almas_avisos_encargan: null, almas_encargos_cambios: null, almas_encargos_revision: null, almas_encargos: null, almas_encargos_carpetas: [], almas_encargos_por_dia: null, almas_encargos_entrega: null, almas_encargos_respaldo: null, go_catalogo_completo: null, go_modelos_que_entrenan: null, go_modelos_traducidos: null, historial_motores: null, aviso_terminal: null, telegram_aviso_keepassxc: null, telegram_enriquecido: null, frenos: {} };
   // FEAT-191 — Con la misma regla que el runtime (motores/antigravity/modo.js): "Manual " es manual.
   if (c.agy_modo === null) general.agy_modo = null;
   else if (normalizarModo(c.agy_modo)) general.agy_modo = normalizarModo(c.agy_modo);
@@ -124,6 +125,9 @@ function leerGeneral(datos) {
   // FEAT-277 — Igual.
   if (c.telegram_aviso_keepassxc === null || typeof c.telegram_aviso_keepassxc === 'boolean') general.telegram_aviso_keepassxc = c.telegram_aviso_keepassxc;
   else avisos.push(`telegram_aviso_keepassxc = ${JSON.stringify(c.telegram_aviso_keepassxc)} se ignora (rige true)`);
+  // FEAT-278 — Igual.
+  if (c.telegram_enriquecido === null || typeof c.telegram_enriquecido === 'boolean') general.telegram_enriquecido = c.telegram_enriquecido;
+  else avisos.push(`telegram_enriquecido = ${JSON.stringify(c.telegram_enriquecido)} se ignora (rige true)`);
   // FEAT-245 D3 — Igual: `null` es prendido y en el archivo solo queda `false`.
   // FEAT-259 — `historial_motores`: `null` es prendido (en el archivo solo queda `false`).
   if (c.historial_motores === null || c.historial_motores === undefined || typeof c.historial_motores === 'boolean') general.historial_motores = c.historial_motores ?? null;
@@ -261,6 +265,10 @@ function aplicarGeneral(datos, pedido) {
   if (pedido.telegram_aviso_keepassxc !== undefined) {
     if (pedido.telegram_aviso_keepassxc !== null && typeof pedido.telegram_aviso_keepassxc !== 'boolean') throw new ErrorAjuste('telegram_aviso_keepassxc tiene que ser booleano o null', 'general.telegram_aviso_keepassxc');
     poner('telegram_aviso_keepassxc', pedido.telegram_aviso_keepassxc === false ? false : null);
+  }
+  if (pedido.telegram_enriquecido !== undefined) {
+    if (pedido.telegram_enriquecido !== null && typeof pedido.telegram_enriquecido !== 'boolean') throw new ErrorAjuste('telegram_enriquecido tiene que ser booleano o null', 'general.telegram_enriquecido');
+    poner('telegram_enriquecido', pedido.telegram_enriquecido === false ? false : null);
   }
   if (pedido.almas_avisos_repetidos !== undefined) {
     if (pedido.almas_avisos_repetidos !== null && typeof pedido.almas_avisos_repetidos !== 'boolean') throw new ErrorAjuste('almas_avisos_repetidos tiene que ser booleano o null', 'general.almas_avisos_repetidos');
