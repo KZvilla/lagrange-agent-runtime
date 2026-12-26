@@ -602,7 +602,10 @@ async function perfilesAjustes({ config = null, construir = null, versionDe = nu
   });
   // La versión, solo con Voicebox encendido (`GET /`, tolerante: `null` si no se sabe).
   const version = voicebox ? await (versionDe || caracter.versionVoicebox)(cfg) : null;
-  return { ok: true, perfiles, desdeCache: Boolean(b.desdeCache), voicebox, version, presets: efectos.presetsPublicos(presets), presetsError };
+  // FEAT-280 — Si con esa versión se pueden guardar el carácter y los efectos: la terminal no conoce la regla. No habla de la
+  // lista: con `desdeCache`, la terminal los bloquea igual.
+  const escribible = voicebox && caracter.motivoSoloLectura(version) === null;
+  return { ok: true, perfiles, desdeCache: Boolean(b.desdeCache), voicebox, version, escribible, presets: efectos.presetsPublicos(presets), presetsError };
 }
 
 const textoDe = (v, tope) => (typeof v === 'string' ? v.slice(0, tope) : null);

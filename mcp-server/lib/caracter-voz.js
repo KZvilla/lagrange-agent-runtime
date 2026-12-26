@@ -10,9 +10,12 @@
  *   - después se comparan el detalle (`GET /profiles/{id}`) y los conteos de la lista (`GET /profiles`; el detalle los
  *     trae en 0). Una diferencia fuera de los dos textos y `updated_at` da 502: si está en los cinco campos se restaura
  *     con un segundo PUT, y si no, no se puede deshacer con el PUT y se dice «no restaurable».
- * Solo con la 0.5.x, que es la que se probó (`GET /` informa la versión). Nunca arranca Voicebox.
+ * Solo con las versiones comprobadas, 0.5.x a 0.7.x (`GET /` informa la versión). Nunca arranca Voicebox.
  *
- * Probado contra la 0.5.0 instalada el 2026-11-20 (plan de FEAT-204, «Prueba real»).
+ * FEAT-280 — La 0.6 y la 0.7 escriben lo mismo que la 0.5. Desde la 0.7.0, el PUT además le pone `qwen_voice_design` a
+ * una voz diseñada (`voice_type: 'designed'`) que tenía otro motor o ninguno: ver `cambiosAjenos`.
+ *
+ * Probado contra la 0.5.0 instalada el 2026-11-20 (plan de FEAT-204, «Prueba real») y la 0.7.3 el 2026-12-26 (FEAT-280).
  */
 'use strict';
 
@@ -29,7 +32,10 @@ const IGNORADOS = Object.freeze(['description', 'personality', 'updated_at', 'ef
 // Los textos admiten saltos de línea y tabuladores; el resto de los controles, no.
 const CONTROLES_TEXTO = /[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f-\u009f]/;
 const CONTROLES = /[\u0000-\u001f\u007f-\u009f]/;
-const VERSION_ESCRIBIBLE = /^0\.5\.\d+$/;
+// FEAT-280 — Las versiones cuyo guardado se comparó en el código de Voicebox. Una más nueva queda en solo lectura.
+const VERSION_ESCRIBIBLE = /^0\.[567]\.\d+$/;
+const VERSIONES_ESCRIBIBLES = 'Voicebox 0.5, 0.6 o 0.7';
+const MOTOR_DE_DISENO = 'qwen_voice_design';
 
 const esObjeto = (v) => Boolean(v) && typeof v === 'object' && !Array.isArray(v);
 const igual = (a, b) => JSON.stringify(a === undefined ? null : a) === JSON.stringify(b === undefined ? null : b);
@@ -71,13 +77,13 @@ async function versionVoicebox(cfg = null, { url = null, pedir = vb.pedir } = {}
 /** ¿Se puede escribir `que` con esa versión? `null` si sí; si no, el motivo para la pantalla. */
 function motivoSoloLectura(version, que = 'el carácter se edita') {
   if (!version) return 'No se pudo saber la versión de Voicebox';
-  if (!VERSION_ESCRIBIBLE.test(version)) return `Voicebox ${version}: ${que} con la 0.5`;
+  if (!VERSION_ESCRIBIBLE.test(version)) return `Voicebox ${version}: ${que} con ${VERSIONES_ESCRIBIBLES}`;
   return null;
 }
 
 /**
- * FEAT-204 S3 — Voicebox 0.5.x encendido, o el 503 para la pantalla (`motivo: 'apagado' | 'version'`). `que` nombra lo
- * que se edita, con su verbo («el carácter se edita», «los efectos se editan»). Compartido por el carácter y los efectos.
+ * FEAT-204 S3 — Voicebox encendido y en una versión comprobada, o el 503 para la pantalla (`motivo: 'apagado' | 'version'`).
+ * `que` nombra lo que se edita, con su verbo («el carácter se edita», «los efectos se editan»). Compartido por el carácter y los efectos.
  */
 async function exigirEscribible({ base, pedir, que = 'el carácter se edita' }) {
   const version = await versionVoicebox(null, { url: base, pedir });
@@ -116,9 +122,19 @@ function diferencias(antes, despues, ignorar) {
     .map((campo) => ({ campo, antes: a[campo] === undefined ? null : a[campo], despues: d[campo] === undefined ? null : d[campo] }));
 }
 
+/**
+ * FEAT-280 — Las diferencias que no hizo este guardado. Voicebox 0.7 le pone su motor a una voz diseñada que no lo tenía,
+ * en cualquier PUT, y no lo deja volver atrás: esa transición, y solo esa, no es un cambio ajeno.
+ */
+function cambiosAjenos(antes, despues, ignorar) {
+  const disenada = esObjeto(antes) && antes.voice_type === 'designed';
+  return diferencias(antes, despues, ignorar)
+    .filter((d) => !(disenada && d.campo === 'default_engine' && d.despues === MOTOR_DE_DISENO));
+}
+
 /** Lo que tiene que cambiar y lo que no: el detalle entero y los conteos de la lista. */
 function verificar({ detalleAntes, filaAntes, detalleDespues, filaDespues, pedido }) {
-  const difs = diferencias(detalleAntes, detalleDespues, IGNORADOS);
+  const difs = cambiosAjenos(detalleAntes, detalleDespues, IGNORADOS);
   for (const k of ['description', 'personality']) {
     if (!esObjeto(detalleDespues) || (detalleDespues[k] ?? '') !== pedido[k]) difs.push({ campo: k, antes: pedido[k], despues: esObjeto(detalleDespues) ? detalleDespues[k] ?? null : null });
   }
@@ -239,7 +255,7 @@ async function guardarCaracterEnCola(pedido, { url = null, pedir = vb.pedir, gua
     const r = await deVoicebox(async () => {
       await poner(id, cuerpoPut(detalleAntes, {}, { borrarMotor }));
       const otra = await fotoDespues();
-      return diferencias(detalleAntes, otra.detalle, ['updated_at', 'effects_chain']).length ? null : otra;
+      return cambiosAjenos(detalleAntes, otra.detalle, ['updated_at', 'effects_chain']).length ? null : otra;
     });
     restauracion = r && !r.caido ? 'restaurado' : 'no restaurado';
     if (restauracion === 'restaurado') { try { cache(r.lista); } catch { /* idem */ } }

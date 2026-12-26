@@ -291,8 +291,8 @@ async function main() {
     check('404 si la voz no existe', (await caracter.guardarCaracter({ nombre: 'Nadie', description: '', personality: '', base }, deps(vb))).codigo === 404);
     const apagado = await caracter.guardarCaracter({ nombre: 'Marie', description: '', personality: '', base }, deps(voiceboxFalso({ perfiles: [MARIE()], caido: true })));
     check('503 apagado', apagado.codigo === 503 && apagado.motivo === 'apagado', JSON.stringify(apagado));
-    const otra = await caracter.guardarCaracter({ nombre: 'Marie', description: '', personality: '', base }, deps(voiceboxFalso({ perfiles: [MARIE()], version: '0.6.0' })));
-    check('503 con otra versión', otra.codigo === 503 && otra.motivo === 'version' && /0\.6\.0/.test(otra.error), JSON.stringify(otra));
+    const otra = await caracter.guardarCaracter({ nombre: 'Marie', description: '', personality: '', base }, deps(voiceboxFalso({ perfiles: [MARIE()], version: '0.8.0' })));
+    check('503 con otra versión', otra.codigo === 503 && otra.motivo === 'version' && /0\.8\.0/.test(otra.error), JSON.stringify(otra));
     const sinVersion = await caracter.guardarCaracter({ nombre: 'Marie', description: '', personality: '', base }, deps(voiceboxFalso({ perfiles: [MARIE()], version: null })));
     check('503 sin versión', sinVersion.codigo === 503 && sinVersion.motivo === 'version' && /No se pudo saber/.test(sinVersion.error));
     check('motivoSoloLectura: 0.5.3 escribe', caracter.motivoSoloLectura('0.5.3') === null && caracter.motivoSoloLectura('1.0.0') !== null);

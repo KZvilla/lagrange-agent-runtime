@@ -1,7 +1,7 @@
 /**
  * FEAT-204 S3 — Los efectos de una voz de Voicebox (`effects_chain`), elegidos desde la terminal entre los presets.
  *
- * Voicebox 0.5.0 (tag v0.5.0):
+ * Voicebox 0.5.0 (tag v0.5.0), igual hasta la 0.7.3 (FEAT-280):
  *   - `GET /effects/presets` → `[{ id, name, description, effects_chain, is_builtin, created_at }]`: los de fábrica
  *     (Robotic, Radio, Echo Chamber, Deep Voice) y los que el usuario creó en la app;
  *   - `PUT /profiles/{id}/effects` con `{ effects_chain: [..] | null }` valida la cadena (400), escribe solo
@@ -15,7 +15,7 @@
  * completa tal como la devuelve Voicebox (`null` y `[]`, la de `null`): la base del 409. El daemon la calcula siempre
  * sobre su propia lectura, así que no hace falta un JSON canónico.
  *
- * Solo con la 0.5.x, como el carácter (`caracter-voz.js`). Nunca arranca Voicebox.
+ * Solo con las versiones comprobadas, como el carácter (`caracter-voz.js`). Nunca arranca Voicebox.
  */
 'use strict';
 
@@ -144,7 +144,7 @@ async function guardarEnCola(pedido, { url = null, pedir = vb.pedir, guardarCach
     return r.cuerpo;
   };
 
-  // Los presets aparte: Voicebox ya respondió como 0.5.x, así que una falla acá no es «apagado».
+  // Los presets aparte: Voicebox ya respondió con una versión comprobada, así que una falla acá no es «apagado».
   let presets;
   try {
     presets = await leerPresets({ url: base, pedir });

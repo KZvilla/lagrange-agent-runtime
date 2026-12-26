@@ -99,14 +99,16 @@ does not rename the Soul. It is read on every synthesis, so a change applies wit
 profile is missing in Voicebox, the default voice is used, as before.
 
 **Editing a voice's character (since 2.14.0).** The Lagrange Desktop terminal can edit a profile's `description` and
-`personality`. With Voicebox 0.5.x only, and only while it is running (it is never started for this), the plugin
+`personality`. With Voicebox 0.5, 0.6 or 0.7 (0.6 and 0.7 since 4.33.0), and only while it is running (it is never
+started for this), the plugin
 sends the five fields Voicebox's `PUT /profiles/{id}` writes, copied from the profile, with the two new texts. Then it
 checks the profile and its sample count again. If anything else changed, it restores what the PUT can restore and
-reports what it could not. The profile name, language, engine and samples are still edited in Voicebox.
+reports what it could not. A designed voice made before Voicebox 0.7 also gets the design engine: Voicebox 0.7 sets
+it on any save. The profile name, language, engine and samples are still edited in Voicebox.
 
 **A voice's effects (since 2.16.0).** The terminal can also set a profile's Voicebox effects to one of Voicebox's
 presets (Robotic, Radio, Echo Chamber, Deep Voice and any you created in the Voicebox app), or remove them. It has
-the same limits as the character: Voicebox 0.5.x, and only while it is running. The plugin sends
+the same limits as the character: Voicebox 0.5, 0.6 or 0.7, and only while it is running. The plugin sends
 `PUT /profiles/{id}/effects` with the preset's chain, or `null` to remove it, then reads the profile again to check.
 It never creates or edits presets, and it does not rebuild a custom chain made in the Voicebox app: choosing a preset
 replaces it.

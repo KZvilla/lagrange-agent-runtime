@@ -602,6 +602,8 @@ export async function perfilesVozV2(nucleo, { forzar = false } = {}) {
     voicebox: Boolean(r.voicebox),
     desdeCache: Boolean(r.desdeCache),
     version: texto(r.version, 32),
+    // FEAT-280 — Lo decide `perfilesAjustes`; acá no se mira la versión.
+    escribible: r.escribible === true,
     perfiles: (Array.isArray(r.perfiles) ? r.perfiles : []).map(perfilVozV2).filter((p) => p.nombre),
     // FEAT-204 S3 — Los presets de efectos (sin su cadena) y por qué faltan, si fallaron.
     presets: (Array.isArray(r.presets) ? r.presets : []).map(presetV2).filter((p) => p.id && p.nombre).slice(0, 200),

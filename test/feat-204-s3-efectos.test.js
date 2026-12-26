@@ -185,8 +185,8 @@ async function main() {
     }
     r = await efectos.guardarEfectos({ nombre: 'Marie', preset: null, base: efectos.huellaDe(RADIO) }, deps(voiceboxFalso({ perfiles: [MARIE()], caido: true })));
     check('apagado: 503 apagado que habla de los efectos', r.codigo === 503 && r.motivo === 'apagado' && /los efectos se editan/.test(r.error), JSON.stringify(r));
-    r = await efectos.guardarEfectos({ nombre: 'Marie', preset: null, base: HUELLA_NULL }, deps(voiceboxFalso({ perfiles: [MARIE()], version: '0.6.0' })));
-    check('otra versión: 503 version que habla de los efectos', r.codigo === 503 && r.motivo === 'version' && /0\.6\.0: los efectos se editan con la 0\.5/.test(r.error), JSON.stringify(r));
+    r = await efectos.guardarEfectos({ nombre: 'Marie', preset: null, base: HUELLA_NULL }, deps(voiceboxFalso({ perfiles: [MARIE()], version: '0.8.0' })));
+    check('otra versión: 503 version que habla de los efectos', r.codigo === 503 && r.motivo === 'version' && /0\.8\.0: los efectos se editan con Voicebox 0\.5/.test(r.error), JSON.stringify(r));
     r = await efectos.guardarEfectos({ nombre: 'Marie', preset: null, base: HUELLA_NULL }, deps(voiceboxFalso({ perfiles: [MARIE()], presetsFalla: true })));
     check('presets que fallan al guardar: 503 presets, no «apagado»', r.codigo === 503 && r.motivo === 'presets' && /lista de presets/.test(r.error) && !/apagado/.test(r.error), JSON.stringify(r));
 
@@ -229,7 +229,7 @@ async function main() {
     const vb2 = voiceboxFalso({ perfiles: [MAR2], alLeer: (p, n) => { if (n === 2) p.language = 'fr'; if (n === 3) p.effects_chain = DEEP; } });
     const r2 = await caracter.guardarCaracter({ nombre: 'Marie', description: 'Nueva.', personality: 'Cálida.', base: caracter.baseDe(MAR2) }, deps(vb2));
     check('efectos en el medio de la restauración: «restaurado»', r2.codigo === 502 && r2.restauracion === 'restaurado', JSON.stringify(r2));
-    check('motivoSoloLectura del carácter sigue igual', /el carácter se edita con la 0\.5/.test(caracter.motivoSoloLectura('0.6.0')));
+    check('motivoSoloLectura del carácter sigue igual', /el carácter se edita con Voicebox 0\.5/.test(caracter.motivoSoloLectura('0.8.0')));
   });
 
   await group('la cola compartida', async () => {
