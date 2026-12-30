@@ -44,6 +44,8 @@ let update = 1;
 let enViaje = 0;
 let contarFalla = false; // `true`, o `{ <clave>: código }` para que le falle a una sola (0: sin red)
 let rechazaEntidades = false;
+let sinPrivacidad = false; // `true`: a cada bot le llega también todo lo de los otros, como se midió el 2026-12-30
+let leeTodo = {}; // lo que contesta `getMe` de cada una
 let alContar = null;
 const usuarioDe = (c) => ({ id: PERSONAS[c].id, is_bot: true, first_name: PERSONAS[c].nombre, username: PERSONAS[c].usuario });
 const chatDelGrupo = { id: GRUPO, type: 'supergroup', title: 'Mesa' };
@@ -59,7 +61,7 @@ function publicar(de, texto, { responde = null, mas = {} } = {}) {
   const cita = responde ? buscar(responde) : null;
   const m = { message_id: ++siguiente, date: Math.floor(Date.now() / 1000), chat: chatDelGrupo, from: autor, text: texto, ...(cita ? { reply_to_message: { ...cita, reply_to_message: undefined } } : {}), ...mas };
   mensajes.push(m);
-  const llega = enElGrupo.filter((c) => c !== de && (!autor.is_bot || cita?.from.id === PERSONAS[c].id || new RegExp(`/\\w+@${PERSONAS[c].usuario}(?!\\w)`, 'i').test(texto || '')));
+  const llega = enElGrupo.filter((c) => c !== de && (!autor.is_bot || sinPrivacidad || cita?.from.id === PERSONAS[c].id || new RegExp(`/\\w+@${PERSONAS[c].usuario}(?!\\w)`, 'i').test(texto || '')));
   enViaje += llega.length;
   for (const c of llega) setImmediate(() => entregar(m, c));
   return m;
@@ -75,6 +77,7 @@ function crear(clave) {
       if (codigo === 0) throw new Error('sin red');
       return codigo ? { ok: false, error_code: codigo, description: 'x' } : { ok: true, result: miembros };
     }
+    if (method === 'getMe') return leeTodo[clave] === undefined ? { ok: false, error_code: 500, description: 'x' } : { ok: true, result: { ...usuarioDe(clave), can_read_all_group_messages: leeTodo[clave] } };
     if (rechazaEntidades && payload.entities) return { ok: false, error_code: 400, description: 'entities' };
     if (method !== 'sendMessage') return { ok: true, result: true };
     return { ok: true, result: publicar(clave, payload.text.replace(/<[^>]+>/g, ''), { responde: payload.reply_parameters?.message_id }) };
@@ -106,7 +109,7 @@ function armar(...claves) {
   usar();
   fs.rmSync(stateFile, { force: true });
   vueltas(null);
-  bots = {}; enElGrupo = claves; miembros = claves.length + 1; mensajes = []; llamadas = []; turnos = []; contarFalla = false; rechazaEntidades = false;
+  bots = {}; enElGrupo = claves; miembros = claves.length + 1; mensajes = []; llamadas = []; turnos = []; contarFalla = false; rechazaEntidades = false; sinPrivacidad = false; leeTodo = {};
   contesta = () => `Digo ${turnos.length}.`;
   for (const c of claves) crear(c);
 }
@@ -179,13 +182,14 @@ console.log('✔ Test 275a: el comando, el llamado y el carril');
   assert.strictEqual(salio.length, 1);
   assert.strictEqual(salio[0].payload.reply_parameters.message_id, m.message_id);
   await digo('un comentario al aire');
+  assert.deepStrictEqual(turnos.map((t) => t.clave), ['rem', 'rem'], 'sin nombre, sigue la misma');
   await digo('/run@RemBot rm -rf');
   await digo('/diff');
-  assert.strictEqual(turnos.length, 1, 'al aire o con otro comando, no contesta');
+  assert.strictEqual(turnos.length, 2, 'con otro comando, no contesta');
   await digo('¿y vos, @RemBot?');
-  assert.strictEqual(turnos.length, 2, 'un @ suelto del usuario cuenta si llega');
-  assert(turnos[1].mensajes.some((x) => x.texto === 'un comentario al aire') && turnos[1].mensajes.some((x) => x.quien === 'Vos'), 'se acuerda de lo que vio');
-  assert(!turnos[1].mensajes.some((x) => x.texto.includes('rm -rf')), 'un comando ajeno no entra en la conversación');
+  assert.strictEqual(turnos.length, 3, 'un @ suelto del usuario cuenta si llega');
+  assert(turnos[2].mensajes.some((x) => x.texto === 'un comentario al aire') && turnos[2].mensajes.some((x) => x.quien === 'Vos'), 'se acuerda de lo que vio');
+  assert(!turnos[2].mensajes.some((x) => x.texto.includes('rm -rf')), 'un comando ajeno no entra en la conversación');
 
   // Nada privado cambia: ni sesión, ni modo charla, ni mensajes para reaccionar, ni registro de tareas.
   const s = leer();
@@ -569,6 +573,124 @@ console.log('✔ Test 275d: órdenes de otra alma, fallas, cortes y mensajes lar
   }
 }
 console.log('✔ Test 282: un comando abre y levanta la de todas, con el comando para copiar y sin usuarios ajenos');
+
+// ---------------------------------------------------------------------------
+// 6. FEAT-282 — Hablarles por su nombre
+// ---------------------------------------------------------------------------
+{
+  const almas = [{ usuario: 'rembot', nombres: ['Rem', 'rem', 'LagrangeRem'] }, { usuario: 'rambot', nombres: ['Ram', 'ram'] }, { usuario: 'dabot', nombres: ['Diego Álvarez', 'diego-alvarez'] }, { usuario: 'alisabot', nombres: [] }];
+  const a = (texto, op) => reglas.aQuienLeHabla(texto, { almas, hablaCon: ['alisabot'], ...op }).join(' ');
+  const SIGUE = 'alisabot';
+  for (const [texto, quien] of [
+    ['Rem, ¿qué opinás?', 'rembot'], ['Rém que onda', 'rembot'], ['Hola, REM! cómo va', 'rembot'], ['🙂 Ram!', 'rambot'], ['¿y vos Ram?', 'rambot'], ['buen día Ram', 'rambot'], ['gracias Ram', 'rambot'], ['no, Rem, así no', 'rembot'], ['Rem', 'rembot'],
+    ['Rem y Ram, ¿qué opinan?', 'rembot rambot'], ['Ram, Rem, ¿qué opinan?', 'rembot rambot'], ['Rem, Ram y Diego: hola', 'rembot rambot dabot'], ['@RemBot @RamBot hola', 'rembot rambot'],
+    ['¿vos qué decís, Ram?', 'rambot'], ['¿qué dicen, Rem y Ram?', 'rembot rambot'], ['¿vos qué decís, @RamBot?', 'rambot'],
+    ['Diego ¿estás?', 'dabot'], ['diego alvarez, hola', 'dabot'],
+    // De paso no es hablarle.
+    ['Rem, preguntale a Ram qué le gusta', 'rembot'], ['Rem, Ram me contó algo', 'rembot'], ['¿Qué pensás de Ram?', SIGUE], ['Me gustan las flores, Rem, y el té', SIGUE], ['si rem viene, avisame', SIGUE],
+    // Dentro de otra palabra, tampoco. Ni una de otra PC, por su nombre.
+    ['Ramiro vino', SIGUE], ['remate', SIGUE], ['Rem-ake', SIGUE], ['Zora, ¿qué opinás?', SIGUE], ['sigamos', SIGUE], ['', SIGUE],
+    ['¿qué tal le va a @RamBot hoy?', 'rambot']
+  ]) assert.strictEqual(a(texto), quien, texto);
+  assert.strictEqual(a('dale', { respondido: 'RamBot' }), 'rambot', 'responder es hablarle');
+  assert.strictEqual(a('¿y vos, Rem?', { respondido: 'RamBot' }), 'rembot', 'el nombre pisa a la respuesta');
+  assert.strictEqual(a('dale', { respondido: 'OtroBot' }), SIGUE);
+  assert.strictEqual(a('hola', { hablaCon: undefined }), '', 'una mesa de antes: nadie, hasta que llame a una');
+  assert.strictEqual(a('hola', { hablaCon: ['sefue'] }), '');
+  const dos = [{ usuario: 'x_bot', nombres: ['Ana Paz'] }, { usuario: 'y_bot', nombres: ['Ana Luz'] }];
+  assert.deepStrictEqual(['Ana, hola', 'Ana Luz, hola'].map((t) => reglas.aQuienLeHabla(t, { almas: dos }).join()), ['', 'y_bot'], 'un nombre de dos no llama a ninguna');
+  const t0 = Date.now();
+  for (const raro of [',', 'rem,', 'hola ', 'no, ', '@', 'rem y ']) a(raro.repeat(Math.floor(4096 / raro.length)));
+  assert(Date.now() - t0 < 3000, `un texto raro no lo traba: ${Date.now() - t0} ms`);
+
+  // Con todo llegando a todos: contesta la que corresponde, y el freno es el mismo.
+  const dela = () => turnos.map((t) => t.clave).join(' ');
+  const digoSolo = async (texto, op) => { turnos = []; await digo(texto, op); return dela(); };
+  armar('rem', 'ram'); sinPrivacidad = true;
+  await digo('/mesa@RemBot si @RamBot');
+  assert.strictEqual(dela(), '');
+  contesta = () => 'Ram, qué lindo día.';
+  assert.strictEqual(await digoSolo('hola'), 'rem', 'al abrir, la del comando; y un nombre en boca de un alma no llama a nadie');
+  assert.strictEqual(await digoSolo('Ram, ¿cómo estás?'), 'ram');
+  assert(turnos[0].mensajes.some((m) => m.quien === 'Otra alma, Rem (@RemBot)' && m.texto === 'Ram, qué lindo día.'), 'se acuerda de lo que dijo la otra');
+  assert.strictEqual(turnos[0].mensajes.at(-1).texto, 'Ram, ¿cómo estás?', 'y lo último es lo que hay que contestar');
+  assert.strictEqual(await digoSolo('contame más'), 'ram');
+  assert.deepStrictEqual(Object.values(leer().mesas).map((m) => m.hablaCon), [['rambot'], ['rambot']], 'las dos llegan a lo mismo');
+  assert.strictEqual(await digoSolo('/charla@RemBot hola'), 'rem');
+  assert.strictEqual(await digoSolo('seguí'), 'rem', '`/charla@` también cambia con quién sigue');
+  assert.deepStrictEqual((await digoSolo('Rem y Ram, ¿qué opinan?')).split(' ').sort(), ['ram', 'rem']);
+  assert.deepStrictEqual((await digoSolo('¿y entonces?')).split(' ').sort(), ['ram', 'rem']);
+  const deRam = deBots().filter((m) => m.from.username === 'RamBot').at(-1).message_id;
+  assert.strictEqual(await digoSolo('no entendí', { responde: deRam }), 'ram');
+  assert.strictEqual(await digoSolo('¿y vos, Rem?', { responde: deRam }), 'rem');
+
+  // «Rem, preguntale a Ram»: Ram, solo si Rem la llama, y paran en el tope.
+  contesta = (o) => (o.deBot ? 'Mirá vos, @RamBot y @RemBot.' : '¿Qué te gusta, @RamBot?');
+  assert.strictEqual(await digoSolo('Rem, preguntale a Ram qué le gusta'), 'rem ram rem ram rem ram rem');
+  contesta = () => 'No quiero preguntarle.';
+  assert.strictEqual(await digoSolo('Rem, preguntale a Ram qué le gusta'), 'rem');
+
+  // Tres almas que se nombran siempre: el máximo no cambia.
+  armar('rem', 'ram', 'ali'); sinPrivacidad = true;
+  await digo('/mesa@RemBot si @RamBot @AlisaBot');
+  const otras = { rem: '@RamBot @AlisaBot', ram: '@AlisaBot @RemBot', ali: '@RemBot @RamBot' };
+  contesta = (o) => `Que hablen ${otras[o.clave]}`;
+  turnos = [];
+  await digo('Rem, Ram y Alisa: hola');
+  assert.strictEqual(turnos.length <= 12 && ['rem', 'ram', 'ali'].every((c) => turnos.filter((t) => t.clave === c && t.deBot).length <= 3), true, `N + 3 × N: ${turnos.length}`);
+
+  // Una de otra PC: su `@` no lo contesta la de acá; su nombre suelto sí puede.
+  armar('rem', 'ram'); sinPrivacidad = true; miembros = 4;
+  await digo('/mesa@RemBot si @RamBot @AlisaBot');
+  assert.strictEqual(await digoSolo('@AlisaBot ¿qué opinás?'), '');
+  assert.strictEqual(await digoSolo('¿y qué más?'), '', 'y sigue con ella');
+  await digo('Rem, hola');
+  assert.strictEqual(await digoSolo('Alisa, ¿qué opinás?'), 'rem', 'límite conocido');
+
+  // Una mesa de antes de esta versión.
+  const s = leer(); for (const m of Object.values(s.mesas)) delete m.hablaCon;
+  armar('rem', 'ram'); sinPrivacidad = true;
+  s.mesas[`7001:${GRUPO}`].nombradas = ['rambot']; s.mesas[`7002:${GRUPO}`].nombradas = ['rembot'];
+  fs.writeFileSync(stateFile, JSON.stringify(s));
+  assert.deepStrictEqual([await digoSolo('hola'), await digoSolo('hola Ram'), await digoSolo('sigamos')], ['', 'ram', 'ram']);
+
+  // Al abrir dice cómo hablarles: según el modo privacidad, y si no se pudo saber.
+  const alAbrir = async (lee) => { armar('rem', 'ram'); leeTodo = lee; await digo('/mesa@RemBot si @RamBot'); assert(state.getMesa(refDe('ram')), 'se abre igual'); return deBots().at(-1).text; };
+  const normal = await alAbrir({ rem: true, ram: true });
+  assert(normal.includes('Escribinos normal') && !normal.includes('/charla@') && !normal.includes('BotFather'));
+  const una = await alAbrir({ rem: true, ram: false });
+  assert(una.includes('/charla@RamBot') && una.includes('apagá el modo privacidad de @RamBot en BotFather'), una);
+  const nose = await alAbrir({ rem: true });
+  assert(nose.includes('/charla@RamBot') && !nose.includes('BotFather'));
+}
+console.log('✔ Test 282b: les habla por su nombre, sigue con la misma, y lo que dice otra alma no llama a nadie');
+
+// ---------------------------------------------------------------------------
+// 7. FEAT-282 — Lo que se rechaza en un grupo no llena el registro
+// ---------------------------------------------------------------------------
+{
+  const r = reglas.crearRegistroDeRechazos({ tope: 3 });
+  const HORA = 3600 * 1000;
+  assert.strictEqual(r('g:1', 'L', 0), 'L');
+  for (let i = 0; i < 99; i++) assert.strictEqual(r('g:1', 'L', 1), null);
+  assert.strictEqual(r('g:1', 'L', HORA), 'L (y 99 iguales desde la última)');
+  assert.strictEqual(r('g:1', 'L', 2 * HORA), 'L', 'sin calladas en el medio, no cuenta nada');
+  for (const x of ['a', 'b', 'c', 'd']) assert.strictEqual(r(x, x, 0), x, 'alguien nuevo siempre se anota, aunque esté lleno');
+
+  armar('rem', 'ram'); sinPrivacidad = true;
+  const lineas = []; const warn = console.warn;
+  console.warn = (...x) => lineas.push(x.join(' '));
+  const ajeno = { id: 4242, is_bot: false, first_name: 'A', username: 'ajeno' };
+  const otroGrupo = { id: -100777, type: 'supergroup', title: 'x' };
+  for (let i = 0; i < 50; i++) for (const de of [ajeno, yo]) for (const c of ['rem', 'ram']) await bots[c].handleUpdate({ update_id: ++update, message: { message_id: ++siguiente, date: 1, chat: otroGrupo, from: de, text: 'hola' } });
+  // En privado, un desconocido deja una línea por intento, como siempre.
+  for (let i = 0; i < 3; i++) await bots.rem.handleUpdate({ update_id: ++update, message: { message_id: ++siguiente, date: 1, chat: { id: 4242, type: 'private' }, from: ajeno, text: 'hola' } });
+  console.warn = warn;
+  assert.strictEqual(lineas.filter((l) => l.includes('-100777')).length, 2, `una por persona: ${lineas.length}`);
+  assert.strictEqual(lineas.filter((l) => l.includes('(private)')).length, 3);
+  assert.strictEqual(llamadas.length, 0, 'y no se contesta nada');
+}
+console.log('✔ Test 282c: el registro de lo rechazado en un grupo');
 
 botMod.resetRuntimeState();
 process.exit(0);

@@ -702,7 +702,7 @@ function purgePlanes(state, ahora = Date.now()) {
 // FEAT-275 — La mesa
 // ==============================================================================
 //
-// `mesas[<bot>:<grupo>]`: `{ nombradas, vueltas, aBots, creada }`. El freno (`vueltas` seguidas a otros bots y las horas de
+// `mesas[<bot>:<grupo>]`: `{ nombradas, vueltas, aBots, hablaCon, creada }`. El freno (`vueltas` seguidas a otros bots y las horas de
 // `aBots`) se guarda, así un reinicio en medio de un ida y vuelta no lo vuelve a cero.
 
 const MESA_POR_HORA = 20;
@@ -711,14 +711,14 @@ export function getMesa(ref) {
   return (loadState().mesas || {})[claveDeChat(principalDe(ref))] || null;
 }
 
-/** FEAT-282 — Abre la mesa de cada bot de este daemon que entra, todas juntas: `[{ ref, nombradas }]`. */
-export function abrirMesas(mesas) {
+/** FEAT-282 — Abre la mesa de cada bot de este daemon que entra, todas juntas: `[{ ref, nombradas }]`. `hablaCon`: a quién le habla el usuario. */
+export function abrirMesas(mesas, { hablaCon = [] } = {}) {
   const creada = new Date().toISOString();
   mutateState((state) => {
     for (const { ref, nombradas } of mesas) {
       const clave = claveDeChat(principalDe(ref));
       // Volver a abrirla no regala vueltas: lo contestado en la última hora sigue contando.
-      state.mesas[clave] = { nombradas: [...nombradas], vueltas: 0, aBots: state.mesas[clave]?.aBots || [], creada };
+      state.mesas[clave] = { nombradas: [...nombradas], vueltas: 0, aBots: state.mesas[clave]?.aBots || [], hablaCon: [...hablaCon], creada };
     }
   });
 }
@@ -740,6 +740,16 @@ export function cerrarMesasDe(botId) {
     for (const clave of suyas) delete state.mesas[clave];
     return suyas.length || false;
   }) || 0;
+}
+
+/** FEAT-282 — A quiénes les habló el usuario en su último mensaje. Escribe solo si cambió. */
+export function anotarHablaCon(ref, usuarios) {
+  const clave = claveDeChat(principalDe(ref));
+  mutateState((state) => {
+    const mesa = state.mesas[clave];
+    if (!mesa || (mesa.hablaCon || []).join() === usuarios.join()) return false;
+    mesa.hablaCon = [...usuarios];
+  });
 }
 
 /** Le habló el usuario: puede volver a contestarles a los otros bots. */

@@ -64,6 +64,7 @@ import {
   getMesa,
   abrirMesas,
   cerrarMesasDelGrupo,
+  anotarHablaCon,
   reiniciarVueltas,
   cerrarMesasDe,
   tomarVuelta
@@ -1374,6 +1375,20 @@ function comandoConLasDeAca(yo, userId) {
   return otras.length ? reglasDeMesa.comandoPara(yo, otras.slice(0, reglasDeMesa.TOPE_NOMBRADAS).map((b) => b.usuario)) : null;
 }
 
+/** Las almas de la mesa de `yo`, con los nombres por los que se las llama: solo de las de este daemon. */
+function almasDeLaMesa(yo, nombradas) {
+  const deAca = botsDeAlmaDeAca();
+  const existentes = almasDisponibles();
+  return [yo.toLowerCase(), ...nombradas].map((usuario) => {
+    const b = deAca.find((x) => mismoUsuario(x.usuario, usuario));
+    if (!b) return { usuario, nombres: [] };
+    const clave = b.entrada.vinculo.ref;
+    return { usuario, nombres: [existentes.find((a) => a.clave === clave)?.voz, clave, b.entrada.bot.botInfo.first_name].filter(Boolean) };
+  });
+}
+
+const rechazoEnGrupo = reglasDeMesa.crearRegistroDeRechazos();
+
 /** Levanta la mesa de todas porque cambió quién está en el grupo, con un solo aviso. No lleva nada de lo que se habló. */
 async function levantarMesa(ref, usuario) {
   const mesa = getMesa(ref);
@@ -1442,8 +1457,21 @@ async function comandoMesa(ctx, ref, { accion, nombradas }) {
     return decirEnLaMesa(ref, `No abro la mesa: somos ${son} en el grupo y con ${listar(['vos', 'yo', ...conArroba(nombres)])} seríamos ${esperados}. Nombrá a todas las que están, o sacá a quien sobra.`);
   }
   const todas = [yo.toLowerCase(), ...nombradas];
-  abrirMesas(entran.map((b) => ({ ref: b.ref, nombradas: todas.filter((u) => !mismoUsuario(u, b.usuario)) })));
+  abrirMesas(entran.map((b) => ({ ref: b.ref, nombradas: todas.filter((u) => !mismoUsuario(u, b.usuario)) })), { hablaCon: [yo.toLowerCase()] });
   reglasDeMesa.olvidarVistoDelGrupo(ref.chat);
+
+  // Sin modo privacidad se les habla normal. Telegram no dice si ya vale en este grupo: hay que volver a sumar el bot.
+  const leen = await Promise.all(entran.map((b) => b.api.getMe().then((y) => y?.can_read_all_group_messages === true, () => null)));
+  const conPrivacidad = entran.filter((_, i) => leen[i] === false).map((b) => `@${b.usuario}`);
+  const comoHablar = leen.every((l) => l === true)
+    ? [
+        nombradas.length ? 'Escribinos normal. Para hablarle a una, empezá por su nombre; sin nombre, sigue la última a la que le hablaste.' : 'Escribime normal.',
+        'Si algo que escribas no nos llega, sacá los bots del grupo y volvé a sumarlos.'
+      ]
+    : [
+        `Para hablarnos, respondé a un mensaje o escribí ${listar(entran.map((b) => `/charla@${b.usuario}`))} y lo que quieras decir.`,
+        ...(conPrivacidad.length ? [`Para escribir sin comando, apagá el modo privacidad de ${listar(conPrivacidad)} en BotFather, sacalos del grupo y volvé a sumarlos.`] : [])
+      ];
 
   const vueltas = vueltasDeMesa();
   const faltan = lejos.map((u) => reglasDeMesa.comandoPara(u, [yo, ...nombres.filter((n) => !mismoUsuario(n, u))]));
@@ -1453,7 +1481,7 @@ async function comandoMesa(ctx, ref, { accion, nombradas }) {
     `Mesa abierta: ${listar(['vos', 'yo', ...conArroba(nombres)])}.`,
     ...(faltan.length ? [`${listar(conArroba(lejos))} no ${lejos.length > 1 ? 'están' : 'está'} en este daemon. Si es de otra PC, abrí también la suya:`, ...faltan] : []),
     ...(sinConectar ? ['En este daemon hay un bot que todavía no conectó: si es ese, esperá a que conecte y repetí el comando.'] : []),
-    `Para hablarnos, respondé a un mensaje o escribí ${listar(entran.map((b) => `/charla@${b.usuario}`))} y lo que quieras decir.`,
+    ...comoHablar,
     ...(nombradas.length ? [vueltas ? `A otra alma le contesto hasta ${vueltas} ${vueltas > 1 ? 'veces seguidas' : 'vez'}; después espero a que me hables vos.` : 'A las otras almas no les contesto: solo a vos.'] : []),
     'De lo que se hable acá no guardo nada.'
   ].join('\n'), faltan);
@@ -1499,12 +1527,20 @@ async function atenderMesa(ctx, { clave, permitidos }) {
   if (citado?.text && (citado.from?.id === ctx.me.id || reglasDeMesa.quienEscribe(citado, mesa, { permitidos }) !== 'ajeno')) {
     reglasDeMesa.anotarVisto(ref, { id: citado.message_id, quien: nombre(citado.from), texto: reglasDeMesa.sinLlamado(citado.text) });
   }
-  const dicho = reglasDeMesa.loQueLeDicen(ctx);
+  const deBot = quien === 'alma';
+  let dicho;
+  if (deBot) dicho = reglasDeMesa.loQueLeDicen(ctx);
+  else {
+    // FEAT-282 — Cada bot lo resuelve solo, con el mismo mensaje y las mismas reglas: todos llegan a lo mismo.
+    const para = reglasDeMesa.destinatarias(ctx, { almas: almasDeLaMesa(ctx.me.username, mesa.nombradas), hablaCon: mesa.hablaCon });
+    if (para?.length) anotarHablaCon(ref, para);
+    dicho = para?.includes(ctx.me.username.toLowerCase()) ? reglasDeMesa.sinLlamado(m.text) || reglasDeMesa.SIN_TEXTO : null;
+  }
   if (!dicho) {
-    if (!m.text.trim().startsWith('/')) reglasDeMesa.anotarVisto(ref, { id: m.message_id, quien: nombre(m.from), texto: m.text });
+    const ajeno = reglasDeMesa.sinLlamado(m.text);
+    if (ajeno && !ajeno.startsWith('/')) reglasDeMesa.anotarVisto(ref, { id: m.message_id, quien: nombre(m.from), texto: ajeno });
     return true;
   }
-  const deBot = quien === 'alma';
   if (deBot && reglasDeMesa.esViejo(m)) return true;
   reglasDeMesa.anotarVisto(ref, { id: m.message_id, quien: nombre(m.from), texto: dicho });
   // Se anota antes de correr el turno: si el daemon se reinicia en el medio, esta vuelta ya contó.
@@ -3792,13 +3828,18 @@ export function createBot({
     if (vinculo?.tipo === 'alma' && ctx.message && await atenderMesa(ctx, { clave: vinculo.ref, permitidos: allowedUserIds })) return;
 
     const userId = ctx.from?.id;
+    // FEAT-282 — Sin modo privacidad, al bot de un alma le llega todo lo de sus grupos: se rechaza igual, sin una línea por mensaje.
+    const anotarRechazo = (linea) => {
+      const sale = vinculo?.tipo === 'alma' && ctx.chat && ctx.chat.type !== 'private' ? rechazoEnGrupo(`${ctx.chat.id}:${userId}`, linea) : linea;
+      if (sale) console.warn(sale);
+    };
     if (!userId || !allowedUserIds.has(String(userId))) {
-      console.warn(`[SEGURIDAD] Petición no autorizada descartada: ID ${userId} (@${ctx.from?.username || 'sin_alias'}) en chat ${ctx.chat?.id ?? '?'} (${ctx.chat?.type ?? 'sin_chat'})`);
+      anotarRechazo(`[SEGURIDAD] Petición no autorizada descartada: ID ${userId} (@${ctx.from?.username || 'sin_alias'}) en chat ${ctx.chat?.id ?? '?'} (${ctx.chat?.type ?? 'sin_chat'})`);
       return; // Silent drop
     }
 
     if (ctx.chat?.type !== 'private') {
-      console.warn(`[SEGURIDAD] Usuario autorizado ${userId} descartado por chat no privado: ${ctx.chat?.type ?? 'sin_chat'} (${ctx.chat?.id ?? '?'}).`);
+      anotarRechazo(`[SEGURIDAD] Usuario autorizado ${userId} descartado por chat no privado: ${ctx.chat?.type ?? 'sin_chat'} (${ctx.chat?.id ?? '?'}).`);
       return; // Silent drop para grupos, supergrupos y canales
     }
 
