@@ -47,6 +47,7 @@ let rechazaEntidades = false;
 let sinPrivacidad = false; // `true`: a cada bot le llega también todo lo de los otros, como se midió el 2026-12-30
 let leeTodo = {}; // lo que contesta `getMe` de cada una
 let alContar = null;
+let alPreguntar = null; // antes de contestar un `getMe`
 const usuarioDe = (c) => ({ id: PERSONAS[c].id, is_bot: true, first_name: PERSONAS[c].nombre, username: PERSONAS[c].usuario });
 const chatDelGrupo = { id: GRUPO, type: 'supergroup', title: 'Mesa' };
 const buscar = (id) => mensajes.find((m) => m.message_id === id);
@@ -77,6 +78,7 @@ function crear(clave) {
       if (codigo === 0) throw new Error('sin red');
       return codigo ? { ok: false, error_code: codigo, description: 'x' } : { ok: true, result: miembros };
     }
+    if (method === 'getMe') await alPreguntar?.();
     if (method === 'getMe') return leeTodo[clave] === undefined ? { ok: false, error_code: 500, description: 'x' } : { ok: true, result: { ...usuarioDe(clave), can_read_all_group_messages: leeTodo[clave] } };
     if (rechazaEntidades && payload.entities) return { ok: false, error_code: 400, description: 'entities' };
     if (method !== 'sendMessage') return { ok: true, result: true };
@@ -525,6 +527,42 @@ console.log('✔ Test 275d: órdenes de otra alma, fallas, cortes y mensajes lar
   soltar(); await quieto();
   assert(!mensajes.some((m) => m.text === 'tarde'));
 
+  // Levantada y vuelta a abrir con una respuesta en curso y otra en la cola: ninguna sale en la mesa nueva.
+  await digo('/mesa@RemBot si @RamBot');
+  let soltar2; const traba2 = new Promise((ok) => { soltar2 = ok; });
+  contesta = async () => { await traba2; return 'de la anterior'; };
+  turnos = [];
+  publicar(yo, '/charla@RamBot uno'); publicar(yo, '/charla@RamBot dos'); await dormir(40);
+  publicar(yo, '/mesa@RemBot no'); await dormir(40);
+  publicar(yo, '/mesa@RemBot si @RamBot'); await dormir(40);
+  soltar2(); await quieto();
+  assert(turnos.length === 1 && !mensajes.some((m) => m.text === 'de la anterior') && state.getMesa(refDe('ram')), 'lo de la mesa anterior no sale');
+  contesta = () => 'ok';
+
+  // Y si se levanta y se abre justo mientras se cuenta para mandar, tampoco.
+  let cuentas = 0;
+  contesta = () => 'de la anterior';
+  alContar = () => { cuentas += 1; if (cuentas === 2) { state.cerrarMesasDelGrupo(GRUPO); state.abrirMesas([{ ref: refDe('ram'), nombradas: ['rembot'] }, { ref: refDe('rem'), nombradas: ['rambot'] }]); } };
+  await digo('/charla@RamBot hola');
+  alContar = null;
+  assert(cuentas === 2 && !mensajes.some((m) => m.text === 'de la anterior') && state.getMesa(refDe('ram')));
+  contesta = () => 'ok';
+
+  // Alguien entra mientras se arma el aviso de apertura: no dice que está abierta.
+  await digo('/mesa@RemBot no');
+  let una = false;
+  alPreguntar = async () => { if (una) return; una = true; await bots.ram.handleUpdate({ update_id: ++update, message: { message_id: ++siguiente, date: 1, chat: chatDelGrupo, from: extrano, new_chat_members: [extrano] } }); };
+  const van = mensajes.length;
+  await digo('/mesa@RemBot si @RamBot');
+  alPreguntar = null;
+  assert(!mensajes.slice(van).some((m) => m.text.includes('Mesa abierta')) && mensajes.slice(van).some((m) => m.text.includes('Levanto la mesa')));
+
+  // Responderle a un aviso es hablarle, y el aviso no entra en lo que recuerda.
+  await digo('/mesa@RemBot si @RamBot');
+  turnos = [];
+  await digo('¿qué decís?', { responde: deBots().at(-1).message_id });
+  assert.deepStrictEqual(turnos.map((t) => [t.clave, t.mensajes.map((m) => m.texto)]), [['rem', ['¿qué decís?']]]);
+
   // Si Telegram rechaza la entidad, el aviso llega igual.
   contesta = () => 'ok';
   await digo('/mesa@RemBot si @RamBot');
@@ -689,6 +727,19 @@ console.log('✔ Test 282b: les habla por su nombre, sigue con la misma, y lo qu
   assert.strictEqual(lineas.filter((l) => l.includes('-100777')).length, 2, `una por persona: ${lineas.length}`);
   assert.strictEqual(lineas.filter((l) => l.includes('(private)')).length, 3);
   assert.strictEqual(llamadas.length, 0, 'y no se contesta nada');
+
+  // Abrir y levantar la mesa no es un rechazo, aunque le llegue también a la otra. Lo demás sí deja su línea.
+  const enElRegistro = async (hacer) => { const l = []; console.warn = (...x) => l.push(x.join(' ')); try { await hacer(); } finally { console.warn = warn; } return l.filter((x) => x.includes('SEGURIDAD')); };
+  const NUEVO = { id: 555000333, is_bot: false, first_name: 'N' };
+  const conOtro = (clave) => { const p = PERSONAS[clave]; const b = botMod.createBot({ token: `${p.id}:AAFakeTokenForTestingOnly_DoNotUse`, allowedUserIds: new Set([String(NUEVO.id)]), nombre: clave, vinculo: clave === 'general' ? { tipo: 'servidor', ref: null } : { tipo: 'alma', ref: clave } }); b.botInfo = usuarioDe(clave); b.api.config.use(async () => ({ ok: true, result: true })); return b; };
+  const aUno = (b, from, text) => b.handleUpdate({ update_id: ++update, message: { message_id: ++siguiente, date: 1, chat: chatDelGrupo, from, text } });
+  const ram = conOtro('ram');
+  assert.deepStrictEqual(await enElRegistro(async () => { await aUno(ram, NUEVO, '/mesa@RemBot si @RamBot'); await aUno(ram, usuarioDe('rem'), '🪑 Mesa levantada.'); }), []);
+  assert.strictEqual((await enElRegistro(() => aUno(ram, NUEVO, 'hola'))).length, 1);
+  assert.strictEqual((await enElRegistro(() => aUno(ram, { id: 777, is_bot: true, first_name: 'Z', username: 'ZBot' }, '🪑 hola'))).length, 1, 'el aviso de un bot de afuera, sí');
+  assert.strictEqual((await enElRegistro(() => aUno(ram, { id: 778, is_bot: false, first_name: 'Z' }, '/mesa@RemBot si'))).length, 1, 'el comando de un desconocido, también');
+  const general = conOtro('general');
+  assert.strictEqual((await enElRegistro(async () => { for (let i = 0; i < 4; i++) await aUno(general, NUEVO, 'hola'); })).length, 4, 'el general anota cada uno, como siempre');
 }
 console.log('✔ Test 282c: el registro de lo rechazado en un grupo');
 

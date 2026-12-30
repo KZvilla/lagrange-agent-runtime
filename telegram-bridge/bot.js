@@ -1462,6 +1462,8 @@ async function comandoMesa(ctx, ref, { accion, nombradas }) {
 
   // Sin modo privacidad se les habla normal. Telegram no dice si ya vale en este grupo: hay que volver a sumar el bot.
   const leen = await Promise.all(entran.map((b) => b.api.getMe().then((y) => y?.can_read_all_group_messages === true, () => null)));
+  // Mientras contestaban la pudieron levantar, y eso ya se avisó.
+  if (!getMesa(ref)) return;
   const conPrivacidad = entran.filter((_, i) => leen[i] === false).map((b) => `@${b.usuario}`);
   const comoHablar = leen.every((l) => l === true)
     ? [
@@ -1511,6 +1513,9 @@ async function atenderMesa(ctx, { clave, permitidos }) {
     await comandoMesa(ctx, ref, comando);
     return true;
   }
+  // FEAT-282 — Sin mesa, lo que les llega a todas de abrirla o levantarla no es un rechazo: el comando para otra, y el aviso de una de acá.
+  if (quien === 'usuario' && reglasDeMesa.esMesaDeOtra(m.text, ctx.me.username)) return true;
+  if (!mesa && m.from?.is_bot && reglasDeMesa.esAviso(m.text) && botsDeAlmaDeAca().some((b) => b.botId === String(m.from.id))) return true;
   if (!mesa) return false;
   if (quien === 'ajeno') {
     // Un bot que nadie nombró se descarta como siempre. Una persona de más, aunque el aviso de que entró no haya llegado, la levanta.
@@ -1524,7 +1529,7 @@ async function atenderMesa(ctx, { clave, permitidos }) {
 
   const nombre = (de) => (de.id === ctx.me.id ? 'Vos' : de.is_bot ? `Otra alma, ${de.first_name} (@${de.username})` : 'El usuario');
   const citado = respondidoDe(ctx);
-  if (citado?.text && (citado.from?.id === ctx.me.id || reglasDeMesa.quienEscribe(citado, mesa, { permitidos }) !== 'ajeno')) {
+  if (citado?.text && !reglasDeMesa.esAviso(citado.text) && (citado.from?.id === ctx.me.id || reglasDeMesa.quienEscribe(citado, mesa, { permitidos }) !== 'ajeno')) {
     reglasDeMesa.anotarVisto(ref, { id: citado.message_id, quien: nombre(citado.from), texto: reglasDeMesa.sinLlamado(citado.text) });
   }
   const deBot = quien === 'alma';
@@ -1549,7 +1554,7 @@ async function atenderMesa(ctx, { clave, permitidos }) {
     console.log(`[mesa] ${ctx.me.username} llegó al tope de respuestas a otras almas: espera al usuario.`);
     return true;
   }
-  enqueueTask({ kind: 'mesa', mode: 'mesa', prompt: '', ctx, chatId: ref.chat, ref, clave, deBot, aQuien: deBot ? m.from.username : null, mensajeId: m.message_id, mensajes: reglasDeMesa.loVisto(ref) });
+  enqueueTask({ kind: 'mesa', mode: 'mesa', prompt: '', ctx, chatId: ref.chat, ref, clave, deBot, creada: mesa.creada, aQuien: deBot ? m.from.username : null, mensajeId: m.message_id, mensajes: reglasDeMesa.loVisto(ref) });
   runQueue('alma');
   return true;
 }
@@ -1566,15 +1571,18 @@ async function correrMesa(task, estado) {
   // Lo que haya que soltar para que un corte libere el carril en el acto: la llamada al motor, o la espera entre dos bots.
   let soltar = () => {};
   estado.cancelar = () => { cancelado = true; try { soltar(); } catch {} return true; };
+  // FEAT-282 — Si se levantó y se volvió a abrir, es otra mesa: lo de la anterior no sale en la nueva.
+  const esLaMisma = () => getMesa(ref)?.creada === task.creada;
   const sePuede = async () => {
-    if (cancelado || !api) return false;
+    if (cancelado || !api || !esLaMisma()) return false;
     const son = await reglasDeMesa.quienesSon(api, ref);
     if (son === 'cambio') await levantarMesa(ref, usuario);
     if (son === 'no-se-sabe') console.warn(`[mesa] ${usuario}: Telegram no dijo cuántos son en el grupo. No se contesta.`);
-    return son === 'los-mismos' && !cancelado;
+    return son === 'los-mismos' && !cancelado && esLaMisma();
   };
   if (!(await sePuede())) return;
   const mesa = getMesa(ref);
+  if (!mesa) return;
   const escribiendo = () => { api.sendChatAction(ref.chat, 'typing').catch(() => {}); };
   escribiendo();
   const reloj = setInterval(escribiendo, 4500);

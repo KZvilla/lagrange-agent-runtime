@@ -90,6 +90,9 @@ export function entidadesDe(texto, comandos) {
 /** ¿Por qué no se pudo contar? `no-esta`: Telegram lo rechaza, ese bot no está en el grupo. `corte`: no contestó, o pide esperar. */
 export const fallaAlContar = (err) => (err?.error_code >= 400 && err.error_code < 500 && err.error_code !== 429 ? 'no-esta' : 'corte');
 
+/** ¿Es el `/mesa` de otro bot? Sin modo privacidad les llega a todos. */
+export const esMesaDeOtra = (texto, usuario) => { const m = /^\/mesa@(\w+)(?=\s|$)/i.exec(String(texto || '').trim()); return Boolean(m) && !mismo(m[1], usuario); };
+
 /** Cuántos tienen que ser en el grupo: el usuario, este bot y las nombradas. */
 export const cuantosSon = (nombradas) => 2 + nombradas.length;
 
