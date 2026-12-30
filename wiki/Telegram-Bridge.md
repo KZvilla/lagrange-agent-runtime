@@ -81,17 +81,30 @@ Since 4.29.0, a private group with you and up to three Souls' bots can be a *tab
 answer each other where you can see it. Each bot can live on a different PC, with its own daemon.
 
 1. In @BotFather, for each Soul's bot: **Bot to Bot** on, **Restrict bot usage** off (with it on, Telegram does not deliver what
-   other bots write), **Allow Groups** on, privacy mode left on. The general bot stays out: keep its restriction.
+   other bots write), **Allow Groups** on. To talk to them without commands, also turn **Group Privacy** off (`/setprivacy` →
+   *Disable*) before adding the bot: if it is already in the group, remove it and add it again. Once they are in, turn **Allow
+   Groups** off, so nobody else can add them anywhere. The general bot stays out: keep its restriction.
 2. Create a group with only you and those bots, none of them as admin.
-3. In the group, once per bot: `/mesa@RemBot si @RamBot`. `/mesa@RemBot no` closes it; `/mesa@RemBot` tells how it is.
+3. In the group: `/mesa@RemBot si @RamBot`. Since 4.34.0 one command opens the table for every Soul whose bot runs in the same
+   daemon, or for none if one of them is not in the group, is not connected or does not have you among its users. For a Soul on
+   another PC, the reply carries the command to send to its bot. `/mesa@RemBot no` closes it the same way; `/mesa@RemBot` tells
+   how it is. Before 4.34.0, send it once per bot.
 
-- **Talking.** Reply to a Soul's message or write `/charla@RemBot …`; for several, `/charla@RemBot /charla@RamBot …`. Telegram
-  does not deliver a bare `@RemBot` between bots, so when a Soul names another one Lagrange adds the command.
+- **Talking** (since 4.34.0, with privacy mode off). Write as you would to anyone. Start with a Soul's name to talk to it (*Rem,
+  what do you think?*), or put it at the end after a comma; with two names (*Rem y Ram, …*) both answer. Without a name, the last
+  one you talked to goes on. A name in passing calls nobody: *Rem, ask Ram what she likes* is for Rem, who decides whether to ask.
+  A name wins over a reply. A Soul on another PC is called with its `@username` or by replying to it: its name is not known here,
+  so the Soul you were talking to may answer instead.
+- **With privacy mode on**, or before 4.34.0: reply to a Soul's message or write `/charla@RemBot …`; for several,
+  `/charla@RemBot /charla@RamBot …`. When a Soul names another one, Lagrange adds the command.
+- **What privacy mode off means.** Telegram hands the bot everything written in its groups. Lagrange drops, unread and unsaved,
+  whatever is not from an open table, and logs one line per person and group, then at most one an hour. To go back, turn it on.
 - **The brake.** A Soul answers other Souls 3 times in a row at most (`telegram_mesa_vueltas`, 0 to 6), then waits for you to
   talk to *it*; also 5 seconds apart and 20 an hour. The count survives a restart. With N Souls, one message of yours costs at
   most N + 3 × N replies.
 - **Who can talk.** Only you and the bots you named, only in that group. The number of members is checked when the table opens,
-  before each reply and right before sending it. If it changes, or someone else writes, the table closes. Anything else in a
+  before each reply and right before sending it. If it changes, or someone else writes, the table closes for every Soul, and one of
+  them says so with the command to open it again (tap to copy). Anything else in a
   group is ignored: commands, buttons, reactions, files.
 - **Nothing is kept.** At the table a Soul knows who it is and what it remembers of you, but it does not see your private chat's
   recent history, and it writes no memory, diary or thread. It has no tools there. Tell it in private what you want it to keep.

@@ -62,8 +62,9 @@ import {
   hayTemas,
   pasarPlanAlPrincipal,
   getMesa,
-  abrirMesa,
-  cerrarMesa,
+  abrirMesas,
+  cerrarMesasDelGrupo,
+  anotarHablaCon,
   reiniciarVueltas,
   cerrarMesasDe,
   tomarVuelta
@@ -790,10 +791,10 @@ async function notifyChat(ref, text, extraDelMensaje = {}) {
   try {
     return await salida.sendMessage(chatId, text, extra);
   } catch (err) {
-    if (extra.parse_mode) {
-      // Reintento en texto plano: el fallo puede venir del parser de Markdown.
+    if (extra.parse_mode || extra.entities) {
+      // Reintento en texto plano: el fallo puede venir del parser de Markdown, o de una entidad (FEAT-282).
       try {
-        return await salida.sendMessage(chatId, text, { ...extra, parse_mode: undefined });
+        return await salida.sendMessage(chatId, text, { ...extra, parse_mode: undefined, entities: undefined });
       } catch (plainErr) {
         console.error(`[NOTIFY ERROR] chat ${chatId}: ${redactSecrets(plainErr.message)}`);
         return null;
@@ -1355,12 +1356,48 @@ async function correrCierreDeAlma(task, estado) {
 const TOPE_EN_LA_MESA = 3500;
 const listar = (nombres) => (nombres.length > 1 ? `${nombres.slice(0, -1).join(', ')} y ${nombres.at(-1)}` : nombres[0]);
 
-/** Cierra la mesa porque cambió quién está en el grupo. El aviso no lleva nada de lo que se habló. */
+/** FEAT-282 — Los bots de almas de este daemon. `usuario` es `null` si todavía no conectó: el `.env` trae solo el token. */
+const botsDeAlmaDeAca = () => [...bots]
+  .filter(([, e]) => e.vinculo?.tipo === 'alma' && !e.retirado)
+  .map(([botId, entrada]) => ({ botId, entrada, usuario: entrada.usuario || (entrada.bot.isInited() ? entrada.bot.botInfo.username : null) }));
+const mismoUsuario = (a, b) => Boolean(a && b) && a.toLowerCase() === b.toLowerCase();
+/** Una nombrada como la escribe Telegram, si es de este daemon: la mesa las guarda en minúsculas. */
+const comoSeEscribe = (usuario) => botsDeAlmaDeAca().find((b) => mismoUsuario(b.usuario, usuario))?.usuario || usuario;
+/** Un aviso de la mesa, con esos comandos para copiar. */
+const decirEnLaMesa = (ref, dicho, comandos = []) => {
+  const texto = `${reglasDeMesa.MARCA} ${dicho}`;
+  return notifyChat(ref, texto, comandos.length ? { entities: reglasDeMesa.entidadesDe(texto, comandos) } : {});
+};
+
+/** El comando con los otros bots de almas de este daemon, o `null` si no hay. Nunca un usuario de ejemplo: Telegram lo enlaza a alguien. */
+function comandoConLasDeAca(yo, userId) {
+  const otras = botsDeAlmaDeAca().filter((b) => b.usuario && !mismoUsuario(b.usuario, yo) && b.entrada.permitidos.has(String(userId)));
+  return otras.length ? reglasDeMesa.comandoPara(yo, otras.slice(0, reglasDeMesa.TOPE_NOMBRADAS).map((b) => b.usuario)) : null;
+}
+
+/** Las almas de la mesa de `yo`, con los nombres por los que se las llama: solo de las de este daemon. */
+function almasDeLaMesa(yo, nombradas) {
+  const deAca = botsDeAlmaDeAca();
+  const existentes = almasDisponibles();
+  return [yo.toLowerCase(), ...nombradas].map((usuario) => {
+    const b = deAca.find((x) => mismoUsuario(x.usuario, usuario));
+    if (!b) return { usuario, nombres: [] };
+    const clave = b.entrada.vinculo.ref;
+    return { usuario, nombres: [existentes.find((a) => a.clave === clave)?.voz, clave, b.entrada.bot.botInfo.first_name].filter(Boolean) };
+  });
+}
+
+const rechazoEnGrupo = reglasDeMesa.crearRegistroDeRechazos();
+
+/** Levanta la mesa de todas porque cambió quién está en el grupo, con un solo aviso. No lleva nada de lo que se habló. */
 async function levantarMesa(ref, usuario) {
-  if (!cerrarMesa(ref)) return;
-  reglasDeMesa.olvidarVisto(ref);
+  const mesa = getMesa(ref);
+  if (!mesa) return;
+  cerrarMesasDelGrupo(ref.chat);
+  reglasDeMesa.olvidarVistoDelGrupo(ref.chat);
   console.warn(`[mesa] ${usuario}: cambió quién está en el grupo. La mesa se levanta.`);
-  await notifyChat(ref, `🪑 Levanto la mesa: cambió quién está en el grupo. Para abrirla de nuevo: /mesa@${usuario} si @LaOtra`);
+  const comando = reglasDeMesa.comandoPara(usuario, mesa.nombradas.map(comoSeEscribe));
+  await decirEnLaMesa(ref, `Levanto la mesa: cambió quién está en el grupo. Para abrirla de nuevo, sacá a quien sobra y mandá:\n${comando}`, [comando]);
 }
 
 /** `/mesa@SuBot si @Otra`, `no`, o sin nada para ver cómo está. Solo del usuario. */
@@ -1368,31 +1405,88 @@ async function comandoMesa(ctx, ref, { accion, nombradas }) {
   const yo = ctx.me.username;
   const conArroba = (lista) => lista.map((u) => `@${u}`);
   if (accion === 'no') {
-    reglasDeMesa.olvidarVisto(ref);
-    return ctx.reply(cerrarMesa(ref) ? '🪑 Mesa levantada. En este grupo ya no contesto.' : 'No había ninguna mesa abierta.');
+    const mesa = getMesa(ref);
+    const levantadas = cerrarMesasDelGrupo(ref.chat).map((id) => botsDeAlmaDeAca().find((b) => b.botId === id)?.usuario);
+    reglasDeMesa.olvidarVistoDelGrupo(ref.chat);
+    if (!levantadas.length) return decirEnLaMesa(ref, 'No había ninguna mesa abierta.');
+    // La de un alma de otra PC la guarda su daemon.
+    const siguen = (mesa?.nombradas || []).filter((u) => !levantadas.some((l) => mismoUsuario(l, u))).map((u) => `/mesa@${comoSeEscribe(u)} no`);
+    return decirEnLaMesa(ref, [
+      `Mesa levantada. En este grupo ya no ${levantadas.length > 1 ? 'contestamos' : 'contesto'}.`,
+      ...(siguen.length ? ['Para las que están en otra PC, mandá también:', ...siguen] : [])
+    ].join('\n'), siguen);
   }
   if (accion === 'estado') {
     const mesa = getMesa(ref);
-    if (!mesa) return ctx.reply(`No hay una mesa abierta conmigo. Se abre nombrando a las otras almas del grupo: /mesa@${yo} si @LaOtra`);
-    return ctx.reply(`🪑 Mesa abierta${mesa.nombradas.length ? ` con ${listar(conArroba(mesa.nombradas))}` : ', solo con vos'}. Para levantarla: /mesa@${yo} no`);
+    if (!mesa) {
+      const comando = comandoConLasDeAca(yo, ctx.from.id);
+      const corto = `/mesa@${yo} si`;
+      return comando
+        ? decirEnLaMesa(ref, `No hay una mesa abierta conmigo. Se abre nombrando a las otras almas del grupo:\n${comando}`, [comando])
+        : decirEnLaMesa(ref, `No hay una mesa abierta conmigo. Se abre con ${corto} y el usuario de cada otra alma del grupo.`, [corto]);
+    }
+    return decirEnLaMesa(ref, `Mesa abierta${mesa.nombradas.length ? ` con ${listar(conArroba(mesa.nombradas.map(comoSeEscribe)))}` : ', solo con vos'}. Para levantarla: /mesa@${yo} no`);
   }
-  if (nombradas.length > reglasDeMesa.TOPE_NOMBRADAS) return ctx.reply(`Entran hasta ${reglasDeMesa.TOPE_NOMBRADAS + 1} almas en una mesa, contándome a mí.`);
-  let son = null;
-  try { son = await ctx.api.getChatMemberCount(ref.chat); } catch (err) { console.warn(`[mesa] No se pudo contar el grupo: ${redactSecrets(err?.message || String(err))}`); }
-  if (son === null) return ctx.reply('Telegram no me dice cuántos somos en el grupo, y sin eso no abro la mesa. Probá de nuevo.');
+  if (nombradas.length > reglasDeMesa.TOPE_NOMBRADAS) return decirEnLaMesa(ref, `Entran hasta ${reglasDeMesa.TOPE_NOMBRADAS + 1} almas en una mesa, contándome a mí.`);
+
+  // FEAT-282 — Las nombradas de este daemon entran con el mismo comando: todas o ninguna.
+  const deAca = botsDeAlmaDeAca();
+  const nombres = nombradas.map(comoSeEscribe);
+  const entran = [{ ref, usuario: yo, api: ctx.api }];
+  const lejos = [];
+  for (const u of nombradas) {
+    const b = deAca.find((x) => mismoUsuario(x.usuario, u));
+    if (!b) { lejos.push(u); continue; }
+    if (b.entrada.caido) return decirEnLaMesa(ref, `No abro la mesa: @${b.usuario} no está conectada. Se reintenta sola; el motivo está en el registro del daemon.`);
+    if (!b.entrada.permitidos.has(String(ctx.from.id))) return decirEnLaMesa(ref, `No abro la mesa: @${b.usuario} no te tiene entre sus usuarios permitidos.`);
+    entran.push({ ref: { bot: b.botId, chat: ref.chat }, usuario: b.usuario, api: b.entrada.bot.api });
+  }
+  // Cada una cuenta con su propio bot: si Telegram le contesta, está en el grupo.
+  const cuentas = await Promise.all(entran.map(async (b) => {
+    try { return { son: await b.api.getChatMemberCount(ref.chat) }; } catch (err) {
+      console.warn(`[mesa] ${b.usuario} no pudo contar el grupo: ${redactSecrets(err?.message || String(err))}`);
+      return { falla: reglasDeMesa.fallaAlContar(err), usuario: b.usuario };
+    }
+  }));
+  const ausentes = cuentas.filter((c) => c.falla === 'no-esta').map((c) => `@${c.usuario}`);
+  if (ausentes.length) return decirEnLaMesa(ref, `No abro la mesa: ${listar(ausentes)} no ${ausentes.length > 1 ? 'están' : 'está'} en el grupo.`);
+  if (cuentas.some((c) => c.falla)) return decirEnLaMesa(ref, 'Telegram no me dice cuántos somos en el grupo, y sin eso no abro la mesa. Probá de nuevo.');
   const esperados = reglasDeMesa.cuantosSon(nombradas);
-  if (son !== esperados) {
-    return ctx.reply(`No abro la mesa: somos ${son} en el grupo y con ${listar(['vos', 'yo', ...conArroba(nombradas)])} seríamos ${esperados}. Nombrá a todas las que están, o sacá a quien sobra.`);
+  const son = cuentas.map((c) => c.son).find((n) => n !== esperados);
+  if (son !== undefined) {
+    return decirEnLaMesa(ref, `No abro la mesa: somos ${son} en el grupo y con ${listar(['vos', 'yo', ...conArroba(nombres)])} seríamos ${esperados}. Nombrá a todas las que están, o sacá a quien sobra.`);
   }
-  abrirMesa(ref, nombradas);
-  reglasDeMesa.olvidarVisto(ref);
+  const todas = [yo.toLowerCase(), ...nombradas];
+  abrirMesas(entran.map((b) => ({ ref: b.ref, nombradas: todas.filter((u) => !mismoUsuario(u, b.usuario)) })), { hablaCon: [yo.toLowerCase()] });
+  reglasDeMesa.olvidarVistoDelGrupo(ref.chat);
+
+  // Sin modo privacidad se les habla normal. Telegram no dice si ya vale en este grupo: hay que volver a sumar el bot.
+  const leen = await Promise.all(entran.map((b) => b.api.getMe().then((y) => y?.can_read_all_group_messages === true, () => null)));
+  // Mientras contestaban la pudieron levantar, y eso ya se avisó.
+  if (!getMesa(ref)) return;
+  const conPrivacidad = entran.filter((_, i) => leen[i] === false).map((b) => `@${b.usuario}`);
+  const comoHablar = leen.every((l) => l === true)
+    ? [
+        nombradas.length ? 'Escribinos normal. Para hablarle a una, empezá por su nombre; sin nombre, sigue la última a la que le hablaste.' : 'Escribime normal.',
+        'Si algo que escribas no nos llega, sacá los bots del grupo y volvé a sumarlos.'
+      ]
+    : [
+        `Para hablarnos, respondé a un mensaje o escribí ${listar(entran.map((b) => `/charla@${b.usuario}`))} y lo que quieras decir.`,
+        ...(conPrivacidad.length ? [`Para escribir sin comando, apagá el modo privacidad de ${listar(conPrivacidad)} en BotFather, sacalos del grupo y volvé a sumarlos.`] : [])
+      ];
+
   const vueltas = vueltasDeMesa();
-  return ctx.reply([
-    `🪑 Mesa abierta: ${listar(['vos', 'yo', ...conArroba(nombradas)])}.`,
-    `Respondé a un mensaje mío o escribí /charla@${yo} y lo que quieras decirme.`,
+  const faltan = lejos.map((u) => reglasDeMesa.comandoPara(u, [yo, ...nombres.filter((n) => !mismoUsuario(n, u))]));
+  // Un bot de acá que no conectó no tiene usuario conocido, y parecería de otra PC.
+  const sinConectar = lejos.length > 0 && (deAca.some((b) => !b.usuario) || botsDeAlmas().esperando().length > 0);
+  return decirEnLaMesa(ref, [
+    `Mesa abierta: ${listar(['vos', 'yo', ...conArroba(nombres)])}.`,
+    ...(faltan.length ? [`${listar(conArroba(lejos))} no ${lejos.length > 1 ? 'están' : 'está'} en este daemon. Si es de otra PC, abrí también la suya:`, ...faltan] : []),
+    ...(sinConectar ? ['En este daemon hay un bot que todavía no conectó: si es ese, esperá a que conecte y repetí el comando.'] : []),
+    ...comoHablar,
     ...(nombradas.length ? [vueltas ? `A otra alma le contesto hasta ${vueltas} ${vueltas > 1 ? 'veces seguidas' : 'vez'}; después espero a que me hables vos.` : 'A las otras almas no les contesto: solo a vos.'] : []),
     'De lo que se hable acá no guardo nada.'
-  ].join('\n'));
+  ].join('\n'), faltan);
 }
 
 const vueltasDeMesa = () => { const v = configDelFreno()?.telegramMesaVueltas; return Number.isInteger(v) ? v : 3; };
@@ -1419,6 +1513,9 @@ async function atenderMesa(ctx, { clave, permitidos }) {
     await comandoMesa(ctx, ref, comando);
     return true;
   }
+  // FEAT-282 — Sin mesa, lo que les llega a todas de abrirla o levantarla no es un rechazo: el comando para otra, y el aviso de una de acá.
+  if (quien === 'usuario' && reglasDeMesa.esMesaDeOtra(m.text, ctx.me.username)) return true;
+  if (!mesa && m.from?.is_bot && reglasDeMesa.esAviso(m.text) && botsDeAlmaDeAca().some((b) => b.botId === String(m.from.id))) return true;
   if (!mesa) return false;
   if (quien === 'ajeno') {
     // Un bot que nadie nombró se descarta como siempre. Una persona de más, aunque el aviso de que entró no haya llegado, la levanta.
@@ -1427,17 +1524,28 @@ async function atenderMesa(ctx, { clave, permitidos }) {
     return true;
   }
 
+  // FEAT-282 — Un aviso de otra alma no es charla: ni se contesta ni se recuerda.
+  if (quien === 'alma' && reglasDeMesa.esAviso(m.text)) return true;
+
   const nombre = (de) => (de.id === ctx.me.id ? 'Vos' : de.is_bot ? `Otra alma, ${de.first_name} (@${de.username})` : 'El usuario');
   const citado = respondidoDe(ctx);
-  if (citado?.text && (citado.from?.id === ctx.me.id || reglasDeMesa.quienEscribe(citado, mesa, { permitidos }) !== 'ajeno')) {
+  if (citado?.text && !reglasDeMesa.esAviso(citado.text) && (citado.from?.id === ctx.me.id || reglasDeMesa.quienEscribe(citado, mesa, { permitidos }) !== 'ajeno')) {
     reglasDeMesa.anotarVisto(ref, { id: citado.message_id, quien: nombre(citado.from), texto: reglasDeMesa.sinLlamado(citado.text) });
   }
-  const dicho = reglasDeMesa.loQueLeDicen(ctx);
+  const deBot = quien === 'alma';
+  let dicho;
+  if (deBot) dicho = reglasDeMesa.loQueLeDicen(ctx);
+  else {
+    // FEAT-282 — Cada bot lo resuelve solo, con el mismo mensaje y las mismas reglas: todos llegan a lo mismo.
+    const para = reglasDeMesa.destinatarias(ctx, { almas: almasDeLaMesa(ctx.me.username, mesa.nombradas), hablaCon: mesa.hablaCon });
+    if (para?.length) anotarHablaCon(ref, para);
+    dicho = para?.includes(ctx.me.username.toLowerCase()) ? reglasDeMesa.sinLlamado(m.text) || reglasDeMesa.SIN_TEXTO : null;
+  }
   if (!dicho) {
-    if (!m.text.trim().startsWith('/')) reglasDeMesa.anotarVisto(ref, { id: m.message_id, quien: nombre(m.from), texto: m.text });
+    const ajeno = reglasDeMesa.sinLlamado(m.text);
+    if (ajeno && !ajeno.startsWith('/')) reglasDeMesa.anotarVisto(ref, { id: m.message_id, quien: nombre(m.from), texto: ajeno });
     return true;
   }
-  const deBot = quien === 'alma';
   if (deBot && reglasDeMesa.esViejo(m)) return true;
   reglasDeMesa.anotarVisto(ref, { id: m.message_id, quien: nombre(m.from), texto: dicho });
   // Se anota antes de correr el turno: si el daemon se reinicia en el medio, esta vuelta ya contó.
@@ -1446,7 +1554,7 @@ async function atenderMesa(ctx, { clave, permitidos }) {
     console.log(`[mesa] ${ctx.me.username} llegó al tope de respuestas a otras almas: espera al usuario.`);
     return true;
   }
-  enqueueTask({ kind: 'mesa', mode: 'mesa', prompt: '', ctx, chatId: ref.chat, ref, clave, deBot, aQuien: deBot ? m.from.username : null, mensajeId: m.message_id, mensajes: reglasDeMesa.loVisto(ref) });
+  enqueueTask({ kind: 'mesa', mode: 'mesa', prompt: '', ctx, chatId: ref.chat, ref, clave, deBot, creada: mesa.creada, aQuien: deBot ? m.from.username : null, mensajeId: m.message_id, mensajes: reglasDeMesa.loVisto(ref) });
   runQueue('alma');
   return true;
 }
@@ -1463,15 +1571,18 @@ async function correrMesa(task, estado) {
   // Lo que haya que soltar para que un corte libere el carril en el acto: la llamada al motor, o la espera entre dos bots.
   let soltar = () => {};
   estado.cancelar = () => { cancelado = true; try { soltar(); } catch {} return true; };
+  // FEAT-282 — Si se levantó y se volvió a abrir, es otra mesa: lo de la anterior no sale en la nueva.
+  const esLaMisma = () => getMesa(ref)?.creada === task.creada;
   const sePuede = async () => {
-    if (cancelado || !api) return false;
+    if (cancelado || !api || !esLaMisma()) return false;
     const son = await reglasDeMesa.quienesSon(api, ref);
     if (son === 'cambio') await levantarMesa(ref, usuario);
     if (son === 'no-se-sabe') console.warn(`[mesa] ${usuario}: Telegram no dijo cuántos son en el grupo. No se contesta.`);
-    return son === 'los-mismos' && !cancelado;
+    return son === 'los-mismos' && !cancelado && esLaMisma();
   };
   if (!(await sePuede())) return;
   const mesa = getMesa(ref);
+  if (!mesa) return;
   const escribiendo = () => { api.sendChatAction(ref.chat, 'typing').catch(() => {}); };
   escribiendo();
   const reloj = setInterval(escribiendo, 4500);
@@ -1502,10 +1613,11 @@ async function correrMesa(task, estado) {
   if (!r?.ok) {
     console.warn(`[mesa] ${usuario} no pudo contestar: ${redactSecrets(r?.motivo || 'sin motivo')}`);
     // A otra alma no se le cuenta: lo contestaría.
-    if (!task.deBot) await ctx.reply(`⚠️ No pude contestar: ${redactSecrets(r?.motivo || 'sin motivo')}`.slice(0, 1000), extra);
+    if (!task.deBot) await ctx.reply(`${reglasDeMesa.MARCA} No pude contestar: ${redactSecrets(r?.motivo || 'sin motivo')}`.slice(0, 1000), extra);
     return;
   }
-  const respuesta = redactSecrets(r.respuesta);
+  const respuesta = reglasDeMesa.sinMarca(redactSecrets(r.respuesta));
+  if (!respuesta) return;
   const trozos = splitMessage(respuesta, TOPE_EN_LA_MESA);
   const enviado = await sendSafeChunk(ctx, reglasDeMesa.conLlamado(`${trozos[0]}${trozos.length > 1 ? '…' : ''}`, { nombradas: mesa.nombradas, aQuien: task.aQuien }), extra);
   if (task.deBot) reglasDeMesa.contesteAUnBot(ref);
@@ -3537,6 +3649,7 @@ function instalarPerfilDeAlma(bot, clave, { recibirAdjunto = null } = {}) {
       const comando = cabeza.slice(1).split('@')[0].toLowerCase();
       const match = resto.join(' ');
       if (comando === 'start' || comando === 'help') {
+        const mesa = comandoConLasDeAca(ctx.me.username, ctx.from.id);
         return sendSafeChunk(ctx, [
           `💬 *${voz}*`,
           '',
@@ -3549,7 +3662,7 @@ function instalarPerfilDeAlma(bot, clave, { recibirAdjunto = null } = {}) {
           '• `/otra`: respondiendo a una imagen mía, hago otra versión',
           '• `/variar`: respondiendo a una imagen mía, hago una parecida que parte de esa',
           '',
-          `En un grupo solo tuyo y de tus almas, \`/mesa@${ctx.me.username} si @LaOtra\` nos junta a conversar.`,
+          `En un grupo solo tuyo y de tus almas, \`${mesa || `/mesa@${ctx.me.username} si`}\`${mesa ? '' : ' y el usuario de cada otra alma'} nos junta a conversar.`,
           '',
           'Para trabajar (planes, archivos), usá el bot general.'
         ].join('\n'));
@@ -3684,7 +3797,7 @@ export function createBot({
   // FEAT-091 — Cada bot entra al mapa con su id; los demás no se pisan. Un
   // token que se repite (los tests) reemplaza al anterior, como antes `botRef`.
   const botId = botIdDeToken(token);
-  const entrada = { bot, nombre, vinculo, caido: null, usuario: null, retirado: false, reintento: null, parada: null };
+  const entrada = { bot, nombre, vinculo, permitidos: allowedUserIds, caido: null, usuario: null, retirado: false, reintento: null, parada: null };
   if (botId) bots.set(botId, entrada);
   altaDeRedaccion(token);
 
@@ -3723,13 +3836,18 @@ export function createBot({
     if (vinculo?.tipo === 'alma' && ctx.message && await atenderMesa(ctx, { clave: vinculo.ref, permitidos: allowedUserIds })) return;
 
     const userId = ctx.from?.id;
+    // FEAT-282 — Sin modo privacidad, al bot de un alma le llega todo lo de sus grupos: se rechaza igual, sin una línea por mensaje.
+    const anotarRechazo = (linea) => {
+      const sale = vinculo?.tipo === 'alma' && ctx.chat && ctx.chat.type !== 'private' ? rechazoEnGrupo(`${ctx.chat.id}:${userId}`, linea) : linea;
+      if (sale) console.warn(sale);
+    };
     if (!userId || !allowedUserIds.has(String(userId))) {
-      console.warn(`[SEGURIDAD] Petición no autorizada descartada: ID ${userId} (@${ctx.from?.username || 'sin_alias'}) en chat ${ctx.chat?.id ?? '?'} (${ctx.chat?.type ?? 'sin_chat'})`);
+      anotarRechazo(`[SEGURIDAD] Petición no autorizada descartada: ID ${userId} (@${ctx.from?.username || 'sin_alias'}) en chat ${ctx.chat?.id ?? '?'} (${ctx.chat?.type ?? 'sin_chat'})`);
       return; // Silent drop
     }
 
     if (ctx.chat?.type !== 'private') {
-      console.warn(`[SEGURIDAD] Usuario autorizado ${userId} descartado por chat no privado: ${ctx.chat?.type ?? 'sin_chat'} (${ctx.chat?.id ?? '?'}).`);
+      anotarRechazo(`[SEGURIDAD] Usuario autorizado ${userId} descartado por chat no privado: ${ctx.chat?.type ?? 'sin_chat'} (${ctx.chat?.id ?? '?'}).`);
       return; // Silent drop para grupos, supergrupos y canales
     }
 

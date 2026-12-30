@@ -702,7 +702,7 @@ function purgePlanes(state, ahora = Date.now()) {
 // FEAT-275 — La mesa
 // ==============================================================================
 //
-// `mesas[<bot>:<grupo>]`: `{ nombradas, vueltas, aBots, creada }`. El freno (`vueltas` seguidas a otros bots y las horas de
+// `mesas[<bot>:<grupo>]`: `{ nombradas, vueltas, aBots, hablaCon, creada }`. El freno (`vueltas` seguidas a otros bots y las horas de
 // `aBots`) se guarda, así un reinicio en medio de un ida y vuelta no lo vuelve a cero.
 
 const MESA_POR_HORA = 20;
@@ -711,18 +711,25 @@ export function getMesa(ref) {
   return (loadState().mesas || {})[claveDeChat(principalDe(ref))] || null;
 }
 
-export function abrirMesa(ref, nombradas) {
-  const clave = claveDeChat(principalDe(ref));
+/** FEAT-282 — Abre la mesa de cada bot de este daemon que entra, todas juntas: `[{ ref, nombradas }]`. `hablaCon`: a quién le habla el usuario. */
+export function abrirMesas(mesas, { hablaCon = [] } = {}) {
+  const creada = new Date().toISOString();
   mutateState((state) => {
-    // Volver a abrirla no regala vueltas: lo contestado en la última hora sigue contando.
-    state.mesas[clave] = { nombradas: [...nombradas], vueltas: 0, aBots: state.mesas[clave]?.aBots || [], creada: new Date().toISOString() };
+    for (const { ref, nombradas } of mesas) {
+      const clave = claveDeChat(principalDe(ref));
+      // Volver a abrirla no regala vueltas: lo contestado en la última hora sigue contando.
+      state.mesas[clave] = { nombradas: [...nombradas], vueltas: 0, aBots: state.mesas[clave]?.aBots || [], hablaCon: [...hablaCon], creada };
+    }
   });
 }
 
-/** Devuelve si había una. */
-export function cerrarMesa(ref) {
-  const clave = claveDeChat(principalDe(ref));
-  return mutateState((state) => { if (!state.mesas[clave]) return false; delete state.mesas[clave]; return true; }) === true;
+/** FEAT-282 — Levanta las mesas de todos los bots en ese grupo. Devuelve los ids de los que tenían una. */
+export function cerrarMesasDelGrupo(chat) {
+  return mutateState((state) => {
+    const suyas = Object.keys(state.mesas || {}).filter((clave) => clave.endsWith(`:${chat}`));
+    for (const clave of suyas) delete state.mesas[clave];
+    return suyas.length ? suyas.map((clave) => clave.slice(0, clave.indexOf(':'))) : false;
+  }) || [];
 }
 
 /** FEAT-276 — Levanta todas las mesas de un bot que se quitó. Devuelve cuántas había. */
@@ -733,6 +740,16 @@ export function cerrarMesasDe(botId) {
     for (const clave of suyas) delete state.mesas[clave];
     return suyas.length || false;
   }) || 0;
+}
+
+/** FEAT-282 — A quiénes les habló el usuario en su último mensaje. Escribe solo si cambió. */
+export function anotarHablaCon(ref, usuarios) {
+  const clave = claveDeChat(principalDe(ref));
+  mutateState((state) => {
+    const mesa = state.mesas[clave];
+    if (!mesa || (mesa.hablaCon || []).join() === usuarios.join()) return false;
+    mesa.hablaCon = [...usuarios];
+  });
 }
 
 /** Le habló el usuario: puede volver a contestarles a los otros bots. */
