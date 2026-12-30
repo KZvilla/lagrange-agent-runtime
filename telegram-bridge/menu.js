@@ -17,7 +17,7 @@ const DEL_ALMA = Object.freeze([
 
 // FEAT-275 — En un grupo, un alma solo atiende la mesa.
 const DE_LA_MESA = Object.freeze([
-  ['mesa', 'Abrir la mesa: «/mesa@bot si @LaOtra»; «no» la levanta'],
+  ['mesa', 'Abrir la mesa: «si» y el usuario de cada otra alma; «no» la levanta'],
   ['charla', 'Hablarle a esta alma en la mesa']
 ]);
 

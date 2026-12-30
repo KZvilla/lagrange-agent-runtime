@@ -31,7 +31,8 @@ export function anotarVisto(ref, mensaje) {
   vistos.set(claveDe(ref), [...lista, mensaje].slice(-TOPE_VISTOS));
 }
 export const loVisto = (ref) => (vistos.get(claveDe(ref)) || []).slice();
-export const olvidarVisto = (ref) => vistos.delete(claveDe(ref));
+/** Lo que recuerdan todos los bots de ese grupo: la mesa se abre y se levanta entera. */
+export const olvidarVistoDelGrupo = (chat) => { for (const clave of [...vistos.keys()]) if (clave.endsWith(`:${chat}`)) vistos.delete(clave); };
 /** Solo para los tests. */
 export const reiniciarMesas = ({ esperaMs = ESPERA_ENTRE_BOTS_MS } = {}) => { vistos.clear(); ultimaABot.clear(); esperaEntreBots = esperaMs; };
 
@@ -54,6 +55,35 @@ export function comandoMesa(texto, usuario) {
   const accion = /^s[ií](?=\s|$)/i.test(resto) ? 'si' : /^no(?=\s|$)/i.test(resto) ? 'no' : 'estado';
   return { accion, nombradas };
 }
+
+/**
+ * FEAT-282 — Con esto empieza todo aviso de la mesa: abierta, levantada, una falla. Los avisos nombran a las otras almas, y a
+ * ellas les llegan como cualquier mensaje de otro bot: sin la marca, contestarían a un aviso.
+ */
+export const MARCA = '🪑';
+export const esAviso = (texto) => String(texto || '').trimStart().startsWith(MARCA);
+/** Lo que dice un alma, sin la marca adelante: no puede pasar por aviso. */
+export const sinMarca = (texto) => String(texto || '').replace(new RegExp(`^(?:\\s*${MARCA})+\\s*`, 'u'), '');
+
+/** El comando que abre la mesa de ese bot con las otras. */
+export const comandoPara = (usuario, nombradas) => ['/mesa@' + usuario, 'si', ...nombradas.map((u) => `@${u}`)].join(' ');
+
+/**
+ * Las entidades `code` de esos comandos dentro de un texto: se copian con un toque, y Telegram no enlaza lo de adentro. Suelto
+ * no sirve: al tocar un comando manda solo `/mesa@bot`, sin el resto. Las posiciones van en UTF-16, como las de JavaScript.
+ */
+export function entidadesDe(texto, comandos) {
+  let desde = 0;
+  return comandos.map((comando) => {
+    const offset = texto.indexOf(comando, desde);
+    if (offset < 0) return null;
+    desde = offset + comando.length;
+    return { type: 'code', offset, length: comando.length };
+  }).filter(Boolean);
+}
+
+/** ¿Por qué no se pudo contar? `no-esta`: Telegram lo rechaza, ese bot no está en el grupo. `corte`: no contestó, o pide esperar. */
+export const fallaAlContar = (err) => (err?.error_code >= 400 && err.error_code < 500 && err.error_code !== 429 ? 'no-esta' : 'corte');
 
 /** Cuántos tienen que ser en el grupo: el usuario, este bot y las nombradas. */
 export const cuantosSon = (nombradas) => 2 + nombradas.length;

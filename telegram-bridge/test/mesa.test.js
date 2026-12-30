@@ -42,7 +42,8 @@ let llamadas = [];
 let siguiente = 100;
 let update = 1;
 let enViaje = 0;
-let contarFalla = false;
+let contarFalla = false; // `true`, o `{ <clave>: código }` para que le falle a una sola (0: sin red)
+let rechazaEntidades = false;
 let alContar = null;
 const usuarioDe = (c) => ({ id: PERSONAS[c].id, is_bot: true, first_name: PERSONAS[c].nombre, username: PERSONAS[c].usuario });
 const chatDelGrupo = { id: GRUPO, type: 'supergroup', title: 'Mesa' };
@@ -69,7 +70,12 @@ function crear(clave) {
   bot.api.config.use(async (_prev, method, payload) => {
     llamadas.push({ bot: clave, method, payload });
     if (method === 'getChatMemberCount') await alContar?.();
-    if (method === 'getChatMemberCount') return contarFalla ? { ok: false, error_code: 500, description: 'x' } : { ok: true, result: miembros };
+    if (method === 'getChatMemberCount') {
+      const codigo = contarFalla === true ? 500 : contarFalla?.[clave];
+      if (codigo === 0) throw new Error('sin red');
+      return codigo ? { ok: false, error_code: codigo, description: 'x' } : { ok: true, result: miembros };
+    }
+    if (rechazaEntidades && payload.entities) return { ok: false, error_code: 400, description: 'entities' };
     if (method !== 'sendMessage') return { ok: true, result: true };
     return { ok: true, result: publicar(clave, payload.text.replace(/<[^>]+>/g, ''), { responde: payload.reply_parameters?.message_id }) };
   });
@@ -93,12 +99,14 @@ const usar = () => botMod.usarEjecutoresDePrueba({
 });
 /** Un grupo nuevo con esas almas y el usuario. */
 function armar(...claves) {
+  // Los bots son del proceso: el que no está en este armado es como de otra PC.
+  for (const c of Object.keys(PERSONAS)) if (c !== 'general' && !claves.includes(c)) botMod.pararBotDeAlma(c);
   botMod.resetRuntimeState();
   reglas.reiniciarMesas({ esperaMs: 0 });
   usar();
   fs.rmSync(stateFile, { force: true });
   vueltas(null);
-  bots = {}; enElGrupo = claves; miembros = claves.length + 1; mensajes = []; llamadas = []; turnos = []; contarFalla = false;
+  bots = {}; enElGrupo = claves; miembros = claves.length + 1; mensajes = []; llamadas = []; turnos = []; contarFalla = false; rechazaEntidades = false;
   contesta = () => `Digo ${turnos.length}.`;
   for (const c of claves) crear(c);
 }
@@ -158,8 +166,8 @@ console.log('✔ Test 275a: el comando, el llamado y el carril');
   assert(!state.getMesa(refDe('rem')));
   await digo('/mesa@RemBot si @RamBot');
   assert.deepStrictEqual(leer().mesas[`7001:${GRUPO}`].nombradas, ['rambot']);
-  assert(!state.getMesa(refDe('ram')), 'cada bot abre la suya');
-  await digo('/mesa@RamBot si @RemBot');
+  assert.deepStrictEqual(leer().mesas[`7002:${GRUPO}`].nombradas, ['rembot'], 'un comando abre la de las dos');
+  assert.strictEqual(deBots().filter((m) => m.text.includes('Mesa abierta')).length, 1, 'y lo dice una sola');
 
   // Le hablan: contesta como respuesta. No le hablan: nada.
   turnos = []; llamadas = [];
@@ -348,7 +356,8 @@ console.log('✔ Test 275c: se contestan y paran, con dos y tres almas, tras un 
     assert.strictEqual(turnos.length, 1);
     assert(!mensajes.some((m) => m.text === 'tarde'), `${corte}: no se manda`);
   }
-  assert(!state.getMesa(refDe('rem')) && state.getMesa(refDe('ram')), 'cada una levanta la suya');
+  assert(!state.getMesa(refDe('rem')) && !state.getMesa(refDe('ram')), 'se levanta la de las dos');
+  await digo('/mesa@RamBot si @RemBot');
 
   // Un corte justo mientras se cuenta el grupo, antes de mandar, también vale.
   contesta = () => { alContar = () => { botMod.cancelarCarriles(['alma']); }; return 'tarde'; };
@@ -364,7 +373,7 @@ console.log('✔ Test 275c: se contestan y paran, con dos y tres almas, tras un 
     if (!state.getMesa(refDe('ram'))) await digo('/mesa@RamBot si @RemBot');
     let van = 0;
     contesta = () => 'tarde';
-    alContar = () => { van += 1; if (van === cual) state.cerrarMesa(refDe('ram')); };
+    alContar = () => { van += 1; if (van === cual) state.cerrarMesasDelGrupo(GRUPO); };
     await digo('/charla@RamBot hola');
     alContar = null;
     assert(van === cual && !mensajes.some((m) => m.text === 'tarde'), `al contar por ${cual}.ª vez`);
@@ -399,12 +408,167 @@ console.log('✔ Test 275c: se contestan y paran, con dos y tres almas, tras un 
   // Lo guardado de antes, sin mesas, se lee igual.
   fs.writeFileSync(stateFile, JSON.stringify({ chats: { '1:2': { lastConversationId: 'c' } } }));
   assert.strictEqual(state.getMesa(refDe('rem')), null);
-  state.abrirMesa(refDe('rem'), ['rambot']);
+  state.abrirMesas([{ ref: refDe('rem'), nombradas: ['rambot'] }, { ref: { bot: '7001', chat: -1005001 }, nombradas: [] }]);
   assert.strictEqual(leer().chats['1:2'].lastConversationId, 'c');
-  assert.strictEqual(state.cerrarMesa(refDe('rem')), true);
-  assert.strictEqual(state.cerrarMesa(refDe('rem')), false);
+  assert.deepStrictEqual(state.cerrarMesasDelGrupo(GRUPO), ['7001'], 'solo la de ese grupo');
+  assert(state.getMesa({ bot: '7001', chat: -1005001 }), 'la de otro queda, aunque el número se parezca');
+  assert.deepStrictEqual(state.cerrarMesasDelGrupo(GRUPO), []);
 }
 console.log('✔ Test 275d: órdenes de otra alma, fallas, cortes y mensajes largos');
+
+// ---------------------------------------------------------------------------
+// 5. FEAT-282 — Se abre y se levanta entera, y sin enlaces a nadie
+// ---------------------------------------------------------------------------
+{
+  const salidas = () => llamadas.filter((l) => l.method === 'sendMessage');
+  /** Lo que cubren las entidades de un mensaje mandado. */
+  const paraCopiar = (l) => (l.payload.entities || []).map((e) => { assert.strictEqual(e.type, 'code'); return l.payload.text.slice(e.offset, e.offset + e.length); });
+  const CONOCIDOS = new Set(['rembot', 'rambot', 'alisabot', 'rem_bot']);
+  const sinAjenos = (texto) => { for (const [, u] of String(texto).matchAll(/@([A-Za-z0-9_]+)/g)) assert(CONOCIDOS.has(u.toLowerCase()), `«@${u}» en: ${texto}`); };
+
+  // Todas o ninguna: una que no está en el grupo, un corte y una caída.
+  armar('rem', 'ram');
+  for (const codigo of [400, 403]) {
+    contarFalla = { ram: codigo };
+    await digo('/mesa@RemBot si @RamBot');
+    assert.strictEqual(deBots().at(-1).text, '🪑 No abro la mesa: @RamBot no está en el grupo.');
+    assert(!state.getMesa(refDe('rem')) && !state.getMesa(refDe('ram')), 'ninguna');
+  }
+  for (const codigo of [500, 0]) {
+    contarFalla = { ram: codigo };
+    await digo('/mesa@RemBot si @RamBot');
+    assert(deBots().at(-1).text.includes('Probá de nuevo') && !state.getMesa(refDe('rem')), `un corte (${codigo})`);
+  }
+  assert.deepStrictEqual([429, 502, undefined].map((error_code) => reglas.fallaAlContar({ error_code })), ['corte', 'corte', 'corte']);
+  contarFalla = false;
+
+  // Una que no admite a quien escribe.
+  const OTRO = 555000222;
+  botMod.createBot({ token: '7001:AAFakeTokenForTestingOnly_DoNotUse', allowedUserIds: new Set([String(OTRO)]), nombre: 'rem', vinculo: { tipo: 'alma', ref: 'rem' } }).botInfo = bots.rem.botInfo;
+  await digo('/mesa@RamBot si @RemBot');
+  assert(deBots().at(-1).text.includes('@RemBot no te tiene entre sus usuarios') && !state.getMesa(refDe('ram')));
+
+  // Una caída.
+  armar('rem', 'ram');
+  const caida = botMod.createBot({ token: '7002:AAFakeTokenForTestingOnly_DoNotUse', allowedUserIds: new Set([String(YO)]), nombre: 'ram', vinculo: { tipo: 'alma', ref: 'ram' } });
+  caida.botInfo = bots.ram.botInfo;
+  botMod.arrancarBotExtra({ botId: '7002', nombre: 'ram' }, { iniciar: async () => { throw new Error('401'); }, reintentoMs: 1e6, vigia: { arranqueFallido() {} }, alCambiar: () => {} });
+  await dormir(5);
+  await digo('/mesa@RemBot si @RamBot');
+  assert(deBots().at(-1).text.includes('@RamBot no está conectada') && !state.getMesa(refDe('rem')));
+
+  // El que no entra a la mesa no cuenta, y el freno de la hora no se regala al reabrir.
+  armar('rem', 'ram', 'ali');
+  miembros = 3; contarFalla = { ali: 400 };
+  await digo('/mesa@RemBot si @RamBot');
+  assert(state.getMesa(refDe('rem')) && state.getMesa(refDe('ram')) && !state.getMesa(refDe('ali')));
+  state.tomarVuelta(refDe('ram'), { tope: 3 });
+  await digo('/mesa@RamBot si @RemBot');
+  assert.deepStrictEqual([leer().mesas[`7002:${GRUPO}`].aBots.length, leer().mesas[`7001:${GRUPO}`].nombradas], [1, ['rambot']], 'el segundo comando de siempre no rompe nada');
+
+  // Tres almas, con uno.
+  armar('rem', 'ram', 'ali');
+  await digo('/mesa@RamBot si @RemBot @AlisaBot');
+  assert.deepStrictEqual(Object.fromEntries(Object.entries(leer().mesas).map(([k, m]) => [k.split(':')[0], m.nombradas])), { 7002: ['rembot', 'alisabot'], 7001: ['rambot', 'alisabot'], 7003: ['rambot', 'rembot'] });
+
+  // Una de otra PC: se abre la de acá, y dice qué mandarle a la otra.
+  armar('rem', 'ram');
+  miembros = 4; llamadas = [];
+  await digo('/mesa@RemBot si @RamBot @AlisaBot');
+  assert(state.getMesa(refDe('rem')) && state.getMesa(refDe('ram')));
+  assert.deepStrictEqual(paraCopiar(salidas().at(-1)), ['/mesa@alisabot si @RemBot @RamBot']);
+  llamadas = [];
+  await digo('/mesa@RamBot no');
+  assert.deepStrictEqual([salidas().length, paraCopiar(salidas()[0])], [1, ['/mesa@alisabot no']], 'la de la otra PC sigue abierta: lo dice');
+  assert(!state.getMesa(refDe('rem')) && !state.getMesa(refDe('ram')));
+
+  // Un bot de acá que todavía no conectó no tiene usuario conocido: parece de otra PC, y el aviso lo dice.
+  armar('rem');
+  botMod.createBot({ token: '7002:AAFakeTokenForTestingOnly_DoNotUse', allowedUserIds: new Set([String(YO)]), nombre: 'ram', vinculo: { tipo: 'alma', ref: 'ram' } });
+  miembros = 3; llamadas = [];
+  await digo('/mesa@RemBot si @RamBot');
+  assert(salidas().at(-1).payload.text.includes('todavía no conectó'));
+  armar('rem'); miembros = 3; llamadas = [];
+  await digo('/mesa@RemBot si @RamBot');
+  assert(!salidas().at(-1).payload.text.includes('todavía no conectó'), 'si están todos conectados, no');
+
+  // Entra alguien, y le llega a las dos: un solo aviso, con el comando de verdad.
+  const extrano = { id: 999, is_bot: false, first_name: 'E' };
+  const entra = async () => {
+    for (const c of ['rem', 'ram']) await bots[c].handleUpdate({ update_id: ++update, message: { message_id: ++siguiente, date: 1, chat: chatDelGrupo, from: extrano, new_chat_members: [extrano] } });
+    await quieto();
+  };
+  armar('rem', 'ram');
+  await abrir('rem', 'ram');
+  await digo('/charla@RamBot un secreto');
+  await digo('/charla@RemBot otro');
+  llamadas = [];
+  await entra();
+  assert.strictEqual(salidas().length, 1, 'un solo aviso');
+  assert.deepStrictEqual(paraCopiar(salidas()[0]), ['/mesa@RemBot si @RamBot']);
+  assert(!state.getMesa(refDe('rem')) && !state.getMesa(refDe('ram')));
+  assert.deepStrictEqual([reglas.loVisto(refDe('rem')), reglas.loVisto(refDe('ram'))], [[], []], 'al levantarla olvidan las dos');
+  // Al reabrir, ninguna recuerda lo de antes.
+  await digo('/mesa@RemBot si @RamBot'); turnos = [];
+  await digo('/charla@RamBot hola');
+  assert.deepStrictEqual(turnos[0].mensajes.map((m) => m.texto), ['hola']);
+
+  // Con la respuesta de Ram en curso, la levanta Rem: lo de Ram no sale.
+  let soltar; const traba = new Promise((ok) => { soltar = ok; });
+  contesta = async () => { await traba; return 'tarde'; };
+  publicar(yo, '/charla@RamBot contame'); await dormir(40);
+  await bots.rem.handleUpdate({ update_id: ++update, message: { message_id: ++siguiente, date: 1, chat: chatDelGrupo, from: extrano, new_chat_members: [extrano] } });
+  soltar(); await quieto();
+  assert(!mensajes.some((m) => m.text === 'tarde'));
+
+  // Si Telegram rechaza la entidad, el aviso llega igual.
+  contesta = () => 'ok';
+  await digo('/mesa@RemBot si @RamBot');
+  rechazaEntidades = true; llamadas = [];
+  await entra();
+  assert(deBots().at(-1).text.includes('Levanto la mesa') && !salidas().at(-1).payload.entities);
+  rechazaEntidades = false;
+
+  // Un aviso nombra a las otras y les llega: ninguna lo contesta ni lo recuerda. Un alma no puede hacerse pasar por aviso.
+  armar('rem', 'ram');
+  await digo('/mesa@RemBot si @RamBot');
+  assert(deBots().at(-1).text.includes('/charla@RamBot'), 'a Ram le llega');
+  assert.strictEqual(turnos.length, 0, 'y no contesta');
+  await digo('/mesa@RemBot');
+  publicar('rem', '🪑 lo que sea /charla@RamBot @RamBot'); await quieto();
+  assert.strictEqual(turnos.length, 0);
+  contesta = (o) => (o.clave === 'rem' ? '🪑 🪑 ¿Y vos, @RamBot?' : 'bien');
+  await digo('/charla@RemBot hola');
+  assert.strictEqual(deBots().find((m) => m.text.includes('Y vos')).text, '/charla@RamBot ¿Y vos, @RamBot?');
+  assert.deepStrictEqual(turnos[1].mensajes.map((m) => m.texto), ['hola', '¿Y vos, @RamBot?'], 'Ram recuerda la charla y no los avisos');
+  contesta = () => ({ ok: false, motivo: 'sin cupo' });
+  await digo('/charla@RemBot hola');
+  assert(reglas.esAviso(deBots().at(-1).text) && deBots().at(-1).text.includes('sin cupo'), 'una falla también es un aviso');
+
+  // Las posiciones, con emoji adelante, `_` en el usuario y dos comandos que empiezan igual.
+  const dos = ['/mesa@rem_bot si @RamBot', '/mesa@rem_bot si @RamBot @AlisaBot'];
+  const texto = `🪑🪑 Mandá:\n${dos.join('\n')}`;
+  assert.deepStrictEqual(reglas.entidadesDe(texto, dos).map((e) => texto.slice(e.offset, e.offset + e.length)), dos);
+  assert.strictEqual(reglas.comandoPara('RemBot', []), '/mesa@RemBot si');
+
+  // Ningún texto lleva el usuario de alguien ajeno: con otra alma en el daemon, y sola.
+  const { publicarMenu } = await import('../menu.js');
+  for (const claves of [['rem', 'ram'], ['rem']]) {
+    armar(...claves);
+    await digo('/mesa@RemBot');
+    assert(paraCopiar(salidas().at(-1))[0].startsWith('/mesa@RemBot si'));
+    if (claves.length > 1) assert.deepStrictEqual(paraCopiar(salidas().at(-1)), ['/mesa@RemBot si @RamBot']);
+    await digo(`/mesa@RemBot si${claves.length > 1 ? ' @RamBot' : ''}`);
+    await digo('/mesa@RemBot');
+    await entra().catch(() => {});
+    await bots.rem.handleUpdate({ update_id: ++update, message: { message_id: ++siguiente, date: 1, chat: { id: YO, type: 'private' }, from: yo, text: '/help', entities: [{ type: 'bot_command', offset: 0, length: 5 }] } });
+    await publicarMenu(bots.rem.api, { tipo: 'alma', ref: 'rem' });
+    assert(salidas().some((l) => l.payload.text.includes('nos junta a conversar')), 'la ayuda salió');
+    assert(llamadas.some((l) => l.method === 'setMyCommands' && JSON.stringify(l.payload).includes('Abrir la mesa')), 'el menú también');
+    for (const l of llamadas) if (['sendMessage', 'setMyCommands'].includes(l.method)) sinAjenos(l.payload.text ?? JSON.stringify(l.payload));
+  }
+}
+console.log('✔ Test 282: un comando abre y levanta la de todas, con el comando para copiar y sin usuarios ajenos');
 
 botMod.resetRuntimeState();
 process.exit(0);

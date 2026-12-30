@@ -711,18 +711,25 @@ export function getMesa(ref) {
   return (loadState().mesas || {})[claveDeChat(principalDe(ref))] || null;
 }
 
-export function abrirMesa(ref, nombradas) {
-  const clave = claveDeChat(principalDe(ref));
+/** FEAT-282 — Abre la mesa de cada bot de este daemon que entra, todas juntas: `[{ ref, nombradas }]`. */
+export function abrirMesas(mesas) {
+  const creada = new Date().toISOString();
   mutateState((state) => {
-    // Volver a abrirla no regala vueltas: lo contestado en la última hora sigue contando.
-    state.mesas[clave] = { nombradas: [...nombradas], vueltas: 0, aBots: state.mesas[clave]?.aBots || [], creada: new Date().toISOString() };
+    for (const { ref, nombradas } of mesas) {
+      const clave = claveDeChat(principalDe(ref));
+      // Volver a abrirla no regala vueltas: lo contestado en la última hora sigue contando.
+      state.mesas[clave] = { nombradas: [...nombradas], vueltas: 0, aBots: state.mesas[clave]?.aBots || [], creada };
+    }
   });
 }
 
-/** Devuelve si había una. */
-export function cerrarMesa(ref) {
-  const clave = claveDeChat(principalDe(ref));
-  return mutateState((state) => { if (!state.mesas[clave]) return false; delete state.mesas[clave]; return true; }) === true;
+/** FEAT-282 — Levanta las mesas de todos los bots en ese grupo. Devuelve los ids de los que tenían una. */
+export function cerrarMesasDelGrupo(chat) {
+  return mutateState((state) => {
+    const suyas = Object.keys(state.mesas || {}).filter((clave) => clave.endsWith(`:${chat}`));
+    for (const clave of suyas) delete state.mesas[clave];
+    return suyas.length ? suyas.map((clave) => clave.slice(0, clave.indexOf(':'))) : false;
+  }) || [];
 }
 
 /** FEAT-276 — Levanta todas las mesas de un bot que se quitó. Devuelve cuántas había. */

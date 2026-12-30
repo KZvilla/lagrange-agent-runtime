@@ -248,9 +248,9 @@ try {
 
   // F1 — Quitado con un turno en curso: su respuesta y su error todavía salen por él.
   const primero = crear();
-  state.abrirMesa({ bot: ID, chat: -100 }, ['otra_bot']);
-  state.abrirMesa({ bot: ID, chat: -200 }, ['otra_bot']);
-  state.abrirMesa({ bot: '3333333333', chat: -100 }, ['otra_bot']);
+  state.abrirMesas([{ ref: { bot: ID, chat: -100 }, nombradas: ['otra_bot'] }]);
+  state.abrirMesas([{ ref: { bot: ID, chat: -200 }, nombradas: ['otra_bot'] }]);
+  state.abrirMesas([{ ref: { bot: '3333333333', chat: -100 }, nombradas: ['otra_bot'] }]);
   await botMod.pararBotDeAlma('ram', { vigia });
   assert.strictEqual(primero.paradas, 1);
   assert.strictEqual(botMod.salidaParaTests({ bot: ID, chat: 555 }), primero.api, 'la salida del turno en curso sigue');
