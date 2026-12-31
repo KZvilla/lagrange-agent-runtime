@@ -25,6 +25,7 @@ import { fileURLToPath } from 'node:url';
 
 const require = createRequire(import.meta.url);
 const { escribirAtomico } = require('../mcp-server/lib/fs-atomico.js');
+const { VARIABLE_PLAZO } = require('../mcp-server/lib/motores-en-agy.js');
 
 const RAIZ = path.join(path.dirname(fileURLToPath(import.meta.url)), '..');
 export const ORIGEN = path.join(RAIZ, 'agy-plugin');
@@ -165,6 +166,8 @@ function leerSettings(ruta) {
     throw new Error(`no se pudo leer ${ruta}: ${err.message}`);
   }
   const limpio = texto.replace(/^\uFEFF/, '');
+  // FEAT-268 S4 — agy deja `mcp_config.json` en 0 bytes: vacío no es roto.
+  if (!limpio.trim()) return { existe: true, datos: {} };
   let datos;
   try {
     datos = JSON.parse(limpio);
@@ -283,9 +286,20 @@ export function rutaMcpConfig(home = os.homedir()) {
   return path.join(home, '.gemini', 'config', 'mcp_config.json');
 }
 
-/** La entrada que se escribe: la forma medida en la sonda S4 (`command`, `args`, `env`). */
+/** FEAT-268 S4 — Lo que agy espera por una tool de Lagrange: sin esto corta a los 180 s. Medido con una de 22 minutos. */
+export const PLAZO_MCP_S = 1800;
+
+/**
+ * La entrada que se escribe: la forma medida en la sonda S4 (`command`, `args`, `env`) y el plazo. El servidor no ve
+ * `timeoutSeconds`: se lo dice la variable, y sin ella no lanza lo que agy cortaría.
+ */
 export function entradaMcp(servidor = MCP_DEL_SCRIPT) {
-  return { command: 'node', args: [servidor.replace(/\\/g, '/')], env: { LAGRANGE_HOST: 'agy' } };
+  return {
+    command: 'node',
+    args: [servidor.replace(/\\/g, '/')],
+    env: { LAGRANGE_HOST: 'agy', [VARIABLE_PLAZO]: String(PLAZO_MCP_S) },
+    timeoutSeconds: PLAZO_MCP_S
+  };
 }
 
 /** ¿La entrada `lagrange` de `mcp_config.json` es de este instalador? (`\` de Windows y mayúsculas no importan.) */
@@ -509,6 +523,7 @@ if (esEntrypoint()) {
       if (r.reemplazoAjeno) console.log('[agy-plugin] reemplazó un servidor "lagrange" ajeno (--force).');
       if (r.backup) console.log(`[agy-plugin] respaldo previo guardado en ${r.backup}.`);
       console.log('[agy-plugin] Dentro de agy, Lagrange muestra solo audit_queue, status y usage; agy te pide permiso en cada llamada.');
+      console.log('[agy-plugin] Con agy_motores_en_agy (set_config, desde otra sesión) suma plan, review y audit por OpenCode Go.');
       console.log('[agy-plugin] Reiniciá agy para que lo cargue. Para quitarlo: npm run agy:plugin -- --mcp-off');
       const claudeDir = opts.home ? path.join(home, '.claude') : (process.env.CLAUDE_CONFIG_DIR || path.join(home, '.claude'));
       const vieja = await copiaVieja({ claudeDir });

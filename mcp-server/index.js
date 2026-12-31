@@ -34,6 +34,12 @@ const { preprocessOpencodeSession } = require('./opencode-session.js');
 const HOST_MARCADO = ['opencode', 'agy'].includes(process.env.LAGRANGE_HOST) ? process.env.LAGRANGE_HOST : null;
 if (HOST_MARCADO) delete process.env.LAGRANGE_HOST;
 const herramientasPorHost = require('./lib/herramientas-por-host.js');
+const motoresEnAgy = require('./lib/motores-en-agy.js');
+// FEAT-268 S4 — Lo que agy espera por una tool. Se borra, como la marca del host: un proceso hijo no la hereda.
+const PLAZO_MCP_S = HOST_MARCADO === 'agy' ? motoresEnAgy.leerPlazo(process.env[motoresEnAgy.VARIABLE_PLAZO]) : null;
+delete process.env[motoresEnAgy.VARIABLE_PLAZO];
+/** FEAT-268 S4 — Se lee en cada pedido: apagarlo rige enseguida. */
+const opcionesDelHost = () => ({ motores: HOST_MARCADO === 'agy' && loadConfig().agyMotoresEnAgy === true });
 const nombresTools = require('./lib/nombres-tools.js');
 const recall = require('./recall.js');
 // FEAT-095 — Versión de Lagrange instalada en cada cuenta, para avisar de la deriva.
@@ -384,6 +390,15 @@ function aplicarSaveConfig(existing, updates, { scope, homeDir, targetFile }) {
     }
     if (updates.agy_auto_recoger) existing.agy_auto_recoger = true;
     else delete existing.agy_auto_recoger;
+  }
+  // FEAT-268 S4 — Solo global: un repositorio clonado no le abre a agy el cupo de OpenCode Go.
+  if (updates.agy_motores_en_agy !== undefined) {
+    if (scope === 'project') throw new Error('`agy_motores_en_agy` solo se guarda con scope "global".');
+    if (updates.agy_motores_en_agy !== null && typeof updates.agy_motores_en_agy !== 'boolean') {
+      throw new Error('`agy_motores_en_agy` tiene que ser booleano o null.');
+    }
+    if (updates.agy_motores_en_agy) existing.agy_motores_en_agy = true;
+    else delete existing.agy_motores_en_agy;
   }
   // FEAT-097 — Solo global: con el fallback, los textos van a otra cuenta.
   if (updates.fallback_agy !== undefined) {
@@ -1421,6 +1436,10 @@ const TOOLS = [
         agy_auto_recoger: {
           type: ['boolean', 'null'],
           description: 'FEAT-194 — Opt-in automatic wakeup when a manual-mode agy request finishes (default false; null resets to false). When false, ready reports surface visually in the host UI without waking the model; when true, a finished report wakes the host session automatically to collect request_id: "<id>". Global only.'
+        },
+        agy_motores_en_agy: {
+          type: ['boolean', 'null'],
+          description: 'FEAT-268 — Opt-in (default false; null resets to false): when Lagrange runs inside agy, also offer `plan`, `review` and `audit` there, always on OpenCode Go and never on agy, one run at a time. They spend the OpenCode Go quota. Needs agy registered with `npm run agy:plugin -- --mcp` from this version on; restart agy to see them. Global only.'
         },
         background_toasts: {
           type: 'string',
@@ -3660,6 +3679,15 @@ async function handleToolCall(name, args, contexto = {}) {
         }
         updates.agy_auto_recoger = args.agy_auto_recoger;
       }
+      if (args.agy_motores_en_agy !== undefined) {
+        if (args.agy_motores_en_agy !== null && typeof args.agy_motores_en_agy !== 'boolean') {
+          return { isError: true, content: [{ type: 'text', text: 'agy_motores_en_agy inválido: tiene que ser booleano (true/false) o null.' }] };
+        }
+        if (scope === 'project') {
+          return { isError: true, content: [{ type: 'text', text: 'agy_motores_en_agy solo se guarda con scope "global".' }] };
+        }
+        updates.agy_motores_en_agy = args.agy_motores_en_agy;
+      }
       if (args.background_toasts !== undefined) {
         if (!tiposAvisosFondo(args.background_toasts)) {
           return { isError: true, content: [{ type: 'text', text: avisoRetirado(args.background_toasts) || `background_toasts inválido: "${args.background_toasts}" ("all", "none" o una lista de ${TIPOS_AVISOS_FONDO.join(', ')}).` }] };
@@ -3737,7 +3765,7 @@ async function handleToolCall(name, args, contexto = {}) {
         content: [
           {
             type: 'text',
-            text: `Antigravity configuration updated successfully (${scope} scope in ${result.targetFile}):\n- Agy mode: ${result.config.agy_modo === 'manual' ? 'manual' : 'auto'}\n- Agy auto-collect: ${result.config.agy_auto_recoger ? 'on' : 'off'}\n- Default Model: ${result.config.model || '(cli default)'}\n- Default Effort: ${result.config.effort || '(none: agy decides)'}\n- Default Timeout: ${result.config.timeout_minutes || 15}m
+            text: `Antigravity configuration updated successfully (${scope} scope in ${result.targetFile}):\n- Agy mode: ${result.config.agy_modo === 'manual' ? 'manual' : 'auto'}\n- Agy auto-collect: ${result.config.agy_auto_recoger ? 'on' : 'off'}\n- Engines inside agy: ${result.config.agy_motores_en_agy ? 'on (OpenCode Go)' : 'off'}\n- Default Model: ${result.config.model || '(cli default)'}\n- Default Effort: ${result.config.effort || '(none: agy decides)'}\n- Default Timeout: ${result.config.timeout_minutes || 15}m
 - Voicebox: autostart ${result.config.voicebox_autostart === false ? 'off' : 'on'}, idle unload ${result.config.voicebox_idle_unload_minutes ?? 10}m, idle shutdown ${result.config.voicebox_idle_shutdown_minutes ?? 30}m, statusline ${result.config.statusline_voicebox === false ? 'off' : 'on'}${result.config.voicebox_url ? `, url ${result.config.voicebox_url}` : ''}${result.config.voicebox_port ? `, port ${result.config.voicebox_port}` : ''}${result.config.voicebox_server_exe ? `, exe ${result.config.voicebox_server_exe}` : ''}${result.config.voz_por_perfil ? `, voz_por_perfil ${JSON.stringify(result.config.voz_por_perfil)}` : ''}${result.config.omnivoice_class_temperature !== undefined ? `, omnivoice class_temperature ${result.config.omnivoice_class_temperature}` : ''}${voiceSetupSummary}${identidadSummary}${motoresSummary}\n- Permissions:${JSON.stringify(result.config.permissions || {}, null, 2)}`
           }
         ]
@@ -5394,8 +5422,9 @@ rl.on('line', async (line) => {
         // FEAT-197 — Se publica la interfaz en inglés (nombres-tools.js); las definiciones internas no cambian.
         // FEAT-196 — Dentro de agy, solo la lista blanca; y `audit_queue` no remite a `audit`, que ahí no está.
         const publicas = TOOLS.map((t) => nombresTools.esquemaPublico(t));
-        const tools = herramientasPorHost.visibles(HOST_MARCADO, publicas).map((t) => {
+        const tools = herramientasPorHost.visibles(HOST_MARCADO, publicas, opcionesDelHost()).map((t) => {
           let salida = esquemasDeSalida[t.name] ? { ...t, outputSchema: esquemasDeSalida[t.name] } : t;
+          if (HOST_MARCADO === 'agy') salida = motoresEnAgy.paraAgy(salida); // FEAT-268 S4
           if (HOST_MARCADO === 'agy' && t.name === 'audit_queue') {
             salida = { ...salida, description: salida.description.replace(DESCRIPCION_AUDITORIA_MODO, DESCRIPCION_AUDITORIA_MODO_SIN_MOTOR) };
             // b9a919 F2 — En agy la identidad sale de `_meta` y `session_id` se ignora (I2): no se ofrece.
@@ -5421,8 +5450,9 @@ rl.on('line', async (line) => {
         // Si el nombre nuevo tampoco está en este host, gana el texto de FEAT-196.
         const llamada = nombresTools.llamadaInterna(nombrePublico, argsPublicos || {});
         const publico = llamada.nuevo || nombrePublico;
-        const textoRechazo = !herramientasPorHost.permitida(HOST_MARCADO, publico)
-          ? herramientasPorHost.textoNoDisponible(HOST_MARCADO, publico)
+        const delHost = opcionesDelHost();
+        const textoRechazo = !herramientasPorHost.permitida(HOST_MARCADO, publico, delHost)
+          ? herramientasPorHost.textoNoDisponible(HOST_MARCADO, publico, delHost)
           : llamada.error;
         if (textoRechazo) {
           sendResponse({ jsonrpc: '2.0', id, result: { isError: true, content: [{ type: 'text', text: textoRechazo }] } });
@@ -5430,7 +5460,19 @@ rl.on('line', async (line) => {
         }
         // Por dentro, la tool y sus argumentos siguen con los nombres internos.
         const name = llamada.nombre;
-        const toolArgs = llamada.args;
+        let toolArgs = llamada.args;
+        // FEAT-268 S4 — Dentro de agy, plan, review y audit van siempre por OpenCode Go, con su carpeta y su plazo.
+        const porGo = HOST_MARCADO === 'agy' && Object.hasOwn(motoresEnAgy.TOOLS, name);
+        if (porGo) {
+          const listo = motoresEnAgy.preparar(name, toolArgs || {}, {
+            plazoS: PLAZO_MCP_S, plazoDeFabrica: () => plazoDeTool(name, { cwd: toolArgs.cwd })
+          });
+          if (listo.error) {
+            sendResponse({ jsonrpc: '2.0', id, result: { isError: true, content: [{ type: 'text', text: listo.error }] } });
+            break;
+          }
+          toolArgs = listo.args;
+        }
         // FEAT-196 — `_meta` lo pone el cliente (agy manda ahí la conversación): llega a la tool en el contexto.
         const meta = params && params._meta && typeof params._meta === 'object' ? params._meta : null;
         if (TOOLS_CANCELABLES.has(name)) {
@@ -5450,7 +5492,9 @@ rl.on('line', async (line) => {
             llamar: () => historialMotores.conHistorial({
               name, args: argsTool, contexto: ctx,
               config: historialMotores.TOOLS[name] ? loadConfig(argsTool.cwd) : null,
-              llamar: () => handleToolCall(name, argsTool, ctx),
+              llamar: () => (porGo
+                ? motoresEnAgy.conTurno({ name, minutos: argsTool.timeout_minutes }, () => handleToolCall(name, argsTool, ctx))
+                : handleToolCall(name, argsTool, ctx)),
               sesion: () => identidadDeQuienLlama(argsTool, process.env, meta).yo || null
             })
           });

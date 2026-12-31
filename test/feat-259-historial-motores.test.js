@@ -166,7 +166,7 @@ async function main() {
 
   group('index.js: dónde se engancha', () => {
     const src = fs.readFileSync(path.join(__dirname, '..', 'mcp-server', 'index.js'), 'utf8');
-    check('el despacho envuelve handleToolCall', /historialMotores\.conHistorial\(\{[\s\S]{0,300}llamar: \(\) => handleToolCall\(name, argsTool, ctx\)/.test(src));
+    check('el despacho envuelve handleToolCall', /historialMotores\.conHistorial\(\{[\s\S]{0,300}llamar: \(\) => \(porGo[\s\S]{0,120}\(\) => handleToolCall\(name, argsTool, ctx\)\)\s*: handleToolCall\(name, argsTool, ctx\)\)/.test(src));
     check('la identidad de quien llama va como sesión', /sesion: \(\) => identidadDeQuienLlama\(argsTool, process\.env, meta\)\.yo \|\| null/.test(src));
     const cd = src.slice(src.indexOf('async function correrDeepseekLectura('), src.indexOf('function salidaDeDeepseek('));
     // R1 F1: después de despachar, y solo si el modelo corrió (un rechazo antes de lanzar vuelve con pasos: 0).
