@@ -26,7 +26,7 @@ const ESFUERZOS = ['low', 'medium', 'high'];
 const MOTORES_CON_FRENO = Object.freeze(Object.keys(CAPACIDADES).filter((m) => CAPACIDADES[m].cupo === 'ventanas'));
 // FEAT-191 — `agy_modo`: auto (Lagrange lanza agy) o manual (nunca lo lanza; lo maneja el usuario).
 const MODOS_AGY = ['auto', 'manual'];
-const CLAVES = ['model', 'effort', 'timeout_minutes', 'background_toasts', 'frenos', 'agy_modo', 'agy_auto_recoger', 'almas_traspaso', 'almas_en_vivo', 'almas_web', 'almas_web_tope', 'almas_web_apagada_por', 'almas_herramientas', 'almas_herramientas_fuera', 'almas_avisos_repetidos', 'almas_avisos_tarea', 'almas_avisos_encargan', 'almas_encargos_cambios', 'almas_encargos_revision', 'almas_encargos', 'almas_encargos_carpetas', 'almas_encargos_por_dia', 'almas_encargos_entrega', 'almas_encargos_respaldo', 'go_catalogo_completo', 'go_modelos_que_entrenan', 'go_modelos_traducidos', 'historial_motores', 'aviso_terminal', 'telegram_aviso_keepassxc', 'telegram_enriquecido'];
+const CLAVES = ['model', 'effort', 'timeout_minutes', 'background_toasts', 'frenos', 'agy_modo', 'agy_auto_recoger', 'agy_motores_en_agy', 'almas_traspaso', 'almas_en_vivo', 'almas_web', 'almas_web_tope', 'almas_web_apagada_por', 'almas_herramientas', 'almas_herramientas_fuera', 'almas_avisos_repetidos', 'almas_avisos_tarea', 'almas_avisos_encargan', 'almas_encargos_cambios', 'almas_encargos_revision', 'almas_encargos', 'almas_encargos_carpetas', 'almas_encargos_por_dia', 'almas_encargos_entrega', 'almas_encargos_respaldo', 'go_catalogo_completo', 'go_modelos_que_entrenan', 'go_modelos_traducidos', 'historial_motores', 'aviso_terminal', 'telegram_aviso_keepassxc', 'telegram_enriquecido'];
 /**
  * FEAT-247 (D6) — Las dos casillas del catálogo de Go, en Ajustes → General → Motores; viven en `motores.opencode-go` y se
  * escriben con `fusionarMotores`. `null` es el valor de fábrica: «Todos los modelos» prendida, «Modelos que entrenan» apagada.
@@ -68,6 +68,7 @@ function crudoGeneral(datos) {
     background_toasts: datos.background_toasts ?? null,
     agy_modo: datos.agy_modo ?? null,
     agy_auto_recoger: datos.agy_auto_recoger ?? null,
+    agy_motores_en_agy: datos.agy_motores_en_agy ?? null, // FEAT-283
     almas_traspaso: datos.almas_traspaso ?? null,
     almas_en_vivo: datos.almas_en_vivo ?? null, // FEAT-270
     telegram_aviso_keepassxc: datos.telegram_aviso_keepassxc ?? null, // FEAT-277
@@ -109,13 +110,16 @@ function crudoGeneral(datos) {
 function leerGeneral(datos) {
   const avisos = [];
   const c = crudoGeneral(datos);
-  const general = { model: null, effort: null, timeout_minutes: null, background_toasts: null, agy_modo: null, agy_auto_recoger: null, almas_traspaso: null, almas_en_vivo: null, almas_web: null, almas_web_tope: null, almas_web_apagada_por: null, almas_herramientas: null, almas_herramientas_fuera: [], almas_avisos_repetidos: null, almas_avisos_tarea: null, almas_avisos_encargan: null, almas_encargos_cambios: null, almas_encargos_revision: null, almas_encargos: null, almas_encargos_carpetas: [], almas_encargos_por_dia: null, almas_encargos_entrega: null, almas_encargos_respaldo: null, go_catalogo_completo: null, go_modelos_que_entrenan: null, go_modelos_traducidos: null, historial_motores: null, aviso_terminal: null, telegram_aviso_keepassxc: null, telegram_enriquecido: null, frenos: {} };
+  const general = { model: null, effort: null, timeout_minutes: null, background_toasts: null, agy_modo: null, agy_auto_recoger: null, agy_motores_en_agy: null, almas_traspaso: null, almas_en_vivo: null, almas_web: null, almas_web_tope: null, almas_web_apagada_por: null, almas_herramientas: null, almas_herramientas_fuera: [], almas_avisos_repetidos: null, almas_avisos_tarea: null, almas_avisos_encargan: null, almas_encargos_cambios: null, almas_encargos_revision: null, almas_encargos: null, almas_encargos_carpetas: [], almas_encargos_por_dia: null, almas_encargos_entrega: null, almas_encargos_respaldo: null, go_catalogo_completo: null, go_modelos_que_entrenan: null, go_modelos_traducidos: null, historial_motores: null, aviso_terminal: null, telegram_aviso_keepassxc: null, telegram_enriquecido: null, frenos: {} };
   // FEAT-191 — Con la misma regla que el runtime (motores/antigravity/modo.js): "Manual " es manual.
   if (c.agy_modo === null) general.agy_modo = null;
   else if (normalizarModo(c.agy_modo)) general.agy_modo = normalizarModo(c.agy_modo);
   else avisos.push(`agy_modo = ${JSON.stringify(c.agy_modo)} se ignora (rige auto)`);
   if (c.agy_auto_recoger === null || typeof c.agy_auto_recoger === 'boolean') general.agy_auto_recoger = c.agy_auto_recoger;
   else avisos.push(`agy_auto_recoger = ${JSON.stringify(c.agy_auto_recoger)} se ignora (rige false)`);
+  // FEAT-283 — Igual: apagada de fábrica, en el archivo solo queda `true`.
+  if (c.agy_motores_en_agy === null || typeof c.agy_motores_en_agy === 'boolean') general.agy_motores_en_agy = c.agy_motores_en_agy;
+  else avisos.push(`agy_motores_en_agy = ${JSON.stringify(c.agy_motores_en_agy)} se ignora (rige false)`);
   // FEAT-228 — `null` es prendido (el valor por defecto); en el archivo solo queda `false`.
   if (c.almas_traspaso === null || typeof c.almas_traspaso === 'boolean') general.almas_traspaso = c.almas_traspaso;
   else avisos.push(`almas_traspaso = ${JSON.stringify(c.almas_traspaso)} se ignora (rige true)`);
@@ -253,6 +257,10 @@ function aplicarGeneral(datos, pedido) {
   if (pedido.agy_auto_recoger !== undefined) {
     if (pedido.agy_auto_recoger !== null && typeof pedido.agy_auto_recoger !== 'boolean') throw new ErrorAjuste('agy_auto_recoger tiene que ser booleano o null', 'general.agy_auto_recoger');
     poner('agy_auto_recoger', pedido.agy_auto_recoger ? true : null);
+  }
+  if (pedido.agy_motores_en_agy !== undefined) {
+    if (pedido.agy_motores_en_agy !== null && typeof pedido.agy_motores_en_agy !== 'boolean') throw new ErrorAjuste('agy_motores_en_agy tiene que ser booleano o null', 'general.agy_motores_en_agy');
+    poner('agy_motores_en_agy', pedido.agy_motores_en_agy ? true : null);
   }
   if (pedido.almas_traspaso !== undefined) {
     if (pedido.almas_traspaso !== null && typeof pedido.almas_traspaso !== 'boolean') throw new ErrorAjuste('almas_traspaso tiene que ser booleano o null', 'general.almas_traspaso');
