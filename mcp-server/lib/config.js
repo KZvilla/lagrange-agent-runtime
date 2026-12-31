@@ -365,6 +365,8 @@ function loadConfig(cwd = process.cwd()) {
     identidadSesion: null,
     // FEAT-194 — Despertar automático para recoger informes del modo manual. Solo global.
     agyAutoRecoger: false,
+    // FEAT-268 S4 — Dentro de agy, plan, review y audit por OpenCode Go. Apagado; solo global.
+    agyMotoresEnAgy: false,
     // FEAT-228 — Al cerrar un hilo, el alma deja una nota para el siguiente. Prendido por defecto; solo global.
     almasTraspaso: true,
     // FEAT-269 — La respuesta de un alma mientras se escribe: en vivo por Go y como borrador en Telegram. Prendido; solo global.
@@ -443,6 +445,7 @@ function loadConfig(cwd = process.cwd()) {
       aplicarIdentidad(config, parsed);
       aplicarSesionesClaude(config, parsed, { homeDir });
       aplicarAutoRecoger(config, parsed);
+      aplicarMotoresEnAgy(config, parsed);
       aplicarTraspaso(config, parsed);
       aplicarBooleanoDeAlmas(config, parsed, 'almas_en_vivo', 'almasEnVivo'); // FEAT-269
       aplicarBooleanoDeAlmas(config, parsed, 'telegram_enriquecido', 'telegramEnriquecido'); // FEAT-269 S4: mismo patrón
@@ -483,6 +486,7 @@ function loadConfig(cwd = process.cwd()) {
       aplicarIdentidad(config, parsed, { global: false });
       aplicarSesionesClaude(config, parsed, { global: false });
       aplicarAutoRecoger(config, parsed, { global: false });
+      aplicarMotoresEnAgy(config, parsed, { global: false });
       aplicarTraspaso(config, parsed, { global: false });
       aplicarBooleanoDeAlmas(config, parsed, 'almas_en_vivo', 'almasEnVivo', { global: false }); // FEAT-269
       aplicarBooleanoDeAlmas(config, parsed, 'telegram_enriquecido', 'telegramEnriquecido', { global: false });
@@ -543,6 +547,17 @@ function aplicarAutoRecoger(config, parsed, { global = true } = {}) {
   }
   if (typeof parsed.agy_auto_recoger === 'boolean') config.agyAutoRecoger = parsed.agy_auto_recoger;
   else config.avisos.push(`agy_auto_recoger = ${JSON.stringify(parsed.agy_auto_recoger)} se ignora: tiene que ser booleano`);
+}
+
+/** FEAT-268 S4 — `agy_motores_en_agy`: booleano solo global, apagado por defecto (solo `true` lo prende). */
+function aplicarMotoresEnAgy(config, parsed, { global = true } = {}) {
+  if (!Object.prototype.hasOwnProperty.call(parsed, 'agy_motores_en_agy')) return;
+  if (!global) {
+    config.avisos.push('agy_motores_en_agy solo se lee de la configuración global (~/.claude/antigravity.json); la del proyecto se ignora');
+    return;
+  }
+  if (typeof parsed.agy_motores_en_agy === 'boolean') config.agyMotoresEnAgy = parsed.agy_motores_en_agy;
+  else config.avisos.push(`agy_motores_en_agy = ${JSON.stringify(parsed.agy_motores_en_agy)} se ignora: tiene que ser booleano`);
 }
 
 /** FEAT-228 — `almas_traspaso`: booleano solo global, prendido por defecto (solo `false` lo apaga). */
