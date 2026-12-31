@@ -100,8 +100,9 @@ answer each other where you can see it. Each bot can live on a different PC, wit
 - **What privacy mode off means.** Telegram hands the bot everything written in its groups. Lagrange drops, unread and unsaved,
   whatever is not from an open table, and logs one line per person and group, then at most one an hour. To go back, turn it on.
 - **The brake.** A Soul answers other Souls 3 times in a row at most (`telegram_mesa_vueltas`, 0 to 6), then waits for you to
-  talk to *it*; also 5 seconds apart and 20 an hour. The count survives a restart. With N Souls, one message of yours costs at
-  most N + 3 × N replies.
+  write; also 5 seconds apart and 20 an hour. Since 4.34.1 whatever you say to one resets the count of every Soul in this daemon,
+  so the one it asks can answer; before, only of the one you talked to. The count survives a restart. With N Souls, one message of
+  yours costs at most N + 3 × N replies.
 - **Who can talk.** Only you and the bots you named, only in that group. The number of members is checked when the table opens,
   before each reply and right before sending it. If it changes, or someone else writes, the table closes for every Soul, and one of
   them says so with the command to open it again (tap to copy). Anything else in a

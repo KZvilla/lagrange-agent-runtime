@@ -39,7 +39,8 @@ export function emphasisToHtml(escaped) {
     .replace(/(?<![\w*])\*(?=\S)([^*\n]*?\S)\*(?![\w*])/g, '<b>$1</b>')
     .replace(/~~(?=\S)([\s\S]*?\S)~~/g, '<s>$1</s>')
     .replace(/(?<![\w_])__(?=\S)([\s\S]*?\S)__(?![\w_])/g, '<b>$1</b>')
-    .replace(/(?<![\w_])_(?=\S)([^_\n]*?\S)_(?![\w_])/g, '<i>$1</i>');
+    // Un `_` entre letras (`@rem_bot`) es parte de la palabra: ni abre ni cierra.
+    .replace(/(?<![\w_])_(?=\S)((?:[^_\n]|(?<=\w)_(?=\w))*?\S)_(?![\w_])/g, '<i>$1</i>');
 }
 
 /**

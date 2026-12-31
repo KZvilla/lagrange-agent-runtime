@@ -752,10 +752,13 @@ export function anotarHablaCon(ref, usuarios) {
   });
 }
 
-/** Le habló el usuario: puede volver a contestarles a los otros bots. */
-export function reiniciarVueltas(ref) {
-  const clave = claveDeChat(principalDe(ref));
-  mutateState((state) => { if (!state.mesas[clave]?.vueltas) return false; state.mesas[clave].vueltas = 0; });
+/** Habló el usuario: todas las del grupo en este daemon pueden volver a contestarles a los otros bots, le haya hablado a la que sea. */
+export function reiniciarVueltasDelGrupo(chat) {
+  mutateState((state) => {
+    const frenadas = Object.entries(state.mesas || {}).filter(([clave, mesa]) => clave.endsWith(`:${chat}`) && mesa.vueltas);
+    if (!frenadas.length) return false;
+    for (const [, mesa] of frenadas) mesa.vueltas = 0;
+  });
 }
 
 /** Anota que este bot le va a contestar a otro. `false`: llegó al tope de seguidas o al de la hora, y no se anota nada. */
