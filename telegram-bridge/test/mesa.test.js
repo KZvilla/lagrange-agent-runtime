@@ -57,12 +57,12 @@ async function entregar(m, a) {
   try { await bots[a].handleUpdate({ update_id: ++update, message: m }); } finally { enViaje -= 1; }
 }
 /** Un mensaje entra al grupo: queda anotado y le llega a quien Telegram se lo entregaría. */
-function publicar(de, texto, { responde = null, mas = {} } = {}) {
+function publicar(de, texto, { responde = null, mas = {}, solo = null } = {}) {
   const autor = PERSONAS[de] ? usuarioDe(de) : de;
   const cita = responde ? buscar(responde) : null;
   const m = { message_id: ++siguiente, date: Math.floor(Date.now() / 1000), chat: chatDelGrupo, from: autor, text: texto, ...(cita ? { reply_to_message: { ...cita, reply_to_message: undefined } } : {}), ...mas };
   mensajes.push(m);
-  const llega = enElGrupo.filter((c) => c !== de && (!autor.is_bot || sinPrivacidad || cita?.from.id === PERSONAS[c].id || new RegExp(`/\\w+@${PERSONAS[c].usuario}(?!\\w)`, 'i').test(texto || '')));
+  const llega = enElGrupo.filter((c) => c !== de && (!solo || solo === c) && (!autor.is_bot || sinPrivacidad || cita?.from.id === PERSONAS[c].id || new RegExp(`/\\w+@${PERSONAS[c].usuario}(?!\\w)`, 'i').test(texto || '')));
   enViaje += llega.length;
   for (const c of llega) setImmediate(() => entregar(m, c));
   return m;
@@ -272,10 +272,11 @@ console.log('✔ Test 275b: solo la mesa abierta, solo el usuario y las nombrada
   assert(turnos[1].deBot);
   assert(!deBots().slice(1).some((m) => m.text.startsWith('/')), 'para contestarse no hace falta el comando');
 
-  // El usuario le habla a una sola: vuelve a cero ella; la otra sigue frenada.
+  // El usuario le habla a una sola, y a Ram ni le llega (modo privacidad): vuelven a cero las dos, y paran en el mismo tope.
+  assert(leer().mesas[`7002:${GRUPO}`].vueltas === 3, 'Ram estaba frenada');
   turnos = [];
-  await digo('/charla@RemBot seguí con @RamBot');
-  assert.deepStrictEqual(turnos.map((t) => t.clave), ['rem'], 'Ram espera al usuario');
+  await digo('/charla@RemBot seguí con @RamBot', { solo: 'rem' });
+  assert.deepStrictEqual(turnos.map((t) => t.clave), ['rem', 'ram', 'rem', 'ram', 'rem', 'ram', 'rem']);
   turnos = [];
   await digo('/charla@RamBot /charla@RemBot @RamBot y @RemBot, las dos');
   assert.strictEqual(turnos.filter((t) => !t.deBot).length, 2, 'contestan las dos');
@@ -315,7 +316,7 @@ console.log('✔ Test 275b: solo la mesa abierta, solo el usuario y las nombrada
   publicar('ram', '/charla@RemBot vieja', { mas: { date: Math.floor(Date.now() / 1000) - 120 } }); await quieto();
   assert.strictEqual(turnos.length, 0, 'un mensaje de hace dos minutos se ignora');
   let tomadas = 0;
-  for (let i = 0; i < 40; i++) { state.reiniciarVueltas(refDe('rem')); if (state.tomarVuelta(refDe('rem'), { tope: 3 })) tomadas += 1; }
+  for (let i = 0; i < 40; i++) { state.reiniciarVueltasDelGrupo(GRUPO); if (state.tomarVuelta(refDe('rem'), { tope: 3 })) tomadas += 1; }
   assert.strictEqual(tomadas, 20, 'veinte por hora');
   assert.strictEqual(state.tomarVuelta(refDe('rem'), { tope: 3, ahora: Date.now() + 3601 * 1000 }), true, 'a la hora vuelve');
   assert.strictEqual(state.tomarVuelta({ bot: '1', chat: 2 }, { tope: 3 }), false, 'sin mesa no hay vueltas');
@@ -665,6 +666,18 @@ console.log('✔ Test 282: un comando abre y levanta la de todas, con el comando
   // «Rem, preguntale a Ram»: Ram, solo si Rem la llama, y paran en el tope.
   contesta = (o) => (o.deBot ? 'Mirá vos, @RamBot y @RemBot.' : '¿Qué te gusta, @RamBot?');
   assert.strictEqual(await digoSolo('Rem, preguntale a Ram qué le gusta'), 'rem ram rem ram rem ram rem');
+  // Otra vez, con Ram frenada de la charla anterior: que el usuario le hable a Rem alcanza para que conteste.
+  assert(leer().mesas[`7002:${GRUPO}`].vueltas === 3);
+  assert.strictEqual(await digoSolo('Rem, preguntale a Ram qué le gusta'), 'rem ram rem ram rem ram rem');
+  // Otro comando no es hablar. Y hablar en este grupo no toca la mesa de otro, aunque los ids se parezcan.
+  await digo('/otracosa');
+  assert.deepStrictEqual(Object.values(leer().mesas).map((m) => m.vueltas), [3, 3]);
+  const conOtra = leer(); const deOtroGrupo = `7001:${GRUPO}0`;
+  conOtra.mesas[deOtroGrupo] = { ...conOtra.mesas[`7001:${GRUPO}`] };
+  fs.writeFileSync(stateFile, JSON.stringify(conOtra));
+  contesta = () => 'Nada.';
+  await digo('Rem, hola');
+  assert.deepStrictEqual(Object.entries(leer().mesas).map(([k, m]) => [k, m.vueltas]), [[`7001:${GRUPO}`, 0], [`7002:${GRUPO}`, 0], [deOtroGrupo, 3]]);
   contesta = () => 'No quiero preguntarle.';
   assert.strictEqual(await digoSolo('Rem, preguntale a Ram qué le gusta'), 'rem');
 

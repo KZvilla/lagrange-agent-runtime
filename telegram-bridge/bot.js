@@ -65,7 +65,7 @@ import {
   abrirMesas,
   cerrarMesasDelGrupo,
   anotarHablaCon,
-  reiniciarVueltas,
+  reiniciarVueltasDelGrupo,
   cerrarMesasDe,
   tomarVuelta
 } from './state.js';
@@ -1484,7 +1484,7 @@ async function comandoMesa(ctx, ref, { accion, nombradas }) {
     ...(faltan.length ? [`${listar(conArroba(lejos))} no ${lejos.length > 1 ? 'están' : 'está'} en este daemon. Si es de otra PC, abrí también la suya:`, ...faltan] : []),
     ...(sinConectar ? ['En este daemon hay un bot que todavía no conectó: si es ese, esperá a que conecte y repetí el comando.'] : []),
     ...comoHablar,
-    ...(nombradas.length ? [vueltas ? `A otra alma le contesto hasta ${vueltas} ${vueltas > 1 ? 'veces seguidas' : 'vez'}; después espero a que me hables vos.` : 'A las otras almas no les contesto: solo a vos.'] : []),
+    ...(nombradas.length ? [vueltas ? `A otra alma le contesto hasta ${vueltas} ${vueltas > 1 ? 'veces seguidas' : 'vez'}; después espero a que hables vos.` : 'A las otras almas no les contesto: solo a vos.'] : []),
     'De lo que se hable acá no guardo nada.'
   ].join('\n'), faltan);
 }
@@ -1539,6 +1539,8 @@ async function atenderMesa(ctx, { clave, permitidos }) {
     // FEAT-282 — Cada bot lo resuelve solo, con el mismo mensaje y las mismas reglas: todos llegan a lo mismo.
     const para = reglasDeMesa.destinatarias(ctx, { almas: almasDeLaMesa(ctx.me.username, mesa.nombradas), hablaCon: mesa.hablaCon });
     if (para?.length) anotarHablaCon(ref, para);
+    // Aunque le hable a otra: con «Rem, preguntale a Ram», a Ram le toca contestar y podía estar frenada de antes.
+    if (para) reiniciarVueltasDelGrupo(ref.chat);
     dicho = para?.includes(ctx.me.username.toLowerCase()) ? reglasDeMesa.sinLlamado(m.text) || reglasDeMesa.SIN_TEXTO : null;
   }
   if (!dicho) {
@@ -1549,8 +1551,7 @@ async function atenderMesa(ctx, { clave, permitidos }) {
   if (deBot && reglasDeMesa.esViejo(m)) return true;
   reglasDeMesa.anotarVisto(ref, { id: m.message_id, quien: nombre(m.from), texto: dicho });
   // Se anota antes de correr el turno: si el daemon se reinicia en el medio, esta vuelta ya contó.
-  if (!deBot) reiniciarVueltas(ref);
-  else if (!tomarVuelta(ref, { tope: vueltasDeMesa() })) {
+  if (deBot && !tomarVuelta(ref, { tope: vueltasDeMesa() })) {
     console.log(`[mesa] ${ctx.me.username} llegó al tope de respuestas a otras almas: espera al usuario.`);
     return true;
   }

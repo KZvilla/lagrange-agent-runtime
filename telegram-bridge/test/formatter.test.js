@@ -48,6 +48,20 @@ assert.strictEqual(
   'El HTML del usuario se escapa, no se interpreta'
 );
 assert.strictEqual(markdownToTelegramHtml('*negrita* y _cursiva_'), '<b>negrita</b> y <i>cursiva</i>');
+// Un usuario con `_` adentro de la cursiva no la corta, y suelto no la abre ni la cierra.
+for (const [md, html] of [
+  ['/charla@la_rem_bot _Mira a @la_ram_bot._ ¿Y vos?', '/charla@la_rem_bot <i>Mira a @la_ram_bot.</i> ¿Y vos?'],
+  ['_Mira a @ram_bot_', '<i>Mira a @ram_bot</i>'],
+  ['_uno_ y dos_tres y _cuatro_', '<i>uno</i> y dos_tres y <i>cuatro</i>'],
+  ['_sin cerrar _y otra_', '_sin cerrar <i>y otra</i>'],
+  ['_sin cerrar, @ram_bot', '_sin cerrar, @ram_bot'],
+  ['@ram_bot y _ suelto_', '@ram_bot y _ suelto_']
+]) assert.strictEqual(markdownToTelegramHtml(md), html, md);
+{
+  const t0 = Date.now();
+  for (const raro of ['_a', '_a_b ', 'a_', '_ ', ' _a']) markdownToTelegramHtml(raro.repeat(Math.floor(4096 / raro.length)));
+  assert(Date.now() - t0 < 2000, `un texto raro no lo traba: ${Date.now() - t0} ms`);
+}
 assert.strictEqual(markdownToTelegramHtml('**doble** tambien'), '<b>doble</b> tambien');
 assert.strictEqual(markdownToTelegramHtml('con `codigo` dentro'), 'con <code>codigo</code> dentro');
 assert.strictEqual(
