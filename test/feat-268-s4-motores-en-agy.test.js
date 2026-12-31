@@ -92,6 +92,9 @@ async function main() {
     check('el tope deja margen: 27', p({ timeout_minutes: 27 }).args?.timeout_minutes === 27 && /entre 1 y 27/.test(p({ timeout_minutes: 28 }).error || ''));
     check('0, decimales y texto: error', [0, 1.5, '20', -1].every((t) => Boolean(p({ timeout_minutes: t }).error)));
     check('el de fábrica se usa, y si pasa baja al tope', p({}).args?.timeout_minutes === 25 && p({}, { plazoDeFabrica: () => 60 }).args?.timeout_minutes === 27);
+    let pedida = null;
+    const recortada = p({ cwd: ` ${CARPETA} ` }, { plazoDeFabrica: (c) => { pedida = c; return 25; } }).args;
+    check('el plazo de fábrica es el de la misma carpeta que se lee', pedida === CARPETA && recortada?.cwd === CARPETA);
     const limpio = p({ session_id: 's', esperar_segundos: 5 }).args || {};
     check('session_id y wait_seconds no pasan; lo demás, sí', !('session_id' in limpio) && !('esperar_segundos' in limpio) && limpio.target === 'x');
     check('el error no toca los argumentos de quien llama', (() => { const a = { target: 'x', cwd: CARPETA }; enAgy.preparar('agy_audit', a, op()); return !('engine' in a); })());

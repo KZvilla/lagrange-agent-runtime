@@ -5465,7 +5465,7 @@ rl.on('line', async (line) => {
         const porGo = HOST_MARCADO === 'agy' && Object.hasOwn(motoresEnAgy.TOOLS, name);
         if (porGo) {
           const listo = motoresEnAgy.preparar(name, toolArgs || {}, {
-            plazoS: PLAZO_MCP_S, plazoDeFabrica: () => plazoDeTool(name, { cwd: toolArgs.cwd })
+            plazoS: PLAZO_MCP_S, plazoDeFabrica: (cwd) => plazoDeTool(name, { cwd })
           });
           if (listo.error) {
             sendResponse({ jsonrpc: '2.0', id, result: { isError: true, content: [{ type: 'text', text: listo.error }] } });

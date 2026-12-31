@@ -51,7 +51,7 @@ function esAbsoluta(ruta, platform = process.platform) {
 
 /**
  * Los argumentos con que corre la tool, o `{ error }`, siempre antes de lanzar. `plazoS` sale de `leerPlazo`;
- * `plazoDeFabrica()` da los minutos que usaría la tool sin `timeout_minutes`.
+ * `plazoDeFabrica(cwd)` da los minutos que usaría la tool en esa carpeta sin `timeout_minutes`.
  */
 function preparar(name, args, { plazoS, plazoDeFabrica, platform = process.platform }) {
   const { publico } = TOOLS[name];
@@ -73,7 +73,7 @@ function preparar(name, args, { plazoS, plazoDeFabrica, platform = process.platf
     return no(`timeout_minutes tiene que ser un entero entre 1 y ${tope} dentro de agy; recibido: ${JSON.stringify(args.timeout_minutes)}.`);
   }
   const { esperar_segundos: _espera, session_id: _sesion, pedido: _p, conversation_id: _c, permissions: _pe, ...resto } = args;
-  return { args: { ...resto, engine: MOTOR, cwd, timeout_minutes: vino('timeout_minutes') ? args.timeout_minutes : Math.min(plazoDeFabrica(), tope) } };
+  return { args: { ...resto, engine: MOTOR, cwd, timeout_minutes: vino('timeout_minutes') ? args.timeout_minutes : Math.min(plazoDeFabrica(cwd), tope) } };
 }
 
 // --- Cómo se publican ------------------------------------------------------------------------------------------
@@ -102,7 +102,7 @@ function paraAgy(tool) {
         ...props,
         model: { type: 'string', description: 'A chat model of the OpenCode Go plan. Omit it to use the configured one.' },
         effort: { type: 'string', enum: ['low', 'medium', 'high'], description: 'Reasoning effort. Omit it to use the configured one.' },
-        timeout_minutes: { type: 'number', description: 'Timeout in minutes, below the time agy waits for a tool (27 with the default installation).' },
+        timeout_minutes: { type: 'integer', description: 'Timeout in minutes, below the time agy waits for a tool (27 with the default installation).' },
         cwd: { type: 'string', description: 'Required: absolute path of the project to read. It must be a git repository.' }
       },
       required: [def.principal, 'cwd']
