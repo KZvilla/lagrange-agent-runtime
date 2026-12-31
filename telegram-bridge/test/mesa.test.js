@@ -669,9 +669,15 @@ console.log('✔ Test 282: un comando abre y levanta la de todas, con el comando
   // Otra vez, con Ram frenada de la charla anterior: que el usuario le hable a Rem alcanza para que conteste.
   assert(leer().mesas[`7002:${GRUPO}`].vueltas === 3);
   assert.strictEqual(await digoSolo('Rem, preguntale a Ram qué le gusta'), 'rem ram rem ram rem ram rem');
-  // Otro comando no es hablar, y lo que pase en otro grupo tampoco.
-  await digo('/otracosa'); state.reiniciarVueltasDelGrupo(GRUPO - 1);
+  // Otro comando no es hablar. Y hablar en este grupo no toca la mesa de otro, aunque los ids se parezcan.
+  await digo('/otracosa');
   assert.deepStrictEqual(Object.values(leer().mesas).map((m) => m.vueltas), [3, 3]);
+  const conOtra = leer(); const deOtroGrupo = `7001:${GRUPO}0`;
+  conOtra.mesas[deOtroGrupo] = { ...conOtra.mesas[`7001:${GRUPO}`] };
+  fs.writeFileSync(stateFile, JSON.stringify(conOtra));
+  contesta = () => 'Nada.';
+  await digo('Rem, hola');
+  assert.deepStrictEqual(Object.entries(leer().mesas).map(([k, m]) => [k, m.vueltas]), [[`7001:${GRUPO}`, 0], [`7002:${GRUPO}`, 0], [deOtroGrupo, 3]]);
   contesta = () => 'No quiero preguntarle.';
   assert.strictEqual(await digoSolo('Rem, preguntale a Ram qué le gusta'), 'rem');
 
