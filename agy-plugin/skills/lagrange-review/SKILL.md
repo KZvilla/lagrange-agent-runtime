@@ -26,8 +26,8 @@ description: Code reviews with Lagrange, in two cases. New review - the user ask
   `guidelines`: the standards the user named, if any.
 - If `review` is not among your tools, or it answers that it is off («está apagada»), run nothing and do not queue a request
   on your own. Tell the user it is off and how to turn it on: the "Plan, review y audit dentro de agy" checkbox in
-  Lagrange Terminal (Motores, agy card), or `agy_motores_en_agy: true` with `set_config` from another session; then
-  restart agy. Offer to do it yourself in this conversation, and wait for the answer.
+  Lagrange Terminal (Motores, agy card), or `agy_motores_en_agy: true` with `set_config` from another session.
+  `review` then shows up within seconds, without restarting agy (restart it only if it does not). Offer to do it yourself in this conversation, and wait for the answer.
 
 ## Existing request
 

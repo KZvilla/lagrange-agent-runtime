@@ -1453,7 +1453,7 @@ const TOOLS = [
         },
         agy_motores_en_agy: {
           type: ['boolean', 'null'],
-          description: 'FEAT-268 — Opt-in (default false; null resets to false): when Lagrange runs inside agy, also offer `plan`, `review` and `audit` there, always on OpenCode Go and never on agy, one run at a time. They spend the OpenCode Go quota. Needs agy registered with `npm run agy:plugin -- --mcp` from this version on; restart agy to see them. Global only.'
+          description: 'FEAT-268 — Opt-in (default false; null resets to false): when Lagrange runs inside agy, also offer `plan`, `review` and `audit` there, always on OpenCode Go and never on agy, one run at a time. They spend the OpenCode Go quota. Needs agy registered with `npm run agy:plugin -- --mcp` from this version on. An open agy picks up the change by itself (since 4.36.2); restart it only if it does not. Global only.'
         },
         background_toasts: {
           type: 'string',

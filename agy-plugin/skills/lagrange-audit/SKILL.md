@@ -28,8 +28,8 @@ description: Adversarial audits with Lagrange, in two cases. New audit - the use
   say so in `plan`: "No plan was given: audit it for correctness and against this project's own docs and conventions."
 - If `audit` is not among your tools, or it answers that it is off («está apagada»), run nothing and do not queue a request
   on your own. Tell the user it is off and how to turn it on: the "Plan, review y audit dentro de agy" checkbox in
-  Lagrange Terminal (Motores, agy card), or `agy_motores_en_agy: true` with `set_config` from another session; then
-  restart agy. Offer the other ways and wait for the answer: audit it yourself in this
+  Lagrange Terminal (Motores, agy card), or `agy_motores_en_agy: true` with `set_config` from another session.
+  `audit` then shows up within seconds, without restarting agy (restart it only if it does not). Offer the other ways and wait for the answer: audit it yourself in this
   conversation, or leave a request in the queue for another session.
 
 ## Existing request
