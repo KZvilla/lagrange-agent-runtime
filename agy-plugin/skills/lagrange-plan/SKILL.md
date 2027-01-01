@@ -7,7 +7,7 @@ description: Implementation plans and second opinions with Lagrange, in two case
 
 ## First: a new plan, or an existing request?
 
-- **Existing request:** `/lagrange-plan` alone or with a 6-hex id, or the user talks about pending requests. Skip to
+- **Existing request:** `/lagrange-plan` alone, a 6-hex id with or without the command, or the user talks about pending requests. Skip to
   **Existing request**.
 - **New plan:** text that is not a 6-hex id after `/lagrange-plan`, or the user asks for a plan from Lagrange,
   OpenCode Go or another model. Follow **New plan**. If they just want yours, this skill is not needed.

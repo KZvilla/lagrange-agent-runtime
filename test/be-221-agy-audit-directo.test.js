@@ -16,6 +16,10 @@ const RAIZ = path.join(__dirname, '..');
 const porHost = require(path.join(RAIZ, 'mcp-server', 'lib', 'herramientas-por-host.js'));
 const CASILLA = 'Plan, review y audit dentro de agy';
 const SIN_MOTOR = 'no programmatic audit engine is available';
+/** Los argumentos que cada skill manda usar; el primero es el principal. */
+const ARGUMENTOS = { audit: ['target', 'audit_mode', 'plan', 'cwd'], review: ['review_target', 'guidelines', 'cwd'], plan: ['task', 'mode', 'cwd'] };
+const leerSkill = (nombre) => fs.readFileSync(path.join(RAIZ, 'agy-plugin', 'skills', `lagrange-${nombre}`, 'SKILL.md'), 'utf8').replace(/\r\n/g, '\n');
+const parteNueva = (nombre, t = leerSkill(nombre)) => t.slice(t.indexOf(`\n## New ${nombre} `), t.indexOf('\n## Existing request\n'));
 const texto = (r) => ((r && r.result && r.result.content) || []).map((c) => c.text || '').join('\n');
 const esError = (r) => Boolean(r && r.result && r.result.isError);
 
@@ -33,8 +37,9 @@ async function conServidor({ config, host }, fn) {
   });
   try {
     await s.initialize({ name: 'antigravity-client', version: 'v1.0.0' }, '2025-11-25');
-    const cola = async () => (((await s.listTools()).result || {}).tools || []).find((t) => t.name === 'audit_queue')?.description || '';
-    return await fn({ cola, llamar: (name, args) => s.request('tools/call', { name, arguments: args }), archivo });
+    const tools = async () => ((await s.listTools()).result || {}).tools || [];
+    const cola = async () => (await tools()).find((t) => t.name === 'audit_queue')?.description || '';
+    return await fn({ tools, cola, llamar: (name, args) => s.request('tools/call', { name, arguments: args }), archivo });
   } finally { await s.stop(); }
 }
 
@@ -52,7 +57,15 @@ function repo() {
 
 async function main() {
   const dir = repo();
-  await group('en agy, prendido', () => conServidor({ host: 'agy', config: { agy_motores_en_agy: true } }, async ({ cola, llamar, archivo }) => {
+  await group('en agy, prendido', () => conServidor({ host: 'agy', config: { agy_motores_en_agy: true } }, async ({ tools, cola, llamar, archivo }) => {
+    const vistas = await tools();
+    for (const [nombre, args] of Object.entries(ARGUMENTOS)) {
+      const esquema = vistas.find((t) => t.name === nombre)?.inputSchema || { properties: {}, required: [] };
+      const nuevo = parteNueva(nombre);
+      const faltan = args.filter((a) => !(a in esquema.properties) || !nuevo.includes(`\`${a}`));
+      check(`${nombre}: los argumentos de la skill están en lo que recibe agy`, !faltan.length, faltan.join());
+      check(`${nombre}: la skill nombra todos los obligatorios`, esquema.required.length === 2 && esquema.required.every((a) => args.includes(a)), esquema.required.join());
+    }
     const d = await cola();
     check('audit_queue remite a audit', d.includes('call `audit` instead') && !d.includes(SIN_MOTOR) && !d.includes('Only in manual mode'), d);
     const r = await llamar('audit_queue', { action: 'request', audit_mode: 'plan', target: 'EL PLAN', cwd: dir });
@@ -78,9 +91,9 @@ async function main() {
 
   await group('skills de agy', () => {
     for (const nombre of ['audit', 'review', 'plan']) {
-      const t = fs.readFileSync(path.join(RAIZ, 'agy-plugin', 'skills', `lagrange-${nombre}`, 'SKILL.md'), 'utf8').replace(/\r\n/g, '\n');
+      const t = leerSkill(nombre);
       const desc = /^description: (.*)$/m.exec(t)[1];
-      const nuevo = t.slice(t.indexOf(`\n## New ${nombre} `), t.indexOf('\n## Existing request\n'));
+      const nuevo = parteNueva(nombre, t);
       const viejo = t.slice(t.indexOf('\n## Existing request\n'));
       check(`${nombre}: el encabezado nombra los dos casos y la herramienta`, desc.includes(`call the Lagrange \`${nombre}\` tool directly`) && desc.includes('Existing request') && desc.includes(`/lagrange-${nombre} alone or with a 6-hex`), desc);
       check(`${nombre}: el encabezado es un escalar de YAML válido`, !/: | #/.test(desc));
@@ -89,10 +102,9 @@ async function main() {
       check(`${nombre}: apagada, para y dice cómo se prende`, /run nothing and do not queue a request\s+on your own/.test(nuevo) && nuevo.includes(CASILLA) && nuevo.includes('agy_motores_en_agy: true') && /wait for the answer/.test(nuevo));
       check(`${nombre}: lo nuevo no usa la cola`, !nuevo.includes('audit_queue') && !nuevo.includes('pedidos/'));
       check(`${nombre}: el pedido ya hecho conserva su camino`, viejo.includes('.lagrange/agy/pedidos/<id>.md') && viejo.includes('**Find the request.**'));
-      const principal = { audit: '`target`', review: '`review_target`', plan: '`task`' }[nombre];
-      check(`${nombre}: dice su argumento obligatorio`, nuevo.includes(principal));
+      check(`${nombre}: un id sin el comando también es un pedido ya hecho`, t.includes('a 6-hex id with or without the command'));
     }
-    const a = fs.readFileSync(path.join(RAIZ, 'agy-plugin', 'skills', 'lagrange-audit', 'SKILL.md'), 'utf8');
+    const a = leerSkill('audit');
     check('audit: los dos modos y qué va en plan', a.includes('`audit_mode: "plan"`') && a.includes('`audit_mode: "implementation"`') && a.includes('No plan was given'));
     check('audit: el pedido ya hecho sigue por audit_queue', a.includes('`action: "take"`') && a.includes('`action: "submit"`'));
   });

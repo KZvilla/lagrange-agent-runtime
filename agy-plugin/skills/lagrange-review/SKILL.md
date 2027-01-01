@@ -7,7 +7,7 @@ description: Code reviews with Lagrange, in two cases. New review - the user ask
 
 ## First: a new review, or an existing request?
 
-- **Existing request:** `/lagrange-review` alone or with a 6-hex id, or the user talks about pending requests. Skip to
+- **Existing request:** `/lagrange-review` alone, a 6-hex id with or without the command, or the user talks about pending requests. Skip to
   **Existing request**.
 - **New review:** text that is not a 6-hex id after `/lagrange-review`, or the user asks for a review from Lagrange,
   OpenCode Go or another model. Follow **New review**. If they just want yours, this skill is not needed.

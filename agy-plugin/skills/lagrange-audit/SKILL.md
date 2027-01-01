@@ -9,7 +9,7 @@ description: Adversarial audits with Lagrange, in two cases. New audit - the use
 
 - **New audit:** the user names something to audit ("audit this file", "haceme un audit de X"), also after
   `/lagrange-audit` when the text is not a 6-hex id. Follow **New audit** and do not look at the queue.
-- **Existing request:** `/lagrange-audit` alone or with a 6-hex id, or the user talks about pending requests. Skip to
+- **Existing request:** `/lagrange-audit` alone, a 6-hex id with or without the command, or the user talks about pending requests. Skip to
   **Existing request**.
 
 ## New audit (the `audit` tool)
