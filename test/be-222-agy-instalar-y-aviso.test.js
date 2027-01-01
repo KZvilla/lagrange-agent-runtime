@@ -91,9 +91,24 @@ async function probarInstalar() {
     const suelto = path.join(temporalQueSeBorra('be222-'), 'lagrange');
     fs.writeFileSync(suelto, 'archivo');
     check('un archivo en lugar de la carpeta: se rechaza', /no es el plugin/.test(error(() => instalar({ destino: suelto })) || '') && fs.readFileSync(suelto, 'utf8') === 'archivo');
-    const d = destino({ ...VIEJA, 'skills/mi-skill/SKILL.md': 'mía', 'notas.txt': 'mías' });
+    const mias = { 'skills/mi-skill/SKILL.md': 'mía', 'notas.txt': 'mías', 'skills/lagrange-audit/notas.md': 'mías', 'skills/lagrange-auditar/notas.md': 'mías' };
+    const d = destino({ ...VIEJA, ...mias });
+    fs.mkdirSync(path.join(d, 'skills', 'vacia'));
     instalar({ destino: d });
-    check('dentro de una instalación de Lagrange, lo ajeno queda', igual(foto(d), { ...nueva, 'skills/mi-skill/SKILL.md': 'mía', 'notas.txt': 'mías' }), Object.keys(foto(d)).join());
+    check('dentro de una instalación de Lagrange, lo ajeno queda', igual(foto(d), { ...nueva, ...mias, 'skills/vacia': null }), Object.keys(foto(d)).join());
+
+    for (const donde of ['skills', 'skills/lagrange-audit', '']) {
+      const raiz = temporalQueSeBorra('be222-enlace-');
+      const fuera = escribir(path.join(raiz, 'fuera'), { 'SKILL.md': 'mía', 'lagrange-audit/SKILL.md': 'mía' });
+      const dest = path.join(raiz, 'plugins', 'lagrange');
+      const en = path.join(dest, donde);
+      if (donde) escribir(dest, { 'plugin.json': VIEJA['plugin.json'] });
+      fs.mkdirSync(path.dirname(en), { recursive: true });
+      fs.symlinkSync(fuera, en, 'junction');
+      const antes = foto(fuera);
+      const e = error(() => instalar({ destino: dest }));
+      check(`${donde || 'la carpeta entera'} es un enlace: no se escribe del otro lado`, /es un enlace/.test(e || '') && igual(foto(fuera), antes), e);
+    }
   });
 
   await group('instalar: una falla en el medio deja lo de antes', () => {
@@ -111,7 +126,7 @@ async function probarInstalar() {
       const d = destino(VIEJA);
       const e = conFalla(rel, () => error(() => instalar({ destino: d })));
       check(`falla en ${rel}: todo como estaba`, e !== null && igual(foto(d), VIEJA), e || 'no falló');
-      check(`falla en ${rel}: dice el archivo y qué hacer`, (e || '').includes(path.basename(rel)) && /cerralo y corré esto otra vez/.test(e) && /Quedó todo como estaba/.test(e), e);
+      check(`falla en ${rel}: dice el archivo y qué hacer`, (e || '').includes(`no se pudo escribir ${path.join(d, rel)} (`) && /cerralo y corré esto otra vez/.test(e) && /Quedó todo como estaba/.test(e), e);
     }
     let d = destino();
     let e = conFalla('scripts/statusline.sh', () => error(() => instalar({ destino: d })));
@@ -120,7 +135,7 @@ async function probarInstalar() {
     d = destino(VIEJA);
     fs.rmSync = (r, op) => { if (r.includes('lagrange-auditar')) throw Object.assign(new Error('falla sembrada'), { code: 'EBUSY' }); return rmSync(r, op); };
     try { e = error(() => instalar({ destino: d })); } finally { fs.rmSync = rmSync; }
-    check('falla al quitar lo que sobra: todo como estaba', /EBUSY/.test(e || '') && igual(foto(d), VIEJA), e);
+    check('falla al quitar lo que sobra: todo como estaba', /no se pudo quitar .*EBUSY/.test(e || '') && igual(foto(d), VIEJA), e);
 
     d = destino(VIEJA);
     const ultimo = fs.readdirSync(path.join(ORIGEN, 'skills')).pop();
@@ -129,6 +144,23 @@ async function probarInstalar() {
     check('y no hay archivos cortados: cada uno es el viejo o el nuevo', Object.entries(foto(d)).every(([r, t]) => t === nueva[r] || t === VIEJA[r]));
     e = error(() => instalar({ destino: d }));
     check('la corrida siguiente lo repara', e === null && igual(foto(d), nueva), e);
+
+    // Falla la última escritura y, al volver atrás, solo plugin.json: lo demás se repone igual.
+    d = destino(VIEJA);
+    let volviendo = false;
+    fs.renameSync = (a, b) => {
+      if (b.includes(ultimo)) volviendo = true;
+      if (b.includes(ultimo) || (volviendo && b.endsWith('plugin.json'))) throw Object.assign(new Error('falla sembrada'), { code: 'ENOSPC' });
+      return renameSync(a, b);
+    };
+    try { e = error(() => instalar({ destino: d })); } finally { fs.renameSync = renameSync; }
+    check('un archivo que no se repone no corta a los demás', /volver atrás con plugin\.json:/.test(e || '') && igual(foto(d), { ...VIEJA, 'plugin.json': nueva['plugin.json'] }), e);
+
+    d = destino(VIEJA);
+    const { readFileSync } = fs;
+    fs.readFileSync = (r, ...x) => { if (String(r) === path.join(d, 'scripts', 'statusline.mjs')) throw Object.assign(new Error('falla sembrada'), { code: 'EACCES' }); return readFileSync(r, ...x); };
+    try { e = error(() => instalar({ destino: d })); } finally { fs.readFileSync = readFileSync; }
+    check('un archivo viejo ilegible: lo dice y no cambia nada', /no se pudo leer .*EACCES/.test(e || '') && igual(foto(d), VIEJA), e);
   });
 
   await group('instalar: con otro proceso que tiene tomada la carpeta skills', async () => {
@@ -230,6 +262,9 @@ async function probarAviso() {
       try { vigia.emit('error', new Error('se fue')); } catch { lanzo = true; }
       check('un error posterior del vigía no se lanza', !lanzo && fallas.join() === 'se fue');
       v.cerrar();
+      lanzo = false;
+      try { vigilarValor({ ruta: path.join(dir, 'x.json'), leer: () => { throw new Error('ilegible'); }, avisar: () => {}, alFallar: (e) => fallas.push(e.message) }); } catch { lanzo = true; }
+      check('si la primera lectura falla, tampoco', !lanzo && fallas.join() === 'se fue,ilegible');
     } finally { fs.watch = watch; }
   });
 }

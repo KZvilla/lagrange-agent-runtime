@@ -153,6 +153,22 @@ function esArchivoPropio(rel) {
     || ARCHIVOS_STATUSLINE.some((a) => nombre === `scripts/${a}`);
 }
 
+/**
+ * ¿Se quita si la versión nueva no lo trae? Solo lo que el plugin publica o deja al cortarse: unas notas del usuario
+ * adentro de `skills/lagrange-audit/` quedan.
+ */
+const esSobrante = (rel) => esArchivoPropio(rel) && (/\.tmp-\d+-[0-9a-f]{6}$/.test(rel) || !rel.startsWith('skills/') || /^skills\/[^/]+\/SKILL\.md$/.test(rel));
+
+/** `a/b/c` → `a/b/c`, `a/b`, `a`. */
+function conCarpetas(rel) {
+  const partes = rel.split('/');
+  return partes.map((_, i) => partes.slice(0, partes.length - i).join('/'));
+}
+
+function esEnlace(ruta) {
+  try { return fs.lstatSync(ruta).isSymbolicLink(); } catch { return false; }
+}
+
 /** El plugin de Lagrange, entero o a medias: sin un `plugin.json` legible, todo lo que haya tiene que ser suyo. */
 function esDestinoPropio(destino) {
   let archivos;
@@ -171,52 +187,57 @@ function esDestinoPropio(destino) {
 export function instalar({ origen = ORIGEN, destino = destinoPorDefecto() } = {}) {
   const problemas = validarPlugin(origen);
   if (problemas.length) throw new Error(`el plugin no es válido:\n- ${problemas.join('\n- ')}`);
+  const nuevos = listarArchivos(origen);
+  const ruta = (rel) => path.join(destino, rel);
+  const enlace = ['', ...new Set(nuevos.flatMap(conCarpetas))].map(ruta).find(esEnlace);
+  if (enlace) throw new Error(`${enlace} es un enlace: no se toca, porque escribiría en la carpeta a la que apunta`);
   const existia = fs.existsSync(destino);
   if (existia && !esDestinoPropio(destino)) throw new Error(`${destino} ya existe y no es el plugin de Lagrange: no se toca`);
 
-  const nuevos = listarArchivos(origen);
-  const viejos = existia ? listarArchivos(destino).filter(esArchivoPropio) : [];
-  const ruta = (rel) => path.join(destino, rel);
   const escribir = (rel, contenido) => escribirAtomico(ruta(rel), contenido, rel.endsWith('.sh') ? { mode: 0o755 } : {});
-  const contenidos = new Map(nuevos.map((rel) => [rel, fs.readFileSync(path.join(origen, rel))]));
-  const anteriores = new Map(viejos.map((rel) => [rel, fs.readFileSync(ruta(rel))]));
+  const quitar = (rel) => fs.rmSync(ruta(rel), { force: true });
+  /** Las carpetas de `rel` que quedaron vacías, de adentro hacia afuera. Una tomada por otro proceso queda, vacía. */
+  const quitarCarpetas = (rel) => {
+    for (const c of conCarpetas(rel).slice(1)) { try { fs.rmdirSync(ruta(c)); } catch { return; } }
+  };
+  const anteriores = new Map();
   const tocados = [];
-  let actual = null;
+  let haciendo = null;
   try {
+    const contenidos = new Map(nuevos.map((rel) => [rel, fs.readFileSync(path.join(origen, rel))]));
+    const viejos = existia ? listarArchivos(destino).filter((rel) => contenidos.has(rel) || esSobrante(rel)) : [];
+    for (const rel of viejos) {
+      haciendo = ['leer', rel];
+      anteriores.set(rel, fs.readFileSync(ruta(rel)));
+    }
     for (const [rel, contenido] of contenidos) {
-      actual = rel;
+      haciendo = ['escribir', rel];
       escribir(rel, contenido);
       tocados.push(rel);
     }
     for (const rel of viejos.filter((v) => !contenidos.has(v))) {
-      actual = rel;
-      fs.rmSync(ruta(rel), { force: true });
+      haciendo = ['quitar', rel];
+      quitar(rel);
       tocados.push(rel);
     }
   } catch (err) {
+    if (!haciendo) throw err;
+    const [accion, actual] = haciendo;
     const sinReponer = [];
     for (const rel of tocados) {
       try {
-        if (anteriores.has(rel)) escribir(rel, anteriores.get(rel));
-        else fs.rmSync(ruta(rel), { force: true });
+        if (anteriores.has(rel)) escribir(rel, anteriores.get(rel)); else quitar(rel);
       } catch { sinReponer.push(rel); }
     }
-    quitarVacias(destino);
-    throw new Error(`no se pudo escribir ${ruta(actual)} (${err.code || err.message}). `
+    for (const rel of [...tocados, actual]) quitarCarpetas(rel);
+    if (!existia) { try { fs.rmdirSync(destino); } catch {} }
+    throw new Error(`no se pudo ${accion} ${ruta(actual)} (${err.code || err.message}). `
       + (sinReponer.length
         ? `Tampoco se pudo volver atrás con ${sinReponer.join(', ')}: cerrá agy y corré esto otra vez, que lo repara.`
         : `${existia ? 'Quedó todo como estaba' : 'No quedó nada instalado'}: si agy está abierto, cerralo y corré esto otra vez.`));
   }
-  quitarVacias(destino);
+  for (const rel of tocados) quitarCarpetas(rel);
   return destino;
-}
-
-/** Quita las carpetas vacías de `dir`, y `dir`. Una tomada por otro proceso queda, vacía: no molesta. */
-function quitarVacias(dir) {
-  try {
-    for (const e of fs.readdirSync(dir, { withFileTypes: true })) if (e.isDirectory()) quitarVacias(path.join(dir, e.name));
-    fs.rmdirSync(dir);
-  } catch {}
 }
 
 function leerSettings(ruta) {

@@ -16,7 +16,7 @@ const ANTIRREBOTE_MS = 150;
 /** Empieza a vigilar y devuelve `{ cerrar }`. No impide que el proceso termine. */
 function vigilarValor({ ruta, leer, avisar, alFallar = () => {}, esperaMs = ANTIRREBOTE_MS }) {
   const nombre = path.basename(ruta).toLowerCase();
-  let ultimo = leer();
+  let ultimo;
   let vigia = null;
   let reloj = null;
 
@@ -47,6 +47,8 @@ function vigilarValor({ ruta, leer, avisar, alFallar = () => {}, esperaMs = ANTI
     });
     // Sin esto, un error posterior del vigía (la carpeta se borró) tiraría abajo el servidor.
     vigia.on('error', fallar);
+    // Después de empezar a vigilar: un cambio en el medio no se pierde.
+    ultimo = leer();
   } catch (err) { fallar(err); }
   return { cerrar };
 }
