@@ -63,8 +63,8 @@ const corto = (v, max) => String(v || '').replace(/\s+/g, ' ').trim().slice(0, m
  * El mensaje de una entrada en `error`: fijo por código. `sin-proveedor` nombra a cada uno con su motivo. FEAT-212: la
  * zona, el marcador, la clase del nodo o el motivo van acotados, y el texto entero entra en 200.
  */
-function mensajeDe(codigo, { intentos = [], zona = '', cubre = false, marcador = '', clase = '', motivo = '' } = {}) {
-  if (codigo === 'zona-no-encontrada' && zona) return (cubre ? `La máscara de «${corto(zona, 120)}» cubre toda la foto.` : `No encontré «${corto(zona, 120)}» en la foto.`).slice(0, 200);
+function mensajeDe(codigo, { intentos = [], zona = '', cubre = false, grande = false, marcador = '', clase = '', motivo = '' } = {}) {
+  if (codigo === 'zona-no-encontrada' && zona) return (cubre ? `La máscara de «${corto(zona, 120)}» cubre toda la foto.` : grande ? `La máscara de «${corto(zona, 120)}» marca demasiado de la foto.` : `No encontré «${corto(zona, 120)}» en la foto.`).slice(0, 200);
   if (codigo === 'flujo-marcador' && marcador) return `El flujo usa {{${corto(marcador, 40)}}} y este caso no lo da.`;
   if (codigo === 'mascara-fallo' && clase) return `Falló el nodo de máscara (${corto(clase, 60).replace(/[^A-Za-z0-9_]/g, '').slice(0, 40)}).`;
   if (codigo === 'sin-caso' && motivo) return `No hay ningún flujo disponible para este pedido (${corto(motivo, 120)}).`.slice(0, 200);

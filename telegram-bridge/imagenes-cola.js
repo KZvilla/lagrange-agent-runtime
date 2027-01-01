@@ -415,9 +415,9 @@ export function crearColaImagenes({
     }
     disponibles = await disponiblesDe(config, modeloElegido);
     if (signal.aborted) return error(job, job.codigoCorte || 'cancelada');
-    const caso = casosLib.bajarCaso(r.caso, disponibles, r, { base: base === 'fija' });
+    let caso = casosLib.bajarCaso(r.caso, disponibles, r, { base: base === 'fija' });
     if (!caso) return sinCaso(disponibles);
-    const d = disponibles[caso];
+    let d = disponibles[caso];
     // Solo cuenta como elegido si el caso que quedó usa ese modelo y lo hace ComfyUI.
     const modeloAuto = Boolean(modeloElegido && r.modeloAuto !== false && casosLib.usaModeloPrincipal(config, caso) && d.proveedores.includes('comfyui'));
     // FEAT-221 — El flujo elegido, otra vez: la propia sigue marcada y vale, el caso quedó en `nueva` y el modelo final sirve.
@@ -448,7 +448,8 @@ export function crearColaImagenes({
     const conLoras = r.flujoRef && !flujoElegido && Array.isArray(r.lorasPedidas) ? { ...r, loras: r.lorasPedidas } : r;
     const hecha = casosLib.ajustarAlCaso(conLoras, caso, flujoElegido ? { ...d, turbo: null, loras: Array.isArray(d.lorasModelo) ? d.lorasModelo : [], huecos: flujoElegido.huecos.length } : d) || r;
     let { prompt, negativo, loras } = hecha;
-    const { proporcion, zona, instruccion, cambio: cuanto = null, fuerza = null } = hecha;
+    const { proporcion, cambio: cuanto = null, fuerza = null } = hecha;
+    let { zona, instruccion } = hecha;
     // FEAT-226 — Si el prompt se cortó (al refinar, acá o en los dos pasos), de cuánto a cuánto: el dato para decidir si
     // hace falta volver a refinar cuando cambia el modelo (P5.1).
     const corteAntes = r.promptCortado || null;
@@ -505,7 +506,9 @@ export function crearColaImagenes({
             // FEAT-221 — El flujo elegido, solo para ComfyUI.
             ...(id === 'comfyui' && flujoElegido ? { flujo: flujoElegido, sinHires } : {}),
             // FEAT-284 — Turbo, solo para ComfyUI; con un flujo elegido lo descarta `armarPedido`.
-            ...(id === 'comfyui' && d.turbo ? { turbo: d.turbo } : {})
+            ...(id === 'comfyui' && d.turbo ? { turbo: d.turbo } : {}),
+            // FEAT-285 (D3) — Una máscara que marca de más solo corta el retoque si hay cómo rehacerlo.
+            ...(id === 'comfyui' && casosLib.puedeRehacerse(caso, disponibles) ? { zonaGrande: true } : {})
           });
         } catch (err) {
           log(`[imagenes] ${id} lanzó: ${err.message}`);
@@ -527,6 +530,23 @@ export function crearColaImagenes({
           transicionImagen(job.tareaId, job.n, { prompt, negativo, flujoMotivo });
           g = await llamar();
         } else if (g.codigo === 'tiempo') log(`[imagenes] ${job.tareaId}/${job.n}: el flujo "${flujoNombre}" se pasó del tiempo; no se reintenta.`);
+      }
+      // FEAT-285 — La máscara del retoque salió vacía o marca de más: una sola vez, como edición de toda la foto. No se refina
+      // de nuevo; `casoPedido` sigue en `retoque`.
+      if (!g.ok && id === 'comfyui' && g.codigo === 'zona-no-encontrada' && !signal.aborted && casosLib.puedeRehacerse(caso, disponibles)) {
+        const { cubre = false, grande = false } = g.extra || {};
+        const orden = casosLib.instruccionDeRetoque(zona, prompt);
+        const nueva = casosLib.ajustarAlCaso({ ...conLoras, prompt: orden, instruccion: orden }, 'edicion', disponibles.edicion);
+        if (nueva) {
+          log(`[imagenes] ${job.tareaId}/${job.n}: la máscara de «${String(zona).slice(0, 120)}» ${cubre ? 'cubre toda la foto' : grande ? 'marca demasiado' : 'salió vacía'}; se rehace como edición.`);
+          limpiarTmp(destino);
+          caso = 'edicion';
+          d = disponibles.edicion;
+          ({ prompt, negativo, loras, zona, instruccion } = nueva);
+          try { indice.actualizar(job.clave, job.tareaId, job.n, (x) => (x ? { ...x, prompt, negativo, caso, zona, instruccion, loras: loras.map((l) => l.clave), perfil: d.perfil.id } : null), env); } catch {}
+          transicionImagen(job.tareaId, job.n, { prompt, negativo, caso, zona: null, instruccion, perfil: d.perfil.id });
+          g = await llamar();
+        }
       }
       if (g.colgado) colgadoHasta = Date.now() + ESPERA_COLGADO_MS;
       if (g.ok) { hecho = { ...g, proveedor: id }; break; }

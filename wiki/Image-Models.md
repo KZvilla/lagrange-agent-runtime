@@ -146,6 +146,11 @@ ComfyUI; until then Ajustes lists which ones are missing and the case is lowered
   for it the check only catches an empty or full mask; the refiner is told to choose inpainting only if the photo shows
   the part. Retrying then makes a variation. It turns off with
   `comfyui.chequeo_zona: false`.
+  With `retoque: "qwen"` and a Qwen edit model that ComfyUI can run, the check also refuses a mask that marks more than
+  20 % of the photo (SAM 2 sometimes takes the whole person for «the left hand»), and a request refused for any of the
+  three reasons (empty, full or too large) does not fail: it is redone once as an edit of the whole photo. With Turbo
+  that takes about 30 to 35 s in total on an RTX 3090; without it, about two minutes. «Another version» and «Retry»
+  then repeat the edit. A part that really is that large, such as a full kimono, also goes as an edit.
 
 ## Starting from an image
 
