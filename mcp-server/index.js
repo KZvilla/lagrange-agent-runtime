@@ -913,6 +913,8 @@ const AGY_IMAGE_OUTPUT_SCHEMA = {
 // hay audit y `pedir` va siempre a la cola. Host-neutral (I7).
 const DESCRIPCION_AUDITORIA_MODO = 'Only in manual mode (agy_modo "manual"): in "auto", audits are programmatic through `audit`.';
 const DESCRIPCION_AUDITORIA_MODO_SIN_MOTOR = '`request` always uses the queue here (no programmatic audit engine is available in this host).';
+/** BE-221 — Con `agy_motores_en_agy`, `audit` sí está en agy: la cola es solo para que audite otra sesión. */
+const DESCRIPCION_AUDITORIA_MODO_CON_MOTOR = 'When the user asks for an audit here, call `audit` instead: it runs it directly. Use `request` only when they want ANOTHER session to do it.';
 
 const TOOLS = [
   {
@@ -3221,8 +3223,8 @@ async function herramientaAuditoria(args, config, contexto = {}) {
   try {
     switch (accion) {
       case 'pedir': {
-        // I4b — En auto, todo es programático: la auditoría la corre agy_audit, no la cola. FEAT-196: dentro de agy no
-        // hay camino programático (agy_audit lanzaría agy desde agy), así que ahí `pedir` va siempre a la cola.
+        // I4b — En auto, todo es programático: la auditoría la corre agy_audit, no la cola. FEAT-196: dentro de agy
+        // `pedir` va siempre a la cola; el camino directo es `audit` por OpenCode Go, si está prendido (BE-221).
         if (HOST_MARCADO !== 'agy' && !agyModo.enModoManual()) {
           return errorDe('audit_queue: agy_modo está en "auto", donde las auditorías son programáticas: usá `audit` (o `engine` si el usuario nombró un proveedor). La cola es para el modo manual.');
         }
@@ -3237,7 +3239,7 @@ async function herramientaAuditoria(args, config, contexto = {}) {
         const envHost = HOST_MARCADO ? { ...process.env, LAGRANGE_HOST: HOST_MARCADO } : process.env;
         pedidosSesion.registrarPedido({ env: envHost, ppid: process.ppid, id: p.id, tipo: 'audit', modo, tool: 'auditoria', raiz: p.raiz });
         const lineas = [
-          `**Auditoría — pedido \`${p.id}\` en la cola** (${HOST_MARCADO === 'agy' ? 'desde agy la cola es el único camino' : 'modo manual'}: nadie la lanzó).`,
+          `**Auditoría — pedido \`${p.id}\` en la cola** (${HOST_MARCADO === 'agy' ? 'pedido desde agy, para que lo audite otra sesión' : 'modo manual'}: nadie la lanzó).`,
           '',
           comoAuditarPedido(p.id),
           '',
@@ -5420,13 +5422,14 @@ rl.on('line', async (line) => {
           ? { run: AGY_RUN_OUTPUT_SCHEMA, image: AGY_IMAGE_OUTPUT_SCHEMA }
           : {};
         // FEAT-197 — Se publica la interfaz en inglés (nombres-tools.js); las definiciones internas no cambian.
-        // FEAT-196 — Dentro de agy, solo la lista blanca; y `audit_queue` no remite a `audit`, que ahí no está.
+        // FEAT-196 — Dentro de agy, solo la lista blanca; y `audit_queue` remite a `audit` solo si está prendida (BE-221).
         const publicas = TOOLS.map((t) => nombresTools.esquemaPublico(t));
-        const tools = herramientasPorHost.visibles(HOST_MARCADO, publicas, opcionesDelHost()).map((t) => {
+        const delHost = opcionesDelHost();
+        const tools = herramientasPorHost.visibles(HOST_MARCADO, publicas, delHost).map((t) => {
           let salida = esquemasDeSalida[t.name] ? { ...t, outputSchema: esquemasDeSalida[t.name] } : t;
           if (HOST_MARCADO === 'agy') salida = motoresEnAgy.paraAgy(salida); // FEAT-268 S4
           if (HOST_MARCADO === 'agy' && t.name === 'audit_queue') {
-            salida = { ...salida, description: salida.description.replace(DESCRIPCION_AUDITORIA_MODO, DESCRIPCION_AUDITORIA_MODO_SIN_MOTOR) };
+            salida = { ...salida, description: salida.description.replace(DESCRIPCION_AUDITORIA_MODO, delHost.motores ? DESCRIPCION_AUDITORIA_MODO_CON_MOTOR : DESCRIPCION_AUDITORIA_MODO_SIN_MOTOR) };
             // b9a919 F2 — En agy la identidad sale de `_meta` y `session_id` se ignora (I2): no se ofrece.
             const { session_id: _ignorado, ...props } = salida.inputSchema.properties || {};
             salida = { ...salida, inputSchema: { ...salida.inputSchema, properties: props } };

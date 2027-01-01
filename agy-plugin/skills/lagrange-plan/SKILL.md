@@ -1,9 +1,30 @@
 ---
 name: lagrange-plan
-description: Runs a Lagrange plan request (an implementation plan or a second opinion) left in .lagrange/agy/pedidos/ of this project and writes the report where Lagrange collects it. Use when the user runs /lagrange-plan, optionally with a 6-hex request id, or asks to run a Lagrange plan request.
+description: Implementation plans and second opinions with Lagrange, in two cases. New plan - the user asks for a plan or a second opinion from Lagrange, OpenCode Go or another model - call the Lagrange `plan` tool directly. Existing request - the user runs /lagrange-plan alone or with a 6-hex request id, or asks to run a pending plan request - run it from .lagrange/agy/pedidos/ of this project and write the report where Lagrange collects it.
 ---
 
 # lagrange-plan
+
+## First: a new plan, or an existing request?
+
+- **Existing request:** `/lagrange-plan` alone, a 6-hex id with or without the command, or the user talks about pending requests. Skip to
+  **Existing request**.
+- **New plan:** text that is not a 6-hex id after `/lagrange-plan`, or the user asks for a plan from Lagrange,
+  OpenCode Go or another model. Follow **New plan**. If they just want yours, this skill is not needed.
+
+## New plan (the `plan` tool)
+
+- Call `plan` once. It runs on OpenCode Go, spends the user's quota and can take over 20 minutes: do not retry it on your
+  own. Show its report; do not write files or submit anything to the queue.
+- `cwd`: the absolute path of the folder with the code (the worktree itself, if you are in one).
+- `task`: what to plan, with the context it needs: it does not see this conversation. For a short second opinion on a
+  decision, `mode: "consultation"`.
+- If `plan` is not among your tools, or it answers that it is off («está apagada»), run nothing and do not queue a request
+  on your own. Tell the user it is off and how to turn it on: the "Plan, review y audit dentro de agy" checkbox in
+  Lagrange Terminal (Motores, agy card), or `agy_motores_en_agy: true` with `set_config` from another session; then
+  restart agy. Offer to do it yourself in this conversation, and wait for the answer.
+
+## Existing request
 
 Lagrange (a Claude Code plugin) does not launch agy: when it needs an implementation plan or a second opinion it writes a request file and the user
 runs it here, in their own agy session.

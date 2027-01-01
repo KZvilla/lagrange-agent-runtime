@@ -2,7 +2,7 @@
   "name": "lagrange",
   "displayName": "Lagrange",
   "version": "1.0.0",
-  "description": "Runs the audit, review and plan requests that Lagrange (Claude Code) leaves in .lagrange/agy/ when agy is in manual mode, and writes the report where Lagrange collects it.",
+  "description": "Runs the audit, review and plan requests that Lagrange (Claude Code) leaves in .lagrange/agy/ when agy is in manual mode, and writes the report where Lagrange collects it. With agy_motores_en_agy on, it also runs a new audit, review or plan directly on OpenCode Go.",
   "author": {
     "name": "KZvilla"
   },

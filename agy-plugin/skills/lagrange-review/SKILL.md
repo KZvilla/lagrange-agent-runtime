@@ -1,9 +1,30 @@
 ---
 name: lagrange-review
-description: Runs a Lagrange review request (a code review) left in .lagrange/agy/pedidos/ of this project and writes the report where Lagrange collects it. Use when the user runs /lagrange-review, optionally with a 6-hex request id, or asks to run a Lagrange review request.
+description: Code reviews with Lagrange, in two cases. New review - the user asks for a review from Lagrange, OpenCode Go or another model - call the Lagrange `review` tool directly. Existing request - the user runs /lagrange-review alone or with a 6-hex request id, or asks to run a pending review request - run it from .lagrange/agy/pedidos/ of this project and write the report where Lagrange collects it.
 ---
 
 # lagrange-review
+
+## First: a new review, or an existing request?
+
+- **Existing request:** `/lagrange-review` alone, a 6-hex id with or without the command, or the user talks about pending requests. Skip to
+  **Existing request**.
+- **New review:** text that is not a 6-hex id after `/lagrange-review`, or the user asks for a review from Lagrange,
+  OpenCode Go or another model. Follow **New review**. If they just want yours, this skill is not needed.
+
+## New review (the `review` tool)
+
+- Call `review` once. It runs on OpenCode Go, spends the user's quota and can take over 20 minutes: do not retry it on your
+  own. Show its report; do not write files or submit anything to the queue.
+- `cwd`: the absolute path of the folder with the code (the worktree itself, if you are in one).
+- `review_target`: what to review (files, a diff, a commit range; the uncommitted changes if the user named nothing).
+  `guidelines`: the standards the user named, if any.
+- If `review` is not among your tools, or it answers that it is off («está apagada»), run nothing and do not queue a request
+  on your own. Tell the user it is off and how to turn it on: the "Plan, review y audit dentro de agy" checkbox in
+  Lagrange Terminal (Motores, agy card), or `agy_motores_en_agy: true` with `set_config` from another session; then
+  restart agy. Offer to do it yourself in this conversation, and wait for the answer.
+
+## Existing request
 
 Lagrange (a Claude Code plugin) does not launch agy: when it needs a code review it writes a request file and the user
 runs it here, in their own agy session.
