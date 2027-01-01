@@ -17,6 +17,11 @@ const CANALES = Object.freeze({ 0: 1, 2: 3, 4: 2, 6: 4 });
 /** Con al menos esta parte de los píxeles marcada, la zona está; con más de la otra, la máscara cubre toda la foto. */
 export const UMBRAL = 0.0005;
 export const TECHO = 0.98;
+/**
+ * FEAT-285 — Un retoque es de una sola parte chica: con más de esto, la máscara marcó de más (SAM 2 con «the left hand» tomó a
+ * la persona entera, 21,5 %). De 29 zonas medidas, las correctas llegaron a 15,6 %, salvo un kimono (21,9 y 25,5 %).
+ */
+export const ZONA_GRANDE = 0.2;
 export const TOPE_MASCARA = 256 * 1024;
 
 /** Los píxeles de un PNG: `{ ancho, alto, canales, datos }`, o `null` si no se puede leer. */
@@ -89,11 +94,12 @@ export function parteMarcada(bytes) {
   return marcados / (ancho * alto);
 }
 
-/** `'ok'`, `'vacia'`, `'cubre'` o `'ilegible'`. */
-export function chequearMascara(bytes) {
+/** `'ok'`, `'vacia'`, `'cubre'` o `'ilegible'`. FEAT-285 — Con `grande`, también `'grande'` (más de `ZONA_GRANDE`). */
+export function chequearMascara(bytes, { grande = false } = {}) {
   const parte = parteMarcada(bytes);
   if (parte === null) return 'ilegible';
   if (parte < UMBRAL) return 'vacia';
   if (parte > TECHO) return 'cubre';
+  if (grande && parte > ZONA_GRANDE) return 'grande';
   return 'ok';
 }

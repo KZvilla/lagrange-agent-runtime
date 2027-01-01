@@ -306,8 +306,8 @@ export function crearComfyui({ config: seccion, resolverFlujo = (s, p, c, o) => 
     return e ? { nodo: String(e[1].node_id ?? ''), clase: String(e[1].node_type || ''), mensaje: String(e[1].exception_message || '') } : null;
   }
 
-  /** Baja la máscara que dejó el flujo y mira si marca algo: `'ok'`, `'vacia'`, `'cubre'`, `'ilegible'` o `null` si no hay. */
-  async function mirarMascara(resultado, nodo, signal) {
+  /** Baja la máscara que dejó el flujo y mira si marca algo: `'ok'`, `'vacia'`, `'cubre'`, `'grande'` (solo con `grande`), `'ilegible'` o `null` si no hay. */
+  async function mirarMascara(resultado, nodo, signal, { grande = false } = {}) {
     const img = resultado.outputs && resultado.outputs[nodo] && Array.isArray(resultado.outputs[nodo].images) ? resultado.outputs[nodo].images[0] : null;
     if (!img || !img.filename) return null;
     try {
@@ -315,7 +315,7 @@ export function crearComfyui({ config: seccion, resolverFlujo = (s, p, c, o) => 
       const v = await pedir(`/view?${q}`, { signal });
       if (!v.ok) return 'ilegible';
       const bytes = await leerHasta(v, TOPE_MASCARA);
-      return bytes ? chequearMascara(bytes) : 'ilegible';
+      return bytes ? chequearMascara(bytes, { grande }) : 'ilegible';
     } catch (err) {
       if (signal && signal.aborted) throw err;
       return 'ilegible';
@@ -325,8 +325,9 @@ export function crearComfyui({ config: seccion, resolverFlujo = (s, p, c, o) => 
   /**
    * `generar({ caso, modelo, perfil, prompt, negativo, ancho, alto, semilla, foto, zona, instruccion, loras, signal, destino })` → la interfaz de §3.
    * `loras`: `[{ clave, archivo, fuerza }]`, en el orden de los huecos.
+   * FEAT-285 — `zonaGrande`: una máscara que marca de más también es `zona-no-encontrada`. Lo pide la cola solo si puede rehacerlo.
    */
-  async function generar({ caso = 'nueva', modelo, perfil, prompt, negativo = '', ancho, alto, semilla, fuerza = null, foto = null, zona = '', instruccion = '', loras = [], signal, destino, flujo = null, sinHires = false, turbo = null }) {
+  async function generar({ caso = 'nueva', modelo, perfil, prompt, negativo = '', ancho, alto, semilla, fuerza = null, foto = null, zona = '', instruccion = '', loras = [], signal, destino, flujo = null, sinHires = false, turbo = null, zonaGrande = false }) {
     const fin = (codigo, extra = {}) => ({ ok: false, codigo, proveedor: 'comfyui', modelo, ...extra });
     if (!ajustesImagenes.esLoopback(base)) return fin('error');
     if (signal && signal.aborted) return fin('cancelada');
@@ -338,7 +339,8 @@ export function crearComfyui({ config: seccion, resolverFlujo = (s, p, c, o) => 
     const { resuelto, datos, armado, usadas } = a;
     const seed = datos.semilla;
     const retoque = caso === 'retoque' && resuelto.salidaMascara && config.chequeo_zona !== false;
-    const zonaFallida = (estado) => fin('zona-no-encontrada', { extra: { zona, cubre: estado === 'cubre' } });
+    const ZONA_MAL = ['vacia', 'cubre', 'grande'];
+    const zonaFallida = (estado) => fin('zona-no-encontrada', { extra: { zona, cubre: estado === 'cubre', grande: estado === 'grande' } });
     let id = null;
     // Desde que el flujo sale para /prompt, ComfyUI pudo haberlo aceptado aunque no conteste.
     let enviado = false;
@@ -369,7 +371,7 @@ export function crearComfyui({ config: seccion, resolverFlujo = (s, p, c, o) => 
           const e = errorDe(entrada);
           if (e) log(`[imagenes] ComfyUI falló en el nodo ${e.nodo} (${e.clase.replace(/[^A-Za-z0-9_ ]/g, '').slice(0, 40)}): ${sinRutas(e.mensaje).slice(0, 300)}`);
           // Un retoque que falla después de la máscara: si la máscara quedó vacía, esa es la causa.
-          if (retoque) { const estado = await mirarMascara(entrada, resuelto.salidaMascara, signal); if (estado === 'vacia' || estado === 'cubre') return zonaFallida(estado); }
+          if (retoque) { const estado = await mirarMascara(entrada, resuelto.salidaMascara, signal, { grande: zonaGrande }); if (ZONA_MAL.includes(estado)) return zonaFallida(estado); }
           if (e && caso === 'retoque' && flujosLib.ramaDeMascara(resuelto.flujo, resuelto.salidaMascara).has(e.nodo)) return fin('mascara-fallo', { extra: { clase: e.clase } });
           return fin('fallo-del-flujo');
         }
@@ -378,8 +380,8 @@ export function crearComfyui({ config: seccion, resolverFlujo = (s, p, c, o) => 
       }
       let sinChequeoZona = false;
       if (retoque) {
-        const estado = await mirarMascara(resultado, resuelto.salidaMascara, signal);
-        if (estado === 'vacia' || estado === 'cubre') return zonaFallida(estado);
+        const estado = await mirarMascara(resultado, resuelto.salidaMascara, signal, { grande: zonaGrande });
+        if (ZONA_MAL.includes(estado)) return zonaFallida(estado);
         if (estado !== 'ok') { sinChequeoZona = true; log('[imagenes] No se pudo leer la máscara del retoque: sigue sin chequeo de zona.'); }
       }
       const imagenes = salida && resultado.outputs && resultado.outputs[salida] ? resultado.outputs[salida].images || [] : [];

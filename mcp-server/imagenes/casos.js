@@ -293,6 +293,25 @@ function sinPesos(texto) {
 
 const limpio = (v, max) => limpiarSalida(typeof v === 'string' ? v : '', max).texto;
 
+/**
+ * FEAT-285 (D4) — ¿Un retoque al que le salió mal la máscara se puede rehacer como edición? Solo con Qwen en los dos casos, donde
+ * el prompt del retoque ya es una instrucción (el de SDXL y el de Fill describen la parte), y si la edición la hace ComfyUI.
+ */
+function puedeRehacerse(caso, disponibles) {
+  const { retoque: de, edicion: a } = disponibles;
+  const qwen = (d) => Boolean(d && d.proveedores.includes('comfyui') && d.perfil && d.perfil.plantillas === 'qwen-image');
+  return caso === 'retoque' && qwen(de) && qwen(a);
+}
+
+/**
+ * FEAT-285 (D6) — La instrucción de un retoque, para toda la foto: su prompt nunca dice dónde está la parte (el modelo veía solo
+ * el recorte), así que la nombra la zona.
+ */
+function instruccionDeRetoque(zona, prompt) {
+  const punto = (t) => (/[.!?]$/.test(t) ? t : `${t}.`);
+  return `Change only ${punto(zona)} ${punto(prompt)} Keep everything else in the image exactly the same.`.slice(0, MAX_INSTRUCCION);
+}
+
 /** El refinado, limpio para el caso que quedó. `null` si se quedó sin prompt. */
 function ajustarAlCaso(r, caso, d) {
   const { prompt: reglas } = d.perfil;
@@ -420,7 +439,7 @@ function elegiblesDe({ elegibles = [], imagenes, catalogo = null, candidatos = n
 }
 module.exports = {
   CASOS, PROPORCIONES, CAMBIOS, fuerzaDeCambio, BAJADA, DECLARA, NO_IMPLEMENTADOS, TOPE_AGY, MAX_NEGATIVO, MAX_ZONA, MAX_INSTRUCCION,
-  declara, modeloDeCaso, valoresDeCarga, comoLosLista, lorasDe, topeDelPrompt, estadoComfyui, disponiblesDe, estaDisponible, bajarCaso, SIGUE_A, bajarPorDisponibilidad, casoQueCorre, sinPesos, ajustarAlCaso, cortarPrompt, recortarParaAgy,
+  declara, modeloDeCaso, valoresDeCarga, comoLosLista, lorasDe, topeDelPrompt, estadoComfyui, disponiblesDe, estaDisponible, bajarCaso, SIGUE_A, bajarPorDisponibilidad, casoQueCorre, sinPesos, puedeRehacerse, instruccionDeRetoque, ajustarAlCaso, cortarPrompt, recortarParaAgy,
   MAX_CANDIDATOS, usaModeloPrincipal, loraVaCon, claveDeModelo, candidatosDe, conPalabra, palabrasDe,
   compatibleCon, elegiblesDe, FIJO
 };
