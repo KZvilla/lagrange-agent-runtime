@@ -11,6 +11,7 @@ const { limpiarSalida } = require('../almas/mediador.js');
 const { enModoManual } = require('../motores/antigravity/modo.js');
 const perfiles = require('./perfiles.js');
 const flujos = require('./flujos.js');
+const turbos = require('./turbo.js');
 
 const { CASOS, PROPORCIONES } = perfiles;
 /** El orden de la bajada, de lo más específico a lo más general. */
@@ -87,7 +88,8 @@ function lorasDe(imagenes, familia, modelo = null) {
   const c = imagenes.comfyui;
   if (c.loras_activos === false || !Array.isArray(c.loras)) return [];
   // FEAT-220 — Con su palabra clave, solo si tiene (sin la clave si no: la proyección de la consigna no cambia).
-  return c.loras.filter((l) => l.activo && l.familias.includes(familia) && loraVaCon(l, modelo)).map((l) => conPalabra({ clave: l.clave, archivo: l.archivo, fuerza: l.fuerza }, l.palabra));
+  // FEAT-284 (D8) — El LoRA Turbo nunca entra como uno común: va solo con su receta (`turbo.js`).
+  return c.loras.filter((l) => l.activo && !turbos.esLoraTurbo(l.archivo) && l.familias.includes(familia) && loraVaCon(l, modelo)).map((l) => conPalabra({ clave: l.clave, archivo: l.archivo, fuerza: l.fuerza }, l.palabra));
 }
 
 /** FEAT-220 — `lora` con `palabra` si vale (`formaDePalabra`: también la de un preparado editado a mano); sin la clave si no. */
@@ -123,6 +125,7 @@ function topeDelPrompt(proveedores, perfil) {
 /**
  * Lo que ComfyUI puede con un caso, sin preguntarle: `{ puede, motivo, modelo, perfil, resuelto, faltan, faltanLoras, aviso }`.
  * Lo usan `disponiblesDe` y Probar.
+ * FEAT-284 — `turbo`: la receta Turbo de Qwen (`turbo.turboDe`) o `null`.
  * FEAT-218 — `{ modelo }` reemplaza a `comfyui.modelo` en los casos que lo usan (`usaModeloPrincipal`); en los otros se
  * ignora.
  */
@@ -130,7 +133,7 @@ function estadoComfyui(imagenes, caso, catalogo = null, { modelo: elegido = null
   const c = imagenes.comfyui;
   const modelo = modeloDeCaso(imagenes, caso, elegido);
   const base = perfiles.perfilDe(imagenes, modelo || c.modelo, catalogo);
-  const salida = { puede: false, motivo: null, modelo, perfil: base.perfil, cargaDelModelo: base.cargaDelModelo, aviso: base.aviso, fuente: base.fuente, resuelto: null, faltan: { nodos: [], archivos: [] }, faltanLoras: [] };
+  const salida = { puede: false, motivo: null, modelo, perfil: base.perfil, cargaDelModelo: base.cargaDelModelo, aviso: base.aviso, fuente: base.fuente, resuelto: null, faltan: { nodos: [], archivos: [] }, faltanLoras: [], turbo: null };
   const no = (motivo) => ({ ...salida, motivo });
   if (caso === 'retoque' && (c.retoque === 'no' || c.mascara === 'no')) return no('el retoque está apagado');
   if (!modelo) return no('falta el modelo');
@@ -142,7 +145,7 @@ function estadoComfyui(imagenes, caso, catalogo = null, { modelo: elegido = null
   salida.faltanLoras = f.faltanLoras;
   if (f.faltan.archivos.length) return no(f.faltan.archivos.includes(modelo) ? 'falta el modelo' : 'falta un archivo del modelo');
   if (f.faltan.nodos.length) return no('faltan nodos de ComfyUI');
-  return { ...salida, puede: true };
+  return { ...salida, puede: true, turbo: turbos.turboDe({ imagenes, perfil: base.perfil, modelo, catalogo, caso, resuelto: salida.resuelto }) };
 }
 
 /**
@@ -169,8 +172,10 @@ function disponiblesDe(imagenes, { desdeFoto = false, catalogo = null, manual = 
       else if (!motivo) motivo = 'ningún proveedor puede hacerlo';
     }
     const conComfy = proveedores.includes('comfyui');
+    const turbo = conComfy ? e.turbo : null;
     salida[caso] = {
-      proveedores, afuera, modelo: e.modelo, perfil: e.perfil, huecos: conComfy ? e.resuelto.huecos.length : 0,
+      // FEAT-284 (D7) — Turbo ocupa un hueco: se ofrece uno menos. `resuelto.huecos` no cambia.
+      proveedores, afuera, modelo: e.modelo, perfil: e.perfil, turbo, huecos: conComfy ? e.resuelto.huecos.length - (turbo ? 1 : 0) : 0,
       loras: conComfy && e.resuelto.huecos.length ? lorasDe(imagenes, e.perfil.plantillas, e.modelo) : [],
       // FEAT-222 — Las del modelo aunque el flujo de siempre no tenga huecos: las usa una propia elegida, que sí los tiene.
       lorasModelo: conComfy ? lorasDe(imagenes, e.perfil.plantillas, e.modelo) : [],
@@ -305,7 +310,8 @@ function ajustarAlCaso(r, caso, d) {
   // FEAT-234 (S3, D3) — Un retoque que la cola bajó a otro caso vuelve al negativo que había escrito el refinador: el del
   // perfil es solo para el retoque.
   const propio = limpio(caso !== 'retoque' && r.negativoRefinador ? r.negativoRefinador : r.negativo, MAX_NEGATIVO);
-  const negativo = reglas.negativo === 'no' ? '' : propio || reglas.negativoPorDefecto;
+  // FEAT-284 (D9) — Con Turbo (CFG 1) el negativo no tiene efecto.
+  const negativo = reglas.negativo === 'no' || d.turbo ? '' : propio || reglas.negativoPorDefecto;
   const pedidas = (Array.isArray(r.loras) ? r.loras : []).map((l) => (typeof l === 'string' ? l : l && l.clave)).filter((l) => typeof l === 'string');
   const loras = [];
   for (const clave of pedidas) {

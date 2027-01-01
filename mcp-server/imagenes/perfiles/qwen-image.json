@@ -9,7 +9,7 @@
   },
   "prompt": {
     "estilo": "natural",
-    "reglas": "Qwen-Image follows long, precise prompts in plain English. Describe the subject, its look, the action, the place, the light, the camera and the style in full sentences.\nIt writes text well: put the exact words in double quotes and say where they go.\nFor an edit, say what changes and, explicitly, what stays the same: the person's face, the pose, the framing, the background. Call the photo \"the image\".\nA negative prompt is optional: use it only for something specific to avoid, as a short comma-separated list.",
+    "reglas": "Qwen-Image follows long, precise prompts in plain English. Describe the subject, its look, the action, the place, the light, the camera and the style in full sentences.\nIt writes text well: put the exact words in double quotes and say where they go.\nFor an edit, say what changes and, explicitly, what stays the same: the person's face, the pose, the framing, the background. Call the photo \"the image\".",
     "tope": 1500,
     "negativo": "opcional",
     "negativoPorDefecto": "",

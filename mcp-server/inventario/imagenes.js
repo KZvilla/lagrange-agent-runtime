@@ -15,6 +15,7 @@ const casos = require('../imagenes/casos.js');
 const perfiles = require('../imagenes/perfiles.js');
 const proceso = require('../imagenes/comfyui-proceso.js');
 const flujos = require('../imagenes/flujos.js');
+const turbos = require('../imagenes/turbo.js');
 const { EXT_MODELO, sinEnlace, esCarpeta, esArchivo, tamanoDe, tramos, dentroSinEnlaces, elemento, grupo } = require('./comun.js');
 const { descargaDe } = require('./fuentes.js');
 
@@ -102,6 +103,8 @@ function pedidos(imagenes) {
     if (!caso) return;
     // La plantilla (o el flujo propio) que corre de verdad, con su variante de hires: `flujos.resolverFlujo`.
     const r = leer(() => flujos.resolverFlujo(imagenes, perfil, caso));
+    // FEAT-284 (D15)
+    if (turbos.corresponde({ imagenes, perfil, modelo: archivo, caso, resuelto: r })) agregar('lora', turbos.RECETA.archivo, 'Turbo de Qwen-Image');
     if (r && r.ok) usarGrafo(r.propio ? `flujo propio ${r.nombre}` : `plantilla ${r.nombre || `${perfil.plantillas}/${caso}`}`, r.flujo);
   };
 
@@ -111,7 +114,7 @@ function pedidos(imagenes) {
   if (c.retoque !== 'no' && c.mascara !== 'no') modelo(casos.modeloDeCaso(imagenes, 'retoque'), 'retoque', 'retoque');
   for (const [archivo, id] of Object.entries(c.perfil_de || {})) modelo(archivo, `asignado al perfil ${id}`, null);
   for (const l of Array.isArray(c.loras) ? c.loras : []) {
-    if (l && l.activo !== false) agregar('lora', l.archivo, 'LoRA activa');
+    if (l && l.activo !== false && !turbos.esLoraTurbo(l.archivo)) agregar('lora', l.archivo, 'LoRA activa');
   }
   if (imagenes.taller && imagenes.taller.activo) {
     usarGrafo(`taller: ${flujos.NOMBRE_RESTAURAR}`, leer(flujos.plantillaRestaurar));
@@ -136,7 +139,8 @@ function pedidos(imagenes) {
       }
     }
   }
-  return { lista, paquetes, lorasInactivas: (Array.isArray(c.loras) ? c.loras : []).filter((l) => l && l.activo === false).map((l) => l.archivo) };
+  // FEAT-284 — El LoRA Turbo no es uno de la lista: o lo pide su receta, o Lagrange no lo usa.
+  return { lista, paquetes, lorasInactivas: (Array.isArray(c.loras) ? c.loras : []).filter((l) => l && l.activo === false && !turbos.esLoraTurbo(l.archivo)).map((l) => l.archivo) };
 }
 
 /** Dónde está un archivo pedido: la primera carpeta de su tipo que lo tiene, sin enlaces. */

@@ -27,6 +27,7 @@ const flujosLib = perezoso('../../mcp-server/imagenes/flujos.js');
 const nodosLib = perezoso('../../mcp-server/imagenes/nodos.js');
 const casosLib = perezoso('../../mcp-server/imagenes/casos.js');
 const perfilesLib = perezoso('../../mcp-server/imagenes/perfiles.js');
+const turbos = perezoso('../../mcp-server/imagenes/turbo.js');
 const catalogos = perezoso('../../mcp-server/imagenes/catalogo.js');
 const procesoLib = perezoso('../../mcp-server/imagenes/comfyui-proceso.js');
 const ajustes = perezoso('../../mcp-server/lib/ajustes-imagenes.js');
@@ -538,12 +539,19 @@ export function crearTaller({
     }
     const [ancho, alto] = Number.isInteger(e.ancho) && Number.isInteger(e.alto) ? [e.ancho, e.alto] : (perfil.medidas && perfil.medidas[e.proporcion]) || [1024, 1024];
     const modelo = e.modelo || casosLib.modeloDeCaso(config, caso);
+    // FEAT-284 (D12) — Con Turbo si así se hizo, diga lo que diga el interruptor ahora.
+    const turbo = e.turbo === true ? turbos.turboDe({ imagenes: config, perfil, modelo, catalogo, caso, prendido: true }) : null;
     const p = armarPedido({
-      seccion: config, caso, modelo, perfil, catalogo, log, loras: lorasPorClave(config, e.lorasUsadas, modelo),
+      seccion: config, caso, modelo, perfil, catalogo, log, turbo, loras: lorasPorClave(config, e.lorasUsadas, modelo),
       pedido: { prompt: e.prompt || '', negativo: e.negativo || '', ancho, alto, semilla: Number.isInteger(e.semilla) ? e.semilla : undefined, fuerza: e.fuerza ?? null, zona: e.zona || '', instruccion: e.instruccion || '' }
     });
     if (!p.ok) return no(409, 'sin-flujo', `No se pudo armar su flujo${p.detalle ? ` (${p.detalle})` : ''}.`);
-    return { ok: true, armado: p.armado, datos: p.datos, mascara: (p.resuelto && p.resuelto.salidaMascara) || null, base: baseRuta, externoBase, origen, caso, etiqueta, aviso: null, clave: disposicionLib.claveDeResuelto(p.resuelto), modelo };
+    const unets = catalogo ? [...(catalogo.checkpoints || []), ...(catalogo.unets || [])] : [];
+    const aviso = [
+      unets.length && modelo && !perfilesLib.enLista(unets, modelo) ? `ComfyUI ya no tiene el modelo con que se hizo (${modelo}): elegí otro en el nodo que lo carga.` : '',
+      e.turbo === true && !p.turbo ? 'Se hizo con Turbo y ahora no se puede: abre con los pasos del perfil.' : ''
+    ].filter(Boolean).join(' ') || null;
+    return { ok: true, armado: p.armado, datos: p.datos, mascara: (p.resuelto && p.resuelto.salidaMascara) || null, base: baseRuta, externoBase, origen, caso, etiqueta, aviso, clave: disposicionLib.claveDeResuelto(p.resuelto), modelo };
   }
 
   /** FEAT-243 S3 — La escena de una imagen (`{ prompt, cambios, num, negativo }`), con la regla de la cola; o `null`. */
@@ -577,7 +585,7 @@ export function crearTaller({
       const [ancho, alto] = caso === 'nueva' ? est.perfil.medidas['1:1'] : medidasParaBase(est.perfil, b.e);
       // FEAT-243 S3 (D17) — «Variación» abre con el prompt de la escena de la base, como «Variar esta».
       const ref = caso === 'variacion' ? referenciaDe(c.base.alma, b.e) : null;
-      const p = armarPedido({ seccion: config, caso, modelo: est.modelo, perfil: est.perfil, catalogo, log, loras: casosLib.lorasDe(config, est.perfil.plantillas, est.modelo), pedido: { prompt: ref ? ref.prompt : '', negativo: ref ? ref.negativo : '', ancho, alto, zona: '', instruccion: '' } });
+      const p = armarPedido({ seccion: config, caso, modelo: est.modelo, perfil: est.perfil, catalogo, log, turbo: est.turbo, loras: casosLib.lorasDe(config, est.perfil.plantillas, est.modelo), pedido: { prompt: ref ? ref.prompt : '', negativo: ref ? ref.negativo : '', ancho, alto, zona: '', instruccion: '' } });
       if (!p.ok) return no(409, 'no-disponible', 'No se pudo armar la plantilla.');
       return { ok: true, armado: p.armado, datos: p.datos, mascara: (p.resuelto && p.resuelto.salidaMascara) || null, base: b.ruta, externoBase: b.externo, origen: { tipo: 'plantilla', plantilla: id, num: b.num, ...almaDe(b) }, caso, etiqueta: NOMBRE_CASO[caso], aviso: avisoDeCambios(ref, b.alma === c.alma), clave: disposicionLib.claveDeResuelto(p.resuelto), modelo: est.modelo };
     }
@@ -645,11 +653,14 @@ export function crearTaller({
       const mu = est.perfil.muestreo || {};
       const datos = {
         ...casosLib.comoLosLista(casosLib.valoresDeCarga(est.modelo, est.perfil), catalogo),
+        // FEAT-284 (D11) — Los del perfil; con Turbo, `ponerTurbo` pone los suyos y el LoRA.
         pasos: Number.isInteger(mu.pasos) ? mu.pasos : 35, cfg: Number.isFinite(mu.cfg) ? mu.cfg : 5, sampler: mu.sampler || 'er_sde', scheduler: mu.scheduler || 'simple',
         semilla: crypto.randomInt(1, 2 ** 31), negativo: '', instruccion: INSTRUCCION_REPARAR
       };
+      const turbo = turbos.turboDe({ imagenes: config, perfil: est.perfil, modelo: est.modelo, catalogo, caso: 'reparar' });
+      turbos.ponerTurbo(datos, turbo);
       return {
-        ok: true, armado: flujosLib.plantillaReparar(), datos, mascara: null, base: b.ruta, externoBase: b.externo,
+        ok: true, armado: flujosLib.puentear(flujosLib.plantillaReparar(), flujosLib.HUECOS_REPARAR, turbo ? 1 : 0), datos, mascara: null, base: b.ruta, externoBase: b.externo,
         origen: { tipo: 'plantilla', plantilla: id, num: b.num, ...almaDe(b) }, caso: 'edicion', etiqueta: 'reparar', aviso: [deChica, grande].filter(Boolean).join(' ') || null,
         clave: disposicionLib.validarClave(`plugin:${flujosLib.NOMBRE_REPARAR}`), modelo: est.modelo, recreacion: Boolean(deChica), deArchivo: Boolean(b.deArchivo), instruccion: INSTRUCCION_REPARAR
       };
@@ -685,8 +696,9 @@ export function crearTaller({
       if (!f.ok) return f;
       baseRuta = f.ruta;
     }
+    const turbo = turbos.turboDe({ imagenes: config, perfil, modelo: pr.modelo, catalogo, caso: pr.caso });
     const p = armarPedido({
-      seccion: config, caso: pr.caso, modelo: pr.modelo, perfil, catalogo, log, loras: lorasDelPreparado(config, pr.loras),
+      seccion: config, caso: pr.caso, modelo: pr.modelo, perfil, catalogo, log, turbo, loras: lorasDelPreparado(config, pr.loras),
       pedido: { prompt: pr.prompt || '', negativo: pr.negativo || '', ancho: pr.ancho, alto: pr.alto, semilla: Number.isInteger(pr.semilla) ? pr.semilla : undefined, fuerza: pr.fuerza ?? null, zona: pr.zona || '', instruccion: pr.instruccion || '' }
     });
     if (!p.ok) return no(409, 'sin-flujo', 'No se pudo armar el flujo del preparado.');
@@ -1535,7 +1547,8 @@ export function crearTaller({
     let grafo = null;
     try { grafo = flujosLib.plantillaReparar(); } catch { return nada('no se pudo leer la plantilla'); }
     if (!esObjeto(grafo) || !flujosLib.formaDeGrafo(grafo).ok) return nada('no se pudo leer la plantilla');
-    if (Object.values(grafo).some((n) => !catalogo.nodos.has(n.class_type))) return nada('falta Qwen-Image 2.1 (faltan nodos de ComfyUI)');
+    // FEAT-284 — Sin contar el hueco de Turbo: sin Turbo no queda en el grafo.
+    if (Object.entries(grafo).some(([k, n]) => !flujosLib.HUECOS_REPARAR.includes(k) && !catalogo.nodos.has(n.class_type))) return nada('falta Qwen-Image 2.1 (faltan nodos de ComfyUI)');
     const c = esObjeto(config.comfyui) ? config.comfyui : {};
     const lista = [c.modelo_edicion, c.modelo, ...(Array.isArray(c.candidatos) ? c.candidatos.map((x) => x && x.archivo) : []), ...(Array.isArray(catalogo.unets) ? catalogo.unets.map((x) => x.valor) : [])];
     for (const m of lista) {

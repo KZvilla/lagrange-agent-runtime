@@ -58,6 +58,15 @@ file is loaded and which cases it can do.
   - **License:** the weights are non-commercial; the images can be used commercially.
   - A name with `anima` as a word is recognised as Anima only if it is not loaded as a checkpoint: `animagine`, Anima
     Pencil XL and the like are SDXL.
+- **Qwen-Image 2.1 with Turbo** (4.37.0): with the v0.2 (`omni-v0.2` in the file name) and the LoRA
+  `chatrlabs-omni-turbo-v0.2-8step-fp32.safetensors` in `loras`, new images, edits, «Qwen inside the crop» and
+  «Reparar defectos» run with 8 steps and CFG 1: on an RTX 3090 an edit takes about 12 s instead of 58.
+  - `comfyui.qwen_turbo` is on by default; `false` goes back to the profile's 35 steps and CFG 5. Without the LoRA it
+    also uses the profile's numbers, and Settings says so. The steps and the LoRA always go together.
+  - **With Turbo there is no negative prompt:** CFG 1 ignores it. A profile with a fixed negative, or with a safe mode
+    that adds one, runs without Turbo.
+  - It takes one of the four LoRA slots. Do not add its file to your LoRA list: it is skipped there.
+  - Your own workflows, and the ones the refiner picks, keep their steps. Other Qwen versions do not change.
 
 ## Your own workflows
 
@@ -231,7 +240,7 @@ window is the terminal's (Desktop v0.24 and later); the daemon side is `/api/v2/
     `diffusion_models/` and `seedvr2_ema_vae_fp16.safetensors` in `vae/`). The photo is enlarged with lanczos and SeedVR2
     restores it at that size: at 2×, or at least 1.5× within the same 12.6 MP cap (at 1× it changed gazes and left artifacts).
     No prompt, no LoRAs; a kept one carries its base's prompt, like «Ampliar».
-  - **Reparar defectos** (`plugin:reparar`): Qwen-Image 2.1's edit, without LoRA slots, with a fixed instruction that removes
+  - **Reparar defectos** (`plugin:reparar`): Qwen-Image 2.1's edit, with no LoRA but Turbo (see above), with a fixed instruction that removes
     noise, blur, JPEG artifacts and white specks and keeps colors, faces and framing (it names no color: naming one applies it).
     It uses the first Qwen-Image UNET it finds (edit model, main model, candidates, then any), even if the edit model is
     another one. The result is about 1 MP: a large scan gets smaller, and the bar says so.

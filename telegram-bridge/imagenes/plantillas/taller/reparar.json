@@ -9,7 +9,7 @@
       "scheduler": "{{scheduler}}",
       "denoise": 1,
       "model": [
-        "15",
+        "101",
         0
       ],
       "positive": [
@@ -105,6 +105,17 @@
       ],
       "device": "cpu",
       "dtype": "default"
+    }
+  },
+  "101": {
+    "class_type": "LoraLoaderModelOnly",
+    "inputs": {
+      "model": [
+        "15",
+        0
+      ],
+      "lora_name": "{{lora_1}}",
+      "strength_model": "{{lora_1_fuerza}}"
     }
   }
 }
