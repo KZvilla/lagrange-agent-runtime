@@ -17,6 +17,11 @@ description: Code reviews with Lagrange, in two cases. New review - the user ask
 - Call `review` once. It runs on OpenCode Go, spends the user's quota and can take over 20 minutes: do not retry it on your
   own. Show its report; do not write files or submit anything to the queue.
 - `cwd`: the absolute path of the folder with the code (the worktree itself, if you are in one).
+  Before calling, check that what the user named is really under it: the tool sees nothing else, and a wrong folder wastes
+  the run. If it is in another repository, use that one's root only if the user named that repository; otherwise say where
+  you found it and ask, because its code leaves this computer. If you cannot find it, ask. Do not call until it is clear.
+- Pass on everything the user said (the error, the context, the criteria), not a summary: the tool does not see this
+  conversation.
 - `review_target`: what to review (files, a diff, a commit range; the uncommitted changes if the user named nothing).
   `guidelines`: the standards the user named, if any.
 - If `review` is not among your tools, or it answers that it is off («está apagada»), run nothing and do not queue a request
