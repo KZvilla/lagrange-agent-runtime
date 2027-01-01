@@ -131,6 +131,13 @@ async function main() {
     check('con tres: los cuatro, Turbo primero', igual(g(LORAS.slice(0, 3)).l, [[TURBO, 1], ['uno.safetensors', 0.7], ['dos.safetensors', 0.7], ['tres.safetensors', 0.7]]));
     const c = g(LORAS);
     check('con cuatro: entran tres y el log nombra la que no', c.l.length === 4 && igual(c.p.usadas.map((l) => l.clave), ['uno', 'dos', 'tres']) && c.logs.some((l) => /Con Turbo entran 3 LoRAs: no va "cuatro"/.test(l)), c.logs.join());
+    // Cada plantilla de Qwen: la cadena real hasta el KSampler, no solo los nodos que hay.
+    const cadena = (grafo) => { const v = []; let n = grafo[nodo(grafo, 'KSampler').inputs.model[0]]; while (n && n.class_type === 'LoraLoaderModelOnly') { v.unshift(n.inputs.lora_name.replace('.safetensors', '')); n = grafo[n.inputs.model[0]]; } return v; };
+    const T0 = TURBO.replace('.safetensors', '');
+    for (const [nombre, caso, mascara] of [['nueva', 'nueva', 'florence2'], ['edicion', 'edicion', 'florence2'], ['retoque-florence2', 'retoque', 'florence2'], ['retoque-sam2', 'retoque', 'sam2']]) {
+      const de = (n, o = {}) => cadena(final(armar(config({ mascara, ...o }), caso, { loras: LORAS.slice(0, n) })));
+      check(`${nombre}: la cadena con 0, 3 y 4 LoRAs, y sin Turbo`, igual(de(0), [T0]) && igual(de(3), [T0, 'uno', 'dos', 'tres']) && igual(de(4), [T0, 'uno', 'dos', 'tres']) && igual(de(0, { qwen_turbo: false }), []) && igual(de(4, { qwen_turbo: false }), ['uno', 'dos', 'tres', 'cuatro']), JSON.stringify([de(0), de(4)]));
+    }
     check('sin Turbo, cuatro como siempre', armar(config({ qwen_turbo: false }), 'edicion', { loras: LORAS }).usadas.length === 4);
     check('«Usar LoRAs» apagado no apaga Turbo', como(final(armar(config({ loras_activos: false }), 'edicion'))) === 'turbo');
     const d = C.disponiblesDe(config({ loras: [COMO_COMUN, ...LORAS] }), { ...auto, catalogo: CON }).edicion;
@@ -200,6 +207,10 @@ async function main() {
     const con = g({});
     check('con la v0.2: presente, con su uso, y no es «sin uso» ni inactiva', con.e && con.e.estado === 'presente' && igual(con.e.usos, ['Turbo de Qwen-Image']) && !con.suelto, JSON.stringify(con));
     check('apagado o con la v0.1: «Lagrange no lo usa»', !g({ qwen_turbo: false }).e && g({ qwen_turbo: false }).suelto && !g({ modelo: V1, modelo_edicion: V1 }).e);
+    for (const activo of [false, true]) {
+      const r = grupoImagenes({ imagenes: config({ arranque: { carpeta }, loras: [{ ...COMO_COMUN, activo }] }) }).elementos.filter((x) => x.nombre === TURBO);
+      check(`en la lista del usuario, ${activo ? 'activa' : 'inactiva'}: una sola vez y solo como Turbo`, r.length === 1 && igual(r[0].usos, ['Turbo de Qwen-Image']), JSON.stringify(r));
+    }
     fs.rmSync(path.join(loras, TURBO));
     check('si no está: falta', g({}).e.estado === 'falta');
   });
