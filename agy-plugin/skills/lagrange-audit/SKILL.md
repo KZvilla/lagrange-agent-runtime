@@ -17,14 +17,19 @@ description: Adversarial audits with Lagrange, in two cases. New audit - the use
 - Call `audit` once. It runs on OpenCode Go, spends the user's quota and can take over 20 minutes: do not retry it on your
   own. Show its report; do not write files or submit anything to the queue.
 - `cwd`: the absolute path of the folder with the code (the worktree itself, if you are in one).
+  Before calling, check that what the user named is really under it: the tool sees nothing else, and a wrong folder wastes
+  the run. If it is in another repository, use that one's root only if the user named that repository; otherwise say where
+  you found it and ask, because its code leaves this computer. If you cannot find it, ask. Do not call until it is clear.
+- Pass on everything the user said (the error, the context, the criteria), not a summary: the tool does not see this
+  conversation.
 - To audit a plan: `audit_mode: "plan"` and the full text of the plan in `target`.
 - To audit code: `audit_mode: "implementation"`, what to audit in `target` (files, a diff, a branch; the uncommitted
   changes if the user named nothing) and, in `plan`, the text of the plan or the criteria it must meet. Without any,
   say so in `plan`: "No plan was given: audit it for correctness and against this project's own docs and conventions."
 - If `audit` is not among your tools, or it answers that it is off («está apagada»), run nothing and do not queue a request
   on your own. Tell the user it is off and how to turn it on: the "Plan, review y audit dentro de agy" checkbox in
-  Lagrange Terminal (Motores, agy card), or `agy_motores_en_agy: true` with `set_config` from another session; then
-  restart agy. Offer the other ways and wait for the answer: audit it yourself in this
+  Lagrange Terminal (Motores, agy card), or `agy_motores_en_agy: true` with `set_config` from another session.
+  `audit` then shows up within seconds, without restarting agy (restart it only if it does not). Offer the other ways and wait for the answer: audit it yourself in this
   conversation, or leave a request in the queue for another session.
 
 ## Existing request

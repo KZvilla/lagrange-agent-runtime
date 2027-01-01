@@ -138,22 +138,105 @@ export function validarPlugin(dir = ORIGEN) {
   return problemas;
 }
 
-/** Copia el plugin al destino. Solo pisa una carpeta que ya sea este plugin. */
+/** Los archivos de `dir`, con `/` y relativos. Un enlace cuenta como archivo: no se sigue. */
+function listarArchivos(dir, base = '') {
+  return fs.readdirSync(path.join(dir, base), { withFileTypes: true }).flatMap((e) => {
+    const rel = base ? `${base}/${e.name}` : e.name;
+    return e.isDirectory() ? listarArchivos(dir, rel) : [rel];
+  });
+}
+
+/** ¿Lo puso este instalador? Cuentan los temporales que deja una escritura cortada (`fs-atomico.js`). */
+function esArchivoPropio(rel) {
+  const nombre = rel.replace(/\.tmp-\d+-[0-9a-f]{6}$/, '');
+  return nombre === 'plugin.json' || /^skills\/lagrange-[^/]+\/./.test(nombre)
+    || ARCHIVOS_STATUSLINE.some((a) => nombre === `scripts/${a}`);
+}
+
+/**
+ * ¿Se quita si la versión nueva no lo trae? Solo lo que el plugin publica o deja al cortarse: unas notas del usuario
+ * adentro de `skills/lagrange-audit/` quedan.
+ */
+const esSobrante = (rel) => esArchivoPropio(rel) && (/\.tmp-\d+-[0-9a-f]{6}$/.test(rel) || !rel.startsWith('skills/') || /^skills\/[^/]+\/SKILL\.md$/.test(rel));
+
+/** `a/b/c` → `a/b/c`, `a/b`, `a`. */
+function conCarpetas(rel) {
+  const partes = rel.split('/');
+  return partes.map((_, i) => partes.slice(0, partes.length - i).join('/'));
+}
+
+function esEnlace(ruta) {
+  try { return fs.lstatSync(ruta).isSymbolicLink(); } catch { return false; }
+}
+
+/** El plugin de Lagrange, entero o a medias: sin un `plugin.json` legible, todo lo que haya tiene que ser suyo. */
+function esDestinoPropio(destino) {
+  let archivos;
+  try { archivos = listarArchivos(destino); } catch { return false; }
+  let manifiesto = null;
+  try { manifiesto = JSON.parse(fs.readFileSync(path.join(destino, 'plugin.json'), 'utf8')); } catch {}
+  return esObjeto(manifiesto) ? manifiesto.name === NOMBRE : archivos.every(esArchivoPropio);
+}
+
+/**
+ * Copia el plugin al destino. Solo pisa una carpeta que ya sea este plugin, entero o a medias.
+ *
+ * BE-222 — Escribe cada archivo encima del viejo en vez de borrar la carpeta: con agy abierto, Windows no deja quitarla
+ * (ni renombrarla) y quedaba a medias. Si algo falla, repone lo que ya había cambiado. Lo ajeno que haya adentro queda.
+ */
 export function instalar({ origen = ORIGEN, destino = destinoPorDefecto() } = {}) {
   const problemas = validarPlugin(origen);
   if (problemas.length) throw new Error(`el plugin no es válido:\n- ${problemas.join('\n- ')}`);
-  if (fs.existsSync(destino)) {
-    let ajeno = true;
-    try { ajeno = JSON.parse(fs.readFileSync(path.join(destino, 'plugin.json'), 'utf8')).name !== NOMBRE; } catch {}
-    if (ajeno) throw new Error(`${destino} ya existe y no es el plugin de Lagrange: no se toca`);
-    fs.rmSync(destino, { recursive: true, force: true });
-  }
-  fs.mkdirSync(path.dirname(destino), { recursive: true });
-  fs.cpSync(origen, destino, { recursive: true });
+  const nuevos = listarArchivos(origen);
+  const ruta = (rel) => path.join(destino, rel);
+  const enlace = ['', ...new Set(nuevos.flatMap(conCarpetas))].map(ruta).find(esEnlace);
+  if (enlace) throw new Error(`${enlace} es un enlace: no se toca, porque escribiría en la carpeta a la que apunta`);
+  const existia = fs.existsSync(destino);
+  if (existia && !esDestinoPropio(destino)) throw new Error(`${destino} ya existe y no es el plugin de Lagrange: no se toca`);
+
+  const escribir = (rel, contenido) => escribirAtomico(ruta(rel), contenido, rel.endsWith('.sh') ? { mode: 0o755 } : {});
+  const quitar = (rel) => fs.rmSync(ruta(rel), { force: true });
+  /** Las carpetas de `rel` que quedaron vacías, de adentro hacia afuera. Una tomada por otro proceso queda, vacía. */
+  const quitarCarpetas = (rel) => {
+    for (const c of conCarpetas(rel).slice(1)) { try { fs.rmdirSync(ruta(c)); } catch { return; } }
+  };
+  const anteriores = new Map();
+  const tocados = [];
+  let haciendo = null;
   try {
-    const sh = path.join(destino, 'scripts', 'statusline.sh');
-    if (process.platform !== 'win32' && fs.existsSync(sh)) fs.chmodSync(sh, 0o755);
-  } catch {}
+    const contenidos = new Map(nuevos.map((rel) => [rel, fs.readFileSync(path.join(origen, rel))]));
+    const viejos = existia ? listarArchivos(destino).filter((rel) => contenidos.has(rel) || esSobrante(rel)) : [];
+    for (const rel of viejos) {
+      haciendo = ['leer', rel];
+      anteriores.set(rel, fs.readFileSync(ruta(rel)));
+    }
+    for (const [rel, contenido] of contenidos) {
+      haciendo = ['escribir', rel];
+      escribir(rel, contenido);
+      tocados.push(rel);
+    }
+    for (const rel of viejos.filter((v) => !contenidos.has(v))) {
+      haciendo = ['quitar', rel];
+      quitar(rel);
+      tocados.push(rel);
+    }
+  } catch (err) {
+    if (!haciendo) throw err;
+    const [accion, actual] = haciendo;
+    const sinReponer = [];
+    for (const rel of tocados) {
+      try {
+        if (anteriores.has(rel)) escribir(rel, anteriores.get(rel)); else quitar(rel);
+      } catch { sinReponer.push(rel); }
+    }
+    for (const rel of [...tocados, actual]) quitarCarpetas(rel);
+    if (!existia) { try { fs.rmdirSync(destino); } catch {} }
+    throw new Error(`no se pudo ${accion} ${ruta(actual)} (${err.code || err.message}). `
+      + (sinReponer.length
+        ? `Tampoco se pudo volver atrás con ${sinReponer.join(', ')}: cerrá agy y corré esto otra vez, que lo repara.`
+        : `${existia ? 'Quedó todo como estaba' : 'No quedó nada instalado'}: si agy está abierto, cerralo y corré esto otra vez.`));
+  }
+  for (const rel of tocados) quitarCarpetas(rel);
   return destino;
 }
 

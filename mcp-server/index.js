@@ -40,6 +40,18 @@ const PLAZO_MCP_S = HOST_MARCADO === 'agy' ? motoresEnAgy.leerPlazo(process.env[
 delete process.env[motoresEnAgy.VARIABLE_PLAZO];
 /** FEAT-268 S4 — Se lee en cada pedido: apagarlo rige enseguida. */
 const opcionesDelHost = () => ({ motores: HOST_MARCADO === 'agy' && loadConfig().agyMotoresEnAgy === true });
+/** BE-222 — Dentro de agy, al prender o apagar `agy_motores_en_agy` la lista de tools cambia sin reiniciar. */
+const { vigilarValor } = require('./lib/aviso-de-tools.js');
+let vigiaDeTools = null;
+function vigilarToolsEnAgy() {
+  if (HOST_MARCADO !== 'agy' || vigiaDeTools) return;
+  vigiaDeTools = vigilarValor({
+    ruta: rutaConfigGlobal(process.env.HOME || process.env.USERPROFILE || ''),
+    leer: () => opcionesDelHost().motores,
+    avisar: () => sendResponse({ jsonrpc: '2.0', method: 'notifications/tools/list_changed' }),
+    alFallar: (err) => process.stderr.write(`[antigravity-mcp] no se vigila agy_motores_en_agy (${err.code || err.message}): para ver las tools nuevas hay que reiniciar agy\n`)
+  });
+}
 const nombresTools = require('./lib/nombres-tools.js');
 const recall = require('./recall.js');
 // FEAT-095 — Versión de Lagrange instalada en cada cuenta, para avisar de la deriva.
@@ -1441,7 +1453,7 @@ const TOOLS = [
         },
         agy_motores_en_agy: {
           type: ['boolean', 'null'],
-          description: 'FEAT-268 — Opt-in (default false; null resets to false): when Lagrange runs inside agy, also offer `plan`, `review` and `audit` there, always on OpenCode Go and never on agy, one run at a time. They spend the OpenCode Go quota. Needs agy registered with `npm run agy:plugin -- --mcp` from this version on; restart agy to see them. Global only.'
+          description: 'FEAT-268 — Opt-in (default false; null resets to false): when Lagrange runs inside agy, also offer `plan`, `review` and `audit` there, always on OpenCode Go and never on agy, one run at a time. They spend the OpenCode Go quota. Needs agy registered with `npm run agy:plugin -- --mcp` from this version on. An open agy picks up the change by itself (since 4.36.2); restart it only if it does not. Global only.'
         },
         background_toasts: {
           type: 'string',
@@ -5367,6 +5379,7 @@ rl.on('line', async (line) => {
   if (id === undefined || id === null) {
     if (method === 'notifications/initialized') {
       process.stderr.write('[antigravity-mcp] Client initialized notification received\n');
+      vigilarToolsEnAgy();
     } else if (method === 'notifications/cancelled') {
       const requestId = params && params.requestId;
       const contexto = requestsActivos.get(requestId);
@@ -5397,7 +5410,7 @@ rl.on('line', async (line) => {
           result: {
             protocolVersion: protocoloNegociado,
             capabilities: {
-              tools: {}
+              tools: HOST_MARCADO === 'agy' ? { listChanged: true } : {}
             },
             serverInfo: {
               name: 'antigravity-mcp',
@@ -5553,6 +5566,7 @@ rl.on('line', async (line) => {
  */
 rl.on('close', () => {
   transporteCerrado = true;
+  vigiaDeTools?.cerrar();
   // FEAT-092 — Sin MCP, la sesión se fue: punteros fuera y baja en el daemon.
   if (clienteMensajesActual) { try { clienteMensajesActual.baja(); } catch {} }
   for (const [id, contexto] of requestsActivos) {
