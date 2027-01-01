@@ -27,6 +27,7 @@ const ajustesImagenes = perezoso('../../mcp-server/lib/ajustes-imagenes.js');
 const flujosLib = perezoso('../../mcp-server/imagenes/flujos.js');
 const casosLib = perezoso('../../mcp-server/imagenes/casos.js');
 const perfilesLib = perezoso('../../mcp-server/imagenes/perfiles.js');
+const turbos = perezoso('../../mcp-server/imagenes/turbo.js');
 const catalogos = perezoso('../../mcp-server/imagenes/catalogo.js');
 
 const ESPERA_HISTORIA_MS = 1000;
@@ -133,9 +134,11 @@ export function escalaConTope(escala, ancho, alto) {
 /**
  * FEAT-214 — Arma el flujo de un pedido sin mandarlo: resuelve cuál (o la `plantilla` del taller), pone los LoRAs que sigue
  * teniendo ComfyUI y puentea los huecos libres. Los marcadores todavía no se aplican (falta la base).
- * `{ ok, resuelto, datos, armado, usadas }` o `{ ok: false, codigo, detalle?, extra? }`.
+ * FEAT-284 — `turbo` (`turbo.turboDe`): se mira otra vez acá, con el flujo y el catálogo de ahora, y lo que queda pone la
+ * receta y el LoRA juntos.
+ * `{ ok, resuelto, datos, armado, usadas, turbo }` o `{ ok: false, codigo, detalle?, extra? }`.
  */
-export function armarPedido({ seccion, caso = 'nueva', modelo, perfil, pedido = {}, loras = [], catalogo = null, plantilla = null, flujo = null, resolverFlujo = (s, p, c, o) => flujosLib.resolverFlujo(s, p, c, o), log = () => {} }) {
+export function armarPedido({ seccion, caso = 'nueva', modelo, perfil, pedido = {}, loras = [], catalogo = null, plantilla = null, flujo = null, turbo = null, resolverFlujo = (s, p, c, o) => flujosLib.resolverFlujo(s, p, c, o), log = () => {} }) {
   // FEAT-221 — `flujo`: el `resuelto` de una propia que eligió el refinador (`flujos.flujoDePropia`). Reemplaza a
   // `resolverFlujo` sin forzar la variación ni la foto (a diferencia de `plantilla`): los datos son los de una `nueva`.
   let resuelto = flujo && flujo.ok ? flujo : plantilla ? flujosLib.resolverPlantillaTaller(perfil, plantilla) : resolverFlujo(seccion, perfil, caso);
@@ -170,8 +173,14 @@ export function armarPedido({ seccion, caso = 'nueva', modelo, perfil, pedido = 
   }
   // Un LoRA que ya no está en ComfyUI se saltea (solo con un catálogo válido se sabe). FEAT-220 — Antes de los datos (y
   // después del hires, que puede cambiar los huecos): solo las que quedan ponen su palabra clave.
+  // FEAT-284 (D5, D7, D8) — Turbo va primero y ocupa un hueco; su archivo nunca entra como un LoRA común.
+  const conTurbo = turbos.vigente(turbo, resuelto, catalogo);
+  const corre = conTurbo ? 1 : 0;
+  const comunes = loras.filter((l) => !turbos.esLoraTurbo(l.archivo));
+  const caben = resuelto.huecos.length - corre;
+  if (corre && comunes.length > caben) log(`[imagenes] Con Turbo entran ${caben} LoRAs: no va ${comunes.slice(caben).map((l) => `"${l.clave}"`).join(', ')}.`);
   const usadas = [];
-  for (const l of loras.slice(0, resuelto.huecos.length)) {
+  for (const l of comunes.slice(0, caben)) {
     const archivo = catalogo ? perfilesLib.enLista(catalogo.loras, l.archivo) : l.archivo;
     if (!archivo) { log(`[imagenes] El LoRA "${l.clave}" no está en ComfyUI; se saltea.`); continue; }
     usadas.push({ ...l, archivo });
@@ -180,22 +189,23 @@ export function armarPedido({ seccion, caso = 'nueva', modelo, perfil, pedido = 
   const palabras = casosLib.palabrasDe(usadas, perfil, seguro, !(seccion.comfyui && seccion.comfyui.loras_palabras === false));
   let agregadas = 0;
   const datos = datosDe({ ...pedido, caso: plantilla ? 'variacion' : caso, modelo, perfil, catalogo, marcadores: resuelto.marcadores, seguro, hiresEscala, hiresModelo, palabras, alAgregar: (n) => { agregadas += n; } });
-  usadas.forEach((l, i) => { datos[`lora_${i + 1}`] = l.archivo; datos[`lora_${i + 1}_fuerza`] = l.fuerza; });
-  const armado = flujosLib.puentear(resuelto.flujo, resuelto.huecos, usadas.length);
+  turbos.ponerTurbo(datos, conTurbo);
+  usadas.forEach((l, i) => { datos[`lora_${i + 1 + corre}`] = l.archivo; datos[`lora_${i + 1 + corre}_fuerza`] = l.fuerza; });
+  const armado = flujosLib.puentear(resuelto.flujo, resuelto.huecos, usadas.length + corre);
   const usaFoto = plantilla ? true : caso !== 'nueva';
   const falta = flujosLib.marcadorFaltante(armado, usaFoto ? { ...datos, foto: 'x' } : datos);
   if (falta) return { ok: false, codigo: 'flujo-marcador', extra: { marcador: falta } };
-  return { ok: true, resuelto, datos, armado, usadas, hires, palabras: agregadas };
+  return { ok: true, resuelto, datos, armado, usadas, hires, palabras: agregadas, turbo: conTurbo };
 }
 
 /**
  * La línea de `daemon.log` de una imagen lista: el caso, el perfil, el modelo, el tamaño, cómo fue la segunda pasada y el
  * flujo. Sin el prompt (el log no lleva lo que pidió el usuario).
  */
-export function lineaDeImagen({ caso, perfil, modelo, resuelto, datos, hires, pedida, real, loras = 0, palabras = 0, segundos = 0, sinHires = false }) {
+export function lineaDeImagen({ caso, perfil, modelo, resuelto, datos, hires, pedida, real, loras = 0, palabras = 0, segundos = 0, sinHires = false, turbo = false }) {
   const tam = (m) => `${m.ancho}×${m.alto}`;
   // FEAT-220/222 — Cuántas LoRAs y palabras entraron (nada con cero).
-  const cuentas = `${loras ? `, ${loras} LoRA` : ''}${palabras ? `, ${palabras} ${palabras === 1 ? 'palabra' : 'palabras'}` : ''}`;
+  const cuentas = `${turbo ? ', con Turbo' : ''}${loras ? `, ${loras} LoRA` : ''}${palabras ? `, ${palabras} ${palabras === 1 ? 'palabra' : 'palabras'}` : ''}`;
   // FEAT-221 — Un flujo que eligió el refinador (`elegido`, no `propio`: un flujo propio de FEAT-212 sigue diciendo «flujo propio»).
   if (resuelto.elegido) {
     const pasada = sinHires ? '; sin la segunda pasada del plugin' : '';
@@ -316,14 +326,14 @@ export function crearComfyui({ config: seccion, resolverFlujo = (s, p, c, o) => 
    * `generar({ caso, modelo, perfil, prompt, negativo, ancho, alto, semilla, foto, zona, instruccion, loras, signal, destino })` → la interfaz de §3.
    * `loras`: `[{ clave, archivo, fuerza }]`, en el orden de los huecos.
    */
-  async function generar({ caso = 'nueva', modelo, perfil, prompt, negativo = '', ancho, alto, semilla, fuerza = null, foto = null, zona = '', instruccion = '', loras = [], signal, destino, flujo = null, sinHires = false }) {
+  async function generar({ caso = 'nueva', modelo, perfil, prompt, negativo = '', ancho, alto, semilla, fuerza = null, foto = null, zona = '', instruccion = '', loras = [], signal, destino, flujo = null, sinHires = false, turbo = null }) {
     const fin = (codigo, extra = {}) => ({ ok: false, codigo, proveedor: 'comfyui', modelo, ...extra });
     if (!ajustesImagenes.esLoopback(base)) return fin('error');
     if (signal && signal.aborted) return fin('cancelada');
     const usaFoto = caso !== 'nueva';
     if (usaFoto && !foto) return fin('error');
     const catalogo = catalogoDe(base);
-    const a = armarPedido({ seccion, caso, modelo, perfil, pedido: { prompt, negativo, ancho, alto, semilla, fuerza, zona, instruccion }, loras, catalogo, flujo: caso === 'nueva' ? flujo : null, resolverFlujo, log });
+    const a = armarPedido({ seccion, caso, modelo, perfil, pedido: { prompt, negativo, ancho, alto, semilla, fuerza, zona, instruccion }, loras, catalogo, flujo: caso === 'nueva' ? flujo : null, turbo, resolverFlujo, log });
     if (!a.ok) return fin(a.codigo, { ...(a.detalle ? { detalle: a.detalle } : {}), ...(a.extra ? { extra: a.extra } : {}) });
     const { resuelto, datos, armado, usadas } = a;
     const seed = datos.semilla;
@@ -385,8 +395,8 @@ export function crearComfyui({ config: seccion, resolverFlujo = (s, p, c, o) => 
       fs.writeFileSync(ruta, bytes);
       // Un retoque o una edición conservan el tamaño de la foto: las medidas son las del archivo, no las pedidas.
       const real = medidasDe(bytes) || { ancho, alto };
-      log(lineaDeImagen({ caso, perfil, modelo, resuelto, datos, hires: a.hires, pedida: { ancho, alto }, real, loras: usadas.length, palabras: a.palabras, segundos: (ahora() - inicio) / 1000, sinHires }));
-      return { ok: true, ruta, tipo, ancho: real.ancho, alto: real.alto, semilla: seed, proveedor: 'comfyui', modelo, fotoIgnorada: false, loras: usadas.map((l) => ({ clave: l.clave, fuerza: l.fuerza })), ...(sinChequeoZona ? { sinChequeoZona: true } : {}) };
+      log(lineaDeImagen({ caso, perfil, modelo, resuelto, datos, hires: a.hires, pedida: { ancho, alto }, real, loras: usadas.length, palabras: a.palabras, segundos: (ahora() - inicio) / 1000, sinHires, turbo: Boolean(a.turbo) }));
+      return { ok: true, ruta, tipo, ancho: real.ancho, alto: real.alto, semilla: seed, proveedor: 'comfyui', modelo, fotoIgnorada: false, loras: usadas.map((l) => ({ clave: l.clave, fuerza: l.fuerza })), turbo: Boolean(a.turbo), ...(sinChequeoZona ? { sinChequeoZona: true } : {}) };
     } catch (err) {
       // Cortado a mitad de un pedido: si ya estaba en la cola de ComfyUI, se corta ahí también.
       if (signal && signal.aborted) {

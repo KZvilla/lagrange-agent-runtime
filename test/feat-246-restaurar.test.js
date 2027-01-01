@@ -196,7 +196,7 @@ async function main() {
     const ks = nodo(r.grafo, 'KSampler').inputs;
     check('el muestreo del perfil y una semilla', ks.steps === 35 && ks.cfg === 5 && ks.sampler_name === 'er_sde' && ks.scheduler === 'simple' && Number.isInteger(ks.seed) && ks.seed > 0);
     check('sin marcadores sueltos ni huecos de LoRA', !JSON.stringify(r.grafo).includes('{{') && !nodo(r.grafo, 'LoraLoaderModelOnly'));
-    check('los marcadores de la plantilla son los que se llenan', [...F.marcadoresDe(F.plantillaReparar())].sort().join(',') === 'cfg,clip_1,foto,instruccion,negativo,pasos,sampler,scheduler,semilla,unet,vae');
+    check('los marcadores de la plantilla son los que se llenan', [...F.marcadoresDe(F.plantillaReparar())].sort().join(',') === 'cfg,clip_1,foto,instruccion,lora_1,lora_1_fuerza,negativo,pasos,sampler,scheduler,semilla,unet,vae');
     check('sin aviso (640×480 no pasa de ~1 MP)', !r.aviso);
     const grande = await abrir(t, 'plugin:reparar', poner({ ancho: 2048, alto: 1536 }));
     check('una de 3,1 MP: abre y avisa que sale en ~1 MP', grande.ok && /deja en ~1 MP/.test(grande.aviso));

@@ -330,6 +330,8 @@ function comfyuiV2(c) {
     // FEAT-218 — `modelo_automatico` es también la señal de que el plugin conoce lo nuevo (Desktop muestra los controles).
     modelo_automatico: c.modelo_automatico !== false, candidatos,
     // FEAT-221 — `flujo_automatico` es también la señal de que el plugin sabe elegir el flujo (Desktop muestra la casilla).
+    // FEAT-284 — `qwen_turbo`, lo mismo: su presencia dice que el plugin conoce Turbo.
+    qwen_turbo: c.qwen_turbo !== false,
     flujo_automatico: c.flujo_automatico !== false, hires_de: Object.fromEntries(hiresDe), hires_modelo_de: Object.fromEntries(hiresModeloDe),
     mascara: ['florence2', 'sam2', 'no'].includes(c.mascara) ? c.mascara : 'florence2', retoque: retoquesImagen().includes(c.retoque) ? c.retoque : 'crop-stitch',
     // FEAT-234 S4 (R2 F2) — Los modos de retoque que este plugin conoce: con `qwen`, Desktop ofrece «Qwen dentro del recorte».

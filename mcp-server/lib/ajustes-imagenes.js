@@ -107,6 +107,8 @@ function defectos() {
       modelo_automatico: true, candidatos: [], hires_de: {}, hires_modelo_de: {},
       // FEAT-221 — `flujo_automatico`: el refinador también elige entre las propias marcadas en la biblioteca del taller.
       flujo_automatico: true,
+      // FEAT-284 — `qwen_turbo`: Qwen-Image v0.2 con el LoRA Turbo y su receta (`imagenes/turbo.js`).
+      qwen_turbo: true,
       // FEAT-220 — `loras_palabras`: poner en el prompt la palabra clave de cada LoRA que entra.
       mascara: 'florence2', retoque: 'crop-stitch', chequeo_zona: true, loras: [], loras_activos: true, loras_palabras: true,
       tiempo_s: RANGOS.tiempo_s.defecto, liberar_gpu: true,
@@ -431,7 +433,7 @@ function normalizar(crudo, { almas = null, denyPaths = [] } = {}) {
         if (c[k] === undefined || c[k] === null) continue;
         if (lista.includes(c[k])) d.comfyui[k] = c[k]; else avisos.push(`imagenes.comfyui.${k} tiene que ser ${lista.join(', ')}; se usa ${d.comfyui[k]}`);
       }
-      for (const k of ['chequeo_zona', 'loras_activos', 'loras_palabras', 'modelo_automatico', 'flujo_automatico']) {
+      for (const k of ['chequeo_zona', 'loras_activos', 'loras_palabras', 'modelo_automatico', 'flujo_automatico', 'qwen_turbo']) {
         if (c[k] === undefined || c[k] === null) continue;
         if (typeof c[k] === 'boolean') d.comfyui[k] = c[k]; else avisos.push(`imagenes.comfyui.${k} tiene que ser true o false; se usa ${d.comfyui[k]}`);
       }
@@ -533,14 +535,17 @@ function leerSeccion(datos, { almas = null } = {}) {
 /** La vista de un caso, para la tarjeta de la pestaña. La ruta de una plantilla del plugin no viaja. */
 function vistaDeFlujo(imagenes, caso, catalogo) {
   const casos = require('../imagenes/casos.js');
+  const turbos = require('../imagenes/turbo.js');
   const modelo = casos.modeloDeCaso(imagenes, caso);
   const p = perfiles.perfilDe(imagenes, modelo || imagenes.comfyui.modelo, catalogo);
   const f = flujosLib.resolverFlujo(imagenes, p.perfil, caso);
   let motivo = modelo ? f.motivo : 'falta el modelo';
   if (modelo && f.ok && flujosLib.inyectaModelo(f.flujo) && p.cargaDelModelo !== p.perfil.carga.tipo) motivo = 'la carga del modelo no coincide con el perfil';
+  // FEAT-284 (D13) — Un aviso, como `p.aviso`: el flujo sirve igual (`ok` no cambia).
+  const sinTurbo = turbos.faltaLora({ imagenes, perfil: p.perfil, modelo, catalogo, caso, resuelto: f }) ? turbos.AVISO_SIN_LORA : null;
   return {
     modelo, perfil: p.perfil.id, familia: p.perfil.plantillas, archivo: f.archivo, nombre: f.nombre, propio: f.propio, salida: f.salida, salidas: f.salidas,
-    ok: motivo === null, motivo: motivo || p.aviso || null, marcadores: f.marcadores.filter((m) => !/^lora_/.test(m)), huecosLora: f.huecos.length, ficha: f.conFicha
+    ok: motivo === null, motivo: motivo || p.aviso || sinTurbo, marcadores: f.marcadores.filter((m) => !/^lora_/.test(m)), huecosLora: f.huecos.length, ficha: f.conFicha
   };
 }
 
@@ -693,7 +698,7 @@ function aplicarImagenes(datos, pedido, { almas = [], denyPaths = [] } = {}) {
     const c = pedido.comfyui;
     if (!esObjeto(c)) throw new ErrorAjuste('imagenes.comfyui tiene que ser un objeto', 'imagenes.comfyui');
     const permitidos = ['url', 'modelo', 'modelo_edicion', 'modelo_retoque', 'perfil_de', 'seguro_de', 'flujos', 'mascara', 'retoque', 'chequeo_zona', 'loras', 'loras_activos', 'loras_palabras', 'tiempo_s', 'liberar_gpu', 'arranque',
-      'modelo_automatico', 'candidatos', 'hires_de', 'hires_modelo_de', 'flujo_automatico', ...migracion.LEGADAS];
+      'modelo_automatico', 'candidatos', 'hires_de', 'hires_modelo_de', 'flujo_automatico', 'qwen_turbo', ...migracion.LEGADAS];
     for (const k of Object.keys(c)) if (!permitidos.includes(k)) throw new ErrorAjuste(`imagenes.comfyui.${k} no está permitido`, `imagenes.comfyui.${k}`);
     let sal = esObjeto(previo.comfyui) ? { ...previo.comfyui } : {};
     const quitar = (k) => { delete sal[k]; };
@@ -717,7 +722,7 @@ function aplicarImagenes(datos, pedido, { almas = [], denyPaths = [] } = {}) {
       else if (!lista.includes(c[k])) throw new ErrorAjuste(`imagenes.comfyui.${k} tiene que ser ${lista.join(', ')}`, `imagenes.comfyui.${k}`);
       else sal[k] = c[k];
     }
-    for (const k of ['chequeo_zona', 'loras_activos', 'loras_palabras', 'liberar_gpu', 'modelo_automatico', 'flujo_automatico']) {
+    for (const k of ['chequeo_zona', 'loras_activos', 'loras_palabras', 'liberar_gpu', 'modelo_automatico', 'flujo_automatico', 'qwen_turbo']) {
       if (c[k] === undefined) continue;
       if (c[k] === null || c[k] === '') { quitar(k); continue; }
       if (typeof c[k] !== 'boolean') throw new ErrorAjuste(`imagenes.comfyui.${k} tiene que ser true o false`, `imagenes.comfyui.${k}`);

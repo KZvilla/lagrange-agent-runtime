@@ -15,6 +15,7 @@ const casos = require('../imagenes/casos.js');
 const perfiles = require('../imagenes/perfiles.js');
 const proceso = require('../imagenes/comfyui-proceso.js');
 const flujos = require('../imagenes/flujos.js');
+const turbos = require('../imagenes/turbo.js');
 const { EXT_MODELO, sinEnlace, esCarpeta, esArchivo, tamanoDe, tramos, dentroSinEnlaces, elemento, grupo } = require('./comun.js');
 const { descargaDe } = require('./fuentes.js');
 
@@ -102,6 +103,8 @@ function pedidos(imagenes) {
     if (!caso) return;
     // La plantilla (o el flujo propio) que corre de verdad, con su variante de hires: `flujos.resolverFlujo`.
     const r = leer(() => flujos.resolverFlujo(imagenes, perfil, caso));
+    // FEAT-284 (D15)
+    if (turbos.corresponde({ imagenes, perfil, modelo: archivo, caso, resuelto: r })) agregar('lora', turbos.RECETA.archivo, 'Turbo de Qwen-Image');
     if (r && r.ok) usarGrafo(r.propio ? `flujo propio ${r.nombre}` : `plantilla ${r.nombre || `${perfil.plantillas}/${caso}`}`, r.flujo);
   };
 

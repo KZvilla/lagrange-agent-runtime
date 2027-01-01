@@ -189,7 +189,8 @@ function lineasDePerfil(d, { campo = '"prompt"', tope = d.tope, soloTopeYLoras =
     lineas.push(`  Model profile: ${d.perfil.nombre}. ${estilo}`);
     if (p.reglas) for (const l of p.reglas.split('\n')) lineas.push(`  ${l}`);
     lineas.push(`  Weights like (word:1.2) are ${p.pesos ? 'allowed' : 'not allowed'}.`);
-    if (p.negativo === 'no' || !sinNegativo) lineas.push(`  ${p.negativo === 'no' ? 'This model has no negative prompt: leave "negativo" empty.' : p.negativo === 'si' ? 'Write a "negativo".' : 'Write a "negativo" only if something specific must be avoided.'}`);
+    // FEAT-284 (D9) — Con Turbo, como un perfil sin negativo.
+    if (p.negativo === 'no' || d.turbo || !sinNegativo) lineas.push(`  ${p.negativo === 'no' || d.turbo ? 'This model has no negative prompt: leave "negativo" empty.' : p.negativo === 'si' ? 'Write a "negativo".' : 'Write a "negativo" only if something specific must be avoided.'}`);
   }
   lineas.push(`  Its ${campo} has at most ${tope} characters.`);
   // FEAT-216 — Solo si ComfyUI puede hacerlo: es el único que agrega el prefijo y el modo seguro.
@@ -197,6 +198,9 @@ function lineasDePerfil(d, { campo = '"prompt"', tope = d.tope, soloTopeYLoras =
   if (d.huecos && d.loras.length) lineas.push(`  LoRAs you may add to "loras" (at most ${d.huecos}, only when the request asks for that look): ${d.loras.map((l) => `"${l.clave}"`).join(', ')}.`);
   return lineas;
 }
+
+/** FEAT-284 (D14) — La clave de «Same profile as»: el mismo perfil con Turbo y sin Turbo no se escribe igual. */
+const claveDePerfil = (d) => `${d.perfil.id}${d.turbo ? '+turbo' : ''}`;
 
 /** FEAT-218 — Lo que se suma a la base cuando el refinador elige el modelo. */
 // El texto que midió S0 (12 de 12): "modelo" en el ejemplo del JSON y estas líneas, en este orden.
@@ -270,9 +274,9 @@ function consignaConCandidatos(disponibles, { base, fuerzaAutomatica, candidatos
     lineas.push(`- "${c.clave}": ${c.para}. Can do: ${c.puede.join(', ')}.`);
     const d = c.disponibles[c.puede[0]];
     const tope = Math.min(...c.puede.map((k) => c.disponibles[k].tope));
-    const igualA = perfilesVistos.get(d.perfil.id);
+    const igualA = perfilesVistos.get(claveDePerfil(d));
     lineas.push(...lineasDePerfil(d, { tope, soloTopeYLoras: Boolean(igualA), igualA, sinNegativo: fijo === 'retoque' }));
-    if (!igualA) perfilesVistos.set(d.perfil.id, c.clave);
+    if (!igualA) perfilesVistos.set(claveDePerfil(d), c.clave);
   }
   // FEAT-221 (detalle 11) — Después de «Models:» y antes de los casos.
   lineas.push(...lineasDeFlujos(flujos, candidatos, disponibles));
@@ -285,9 +289,9 @@ function consignaConCandidatos(disponibles, { base, fuerzaAutomatica, candidatos
     if (cubre || !hay) continue;
     // FEAT-224 — La edición no reusa un perfil escrito con otro estilo: necesita la línea de la instrucción.
     // FEAT-234 S4 (R2 F1) — El retoque con Qwen tampoco: sin esto salía «Same profile as» y sin la instrucción.
-    const igualA = esInstruccion(caso, d) && d.perfil.prompt.estilo !== 'instruccion' ? null : perfilesVistos.get(d.perfil.id);
+    const igualA = esInstruccion(caso, d) && d.perfil.prompt.estilo !== 'instruccion' ? null : perfilesVistos.get(claveDePerfil(d));
     lineas.push(...lineasDePerfil(d, { campo: caso === 'edicion' ? '"instruccion"' : '"prompt"', tope: d.tope, soloTopeYLoras: Boolean(igualA), igualA, caso, sinNegativo: caso === 'retoque' }));
-    if (!igualA) perfilesVistos.set(d.perfil.id, caso);
+    if (!igualA) perfilesVistos.set(claveDePerfil(d), caso);
   }
   return lineas.join('\n');
 }
@@ -615,7 +619,8 @@ function conElFlujo(o, flujo, { disponibles, candidatos, campos, opciones, fuerz
   const pedidas = conLasNombradas(o, mensaje, lorasModelo);
   const conLoras = flujo.conLoras !== false;
   const r = casos.ajustarAlCaso({ ...pedidas, ...(conLoras ? {} : { loras: [] }), fuerza: undefined, cambio: fuerzaAutomatica ? o.cambio : undefined }, caso,
-    { ...d, loras: conLoras ? lorasModelo : [], huecos: conLoras ? flujosLib.MAX_HUECOS : 0 });
+    // FEAT-284 (D10) — Un flujo elegido va sin Turbo: un negativo que haya escrito se conserva.
+    { ...d, turbo: null, loras: conLoras ? lorasModelo : [], huecos: conLoras ? flujosLib.MAX_HUECOS : 0 });
   if (!r) return null;
   // FEAT-225 — Si el refinador escribió otro modelo, para el registro (no va al índice). Sin candidatos no elige modelo.
   const cambiado = clave && clave !== k && Array.isArray(candidatos) && candidatos.length ? { modeloCambiado: clave.slice(0, 60) } : {};

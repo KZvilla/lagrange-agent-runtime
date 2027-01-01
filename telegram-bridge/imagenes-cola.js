@@ -444,9 +444,9 @@ export function crearColaImagenes({
       if (!flujoNombre) flujoNombre = 'propia';
     }
     // FEAT-222 — Con un flujo elegido, las LoRAs del modelo (`lorasModelo`) en los huecos que le agregó `flujoDePropia`
-    // (ninguno en una plantilla sin LoRAs). Si el flujo elegido no va, vuelven las que pidió el refinador (FEAT-221 §6).
+    // (ninguno en una plantilla sin LoRAs). FEAT-284 (D10) — Y sin Turbo. Si el flujo elegido no va, vuelven las que pidió el refinador (FEAT-221 §6).
     const conLoras = r.flujoRef && !flujoElegido && Array.isArray(r.lorasPedidas) ? { ...r, loras: r.lorasPedidas } : r;
-    const hecha = casosLib.ajustarAlCaso(conLoras, caso, flujoElegido ? { ...d, loras: Array.isArray(d.lorasModelo) ? d.lorasModelo : [], huecos: flujoElegido.huecos.length } : d) || r;
+    const hecha = casosLib.ajustarAlCaso(conLoras, caso, flujoElegido ? { ...d, turbo: null, loras: Array.isArray(d.lorasModelo) ? d.lorasModelo : [], huecos: flujoElegido.huecos.length } : d) || r;
     let { prompt, negativo, loras } = hecha;
     const { proporcion, zona, instruccion, cambio: cuanto = null, fuerza = null } = hecha;
     // FEAT-226 — Si el prompt se cortó (al refinar, acá o en los dos pasos), de cuánto a cuánto: el dato para decidir si
@@ -503,7 +503,9 @@ export function crearColaImagenes({
             caso, modelo: d.modelo, perfil: d.perfil, prompt: id === 'antigravity' ? casosLib.recortarParaAgy(prompt) : prompt, negativo, ancho, alto, semilla: job.semilla, fuerza,
             foto: caso !== 'nueva' && job.foto ? job.foto.ruta : null, zona, instruccion, loras, signal, destino, origen: job.origen, rol: `alma:${job.clave}`,
             // FEAT-221 — El flujo elegido, solo para ComfyUI.
-            ...(id === 'comfyui' && flujoElegido ? { flujo: flujoElegido, sinHires } : {})
+            ...(id === 'comfyui' && flujoElegido ? { flujo: flujoElegido, sinHires } : {}),
+            // FEAT-284 — Turbo, solo para ComfyUI; con un flujo elegido lo descarta `armarPedido`.
+            ...(id === 'comfyui' && d.turbo ? { turbo: d.turbo } : {})
           });
         } catch (err) {
           log(`[imagenes] ${id} lanzó: ${err.message}`);
@@ -572,7 +574,7 @@ export function crearColaImagenes({
       ...camposDeImagen({
         archivo: final, tipo, foto: job.foto, hilo: job.hilo, externo, sha256: sha, prompt, negativo, proporcion, semilla: hecho.semilla,
         perfil: hecho.proveedor === 'comfyui' ? d.perfil.id : null, proveedor: hecho.proveedor, modelo: hecho.modelo, ancho: hecho.ancho, alto: hecho.alto,
-        bytes: bytes.length, cambio: cuanto, fuerza, lorasUsadas: hecho.loras,
+        bytes: bytes.length, cambio: cuanto, fuerza, lorasUsadas: hecho.loras, turbo: hecho.turbo === true,
         // Con alma_la_ve, la vista queda `pendiente` hasta que la mirada termine: un turno que llega antes no la toma.
         vistaEstado: config.alma_la_ve && !signal.aborted ? 'pendiente' : null, ahora: ahora(), intento: job.intento, num,
         // FEAT-218 — Elegido por el refinador solo si la hizo ComfyUI con ese modelo.
@@ -1054,7 +1056,7 @@ export function crearColaImagenes({
 export function camposDeImagen({
   archivo, tipo, foto = null, hilo = null, externo, sha256, prompt = '', negativo = '', proporcion = null, semilla = null, perfil = null, proveedor, modelo = null,
   ancho = null, alto = null, bytes, cambio = null, fuerza = null, lorasUsadas = [], vistaEstado = null, ahora = new Date(), intento = 1, num = null,
-  modeloAuto = false, flujoRef = null, flujoNombre = null, flujoAuto = false, flujoMotivo = null, sinHires = false
+  modeloAuto = false, flujoRef = null, flujoNombre = null, flujoAuto = false, flujoMotivo = null, sinHires = false, turbo = false
 }) {
   return {
     archivo, tipo, fotoRuta: foto ? foto.ruta : null, fotoSegura: Boolean(foto && foto.segura),
@@ -1068,6 +1070,8 @@ export function camposDeImagen({
     flujoRef: typeof flujoRef === 'string' && flujoRef ? flujoRef : null, flujoNombre: typeof flujoNombre === 'string' && flujoNombre ? flujoNombre.slice(0, 80) : null,
     flujoAuto: flujoAuto === true, flujoMotivo: typeof flujoMotivo === 'string' && flujoMotivo ? flujoMotivo.slice(0, 120) : null, sinHires: sinHires === true,
     lorasUsadas: Array.isArray(lorasUsadas) ? lorasUsadas : [],
+    // FEAT-284 (D12) — Si salió con Turbo: abrirla en el taller arma lo mismo.
+    turbo: turbo === true,
     lista: true, vista: null, vistaOrden: false, vistaEntregada: false, vistaEstado, vistaDesde: ahora.toISOString(),
     // La hora del archivo nuevo: un reintento de una imagen vieja no queda primero para la poda.
     creada: ahora.toISOString(), intento, num
