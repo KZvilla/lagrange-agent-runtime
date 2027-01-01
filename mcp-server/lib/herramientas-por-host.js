@@ -37,7 +37,7 @@ function visibles(host, tools, opciones) {
 /** El error que recibe agy si llama a una tool que no ve (por ejemplo, de memoria de otra sesión). */
 function textoNoDisponible(host, nombre, opciones) {
   if (MOTORES_EN_AGY.includes(nombre)) {
-    return `«${nombre}» está apagada dentro de ${host}. La prende el usuario desde otra sesión, con \`agy_motores_en_agy: true\` en \`set_config\`, y corre por OpenCode Go (FEAT-268).`;
+    return `«${nombre}» está apagada dentro de ${host}. La prende el usuario con la casilla «Plan, review y audit dentro de agy» de Lagrange Terminal (Motores, ficha de agy), o desde otra sesión con \`agy_motores_en_agy: true\` en \`set_config\`, y corre por OpenCode Go (FEAT-268).`;
   }
   return `«${nombre}» no está disponible cuando Lagrange corre dentro de ${host} (FEAT-196: ${listaDe(host, opciones).join(', ')}).`;
 }
